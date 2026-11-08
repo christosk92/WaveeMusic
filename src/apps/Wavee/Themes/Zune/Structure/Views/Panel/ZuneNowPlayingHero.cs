@@ -149,7 +149,7 @@ internal static class ZuneNowPlayingHero
             for (int i = 0; i < swatches.Length; i++) swatches[i] = Swatch(verbs, style.Finishes[i], i, i == current, artUrl);
         }
         var dots = new Element[Rail.PlayerCatalog.Count];
-        for (int i = 0; i < dots.Length; i++) dots[i] = Dot(verbs, i, i == focus);
+        for (int i = 0; i < dots.Length; i++) dots[i] = Dot(i, i == focus);
         return new BoxEl
         {
             Key = P.StripKey, Direction = 1, Gap = P.StripGap,
@@ -182,7 +182,7 @@ internal static class ZuneNowPlayingHero
                     ],
                 },
                 new BoxEl { Height = P.SwatchRowH, Direction = 0, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center, Gap = P.SwatchGap, Children = swatches },
-                new BoxEl { Direction = 0, Justify = FlexJustify.Center, Gap = P.DotGap, Children = dots },
+                new BoxEl { Direction = 0, Justify = FlexJustify.Center, Children = [Dots(verbs, dots)] },
             ],
         };
     }
@@ -217,17 +217,27 @@ internal static class ZuneNowPlayingHero
         }, Loc.Get(finish.LabelKey));
     }
 
-    static Element Dot(IPlayerStyleVerbs verbs, int id, bool on) => new BoxEl
+    /// <summary>The dots: ONE target (40 tall, a dot's 24 each) whose click picks the dot under the pointer.</summary>
+    static Element Dots(IPlayerStyleVerbs verbs, Element[] dots) => new BoxEl
+    {
+        Key = P.DotsKey, Width = P.DotBox * dots.Length, Height = P.DotHitH, Shrink = 0f, Direction = 0, AlignItems = FlexAlign.Center,
+        Fill = ColorF.Transparent, HoverFill = ColorF.Transparent, PressedFill = ColorF.Transparent,
+        Role = AutomationRole.Slider, Focusable = true, Cursor = CursorId.Hand,
+        OnPointerDown = p => verbs.FocusOn(Math.Clamp((int)(p.X / P.DotBox), 0, dots.Length - 1)),
+        Children = dots,
+    };
+
+    static Element Dot(int id, bool on) => new BoxEl
     {
         Key = P.DotPrefix + Rail.PlayerCatalog.ById(id).Slug, Width = P.DotBox, Height = P.DotHitH, Shrink = 0f,
-        AlignItems = FlexAlign.Center, Justify = FlexJustify.Center, Fill = ColorF.Transparent, HoverFill = ColorF.Transparent, PressedFill = ColorF.Transparent,
-        Role = AutomationRole.RadioButton, Focusable = true, Cursor = CursorId.Hand, OnClick = () => verbs.FocusOn(id),
+        AlignItems = FlexAlign.Center, Justify = FlexJustify.Center, HitTestVisible = false,
         Children =
         [
             new BoxEl
             {
-                Width = on ? P.DotOnW : P.DotW, Height = P.DotH, Shrink = 0f, Fill = on ? Tok.AccentDefault : Tok.TextTertiary,
-                BrushTransitionMs = Design.Motion.Faster, Animate = Design.Reduced ? null : P.DotMotion, HitTestVisible = false,
+                Width = on ? P.DotOnW : P.DotW, Height = P.DotH, Shrink = 0f,
+                Corners = default, Fill = on ? Tok.AccentDefault : Tok.TextTertiary,
+                BrushTransitionMs = Design.Motion.Faster, Animate = Design.Reduced ? null : P.DotMotion,
             },
         ],
     };
@@ -286,7 +296,7 @@ internal sealed class ZuneHeroTile : Component
 
         return new BoxEl
         {
-            Direction = 1, Shrink = 0f, Gap = P.HeroGap, Padding = P.HeroPadding, ClipToBounds = true,
+            Direction = 1, Shrink = 0f, Gap = P.HeroGap, Padding = P.HeroPadding,
             Children =
             [
                 ZuneNowPlayingHero.Head(verbs, open, shown),

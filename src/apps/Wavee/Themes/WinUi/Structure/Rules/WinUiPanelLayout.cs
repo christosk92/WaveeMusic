@@ -198,7 +198,7 @@ public static class WinUiPanelBodies
     /// <summary>The hero's head row (36): "Now playing" (Subtitle 20/28 semibold) and the style chip; picking, "Player style" with Cancel and
     /// Done. The chip: a 32 pill (r16), 12 in before the name and 8 after the chevron, 6 between them; the name 13/20, the chevron 12.</summary>
     public const string HeadKey = "winui-npv-head", ChipKey = "winui-npv-chip", CancelKey = "winui-npv-cancel", DoneKey = "winui-npv-done",
-        StripKey = "winui-npv-strip", PrevKey = "winui-npv-prev", NextKey = "winui-npv-next", SwatchPrefix = "winui-npv-finish:", DotPrefix = "winui-npv-dot:";
+        StripKey = "winui-npv-strip", PrevKey = "winui-npv-prev", NextKey = "winui-npv-next", SwatchPrefix = "winui-npv-finish:", DotPrefix = "winui-npv-dot:", DotsKey = "winui-npv-dots";
 
     public const float HeadH = 36f, HeadGap = 8f, ChipH = 32f, ChipGap = 6f, ChipTextSize = 13f, ChipTextLine = 20f, ChipGlyph = 12f;
 
@@ -206,10 +206,10 @@ public static class WinUiPanelBodies
 
     /// <summary>The picker's strip under the stage: 16 between its rows; the 40 round arrows (a 14 chevron) either side of the style's name
     /// (Subtitle 20/28 semibold) over its line (13/18, two lines at most: the block reserves both, so a one-line style never moves the rows
-    /// under it), 4 apart; the finish swatches (28, a 2 ring, 10 apart) in a 32 row that is there for every style; the dots (6 tall, 18 wide on
-    /// the focused style, each a 24 x 32 hit box, side by side); a swatch's hit box is 32 (the touch floor above Compact).</summary>
-    public const float StripGap = 16f, ArrowBox = 40f, ArrowGlyph = 14f, NameGap = 4f, LineSize = 13f, LineLine = 18f, SwatchRowH = 32f,
-        Swatch = 28f, SwatchRing = 2f, SwatchGap = 6f, DotBox = 24f, DotHitH = 32f, DotH = 6f, DotW = 6f, DotOnW = 18f, DotGap = 0f, SwatchHit = 32f;
+    /// under it), 4 apart; the finish swatches (28, a 2 ring) 12 apart (their 40 hit boxes side by side) in a 40 row that is there for every style; the dots (6 tall, 18 wide on
+    /// the focused style, 24 apart in ONE 40-tall target whose click picks the dot under it: eleven 40-wide targets do not fit the column); a swatch's hit box is 40 (the Compact floor).</summary>
+    public const float StripGap = 16f, ArrowBox = 40f, ArrowGlyph = 14f, NameGap = 4f, LineSize = 13f, LineLine = 18f, SwatchRowH = 40f,
+        Swatch = 28f, SwatchRing = 2f, SwatchGap = 0f, DotBox = 24f, DotHitH = 40f, DotH = 6f, DotW = 6f, DotOnW = 18f, SwatchHit = 40f;
 
     /// <summary>The style's name block: the name's line, the gap and two lines of description.</summary>
     public const float NameBlockH = HeroTitleLine + NameGap + 2f * LineLine;

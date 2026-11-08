@@ -236,7 +236,7 @@ internal sealed class ClassicHeroTile : Component
         var stage = new BoxEl { Direction = 1, Shrink = 0f, Children = [props.Stage(2f * Rail.Hero.Inset, _cover, Radii.CardAll)] };
         return new BoxEl
         {
-            Direction = 1, Shrink = 0f, Gap = Rail.Hero.Inset, ClipToBounds = true,
+            Direction = 1, Shrink = 0f, Gap = Rail.Hero.Inset,
             Padding = new Edges4(Rail.Hero.Inset, Rail.Hero.Inset, Rail.Hero.Inset, 0f),
             Children = strip is null
                 ? [Embed.Comp(props, static () => new ClassicHeroHeaderRow()), stage]
@@ -257,7 +257,7 @@ internal sealed class ClassicHeroTile : Component
         };
         return new BoxEl
         {
-            Direction = 1, Shrink = 0f, AlignItems = FlexAlign.Center, ClipToBounds = true,
+            Direction = 1, Shrink = 0f, AlignItems = FlexAlign.Center,
             Padding = new Edges4(0f, ClassicPanelTiers.SheetArtTop, 0f, 0f),
             Children = [heroBox],
         };
@@ -349,7 +349,7 @@ internal static class ClassicStylePicker
             for (int i = 0; i < swatches.Length; i++) swatches[i] = Swatch(verbs, style.Finishes[i], i, i == current, artUrl);
         }
         var dots = new Element[Rail.PlayerCatalog.Count];
-        for (int i = 0; i < dots.Length; i++) dots[i] = Dot(verbs, i, i == focus);
+        for (int i = 0; i < dots.Length; i++) dots[i] = Dot(i, i == focus);
         return new BoxEl
         {
             Key = ClassicStylePickerLayout.StripKey, Direction = 1, Gap = ClassicStylePickerLayout.StripGap,
@@ -387,7 +387,7 @@ internal static class ClassicStylePicker
                     Height = ClassicStylePickerLayout.SwatchRowH, Direction = 0, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center,
                     Gap = ClassicStylePickerLayout.SwatchGap, Children = swatches,
                 },
-                new BoxEl { Direction = 0, Justify = FlexJustify.Center, Gap = ClassicStylePickerLayout.DotGap, Children = dots },
+                new BoxEl { Direction = 0, Justify = FlexJustify.Center, Children = [Dots(verbs, dots)] },
             ],
         };
     }
@@ -426,19 +426,27 @@ internal static class ClassicStylePicker
         }, Loc.Get(finish.LabelKey));
     }
 
-    static Element Dot(IPlayerStyleVerbs verbs, int id, bool on) => new BoxEl
+    /// <summary>The dots: ONE target (40 tall, a dot's 24 each) whose click picks the dot under the pointer.</summary>
+    static Element Dots(IPlayerStyleVerbs verbs, Element[] dots) => new BoxEl
     {
-        Key = ClassicStylePickerLayout.DotPrefix + Rail.PlayerCatalog.ById(id).Slug, Width = ClassicStylePickerLayout.DotBox,
-        Height = ClassicStylePickerLayout.DotHitH, Shrink = 0f, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center,
+        Key = ClassicStylePickerLayout.DotsKey, Width = ClassicStylePickerLayout.DotBox * dots.Length, Height = ClassicStylePickerLayout.DotHitH, Shrink = 0f, Direction = 0, AlignItems = FlexAlign.Center,
         Fill = ColorF.Transparent, HoverFill = ColorF.Transparent, PressedFill = ColorF.Transparent,
-        Role = AutomationRole.RadioButton, Focusable = true, Cursor = CursorId.Hand, OnClick = () => verbs.FocusOn(id),
+        Role = AutomationRole.Slider, Focusable = true, Cursor = CursorId.Hand,
+        OnPointerDown = p => verbs.FocusOn(Math.Clamp((int)(p.X / ClassicStylePickerLayout.DotBox), 0, dots.Length - 1)),
+        Children = dots,
+    };
+
+    static Element Dot(int id, bool on) => new BoxEl
+    {
+        Key = ClassicStylePickerLayout.DotPrefix + Rail.PlayerCatalog.ById(id).Slug, Width = ClassicStylePickerLayout.DotBox, Height = ClassicStylePickerLayout.DotHitH, Shrink = 0f,
+        AlignItems = FlexAlign.Center, Justify = FlexJustify.Center, HitTestVisible = false,
         Children =
         [
             new BoxEl
             {
                 Width = on ? ClassicStylePickerLayout.DotOnW : ClassicStylePickerLayout.DotW, Height = ClassicStylePickerLayout.DotH, Shrink = 0f,
                 Corners = Radii.Circle(ClassicStylePickerLayout.DotH), Fill = on ? Tok.AccentDefault : Tok.TextTertiary,
-                BrushTransitionMs = Design.Motion.Faster, Animate = Design.Reduced ? null : ClassicStylePickerLayout.DotMotion, HitTestVisible = false,
+                BrushTransitionMs = Design.Motion.Faster, Animate = Design.Reduced ? null : ClassicStylePickerLayout.DotMotion,
             },
         ],
     };

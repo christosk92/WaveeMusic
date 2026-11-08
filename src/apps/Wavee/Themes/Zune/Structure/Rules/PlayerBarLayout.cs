@@ -274,7 +274,7 @@ public static class ZunePanelBodies
 
     /// <summary>The node keys `find` reads.</summary>
     public const string HeadKey = "zune-npv-head", ChipKey = "zune-npv-chip", CancelKey = "zune-npv-cancel", DoneKey = "zune-npv-done",
-        StripKey = "zune-npv-strip", PrevKey = "zune-npv-prev", NextKey = "zune-npv-next", SwatchPrefix = "zune-npv-finish:", DotPrefix = "zune-npv-dot:";
+        StripKey = "zune-npv-strip", PrevKey = "zune-npv-prev", NextKey = "zune-npv-next", SwatchPrefix = "zune-npv-finish:", DotPrefix = "zune-npv-dot:", DotsKey = "zune-npv-dots";
 
     /// <summary>The head row (36): "now playing" (14/20, the secondary ink: the board's #a8a8a8) and the chip: the style's name (15/20) and a 12 chevron, 4 apart, 4 in
     /// either side of a 32 row, no plate, no stroke. Picking: "player style" with "cancel" and "done" (15/20 words, done in the accent), 16 apart.</summary>
@@ -283,10 +283,10 @@ public static class ZunePanelBodies
 
     /// <summary>The strip under the art: 16 between its rows; the 40 square arrows (a 16 chevron, no plate) either side of the style's name
     /// (26/32 light, Zune's large type: it wraps, never shrinks) over its line (15/20, the tertiary ink, two lines reserved), 2 apart; the finish
-    /// swatches (28 squares, a 2 accent stroke on the chosen one, 10 apart) in a 32 row there for every style; the dots (6 squares, 18 wide on the
-    /// focused style, each a 24 x 32 hit box, side by side); a swatch's hit box is 32.</summary>
+    /// swatches (28 squares, a 2 accent stroke on the chosen one, 12 apart: their 40 hit boxes side by side) in a 40 row there for every style; the dots (6 squares, 18 wide on the
+    /// focused style, 24 apart in ONE 40-tall target whose click picks the dot under it); a swatch's hit box is 40 (the Compact floor).</summary>
     public const float StripGap = 16f, ArrowBox = 40f, ArrowGlyph = 16f, RowGap = 8f, NameSize = 26f, NameLine = 32f, NameGap = 2f, LineSize = 15f,
-        LineLine = 20f, SwatchRowH = 32f, Swatch = 28f, SwatchRing = 2f, SwatchGap = 6f, DotBox = 24f, DotHitH = 32f, DotH = 6f, DotW = 6f, DotOnW = 18f, DotGap = 0f, SwatchHit = 32f;
+        LineLine = 20f, SwatchRowH = 40f, Swatch = 28f, SwatchRing = 2f, SwatchGap = 0f, DotBox = 24f, DotHitH = 40f, DotH = 6f, DotW = 6f, DotOnW = 18f, SwatchHit = 40f;
 
     public const ushort NameWeight = 300;
 

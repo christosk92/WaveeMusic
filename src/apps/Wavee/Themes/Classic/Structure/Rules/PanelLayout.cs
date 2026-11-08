@@ -120,7 +120,7 @@ internal static class ClassicStylePickerLayout
 {
     /// <summary>The node keys `find` reads.</summary>
     public const string ChipKey = "classic-npv-chip", CancelKey = "classic-npv-cancel", DoneKey = "classic-npv-done", StripKey = "classic-npv-strip",
-        PrevKey = "classic-npv-prev", NextKey = "classic-npv-next", SwatchPrefix = "classic-npv-finish:", DotPrefix = "classic-npv-dot:";
+        PrevKey = "classic-npv-prev", NextKey = "classic-npv-next", SwatchPrefix = "classic-npv-finish:", DotPrefix = "classic-npv-dot:", DotsKey = "classic-npv-dots";
 
     /// <summary>The chip: a 32 pill with a hairline, 12 in before the name and 8 after the chevron, 6 between them; the name 13/20, the chevron 12.</summary>
     public const float ChipH = 32f, ChipGap = 6f, ChipTextSize = 13f, ChipTextLine = 20f, ChipGlyph = 12f;
@@ -128,11 +128,11 @@ internal static class ClassicStylePickerLayout
     public static readonly Edges4 ChipPadding = new(12f, 0f, 8f, 0f);
 
     /// <summary>The strip under the art (12 above it): 12 between its rows; the 40 round arrows either side of the style's name (16/22 bold) over
-    /// its line (13/18, two lines reserved), 2 apart; the finish swatches (28, a 2 ring, 10 apart) in a 32 row there for every style; the dots
-    /// (6 tall, 18 wide on the focused style, each a 24 x 32 hit box, side by side); a swatch's hit box is 32.</summary>
+    /// its line (13/18, two lines reserved), 2 apart; the finish swatches (28, a 2 ring) 12 apart (their 40 hit boxes side by side) in a 40 row there for every style; the dots
+    /// (6 tall, 18 wide on the focused style, 24 apart in ONE 40-tall target whose click picks the dot under it); a swatch's hit box is 40 (the Compact floor).</summary>
     public const float StripGap = 12f, StripTop = 12f, ArrowBox = 40f, ArrowGlyph = 14f, RowGap = 8f, NameSize = 16f, NameLine = 22f, NameGap = 2f,
-        LineSize = 13f, LineLine = 18f, SwatchRowH = 32f, Swatch = 28f, SwatchRing = 2f, SwatchGap = 6f, SwatchHit = 32f, DotBox = 24f, DotHitH = 32f, DotH = 6f, DotW = 6f,
-        DotOnW = 18f, DotGap = 0f;
+        LineSize = 13f, LineLine = 18f, SwatchRowH = 40f, Swatch = 28f, SwatchRing = 2f, SwatchGap = 0f, SwatchHit = 40f, DotBox = 24f, DotHitH = 40f, DotH = 6f, DotW = 6f,
+        DotOnW = 18f;
 
     public const ushort NameWeight = 700;
 
