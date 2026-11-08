@@ -270,19 +270,36 @@ public static class ZunePanelBodies
 
     public static readonly Edges4 PickerDividerMargin = new(16f, 4f, 16f, 4f);
 
-    // ── the deck style flyout (built from Zune's parts) ───────────────────────────────────────────────────────────
+    // ── the style chip and its in-place picker (canvas-design `Zune.dc.html`, `Styles.dc.html`): lowercase, flat, square ──────────────────
 
-    /// <summary>The flyout: 300 wide, 16 in, 12 between blocks; the heading (20/28 light), a group's label (12/16), the preset and choice words
-    /// (14/20, 12 apart, 4 between lines); the swatches (a 30 ring of 2 around a 22 dot).</summary>
-    public const float DeckW = 300f, DeckPad = 16f, DeckGap = 12f, DeckTitleSize = 20f, DeckTitleLine = 28f, DeckLabelSize = 12f, DeckLabelLine = 16f,
-        DeckWordSize = 14f, DeckWordLine = 20f, DeckWordGap = 12f, DeckWordRowGap = 4f, DeckSwatchRing = 30f, DeckSwatchDot = 22f, DeckSwatchStroke = 2f,
-        DeckSwatchHairline = 1f, DeckResetH = 32f, DeckTouchH = 40f;
+    /// <summary>The node keys `find` reads.</summary>
+    public const string HeadKey = "zune-npv-head", ChipKey = "zune-npv-chip", CancelKey = "zune-npv-cancel", DoneKey = "zune-npv-done",
+        StripKey = "zune-npv-strip", PrevKey = "zune-npv-prev", NextKey = "zune-npv-next", SwatchPrefix = "zune-npv-finish:", DotPrefix = "zune-npv-dot:";
 
-    public const ushort DeckTitleWeight = 300;
+    /// <summary>The head row (36): "now playing" (14/20, the tertiary ink) and the chip: the style's name (15/20) and a 12 chevron, 4 apart, 4 in
+    /// either side of a 32 row, no plate, no stroke. Picking: "player style" with "cancel" and "done" (15/20 words, done in the accent), 16 apart.</summary>
+    public const float HeadH = 36f, HeadLabelSize = 14f, HeadLabelLine = 20f, ChipH = 32f, ChipGap = 4f, ChipTextSize = 15f, ChipTextLine = 20f,
+        ChipGlyph = 12f, WordGap = 16f, WordPad = 4f;
 
-    /// <summary>The options block between styles with more or fewer options: its height eases, never a snap.</summary>
-    public static readonly LayoutTransition DeckOptionsMotion = new(TransitionChannels.Size,
+    /// <summary>The strip under the art: 16 between its rows; the 40 square arrows (a 16 chevron, no plate) either side of the style's name
+    /// (26/32 light, Zune's large type: it wraps, never shrinks) over its line (15/20, the tertiary ink, two lines reserved), 2 apart; the finish
+    /// swatches (28 squares, a 2 accent stroke on the chosen one, 10 apart) in a 32 row there for every style; the dots (6 squares, 18 wide on the
+    /// focused style, in a 20 hit box, 4 apart).</summary>
+    public const float StripGap = 16f, ArrowBox = 40f, ArrowGlyph = 16f, RowGap = 8f, NameSize = 26f, NameLine = 32f, NameGap = 2f, LineSize = 15f,
+        LineLine = 20f, SwatchRowH = 32f, Swatch = 28f, SwatchRing = 2f, SwatchGap = 10f, DotBox = 20f, DotH = 6f, DotW = 6f, DotOnW = 18f, DotGap = 4f;
+
+    public const ushort NameWeight = 300;
+
+    /// <summary>The name block's floor: two lines of the name and two of the line, so a style whose name or line wraps never moves the rows
+    /// under it (the name is never shrunk to fit).</summary>
+    public const float NameBlockMinH = 2f * NameLine + NameGap + 2f * LineLine;
+
+    /// <summary>The meta ↔ strip swap and a dot's width: eased, never a snap.</summary>
+    public static readonly LayoutTransition SwapMotion = new(TransitionChannels.Size,
         TransitionDynamics.Tween(Design.Motion.Standard, Easing.EaseInOut), SizeMode.Reflow, Axes: SizeAxes.Height);
+
+    public static readonly LayoutTransition DotMotion = new(TransitionChannels.Size,
+        TransitionDynamics.Tween(Design.Motion.Standard, Easing.EaseInOut), SizeMode.Reflow, Axes: SizeAxes.Width);
 }
 
 /// <summary>The queue body's constants and its lane's slot extents (Z-Part-Panel queue, Queue).</summary>
