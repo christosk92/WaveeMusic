@@ -207,9 +207,9 @@ public static class WinUiPanelBodies
     /// <summary>The picker's strip under the stage: 16 between its rows; the 40 round arrows (a 14 chevron) either side of the style's name
     /// (Subtitle 20/28 semibold) over its line (13/18, two lines at most: the block reserves both, so a one-line style never moves the rows
     /// under it), 4 apart; the finish swatches (28, a 2 ring, 10 apart) in a 32 row that is there for every style; the dots (6 tall, 18 wide on
-    /// the focused style, in a 20 hit box, 4 apart).</summary>
+    /// the focused style, each a 24 x 32 hit box, side by side); a swatch's hit box is 32 (the touch floor above Compact).</summary>
     public const float StripGap = 16f, ArrowBox = 40f, ArrowGlyph = 14f, NameGap = 4f, LineSize = 13f, LineLine = 18f, SwatchRowH = 32f,
-        Swatch = 28f, SwatchRing = 2f, SwatchGap = 10f, DotBox = 20f, DotH = 6f, DotW = 6f, DotOnW = 18f, DotGap = 4f;
+        Swatch = 28f, SwatchRing = 2f, SwatchGap = 6f, DotBox = 24f, DotHitH = 32f, DotH = 6f, DotW = 6f, DotOnW = 18f, DotGap = 0f, SwatchHit = 32f;
 
     /// <summary>The style's name block: the name's line, the gap and two lines of description.</summary>
     public const float NameBlockH = HeroTitleLine + NameGap + 2f * LineLine;

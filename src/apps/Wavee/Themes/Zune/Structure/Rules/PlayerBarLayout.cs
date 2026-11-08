@@ -276,7 +276,7 @@ public static class ZunePanelBodies
     public const string HeadKey = "zune-npv-head", ChipKey = "zune-npv-chip", CancelKey = "zune-npv-cancel", DoneKey = "zune-npv-done",
         StripKey = "zune-npv-strip", PrevKey = "zune-npv-prev", NextKey = "zune-npv-next", SwatchPrefix = "zune-npv-finish:", DotPrefix = "zune-npv-dot:";
 
-    /// <summary>The head row (36): "now playing" (14/20, the tertiary ink) and the chip: the style's name (15/20) and a 12 chevron, 4 apart, 4 in
+    /// <summary>The head row (36): "now playing" (14/20, the secondary ink: the board's #a8a8a8) and the chip: the style's name (15/20) and a 12 chevron, 4 apart, 4 in
     /// either side of a 32 row, no plate, no stroke. Picking: "player style" with "cancel" and "done" (15/20 words, done in the accent), 16 apart.</summary>
     public const float HeadH = 36f, HeadLabelSize = 14f, HeadLabelLine = 20f, ChipH = 32f, ChipGap = 4f, ChipTextSize = 15f, ChipTextLine = 20f,
         ChipGlyph = 12f, WordGap = 16f, WordPad = 4f;
@@ -284,15 +284,18 @@ public static class ZunePanelBodies
     /// <summary>The strip under the art: 16 between its rows; the 40 square arrows (a 16 chevron, no plate) either side of the style's name
     /// (26/32 light, Zune's large type: it wraps, never shrinks) over its line (15/20, the tertiary ink, two lines reserved), 2 apart; the finish
     /// swatches (28 squares, a 2 accent stroke on the chosen one, 10 apart) in a 32 row there for every style; the dots (6 squares, 18 wide on the
-    /// focused style, in a 20 hit box, 4 apart).</summary>
+    /// focused style, each a 24 x 32 hit box, side by side); a swatch's hit box is 32.</summary>
     public const float StripGap = 16f, ArrowBox = 40f, ArrowGlyph = 16f, RowGap = 8f, NameSize = 26f, NameLine = 32f, NameGap = 2f, LineSize = 15f,
-        LineLine = 20f, SwatchRowH = 32f, Swatch = 28f, SwatchRing = 2f, SwatchGap = 10f, DotBox = 20f, DotH = 6f, DotW = 6f, DotOnW = 18f, DotGap = 4f;
+        LineLine = 20f, SwatchRowH = 32f, Swatch = 28f, SwatchRing = 2f, SwatchGap = 6f, DotBox = 24f, DotHitH = 32f, DotH = 6f, DotW = 6f, DotOnW = 18f, DotGap = 0f, SwatchHit = 32f;
 
     public const ushort NameWeight = 300;
 
-    /// <summary>The name block's floor: two lines of the name and two of the line, so a style whose name or line wraps never moves the rows
-    /// under it (the name is never shrunk to fit).</summary>
-    public const float NameBlockMinH = 2f * NameLine + NameGap + 2f * LineLine;
+    /// <summary>The name block's floor: a line of the name and three of the description (the longest wraps to three in the pane's narrowest
+    /// column), so a style whose line is shorter never moves the rows under it. The name wraps if it must and is never shrunk to fit.</summary>
+    public const float NameBlockMinH = NameLine + NameGap + 3f * LineLine;
+
+    /// <summary>The description's line budget.</summary>
+    public const int LineMaxLines = 3;
 
     /// <summary>The meta ↔ strip swap and a dot's width: eased, never a snap.</summary>
     public static readonly LayoutTransition SwapMotion = new(TransitionChannels.Size,

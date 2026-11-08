@@ -12,11 +12,12 @@
 // style); a horizontal swipe drags the ring. The ring is circular (after Metro comes Cover), and only the cells within two places of the
 // position are mounted, so a move mounts the next style as it enters, at opacity 0.
 //
-// MOTION is four scalars, each eased toward a target by one per-frame ticker that runs only while one of them is moving: the ring position,
-// the focused scale (1 or 0.84), the peek (0 at rest, 1 picking: the neighbours' presence) and the Canvas cell's aspect (1, or 16/9 when the
-// focused Canvas has a canvas to play). The cells bind their transform and opacity to them (paint only); the stage's height binds to them
-// too, so the hero's meta under it rides every change instead of jumping (owner rule: no layout jumps). Reduced motion is a VALUE: the
-// easing lands in one step.
+// MOTION. The ring is three scalars, each eased toward a target by one per-frame ticker that runs only while one of them is moving: the
+// position, the focused scale (1 or 0.84) and the peek (0 at rest, 1 picking: the neighbours' presence). The cells bind their transform and
+// opacity to them (paint only, never a layout write per frame). The stage's HEIGHT is the focused art's at the focused scale (the Canvas cell
+// is 9:16 when it has a canvas to play), a plain value per render under a Reflow height transition: the engine eases it and the hero's meta
+// under it rides every change instead of jumping (owner rule: no layout jumps). Reduced motion is a VALUE: the ring lands in one step and the
+// height takes no transition.
 //
 // NOTHING DECODES unless the style is Canvas: the canvas layer claims the one canvas player only on the Canvas cell while it is the stage's
 // centre (the stored style at rest, the focused one while picking).
@@ -60,15 +61,15 @@ public static partial class Deck
         /// <summary>A swipe this far (DIP) is a drag, not a click.</summary>
         const float DragSlop = 6f;
 
-        readonly FloatSignal _pos = new(0f), _zoom = new(1f), _peek = new(0f), _aspect = new(1f), _width = new(float.NaN);
+        readonly FloatSignal _pos = new(0f), _zoom = new(1f), _peek = new(0f), _width = new(float.NaN);
         readonly Signal<bool> _moving = new(false);
-        float _posTo, _zoomTo = 1f, _peekTo, _aspectTo = 1f;
+        float _posTo, _zoomTo = 1f, _peekTo;
         long _lastTickMs;
         bool _seeded, _wasOpen;
 
         StageProps _props = null!;
-        float _fallbackSide;
         int _center;
+        bool _tall;
 
         // the swipe
         bool _dragging, _dragMoved;
@@ -76,7 +77,6 @@ public static partial class Deck
 
         Action? _tick;
         Action<RectF>? _onBounds;
-        Func<float>? _height;
         Func<int, bool>? _escape, _savedPreview;
         bool _escapeInstalled;
         InputHooks? _hooks;
@@ -90,16 +90,20 @@ public static partial class Deck
             int center = open ? Shell.StylePicker.Focus.Value : stored;
             _center = center;
             bool canvasShows = CanvasVideo.Current.Value.Shows && CanvasVideo.Enabled();
-            float railW = Shell.Ui.RailWidth.Value;
-            _fallbackSide = MathF.Max(1f, railW - _props.Chrome);
+            float fallbackSide = MathF.Max(1f, Shell.Ui.RailWidth.Value - _props.Chrome);
 
             _tick ??= Tick;
-            _onBounds ??= r => { if (!(MathF.Abs(_width.Peek() - r.W) <= 0.25f)) _width.Value = r.W; };
-            _height ??= Height;
+            // The window spans the tile (the column and the hero's padding either side): the column is its width less that padding.
+            _onBounds ??= r =>
+            {
+                float column = r.W - _props.Chrome;
+                if (!(MathF.Abs(_width.Peek() - column) <= 0.25f)) _width.Value = column;
+            };
 
-            // The targets follow the picker and the track; the ticker eases toward them. Deps-gated: never a write in render.
+            // The ring's targets follow the picker; the ticker eases toward them. Deps-gated: never a write in render.
             bool wantsTall = center == Rail.PlayerCatalog.Canvas && canvasShows;
-            UseEffect(() => Retarget(center, open, wantsTall), DepKey.From(center, (open ? 1 : 0) | (wantsTall ? 2 : 0)));
+            _tall = wantsTall;
+            UseEffect(() => Retarget(center, open), DepKey.From(center, open ? 1 : 0));
             UseEffect(() => InstallEscape(open), DepKey.From(open ? 1 : 0));
             // Unmounted while picking (the panel closed, the theme switched): the picker cancels, and the Escape preview goes back.
             UseEffect(() => () =>
@@ -108,23 +112,32 @@ public static partial class Deck
                 Shell.StylePicker.Cancel();
             }, DepKey.Empty);
 
-            // What is mounted re-renders only when the ring passes a whole place or the neighbours come or go.
-            var floor = UseComputed(() => (int)MathF.Floor(_pos.Value));
+            // What is mounted re-renders only when the ring passes a whole place, settles on one, or the neighbours come or go: the
+            // window is the floor of the position, doubled, plus one while it sits between two places.
+            var window = UseComputed(() =>
+            {
+                float p = _pos.Value, f = MathF.Floor(p);
+                return (int)f * 2 + (p - f > Settle ? 1 : 0);
+            });
             var peeking = UseComputed(() => _peek.Value > Settle);
-            int baseId = floor.Value;
+            int baseId = window.Value >> 1;
+            bool between = (window.Value & 1) != 0;
             bool neighbours = peeking.Value || open;
             bool moving = _moving.Value;
 
             float w = _width.Value;
-            float side = float.IsFinite(w) && w > 0f ? MathF.Floor(w) : MathF.Floor(_fallbackSide);
+            float side = float.IsFinite(w) && w > 0f ? MathF.Floor(w) : MathF.Floor(fallbackSide);
             float deckSide = ClockRules.SideWithin(side);
+            // The focused art's height at the focused scale: the engine eases a change (a style, the picker, a canvas that lands).
+            float height = MathF.Round(side * (wantsTall ? CanvasAspect : 1f) * (open ? PickScale : 1f));
 
-            // The cells in ring order from the position's left: the centre alone at rest; picking, every style within two places.
+            // The cells in ring order from the position's left: the centre alone at rest; picking, every style less than two places away
+            // (the focused one and its two neighbours on a place, four while the ring moves between two).
             int n = Rail.PlayerCatalog.Count;
             Span<bool> taken = stackalloc bool[n];
             var cells = new List<Element>(5);
             if (neighbours)
-                for (int k = -1; k <= 2; k++)
+                for (int k = -1; k <= (between ? 2 : 1); k++)
                 {
                     int id = Mod(baseId + k, n);
                     if (taken[id]) continue;
@@ -133,24 +146,19 @@ public static partial class Deck
                 }
             if (!taken[center]) cells.Add(Cell(center, side, deckSide, open));
 
+            // The carousel's window: the tile's full width (it reaches into the hero's padding, where the neighbours peek), clipped there
+            // and at the stage's height. ONE box carries the height and its transition and the clip, so the clip a running size transition
+            // applies is the window's own (an inner window narrower than the animating box would trim the peeks until it lands).
             float half = 0.5f * _props.Chrome;
             return new BoxEl
             {
-                Direction = 1, Shrink = 0f, AlignSelf = FlexAlign.Stretch, Height = Prop.Of(_height), OnBoundsChanged = _onBounds,
-                Children =
-                [
-                    // The carousel's window: the tile's full width (it reaches into the hero's padding, where the neighbours peek), clipped
-                    // there and at the stage's height.
-                    new BoxEl
-                    {
-                        Grow = 1f, ZStack = true, ClipToBounds = true, Margin = new Edges4(-half, 0f, -half, 0f),
-                        OnPointerDown = open ? p => { _dragging = true; _dragMoved = false; _dragX0 = p.X; _dragPos0 = _pos.Peek(); } : null,
-                        OnDrag = open ? p => Drag(p.X, side) : null,
-                        OnPointerReleased = open ? _ => Release() : null,
-                        OnDragCanceled = open ? Release : null,
-                        Children = [.. cells, moving ? Embed.Comp(() => new StageFrames(_tick)) with { Key = "npv-stage-frames" } : new BoxEl { Width = 0f, Height = 0f }],
-                    },
-                ],
+                Shrink = 0f, AlignSelf = FlexAlign.Stretch, Margin = new Edges4(-half, 0f, -half, 0f), Height = height, ZStack = true, ClipToBounds = true,
+                OnBoundsChanged = _onBounds, Animate = Design.Reduced ? null : HeightMotion,
+                OnPointerDown = open ? p => { _dragging = true; _dragMoved = false; _dragX0 = p.X; _dragPos0 = _pos.Peek(); } : null,
+                OnDrag = open ? p => Drag(p.X, side) : null,
+                OnPointerReleased = open ? _ => Release() : null,
+                OnDragCanceled = open ? Release : null,
+                Children = [.. cells, moving ? Embed.Comp(() => new StageFrames(_tick)) with { Key = "npv-stage-frames" } : new BoxEl { Width = 0f, Height = 0f }],
             };
         }
 
@@ -168,20 +176,8 @@ public static partial class Deck
             return d;
         }
 
-        /// <summary>A cell's height over its width: the Canvas cell's eased aspect, 1 for every other style.</summary>
-        float AspectOf(int id) => id == Rail.PlayerCatalog.Canvas ? _aspect.Value : 1f;
-
-        /// <summary>The stage's height: the focused art's, eased between the two cells the ring position sits between, at the focused scale.</summary>
-        float Height()
-        {
-            float w = _width.Value;
-            float side = float.IsFinite(w) && w > 0f ? MathF.Floor(w) : MathF.Floor(_fallbackSide);
-            int n = Rail.PlayerCatalog.Count;
-            float pos = _pos.Value, f = pos - MathF.Floor(pos);
-            int a = Mod((int)MathF.Floor(pos), n), b = Mod(a + 1, n);
-            float aspect = AspectOf(a) + (AspectOf(b) - AspectOf(a)) * f;
-            return MathF.Round(side * aspect * _zoom.Value);
-        }
+        /// <summary>The stage's and the Canvas cell's height changes: Reflow, so the hero's blocks under the stage re-solve every frame.</summary>
+        static LayoutTransition HeightMotion => MotionRecipes.CardResizeHeight;
 
         Element Cell(int id, float side, float deckSide, bool open)
         {
@@ -192,7 +188,8 @@ public static partial class Deck
                 Rail.PlayerCatalog.Cover => new BoxEl { Width = side, Shrink = 0f, Direction = 1, Children = [_props.Cover()] },
                 Rail.PlayerCatalog.Canvas => new BoxEl
                 {
-                    Width = side, Height = Prop.Of(() => MathF.Round(side * _aspect.Value)), Shrink = 0f, ZStack = true,
+                    Width = side, Height = MathF.Round(side * (_tall && center ? CanvasAspect : 1f)), Shrink = 0f, ZStack = true,
+                    Animate = Design.Reduced ? null : HeightMotion,
                     Children =
                     [
                         new BoxEl { Width = side, Shrink = 0f, Direction = 1, AlignSelf = FlexAlign.Start, Children = [_props.Cover()] },
@@ -252,7 +249,7 @@ public static partial class Deck
 
         // ── the motion ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-        void Retarget(int center, bool open, bool tall)
+        void Retarget(int center, bool open)
         {
             bool wasOpen = _wasOpen;
             _wasOpen = open;
@@ -260,8 +257,8 @@ public static partial class Deck
             {
                 // The first frame shows the stored style where it rests: no entrance.
                 _seeded = true;
-                _posTo = center; _zoomTo = open ? PickScale : 1f; _peekTo = open ? 1f : 0f; _aspectTo = tall ? CanvasAspect : 1f;
-                _pos.Value = _posTo; _zoom.Value = _zoomTo; _peek.Value = _peekTo; _aspect.Value = _aspectTo;
+                _posTo = center; _zoomTo = open ? PickScale : 1f; _peekTo = open ? 1f : 0f;
+                _pos.Value = _posTo; _zoom.Value = _zoomTo; _peek.Value = _peekTo;
                 return;
             }
             int n = Rail.PlayerCatalog.Count;
@@ -276,7 +273,6 @@ public static partial class Deck
             }
             _zoomTo = open ? PickScale : 1f;
             _peekTo = open ? 1f : 0f;
-            _aspectTo = tall ? CanvasAspect : 1f;
             Kick();
         }
 
@@ -297,7 +293,6 @@ public static partial class Deck
             if (!_dragging) done &= Ease(_pos, _posTo, k);
             done &= Ease(_zoom, _zoomTo, k);
             done &= Ease(_peek, _peekTo, k);
-            done &= Ease(_aspect, _aspectTo, k);
             if (done && !_dragging)
             {
                 // Settled: fold the unbounded ring position back into one turn so it never drifts far from the ids.
@@ -326,7 +321,7 @@ public static partial class Deck
             if (!_dragMoved && MathF.Abs(dx) < DragSlop) return;
             _dragMoved = true;
             _pos.Value = _dragPos0 - dx / MathF.Max(1f, PeekSpread * side);
-            if (!_moving.Peek()) _moving.Value = true;   // the scale and the height follow the drag through the bound thunks
+            if (!_moving.Peek()) _moving.Value = true;   // the cells follow the drag through their bound thunks
         }
 
         void Release()

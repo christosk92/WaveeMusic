@@ -4,7 +4,7 @@
 // design (canvas-design `Zune.dc.html`, `Styles.dc.html`). The panel's frame pins this tile at the top of the arm and draws "up next" under it
 // (`ZunePanelFrame.cs`), so the tile carries the track itself:
 //
-//   the head       "now playing" (14/20, the tertiary ink) and the STYLE CHIP: the style's name in lowercase (15/20) and a chevron, flat (no
+//   the head       "now playing" (14/20, the secondary ink) and the STYLE CHIP: the style's name in lowercase (15/20) and a chevron, flat (no
 //                  plate, no stroke). The chip opens the in-place picker: the head becomes "player style" with "cancel" and "done" (the
 //                  accent), and Escape is cancel.
 //   the stage      the core's `props.Stage` (the cover, the canvas or a deck; the picker's carousel), square corners.
@@ -100,7 +100,7 @@ internal static class ZuneNowPlayingHero
 
     static TextEl Label(string text) => new(text)
     {
-        Size = P.HeadLabelSize, LineHeight = P.HeadLabelLine, Color = Tok.TextTertiary, Case = R.Case.For(LabelKind.Heading),
+        Size = P.HeadLabelSize, LineHeight = P.HeadLabelLine, Color = Tok.TextSecondary, Case = R.Case.For(LabelKind.Heading),
         Grow = 1f, Shrink = 1f, MinWidth = 0f, MaxLines = 1, Trim = TextTrim.CharacterEllipsis,
     };
 
@@ -173,8 +173,8 @@ internal static class ZuneNowPlayingHero
                                 },
                                 new TextEl(Loc.Get(style.LineKey))
                                 {
-                                    Size = P.LineSize, LineHeight = P.LineLine, Color = Tok.TextTertiary, Case = R.Case.For(LabelKind.Label),
-                                    TextAlign = TextAlign.Center, Wrap = TextWrap.Wrap, MaxLines = 2, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f,
+                                    Size = P.LineSize, LineHeight = P.LineLine, Color = Tok.TextSecondary, Case = R.Case.For(LabelKind.Label),
+                                    TextAlign = TextAlign.Center, Wrap = TextWrap.Wrap, MaxLines = P.LineMaxLines, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f,
                                 },
                             ],
                         },
@@ -202,15 +202,24 @@ internal static class ZuneNowPlayingHero
             : ColorScience.ToColor(finish.Swatch);
         return ToolTip.Wrap(new BoxEl
         {
-            Key = P.SwatchPrefix + finish.Slug, Width = P.Swatch, Height = P.Swatch, Shrink = 0f, Fill = fill,
-            BorderWidth = P.SwatchRing, BorderColor = on ? Tok.AccentDefault : Tok.StrokeControlStrongDefault, BrushTransitionMs = Design.Motion.Faster,
+            Key = P.SwatchPrefix + finish.Slug, Width = P.SwatchHit, Height = P.SwatchHit, Shrink = 0f, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center,
+            Fill = ColorF.Transparent, HoverFill = ColorF.Transparent, PressedFill = ColorF.Transparent,
             Role = AutomationRole.RadioButton, Focusable = true, Cursor = CursorId.Hand, OnClick = () => verbs.SetFinish(index),
+            Children =
+            [
+                new BoxEl
+                {
+                    Width = P.Swatch, Height = P.Swatch, Shrink = 0f, Fill = fill,
+                    BorderWidth = P.SwatchRing, BorderColor = on ? Tok.AccentDefault : Tok.StrokeControlStrongDefault, BrushTransitionMs = Design.Motion.Faster,
+                    HitTestVisible = false,
+                },
+            ],
         }, Loc.Get(finish.LabelKey));
     }
 
     static Element Dot(IPlayerStyleVerbs verbs, int id, bool on) => new BoxEl
     {
-        Key = P.DotPrefix + Rail.PlayerCatalog.ById(id).Slug, Width = P.DotBox, Height = P.DotBox, Shrink = 0f,
+        Key = P.DotPrefix + Rail.PlayerCatalog.ById(id).Slug, Width = P.DotBox, Height = P.DotHitH, Shrink = 0f,
         AlignItems = FlexAlign.Center, Justify = FlexJustify.Center, Fill = ColorF.Transparent, HoverFill = ColorF.Transparent, PressedFill = ColorF.Transparent,
         Role = AutomationRole.RadioButton, Focusable = true, Cursor = CursorId.Hand, OnClick = () => verbs.FocusOn(id),
         Children =

@@ -409,18 +409,27 @@ internal static class ClassicStylePicker
             : ColorScience.ToColor(finish.Swatch);
         return ToolTip.Wrap(new BoxEl
         {
-            Key = ClassicStylePickerLayout.SwatchPrefix + finish.Slug, Width = ClassicStylePickerLayout.Swatch, Height = ClassicStylePickerLayout.Swatch,
-            Shrink = 0f, Corners = Radii.Circle(ClassicStylePickerLayout.Swatch), Fill = fill,
-            BorderWidth = ClassicStylePickerLayout.SwatchRing, BorderColor = on ? Tok.AccentDefault : Tok.StrokeControlStrongDefault,
-            BrushTransitionMs = Design.Motion.Faster,
+            Key = ClassicStylePickerLayout.SwatchPrefix + finish.Slug, Width = ClassicStylePickerLayout.SwatchHit, Height = ClassicStylePickerLayout.SwatchHit, Shrink = 0f, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center,
+            Fill = ColorF.Transparent, HoverFill = ColorF.Transparent, PressedFill = ColorF.Transparent,
             Role = AutomationRole.RadioButton, Focusable = true, Cursor = CursorId.Hand, OnClick = () => verbs.SetFinish(index),
+            Children =
+            [
+                new BoxEl
+                {
+                    Width = ClassicStylePickerLayout.Swatch, Height = ClassicStylePickerLayout.Swatch,
+                    Shrink = 0f, Corners = Radii.Circle(ClassicStylePickerLayout.Swatch), Fill = fill,
+                    BorderWidth = ClassicStylePickerLayout.SwatchRing, BorderColor = on ? Tok.AccentDefault : Tok.StrokeControlStrongDefault,
+                    BrushTransitionMs = Design.Motion.Faster,
+                    HitTestVisible = false,
+                },
+            ],
         }, Loc.Get(finish.LabelKey));
     }
 
     static Element Dot(IPlayerStyleVerbs verbs, int id, bool on) => new BoxEl
     {
         Key = ClassicStylePickerLayout.DotPrefix + Rail.PlayerCatalog.ById(id).Slug, Width = ClassicStylePickerLayout.DotBox,
-        Height = ClassicStylePickerLayout.DotBox, Shrink = 0f, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center,
+        Height = ClassicStylePickerLayout.DotHitH, Shrink = 0f, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center,
         Fill = ColorF.Transparent, HoverFill = ColorF.Transparent, PressedFill = ColorF.Transparent,
         Role = AutomationRole.RadioButton, Focusable = true, Cursor = CursorId.Hand, OnClick = () => verbs.FocusOn(id),
         Children =

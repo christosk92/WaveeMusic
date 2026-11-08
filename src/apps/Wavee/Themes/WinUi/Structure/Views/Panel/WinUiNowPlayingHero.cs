@@ -185,15 +185,24 @@ internal static class WinUiNowPlayingHero
             : ColorScience.ToColor(finish.Swatch);
         return ToolTip.Wrap(new BoxEl
         {
-            Key = P.SwatchPrefix + finish.Slug, Width = P.Swatch, Height = P.Swatch, Shrink = 0f, Corners = Radii.Circle(P.Swatch), Fill = fill,
-            BorderWidth = P.SwatchRing, BorderColor = on ? Tok.AccentDefault : Tok.StrokeControlStrongDefault, BrushTransitionMs = Design.Motion.Faster,
+            Key = P.SwatchPrefix + finish.Slug, Width = P.SwatchHit, Height = P.SwatchHit, Shrink = 0f, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center,
+            Fill = ColorF.Transparent, HoverFill = ColorF.Transparent, PressedFill = ColorF.Transparent,
             Role = AutomationRole.RadioButton, Focusable = true, Cursor = CursorId.Hand, OnClick = () => verbs.SetFinish(index),
+            Children =
+            [
+                new BoxEl
+                {
+                    Width = P.Swatch, Height = P.Swatch, Shrink = 0f, Corners = Radii.Circle(P.Swatch), Fill = fill,
+                    BorderWidth = P.SwatchRing, BorderColor = on ? Tok.AccentDefault : Tok.StrokeControlStrongDefault, BrushTransitionMs = Design.Motion.Faster,
+                    HitTestVisible = false,
+                },
+            ],
         }, Loc.Get(finish.LabelKey));
     }
 
     static Element Dot(IPlayerStyleVerbs verbs, int id, bool on) => new BoxEl
     {
-        Key = P.DotPrefix + Rail.PlayerCatalog.ById(id).Slug, Width = P.DotBox, Height = P.DotBox, Shrink = 0f,
+        Key = P.DotPrefix + Rail.PlayerCatalog.ById(id).Slug, Width = P.DotBox, Height = P.DotHitH, Shrink = 0f,
         AlignItems = FlexAlign.Center, Justify = FlexJustify.Center, Fill = ColorF.Transparent, HoverFill = ColorF.Transparent, PressedFill = ColorF.Transparent,
         Role = AutomationRole.RadioButton, Focusable = true, Cursor = CursorId.Hand, OnClick = () => verbs.FocusOn(id),
         Children =

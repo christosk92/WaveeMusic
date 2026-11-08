@@ -129,10 +129,10 @@ internal static class ClassicStylePickerLayout
 
     /// <summary>The strip under the art (12 above it): 12 between its rows; the 40 round arrows either side of the style's name (16/22 bold) over
     /// its line (13/18, two lines reserved), 2 apart; the finish swatches (28, a 2 ring, 10 apart) in a 32 row there for every style; the dots
-    /// (6 tall, 18 wide on the focused style, in a 20 hit box, 4 apart).</summary>
+    /// (6 tall, 18 wide on the focused style, each a 24 x 32 hit box, side by side); a swatch's hit box is 32.</summary>
     public const float StripGap = 12f, StripTop = 12f, ArrowBox = 40f, ArrowGlyph = 14f, RowGap = 8f, NameSize = 16f, NameLine = 22f, NameGap = 2f,
-        LineSize = 13f, LineLine = 18f, SwatchRowH = 32f, Swatch = 28f, SwatchRing = 2f, SwatchGap = 10f, DotBox = 20f, DotH = 6f, DotW = 6f,
-        DotOnW = 18f, DotGap = 4f;
+        LineSize = 13f, LineLine = 18f, SwatchRowH = 32f, Swatch = 28f, SwatchRing = 2f, SwatchGap = 6f, SwatchHit = 32f, DotBox = 24f, DotHitH = 32f, DotH = 6f, DotW = 6f,
+        DotOnW = 18f, DotGap = 0f;
 
     public const ushort NameWeight = 700;
 
