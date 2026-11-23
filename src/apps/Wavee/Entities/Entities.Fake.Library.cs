@@ -372,8 +372,15 @@ public static partial class Entities
                 global::Wavee.Playlist.NoteLocalNames(LocalTrackUri(i), s_localArtists[i], s_localAlbums[i]);
             }
 
-            // The playlist's local items: each row's face is its own uri (Track.LocalUri.cs), as a real list landing stages it.
-            foreach (string uri in LocalItemUris) global::Wavee.LocalTrackUri.StageFace(s, new StagedId(Text(s, uri)), uri);
+            // The playlist's local items: each row's face is its own uri (Track.LocalUri.cs), as a real list landing stages it. The
+            // fake answers no metadata ask for a spotify:local: id (the wire answers 404 and ends the ask), so the row also states its
+            // credits as known: otherwise a theme that reveals a row with its credits would hold it on its skeleton for good.
+            foreach (string uri in LocalItemUris)
+            {
+                int before = s.Tracks.Count;
+                global::Wavee.LocalTrackUri.StageFace(s, new StagedId(Text(s, uri)), uri);
+                if (s.Tracks.Count > before) s.Tracks[s.Tracks.Count - 1].Known |= (uint)TrackFields.Artists;
+            }
         }
 
         /// <summary>T0's Known half: the Tags group on every pool track (the runs land in <see cref="LandTags"/>).</summary>
