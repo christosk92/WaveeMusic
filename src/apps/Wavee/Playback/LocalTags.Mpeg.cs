@@ -221,18 +221,19 @@ public static partial class LocalTags
         ReadOnlySpan<byte> text = data[1..];
         if (kind == FrameKind.Artist)
         {
-            // v2.4 separates values with NUL (some v2.3 writers do too). v2.3's convention is "/" or ";": ";" and a spaced " / "
-            // split, a bare "/" does not (it is part of names like "AC/DC").
+            // Values are NUL-separated (v2.4, and some v2.3 writers); each one then takes the one splitting rule every format shares
+            // (Builder.AddArtist: ";" and a spaced " / ", never a bare "/"). The NUL split happens here, on the encoded bytes,
+            // because a UTF-16 NUL is two aligned zero bytes.
             int unit = enc is 1 or 2 ? 2 : 1;
             int start = 0;
             for (int i = 0; i + unit <= text.Length; i += unit)
             {
                 bool nul = text[i] == 0 && (unit == 1 || text[i + 1] == 0);
                 if (!nul) continue;
-                AddArtistValue(DecodeText(text[start..i], enc, b), version, b);
+                b.AddArtist(DecodeText(text[start..i], enc, b), 1);
                 start = i + unit;
             }
-            if (start < text.Length) AddArtistValue(DecodeText(text[start..], enc, b), version, b);
+            if (start < text.Length) b.AddArtist(DecodeText(text[start..], enc, b), 1);
             return;
         }
         string value = DecodeText(FirstValue(text, enc), enc, b);
@@ -249,17 +250,6 @@ public static partial class LocalTags
                     b.SetEstimate(ms);                                                  // TLEN is often wrong: a last resort only
                 break;
         }
-    }
-
-    static void AddArtistValue(string value, int version, Builder b)
-    {
-        if (version >= 4 || (value.IndexOf(';') < 0 && !value.Contains(" / ", StringComparison.Ordinal)))
-        {
-            b.AddArtist(value, 1);
-            return;
-        }
-        string split = value.Replace(" / ", ";", StringComparison.Ordinal);       // a bare "/" inside a name stays
-        foreach (Range r in split.AsSpan().Split(';')) b.AddArtist(split[r], 1);
     }
 
     /// <summary>The text before the first terminator (one NUL, or two aligned NULs for UTF-16).</summary>

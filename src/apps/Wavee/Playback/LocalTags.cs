@@ -103,7 +103,8 @@ public static partial class LocalTags
         return stem.Length > 0 ? new string(stem) : new string(name);
     }
 
-    /// <summary>Extensions the scan considers: .mp3 .flac .ogg .oga .m4a .mp4 .m4v .aac .wav .opus .mkv .webm.</summary>
+    /// <summary>Extensions the scan considers: .mp3 .flac .ogg .oga .m4a .mp4 .m4v .aac .wav .opus .mkv .webm, and (contract
+    /// revision 2) .wma .aif .aiff, which are read but have no decoder in 0.4.</summary>
     public static bool IsScanExtension(ReadOnlySpan<char> fileName)
     {
         ReadOnlySpan<char> ext = Path.GetExtension(fileName);
@@ -112,7 +113,9 @@ public static partial class LocalTags
             || ext.Equals(".m4a", StringComparison.OrdinalIgnoreCase) || ext.Equals(".mp4", StringComparison.OrdinalIgnoreCase)
             || ext.Equals(".m4v", StringComparison.OrdinalIgnoreCase) || ext.Equals(".aac", StringComparison.OrdinalIgnoreCase)
             || ext.Equals(".wav", StringComparison.OrdinalIgnoreCase) || ext.Equals(".opus", StringComparison.OrdinalIgnoreCase)
-            || ext.Equals(".mkv", StringComparison.OrdinalIgnoreCase) || ext.Equals(".webm", StringComparison.OrdinalIgnoreCase);
+            || ext.Equals(".mkv", StringComparison.OrdinalIgnoreCase) || ext.Equals(".webm", StringComparison.OrdinalIgnoreCase)
+            || ext.Equals(".wma", StringComparison.OrdinalIgnoreCase) || ext.Equals(".aif", StringComparison.OrdinalIgnoreCase)
+            || ext.Equals(".aiff", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Files whose ID3 text used a Windows-1252 byte in 0x80-0x9F (encoding 0, decoded as Windows-1252 rather than
@@ -351,13 +354,30 @@ public static partial class LocalTags
         public void SetDisc(int v) { if (Disc == 0 && v > 0) Disc = v; }
         public void SetYear(int v) { if (Year == 0 && v is >= 1000 and <= 2999) Year = v; }
 
-        /// <summary>One artist value from <paramref name="source"/> (a tag; values of one tag accumulate in order).</summary>
-        public void AddArtist(string v, int source)
+        /// <summary>One artist field from <paramref name="source"/> (a tag; its fields accumulate in order). ONE splitting rule for
+        /// every format (contract revision 2): a field splits on NUL, on <c>;</c> and on a spaced <c>" / "</c>, never on a bare
+        /// <c>/</c> ("AC/DC" stays one artist). Repeated fields (Vorbis / APE <c>ARTIST</c>, several MP4 <c>data</c> boxes) arrive as
+        /// separate calls and stay separate values.</summary>
+        public void AddArtist(string field, int source)
+        {
+            if (string.IsNullOrWhiteSpace(field)) return;
+            if (_artistSource < 0) _artistSource = source;
+            if (_artistSource != source) return;
+            if (field.IndexOfAny(ArtistSeparators) < 0 && !field.Contains(" / ", StringComparison.Ordinal))
+            {
+                AddOne(field);
+                return;
+            }
+            string split = field.Replace(" / ", ";", StringComparison.Ordinal).Replace('\0', ';');
+            foreach (Range r in split.AsSpan().Split(';')) AddOne(split[r]);
+        }
+
+        static readonly char[] ArtistSeparators = ['\0', ';'];
+
+        void AddOne(string v)
         {
             v = Clean(v);
             if (v.Length == 0) return;
-            if (_artistSource < 0) _artistSource = source;
-            if (_artistSource != source) return;
             foreach (string a in Artists) if (a == v) return;
             Artists.Add(v);
         }
