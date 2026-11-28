@@ -1,5 +1,6 @@
 // ── Screens/ReleaseNotes.Host.cs ───────────────────────────────────────────────────────────────────────────────────
-// the release-notes store (embedded → cache → release-asset ladder, MediaPath, the rolling index as a Volatile field,
+// the release-notes store (embedded → cache → release-asset ladder for the documents, embedded → cache → media origin → release asset for
+// their media, MediaPath, the rolling index as a Volatile field,
 // the budgeted issue states), the LOADERS that assemble a whole page view / the after-update plate's payload off the
 // UI thread, and the process-wide store + GitHub pool + the updater's two notes seams. The links, the date format, the
 // version sentence's shape, the after-update gate and the small render decisions the page, rail, chips and avatars
@@ -43,8 +44,9 @@ public static partial class ReleaseNotes
         string SelectedVersion, string LastSeen);
 
     /// <summary>A highlight ready to render, its poster already resolved to a real path (or null) by the LOADER. <paramref name="Motion"/>
-    /// is a <c>kind: "motion"</c> highlight's animated WebP on disk (null otherwise, or when the file is missing): the cards and the
-    /// viewer play it over the poster (<c>ReleaseNotes.MotionLayer</c>).</summary>
+    /// is a <c>kind: "motion"</c> highlight's animated WebP when it is already on disk (null otherwise): the package carries the poster
+    /// only, so the first view fetches the WebP from the media origin (<see cref="Store.EnsureMotionAsync"/>) while the poster shows, and
+    /// the cards and the viewer play it over the poster once it lands (<c>ReleaseNotes.MotionLayer</c>).</summary>
     public sealed record HighlightItem(ReleaseHighlight Highlight, ReleaseNotesDocument Doc, string? DarkPoster, string? LightPoster = null, string? Motion = null)
     {
         /// <summary>The poster for the app mode NOW: the light capture while Wavee is light (when the release has one), else the
@@ -192,8 +194,8 @@ public static partial class ReleaseNotes
         return ExistingMedia(store, doc, src);
     }
 
-    /// <summary>A <c>kind: "motion"</c> highlight's animated WebP on disk, or null (another kind, or the file is missing: the poster
-    /// alone shows). LOADER-only, like <see cref="ResolvePoster"/>.</summary>
+    /// <summary>A <c>kind: "motion"</c> highlight's animated WebP on disk, or null (another kind, or not fetched yet: the poster shows and
+    /// the motion layer fetches it). LOADER-only, like <see cref="ResolvePoster"/>.</summary>
     public static string? ResolveMotion(ReleaseHighlight? h, Store? store, ReleaseNotesDocument? doc)
         => store is null || doc is null || h?.Media is not { } m || !ReleaseNotesValidation.IsMotionKind(m.Kind) ? null : ExistingMedia(store, doc, m.Src);
 
@@ -217,7 +219,8 @@ public static partial class ReleaseNotes
         {
             if (Volatile.Read(ref s_notes) is { } live) return live;
             var me = Platform.Version;
-            var built = new Store(GitHubHttp, Platform.LocalFolder, me.FeedRelease, embeddedRoot: Platform.Args.WhatsNewPreview, releasesRoot: me.UpdateBaseUrl);
+            var built = new Store(GitHubHttp, Platform.LocalFolder, me.FeedRelease, embeddedRoot: Platform.Args.WhatsNewPreview, releasesRoot: me.UpdateBaseUrl,
+                mediaRoot: me.MediaBaseUrl, mediaHttp: MediaOrigin.Http);
             return Interlocked.CompareExchange(ref s_notes, built, null) ?? built;
         }
     }
@@ -268,7 +271,12 @@ public static partial class ReleaseNotes
     /// (<c>Assets/whatsnew</c> beside the exe) is the running build's notes, always offline and never wrong; the CACHE
     /// (<c>&lt;app data&gt;\cache\whatsnew\&lt;semver&gt;</c>) holds other versions the user looked at; the release ASSET
     /// is the only rung that costs a request — a plain asset GET that spends no REST budget. The one budgeted surface is
-    /// <see cref="RefreshIssueStatesAsync"/> (60/hour/IP unauthenticated), whose policy is <see cref="IssueStateBudget"/>'s.</summary>
+    /// <see cref="RefreshIssueStatesAsync"/> (60/hour/IP unauthenticated), whose policy is <see cref="IssueStateBudget"/>'s.
+    /// <para>MEDIA has a rung more. The package embeds a release's stills only (its images and posters, the offline face); a motion WebP
+    /// or a video lives on the MEDIA ORIGIN (<c>&lt;mediaRoot&gt;wavee/&lt;semver&gt;/notes/&lt;file&gt;</c>, <see cref="MediaOrigin"/>),
+    /// with the release ASSET of the same name as the fallback. A fetched file lands in the version's cache folder, checked against the
+    /// hash the release tool stamped. Stills are fetched with their document (a card shows them at once); motion only when a card shows
+    /// it (<see cref="EnsureMotionAsync"/>).</para></summary>
     public sealed class Store
     {
         const string ApiRoot = "https://api.github.com/repos/";
@@ -279,8 +287,11 @@ public static partial class ReleaseNotes
 
         static readonly IssueStateBudget s_issueBudget = new();   // the numbers' single owner; never restated here
 
-        readonly HttpClient _http;
-        readonly string _cacheRoot, _embeddedRoot, _feedRelease, _releasesRoot;
+        readonly HttpClient _http, _mediaHttp;
+        readonly string _cacheRoot, _embeddedRoot, _feedRelease, _releasesRoot, _mediaRoot;
+        /// <summary>The motion fetches in flight or done this session, by <c>&lt;version&gt;/&lt;src&gt;</c> (single-flight: the card and the
+        /// viewer over it ask for the same file). A failed fetch is forgotten, so the next view asks again.</summary>
+        readonly Dictionary<string, Task<string?>> _motion = new(StringComparer.Ordinal);
         readonly Lock _gate = new();
         string _lastSource = "none", _lastFetchUrl = "", _lastFetchStatus = "";
         DateTimeOffset? _lastFetchUtc;
@@ -296,10 +307,15 @@ public static partial class ReleaseNotes
         /// <param name="feedRelease">The rolling release the index lives on (build-time metadata).</param>
         /// <param name="embeddedRoot">This build's own notes; default <c>Assets/whatsnew</c> beside the exe.</param>
         /// <param name="releasesRoot">The stamped download root; blank ⇒ GitHub's (<see cref="WaveeVersionInfo.NormalizeUpdateBaseUrl"/>).</param>
-        public Store(HttpClient http, string appDataRoot, string feedRelease, string? embeddedRoot = null, string? releasesRoot = null)
+        /// <param name="mediaRoot">The stamped media origin; blank ⇒ the default (<see cref="WaveeVersionInfo.NormalizeMediaBaseUrl"/>).</param>
+        /// <param name="mediaHttp">The pool the media origin is read through; null ⇒ <paramref name="http"/>.</param>
+        public Store(HttpClient http, string appDataRoot, string feedRelease, string? embeddedRoot = null, string? releasesRoot = null,
+            string? mediaRoot = null, HttpClient? mediaHttp = null)
         {
             ArgumentNullException.ThrowIfNull(http);
             _http = http;
+            _mediaHttp = mediaHttp ?? http;
+            _mediaRoot = WaveeVersionInfo.NormalizeMediaBaseUrl(mediaRoot);
             _cacheRoot = Path.Combine(appDataRoot ?? "", "cache", "whatsnew");
             _embeddedRoot = embeddedRoot ?? Path.Combine(AppContext.BaseDirectory, "Assets", "whatsnew");
             _feedRelease = string.IsNullOrWhiteSpace(feedRelease) ? "wavee-stable" : feedRelease.Trim();
@@ -348,27 +364,61 @@ public static partial class ReleaseNotes
             return doc;
         }
 
-        /// <summary>A fetched release's highlight images: <see cref="MediaPath"/> resolves them inside the version's cache
-        /// folder, so they are downloaded there from the release's flat assets, each checked against the hash the release
-        /// tool stamped. Without this an older release (no longer the embedded one) showed empty image bands.</summary>
+        /// <summary>A fetched release's highlight STILLS (its images and posters): <see cref="MediaPath"/> resolves them inside the version's
+        /// cache folder, so they are downloaded there (<see cref="FetchMediaAsync"/>). Without this an older release (no longer the embedded
+        /// one) showed empty image bands. Motion is not fetched here: it is megabytes, and only a card that shows it asks
+        /// (<see cref="EnsureMotionAsync"/>).</summary>
         async Task EnsureMediaAsync(ReleaseNotesDocument doc, CancellationToken ct)
         {
             if (!IsSafeVersion(doc.Version)) return;
-            foreach (var m in doc.Media ?? [])
+            foreach (var (src, motion) in ReleaseNotesValidation.MediaEntries(doc))
             {
                 if (ct.IsCancellationRequested) return;
-                if (m is null || !ReleaseNotesValidation.IsPublishableMediaPath(m.Src)) continue;
-                string path = MediaPath(doc, m.Src);
-                if (path.Length == 0 || File.Exists(path)) continue;
-                byte[]? bytes = await GetBytesAsync(_releasesRoot + ReleaseNotesValidation.TagPrefix + doc.Version + "/" + Path.GetFileName(m.Src), ct).ConfigureAwait(false);
-                if (bytes is null) continue;
-                if (m.Sha256.Length > 0 && !string.Equals(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)), m.Sha256, StringComparison.OrdinalIgnoreCase))
-                {
-                    Log.Warn(LogCategory, $"media hash mismatch {doc.Version}/{m.Src}; not cached");
-                    continue;
-                }
-                TryWrite(path, bytes);
+                if (!motion) await FetchMediaAsync(doc, src, ct).ConfigureAwait(false);
             }
+        }
+
+        /// <summary>A <c>kind: "motion"</c> highlight's WebP <paramref name="src"/> on disk, fetched when it is not there yet: the path, or null
+        /// (not published, offline, or a hash mismatch: the poster stays). Single-flight per file; any thread.</summary>
+        public Task<string?> EnsureMotionAsync(ReleaseNotesDocument doc, string src)
+        {
+            string key = doc.Version + "/" + src;
+            lock (_gate)
+            {
+                if (_motion.TryGetValue(key, out var running)) return running;
+                var task = Task.Run(() => FetchMotionAsync(doc, src, key));
+                _motion[key] = task;
+                return task;
+            }
+        }
+
+        async Task<string?> FetchMotionAsync(ReleaseNotesDocument doc, string src, string key)
+        {
+            string? path = null;
+            try { path = await FetchMediaAsync(doc, src, CancellationToken.None).ConfigureAwait(false); }
+            catch (Exception ex) { Log.Warn(LogCategory, "motion fetch failed " + key, ex); }
+            if (path is null) lock (_gate) _motion.Remove(key);
+            return path;
+        }
+
+        /// <summary>One media file of <paramref name="doc"/> on disk: the embedded copy or the cached one, else fetched into the version's cache
+        /// from the media origin, then (when the origin does not answer) from the release's flat asset of the same name; checked against the
+        /// hash the release tool stamped. The path, or null. The demo (`--fake`) never reaches GitHub, so it reads the origin only.</summary>
+        async Task<string?> FetchMediaAsync(ReleaseNotesDocument doc, string src, CancellationToken ct)
+        {
+            if (!IsSafeVersion(doc.Version) || !ReleaseNotesValidation.IsPublishableMediaPath(src)) return null;
+            string path = MediaPath(doc, src);
+            if (path.Length == 0) return null;
+            if (File.Exists(path)) return path;
+            string name = Path.GetFileName(src);
+            string? sha = null;
+            foreach (var m in doc.Media ?? [])
+                if (m is not null && string.Equals(m.Src, src, StringComparison.Ordinal)) { sha = m.Sha256; break; }
+            if (await MediaOrigin.FetchAsync(_mediaHttp, MediaOrigin.Url(_mediaRoot, doc.Version, MediaOrigin.Notes, name), path, sha, ct).ConfigureAwait(false))
+                return path;
+            if (Platform.Args.Fake) return null;
+            return await MediaOrigin.FetchAsync(_http, _releasesRoot + ReleaseNotesValidation.TagPrefix + doc.Version + "/" + name, path, sha, ct).ConfigureAwait(false)
+                ? path : null;
         }
 
         /// <summary>The index we already have (memory, else the disk cache). NO network — the update check's hot path,

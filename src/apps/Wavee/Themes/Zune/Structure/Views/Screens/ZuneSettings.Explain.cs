@@ -67,8 +67,15 @@ internal static partial class ZuneSettings
             // Reduced motion shows the poster (the clip's first frame) and a play word instead of the loop (a value, not a branch).
             bool playing = !p.ReducedMotion || _play.Value;
             var play = _play;
-            Element picture = p.ClipPath is { } path
-                ? new ImageEl { Source = path, Fit = ImageFit.Contain, Width = Z.ClipW, Height = Z.ClipH, Animate = playing, Placeholder = Tok.FillSubtleSecondary }
+            // The package carries the clip's first frame: the still, and the clip over it once it is on disk (SettingsExplain.ClipLayer fetches it).
+            string? face = p.StillPath ?? p.ClipPath;
+            var look = new ImageEl { Fit = ImageFit.Contain, Width = Z.ClipW, Height = Z.ClipH, Animate = playing, Placeholder = Tok.FillSubtleSecondary };
+            Element picture = face is not null
+                ? new BoxEl
+                {
+                    ZStack = true, Width = Z.ClipW, Height = Z.ClipH, Shrink = 0f,
+                    Children = [look with { Source = face, Animate = false }, SettingsExplain.ClipLayer(p, look)],
+                }
                 : new BoxEl
                 {
                     Width = Z.ClipW, Height = Z.ClipH, Shrink = 1f, MinWidth = 0f, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center,
@@ -76,7 +83,7 @@ internal static partial class ZuneSettings
                     Children = [Icon(Icons.Play, Z.ClipGlyph, Tok.TextTertiary)],
                 };
             var kids = new List<Element>(3) { picture };
-            if (p.ClipPath is not null && !playing)
+            if (face is not null && !playing)
                 kids.Add(new ZuneKit(lay).Cmd(Loc.Get(Strings.Theme.Zune.Screens.SettingsPlayClip), () => play.Value = true, accent: true) with { Key = "zs:explain:play:" + p.DialId });
             kids.Add(ZuneText.Hint(p.Caption) with { MaxWidth = Z.ClipW });
             return new BoxEl

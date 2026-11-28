@@ -12,9 +12,16 @@
 //     on every dial it names (`SettingsSpec.Make`, `ThemeOptionsSection.Make`), so this table is the one place a dial joins the list.
 //   · THE CLIPS: one per clip id per theme per app mode, an animated WebP at
 //     `assets/settings-explain/<theme>/<mode>/<clip>.webp` (mode `dark` | `light`), recorded from the real app by `tools/settings-explain`,
-//     committed like the What's new media. A clip shared by two dials (Crossfade and its duration) is one file.
+//     committed as the source. A clip shared by two dials (Crossfade and its duration) is one file.
+//   · WHERE THEY LIVE AT RUNTIME. The package carries each clip's FIRST FRAME only, `<clip>.still.webp` beside where the clip was (the
+//     build cuts it out of the clip losslessly: Wavee.csproj target `WaveeExplainerStills`). The clips themselves are published per
+//     release to the media origin (`wavee/<semver>/app/settings-explain/<theme>/<mode>/<clip>.webp`, ops/media/Publish-WaveeMedia.ps1) and
+//     fetched the first time a tip shows (`ClipLayer` → `MediaOrigin.Ensure`), then read from the cache: the tip shows the still at once and
+//     the clip plays over it once it is on disk, the same picture, so nothing moves. A Debug build also copies the clips beside the exe, so
+//     `--fake` and the inspector never reach the network for them.
 //   · A BADGE SHOWS ONLY WHERE ITS CLIP EXISTS for the active theme and mode (owner decision): `InfoFor` and `PropsFor` answer null
-//     otherwise, so no theme draws a badge, or a tip without its clip, for a dial whose clip is not recorded yet.
+//     unless the clip's still (or the clip) is in this build, so no theme draws a badge, or a tip without its picture, for a dial whose clip
+//     is not recorded yet.
 //   · THE RELEASE CHECK: `Wavee.exe --check-explainer-clips <assets/settings-explain>` lists every clip the table needs that is missing,
 //     and every clip over the size budget (`SettingsExplainRules`), and exits 1 when there is one. The Wavee project runs it after a
 //     Release build when the MSBuild property `WaveeExplainerClipCheck` is `true` (Wavee.csproj, target `WaveeCheckExplainerClips`): on
@@ -24,13 +31,16 @@
 // Captions: `settings.explain.<dialId>` (en-US in assets/loc), also the clip's alt text.
 
 using FluentGpu.Dsl;
+using FluentGpu.Foundation;
+using FluentGpu.Hooks;
 using FluentGpu.Localization;
 using Wavee.Theming;
 using Wavee.Theming.Contracts;
 
 namespace Wavee;
 
-/// <summary>The explanation clips' size budget (design 6.5): shipped in the package, so it is small and bounded.</summary>
+/// <summary>The explanation clips' size budget (design 6.5): what a tip downloads the first time it shows (the package carries only the
+/// first frames), so it is small and bounded.</summary>
 public static class SettingsExplainRules
 {
     /// <summary>At most this many bytes per clip.</summary>
@@ -139,13 +149,21 @@ public static class SettingsExplain
     /// <summary>The clip's path relative to the clip folder.</summary>
     public static string RelativePath(string clipId, string themeId, string mode) => Path.Combine(themeId, mode, clipId + ".webp");
 
+    /// <summary>The suffix of a clip's packaged first frame: <c>&lt;clip&gt;.still.webp</c> beside the clip's own place.</summary>
+    public const string StillSuffix = ".still.webp";
+
+    /// <summary>The still's path relative to the clip folder.</summary>
+    public static string StillRelativePath(string clipId, string themeId, string mode) => Path.Combine(themeId, mode, clipId + StillSuffix);
+
+    /// <summary>The clip's place in the media origin's app area (<see cref="MediaOrigin"/>): <c>settings-explain/&lt;theme&gt;/&lt;mode&gt;/&lt;clip&gt;.webp</c>.</summary>
+    public static string ClipKey(string clipId, string themeId, string mode) => Folder + "/" + themeId + "/" + mode + "/" + clipId + ".webp";
+
     static readonly Dictionary<string, string?> s_exists = new(StringComparer.Ordinal);
 
-    /// <summary>The clip on disk for (<paramref name="clipId"/>, <paramref name="themeId"/>, <paramref name="mode"/>), or null when it is not
-    /// there. Each path is looked up once per process (clips ship with the build and never change under it).</summary>
-    public static string? ClipPath(string clipId, string themeId, string mode)
+    /// <summary>A file of the clip folder beside the exe, or null. Each path is looked up once per process (the build's files never change
+    /// under it).</summary>
+    static string? Shipped(string relative)
     {
-        string relative = RelativePath(clipId, themeId, mode);
         if (s_exists.TryGetValue(relative, out string? known)) return known;
         string full = Path.Combine(AppContext.BaseDirectory, "assets", Folder, relative);
         string? found = File.Exists(full) ? full : null;
@@ -153,26 +171,73 @@ public static class SettingsExplain
         return found;
     }
 
+    /// <summary>The clip on disk for (<paramref name="clipId"/>, <paramref name="themeId"/>, <paramref name="mode"/>): beside the exe (a Debug
+    /// build) or already fetched this session, else null (<see cref="ClipLayer"/> fetches it).</summary>
+    public static string? ClipPath(string clipId, string themeId, string mode)
+        => Shipped(RelativePath(clipId, themeId, mode)) ?? MediaOrigin.Ready(ClipKey(clipId, themeId, mode));
+
+    /// <summary>The clip's packaged first frame, or null when this build has none (no clip recorded for it).</summary>
+    public static string? StillPath(string clipId, string themeId, string mode) => Shipped(StillRelativePath(clipId, themeId, mode));
+
     /// <summary>The badge of <paramref name="dial"/> for the active theme and app mode, or null when it has none here: no clip id, a theme
-    /// it does not apply to, or no clip on disk (a badge shows only where its clip exists).</summary>
+    /// it does not apply to, or no clip in this build (a badge shows only where its clip exists: its packaged still, or the clip itself).</summary>
     public static ExplainerProps? PropsFor(SettingsDial dial, string surface = SettingsSurfaces.Settings)
     {
         string theme = ThemePickerFacts.State.Peek().CurrentId;   // the one "current" a core reader may ask, as data (the clips' folder)
         if (dial.Explainer is not { } clip || theme.Length == 0) return null;
         if (dial.ExplainerThemes is { } themes && !Contains(themes, theme)) return null;
-        string? path = ClipPath(clip, theme, Tok.Theme == ThemeKind.Light ? "light" : "dark");
-        if (path is null) return null;
+        string mode = Tok.Theme == ThemeKind.Light ? "light" : "dark";
+        bool shipped = Shipped(RelativePath(clip, theme, mode)) is not null;
+        string? path = ClipPath(clip, theme, mode), still = StillPath(clip, theme, mode);
+        if (path is null && still is null) return null;
         return new ExplainerProps
         {
-            DialId = dial.Id, Caption = Loc.Get(CaptionKey(dial.Id)), ClipPath = path, ReducedMotion = Design.Reduced, Surface = surface,
+            DialId = dial.Id, Caption = Loc.Get(CaptionKey(dial.Id)), ClipPath = path, StillPath = still,
+            ClipKey = shipped ? null : ClipKey(clip, theme, mode), ReducedMotion = Design.Reduced, Surface = surface,
         };
     }
 
     /// <summary>The badge of <paramref name="dial"/> as the page model carries it (<see cref="SettingsExplainInfo"/>): its clip id, caption, the
-    /// clip's path and the props to mount (<see cref="PropsFor"/>). Null wherever no badge shows: no clip id, another theme's option, or no clip
-    /// on disk for the active theme and app mode (owner decision: a badge shows only where its clip exists).</summary>
+    /// picture on disk (the clip, else its still) and the props to mount (<see cref="PropsFor"/>). Null wherever no badge shows: no clip id,
+    /// another theme's option, or no clip in this build for the active theme and app mode (owner decision: a badge shows only where its clip
+    /// exists).</summary>
     public static SettingsExplainInfo? InfoFor(SettingsDial dial, string surface = SettingsSurfaces.Settings)
-        => PropsFor(dial, surface) is { ClipPath: { } path } props ? new SettingsExplainInfo(dial.Explainer!, props.Caption, path, props) : null;
+        => PropsFor(dial, surface) is { } props && (props.ClipPath ?? props.StillPath) is { } path
+            ? new SettingsExplainInfo(dial.Explainer!, props.Caption, path, props) : null;
+
+    // ── the clip over its still (every theme's tip) ───────────────────────────────────────────────────────────────────────
+
+    /// <summary>The clip as a layer over its still: <paramref name="look"/> (the theme's image: its size, fit, corners, decode size and
+    /// <c>Animate</c>) showing the clip once it is on disk, and nothing until then, so the still the template draws under it shows. The
+    /// first tip of a clip fetches it from the media origin (<see cref="MediaOrigin.Ensure"/>); the still IS the clip's first frame and the
+    /// layer has no size of its own beyond <paramref name="look"/>'s, so its arrival moves nothing. A transparent placeholder: the still
+    /// stays visible while the clip's first frame decodes. Place it in the same ZStack as the still, right above it.</summary>
+    public static Element ClipLayer(ExplainerProps props, ImageEl look)
+        => Embed.Comp(new ClipLayerProps(props, look), static () => new ClipLayerView());
+
+    sealed record ClipLayerProps(ExplainerProps Explain, ImageEl Look);
+
+    sealed class ClipLayerView : Component
+    {
+        public override Element Render()
+        {
+            var p = UseProps<ClipLayerProps>();
+            MediaOrigin.Install(UsePost());
+            string? path = p.Explain.ClipPath;
+            if (path is null && p.Explain.ClipKey is { } key)
+            {
+                _ = MediaOrigin.Epoch.Value;   // a landing re-renders this layer alone
+                path = MediaOrigin.Ensure(key);
+            }
+            // The anchor is a layer of the template's ZStack; this box fills it (Grow on the anchor's main axis, Stretch across) and holds
+            // the clip once it is on disk. The box stays, so the landing adds one child and moves nothing.
+            return new BoxEl
+            {
+                ZStack = true, Grow = 1f, AlignSelf = FlexAlign.Stretch, JustifySelf = FlexAlign.Stretch, HitTestVisible = false,
+                Children = path is null ? [] : [p.Look with { Source = path, Placeholder = ColorF.Transparent }],
+            };
+        }
+    }
 
     static bool Contains(IReadOnlyList<string> list, string value)
     {

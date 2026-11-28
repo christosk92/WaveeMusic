@@ -35,7 +35,7 @@ static class Program
                 {
                     var bad = a.UnknownKeys("semver", "quad", "codename", "channel", "changelog", "notes", "out",
                                             "repo", "previous-index", "previous-tag", "github-token",
-                                            "allow-unresolved", "commits", "allow-unlinked", "hotfix");
+                                            "allow-unresolved", "commits", "allow-unlinked", "hotfix", "media-base");
                     if (bad.Count > 0) { Console.Error.WriteLine("error: unknown option(s): " + string.Join(", ", bad)); PrintUsage(); return Validator.ExitUsage; }
                     return await Validator.RunAsync(a, cts.Token).ConfigureAwait(false);
                 }
@@ -162,6 +162,10 @@ static class Program
                                     By default that is exit 2; mismatches ship as warnings instead.
           --hotfix                  Optional. A hotfix release: whatsnew.json may have no highlights (What's new
                                     then shows the tagline and the fix list).
+          --media-base <url>        Optional. The media origin (https://media.cproducts.dev/). Every highlight's
+                                    media must be there with these bytes (wavee/<semver>/notes/<basename>) or be
+                                    staged for upload (its key free): a key that holds other bytes is exit 2, since
+                                    the origin's keys are immutable. Read-only (HEAD); unreachable is a warning.
 
         RENDER OPTIONS
           --notes <file|dir>        Required. An emitted whatsnew.json (or the folder holding one).
@@ -205,7 +209,10 @@ static class Program
           <out>/whatsnew-index.json The release index, newest first, capped at 12.
           <out>/RELEASE_BODY.md     The GitHub release body.
           <out>/store-listing.txt   Tagline + highlight titles, capped at 1500 characters.
-          <out>/media/*             Every referenced media file, flat, by basename.
+          <out>/media/*             Every referenced media file, flat, by basename (the release assets, and what
+                                    ops/media/Publish-WaveeMedia.ps1 -Area notes uploads to the media origin).
+          <out>/package/            What the package embeds (pack-wavee-msix.ps1 -NotesDir): whatsnew.json,
+                                    whatsnew-index.json and the stills of media/ (the posters); motion stays out.
 
         EXIT CODES (validate)
           0  ok

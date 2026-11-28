@@ -181,7 +181,8 @@ public sealed record SettingsBodyRow
 /// <see cref="SettingsKeys.Explain"/>.</summary>
 /// <param name="ClipId">The clip (<c>playback.crossfade</c>; two dials may share one).</param>
 /// <param name="Caption">The caption (resolved <c>settings.explain.&lt;dialId&gt;</c>), also the clip's alt text.</param>
-/// <param name="ClipPath">The clip on disk for the active theme and app mode.</param>
+/// <param name="ClipPath">The picture on disk for the active theme and app mode: the clip when it is there, else its packaged still (the
+/// clip is fetched when its tip first shows; <see cref="ExplainerProps.ClipPath"/> and <see cref="ExplainerProps.StillPath"/> tell them apart).</param>
 /// <param name="Props">The badge's props.</param>
 public sealed record SettingsExplainInfo(string ClipId, string Caption, string ClipPath, ExplainerProps Props);
 
