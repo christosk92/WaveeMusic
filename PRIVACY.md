@@ -19,6 +19,7 @@ out yourself:
 | Library database | `library.db` | Albums, artists, playlists, sync state, and the metadata cache. |
 | Encrypted audio cache | `Wavee\Cache` (relocatable in Settings › Storage) | Encrypted CDN chunks and saved license keys, so you do not re-download tracks you already streamed. |
 | Image cache | `cache\images` | Album art and other artwork, keyed by URL hash. |
+| Fetched app media | `cache\whatsnew`, `cache\media` | What's new notes and pictures of other releases, and the animations and explanation clips fetched from Wavee's media host (below), so each is downloaded once. |
 | Logs | `logs\wavee-<date>.log` | A new file each day or at 10 MB; kept 7 days, up to 250 MB. Written to disk only, never uploaded. |
 | Crash reports | `logs\crash\<stamp>-<kind>\` | A folder per crash: the error and a redacted log excerpt, optionally a memory snapshot. Sending it anywhere is off by default and always your choice — see "Crash reports (opt-in)" below. |
 | Playback session & navigation history | `session.json` | So Wavee reopens where you left off. |
@@ -46,6 +47,13 @@ Only these, and only to the parties named:
   `.msix` package. It also fetches the "What's new" notes (and the public issue titles they reference) from the
   same repository. It sends no identifiers; GitHub sees ordinary anonymous file downloads (your IP and user
   agent, as with any download).
+- **Wavee's media host** at `media.cproducts.dev` (a Cloudflare R2 bucket the author runs), for the pictures and short clips
+  that are not inside the installed app: a What's new animation the first time its card is shown (the GitHub release of that
+  version is the fallback), and a settings explanation clip the first time you open its tip. Only those public files are
+  requested, by an address made of the Wavee version and the file name; the request carries no identifier, no cookie and
+  nothing about your account, only a `Wavee/<version>` user agent. Each file is then kept on your PC (`cache\`, above), so it
+  is fetched once. Cloudflare, as the host, sees your IP address and user agent the way any web server does. These are
+  anonymous file downloads, like the GitHub ones.
 - **Spotify's image CDN**, to fetch album art.
 - **The AI model hosts**, only when you turn on word-by-word lyrics with on-device AI and confirm the
   download: the model files from `models.cproducts.dev` (a Cloudflare R2 bucket the author runs) and the ONNX
