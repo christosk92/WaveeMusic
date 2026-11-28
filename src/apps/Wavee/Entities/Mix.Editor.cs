@@ -476,6 +476,18 @@ public static class MixEdit
         return MathF.Abs(pair.A.Tempo / (float)pair.B.Tempo - 1f) <= BeatmatchReach;
     }
 
+    /// <summary>Why <see cref="CanBeatmatch"/> says no, as the editor words it (a tempo unknown, a beat grid missing, the tempos more than
+    /// <see cref="BeatmatchReach"/> apart), or "" when it says yes.</summary>
+    public static string BeatmatchReason(in Pair pair)
+    {
+        if (CanBeatmatch(in pair)) return "";
+        if (pair.A.Tempo == 0 || pair.B.Tempo == 0) return Loc.Get(Strings.Mix.Editor.BeatmatchNoTempo);
+        var edges = Entities.Current.Edges.TrackBeats;
+        if (edges.Payload(pair.A.Slot).Length < 16 || edges.Payload(pair.B.Slot).Length < 16) return Loc.Get(Strings.Mix.Editor.BeatmatchNoBeats);
+        return Strings.Mix.Editor.BeatmatchApart((pair.A.Tempo / 10.0).ToString("0", CultureInfo.CurrentCulture),
+            (pair.B.Tempo / 10.0).ToString("0", CultureInfo.CurrentCulture), (BeatmatchReach * 100f).ToString("0", CultureInfo.CurrentCulture));
+    }
+
     /// <summary>The beat of <paramref name="beats"/> nearest <paramref name="ms"/>; with <paramref name="phaseOf"/> ≥ 0, only beats in the
     /// same place of their bar as the beat nearest <paramref name="phaseOf"/> (the official editor keeps the bar phase). −1 without a grid.</summary>
     public static long SnapToBeat(ReadOnlySpan<uint> beats, long ms, long phaseOf = -1)
@@ -558,6 +570,15 @@ public static class MixEdit
                       : key == Playback.Mix.KeyRelation.Clash ? Loc.Get(Strings.Mix.CompatClash)
                       : Loc.Get(Strings.Mix.CompatGood);
         return numbers.Length == 0 ? ending : numbers + " — " + ending;
+    }
+
+    /// <summary><see cref="Compatibility"/> ends on a warning (the tempos far apart, or the keys clashing) rather than "these sit well together".</summary>
+    public static bool CompatibilityWarns(in Pair pair)
+    {
+        var tempo = Playback.Mix.Tempo(pair.A.Tempo, pair.B.Tempo);
+        var key = Playback.Mix.Key(pair.A.Camelot, pair.B.Camelot);
+        if (tempo == Playback.Mix.TempoRelation.Unknown || key == Playback.Mix.KeyRelation.Unknown) return false;
+        return tempo == Playback.Mix.TempoRelation.Apart || key == Playback.Mix.KeyRelation.Clash;
     }
 
     /// <summary>A preset by name: Spotify's nine by their UI names, the thirteen internal ones by what they do.</summary>

@@ -21,6 +21,9 @@ public sealed record MixMenuProps(string Label, ImmutableArray<MixChoice> Choice
     /// <summary>The chevron trails the label at the button's right edge (WinUI's DropDownButton: a 12-DIP box 8 DIP after the label, the small
     /// chevron in the secondary foreground) instead of leading it as a glyph.</summary>
     public bool TrailingChevron { get; init; }
+    /// <summary>The theme's own face for the menu's anchor instead of the button (a row, a tile), handed the verb that opens and closes the
+    /// menu; the menu opens under it. Null: the button.</summary>
+    public Func<Action, BoxEl>? Face { get; init; }
 }
 
 public static class MixChoiceMenu
@@ -44,6 +47,7 @@ internal sealed class MixMenuHost : Component
         _overlay = UseContext(Overlay.Service);
         _toggle ??= Toggle;
         _capture ??= h => _anchor = h;
+        if (_p.Face is { } face) return face(_toggle) with { OnRealized = _capture };
         if (!_p.TrailingChevron)
             return Button.Create(_p.Label, _toggle, _p.Appearance, _p.Size, glyph: Icons.ChevronDown, isEnabled: _p.Enabled) with
             {
