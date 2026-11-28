@@ -336,7 +336,8 @@ public static class CommonMixLesson
             Key = "mix:lesson:band:" + b.Key + ":" + part, Geometry = geo, Width = sw, Height = sh, JustifySelf = FlexAlign.Start, AlignSelf = FlexAlign.Start,
             Morph = motion, Space = space, SpaceMotion = motion,
         };
-        var env = Envelope(b.Levels, l, top, w, ah);
+        float inset = L.CardEnvInset * s;
+        var env = Envelope(b.Levels, l + inset, top, MathF.Max(1f, w - 2f * inset), ah);
         var card = new BoxEl
         {
             Width = sw, Height = sh, ZStack = true, HitTestVisible = false,
@@ -389,8 +390,10 @@ public static class CommonMixLesson
     internal static Element[] Bands(MixLessonProps p, MixLessonLook look, bool sum, int parts, bool shown, float sw, float sh)
     {
         var kids = new List<Element>(p.Bands.Length * 2 + 4 + p.Mix.Ruler.Length);
-        for (int k = p.Bands.Length - 1; k >= 0; k--)
+        // The parts share one plane, so their order is their paint order (Rules: PartsHighestOnTop).
+        for (int i = 0, n = p.Bands.Length; i < n; i++)
         {
+            int k = L.PartsHighestOnTop ? i : n - 1 - i;
             kids.Add(Band(p.Bands[k], k, p, look, k < parts, sw, sh));
             kids.Add(BandLabel(p.Bands[k], k, p, look, k < parts, sw, sh));
         }

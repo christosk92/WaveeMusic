@@ -5,8 +5,10 @@
 // scaled to the stage the dialog has, and the take-apart's turn in 3D.
 //
 // THE TAKE-APART. The concept turns its scene (perspective 1700 from 50% 30%; rotateX 16°, rotateY −32°, translateX −20, scale 0.9 about
-// the stage's centre) and pushes each card along depth: the sum in front (238, 140, 760 × 196, z 210), the five parts behind it in a gentle
-// cascade (196 − 38k, 150 + 10k, 760 × 158, z 110 − 96k). Those cards are paths drawn through the engine's camera (PathEl.Space), the whole
+// the stage's centre): the sum in front (238, 140, 760 × 196, z 210), the five parts behind it as one cascading deck on the scene's own
+// plane (196 − 38k, 150 + 10k, 760 × 158, z 0). The approved page drew the parts inside a plain wrapper, which flattens their own depths
+// (110 − 96k in its markup) onto the wrapper's plane: that flat deck of broad cards, each name showing above the card in front, is what the
+// owner approved, so the parts share depth 0 and are painted in that markup's order (Rules: PartsHighestOnTop). Those cards are paths drawn through the engine's camera (PathEl.Space), the whole
 // scene scaled uniformly to the stage (never a squashed card). The engine's camera has one origin for its perspective and its turn, so the
 // concept's two (50% 30% and the centre) become a fixed shift of the cards and of their depth (`Apart`), exact to the pixel. Their names are
 // 2D labels that follow each card's projected corner frame by frame. The mix's own plane (words and controls) steps aside for the sum.
@@ -73,7 +75,7 @@ public static class CommonMixLessonRules
     /// <summary>A take-apart card: its head's paddings and dot, the envelope's margins, the centre line's opacity, the stroke, the gain, the glow.</summary>
     public const float BandHeadT = 10f, BandHeadX = 14f, BandDot = 9f, BandGap = 8f, BandMarginT = 4f, BandMarginB = 10f,
         BandLineAlpha = 0.35f, BandStroke = 1f, BandGain = 2.3f, BandHeadH = 20f, BandHalf = 0.48f,
-        BandGlow = 7f, BandGlowAlpha = 0.3f;
+        BandGlow = 6f, BandGlowAlpha = 0.12f;
     /// <summary>The focused lane: the handle, its inner dot, its hit box, the target ring, the tip; the nudge (ms, DIP).</summary>
     public const float Handle = 28f, HandleDot = 14f, HandleHit = 40f, Target = 38f, TipH = 26f, TipPadX = 10f, TipTimeDx = -34f, TipTimeDy = -54f,
         TipValueDx = 26f, TipValueDy = -13f, NudgeMs = 2600f, NudgeA = 6f, NudgeB = 4f, RingStroke = 2f, LaneAlpha = 0.03f, OffAlpha = 0.55f, HeldScale = 1.12f,
@@ -123,18 +125,21 @@ public static class CommonMixLessonRules
     /// −20 along x and scaled 0.9 about its centre.</summary>
     const float Perspective = 1700f, ViewY = 0.3f, TurnX = 16f, TurnY = -32f, TurnShiftX = -20f, SceneScale = 0.9f;
     /// <summary>The take-apart's cards (the frame's numbers): the sum's box and depth; the parts' first box, their steps up and right, their
-    /// size, the first depth and the step back.</summary>
+    /// size and their one shared depth (the scene's plane).</summary>
     public const float SumTop = 238f, SumLeft = 140f, SumW = 760f, SumH = 196f, SumZ = 210f, CardTop = 196f, CardStepY = 38f, CardLeft = 150f,
-        CardStepX = 10f, CardW = 760f, CardH = 158f, CardZ = 110f, CardStepZ = 96f;
+        CardStepX = 10f, CardW = 760f, CardH = 158f, CardZ = 0f;
     /// <summary>A card's one move (out and back), the stagger between cards, the mix plane stepping aside for the sum and stepping back in,
     /// and the samples a label's track takes of its card's path.</summary>
     public const float CardMs = 1150f, CardStaggerMs = 130f, StepAsideMs = 120f, StepBackMs = 240f, TrackSamples = 24f;
     /// <summary>The mix plane steps back in once the last card is home: the stagger of the five parts, then the sum's move.</summary>
     public const float StepBackDelayMs = 5f * CardStaggerMs + CardMs - StepBackMs;
-    /// <summary>A card's plate: its fill's opacity (the concept's rgba(38,46,66,0.42)) and its hue edge's; its envelope's fill and white edge.</summary>
-    public const float CardFillAlpha = 0.42f, CardEdgeAlpha = 0.4f, CardEnvAlpha = 0.9f, CardEnvEdge = 0.35f;
+    /// <summary>A card's plate: its fill's opacity (the concept's rgba(38,46,66,0.42)) and its hue edge's; its envelope's fill, its white edge, and its inset from the card's sides (the glow stays on the card).</summary>
+    public const float CardFillAlpha = 0.42f, CardEdgeAlpha = 0.4f, CardEnvAlpha = 0.9f, CardEnvEdge = 0.35f, CardEnvInset = 4f;
     /// <summary>The sum's insides (frame units): its head's paddings and height, its waveform's side margins and the ruler under it.</summary>
     public const float SumHeadT = 12f, SumHeadX = 16f, SumHeadB = 6f, SumWaveX = 16f, SumRulerH = 22f, SumSpare = 4f;
+    /// <summary>The parts' paint order on their one plane: true paints the highest (the echo) last, as the approved page's markup order did
+    /// (each lower name shows through the translucent card above it); false would paint it first (every name in the clear).</summary>
+    public const bool PartsHighestOnTop = true;
     /// <summary>A label row's width (fixed, so a note appearing never resizes it).</summary>
     public const float LabelRowW = 420f;
     /// <summary>The scene's least scale at which the sum's head still carries the pair after its name.</summary>
@@ -148,10 +153,10 @@ public static class CommonMixLessonRules
         return (k, (sw - FrameW * k) / 2f, (sh - FrameH * k) / 2f);
     }
 
-    /// <summary>A take-apart card (frame units): <paramref name="k"/> −1 the sum, 0..4 the parts, nearest first.</summary>
+    /// <summary>A take-apart card (frame units): <paramref name="k"/> −1 the sum, 0..4 the parts, the lowest first (all on one plane).</summary>
     public static (float Top, float Left, float W, float H, float Z) Card(int k) => k < 0
         ? (SumTop, SumLeft, SumW, SumH, SumZ)
-        : (CardTop - CardStepY * k, CardLeft + CardStepX * k, CardW, CardH, CardZ - CardStepZ * k);
+        : (CardTop - CardStepY * k, CardLeft + CardStepX * k, CardW, CardH, CardZ);
 
     /// <summary>The camera at rest (every point maps to itself) with the take-apart's perspective and origin, so a card glides from it.</summary>
     public static Space3D Rest(float sw, float sh)
