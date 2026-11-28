@@ -208,6 +208,7 @@ public static class App
             Shell.StartUpdater();        // AFTER Diagnostics.InstallServices: the updater reads Update.Host.IsMetered at start (WP-6.R)
             RateNudge.Boot(Platform.Settings);   // AFTER StartUpdater (UpdatedFrom / PreviousRunVersion are known) and Crash.Host.BeginGuiRun, BEFORE the shell mounts; the headless inspect boot resets it itself
             Crash.Uploader.Install(Playback.ToUi);   // the outbox drains on connectivity edges; after the updater, same UI poster as Platform.Network (crash-diagnostics plan B.5)
+            Usage.Install(Playback.ToUi);            // the anonymous daily count (docs/guide/usage-count.md): never in --fake, --inspect or a dev build; waits for the policy to be accepted
         }
         if (!Platform.Args.Fake)         // --fake stays providerless; its tracks answer from the word-synced fixture instead
             Lyrics.Boot(Lyrics.ResolveRequest, Spotify.Api.GetTextAsync, Spotify.SpclientBaseUrl);   // G-008: compose the lyrics stack once

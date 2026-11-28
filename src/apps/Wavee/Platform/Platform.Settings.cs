@@ -607,8 +607,14 @@ public enum InstallChannel : byte { Store, Sideload, Source }
 public sealed record WaveeVersionInfo(
     string SemVer, string Core, int? Beta, string Quad, string Codename, string Channel, string Commit, string BuildDate,
     string FeedRelease = "wavee-stable", string UpdateBaseUrl = WaveeVersionInfo.DefaultUpdateBaseUrl, string StoreId = "",
-    string CrashIngestUrl = "", string CrashIngestKey = "", string MediaBaseUrl = WaveeVersionInfo.DefaultMediaBaseUrl)
+    string CrashIngestUrl = "", string CrashIngestKey = "", string MediaBaseUrl = WaveeVersionInfo.DefaultMediaBaseUrl,
+    string UsagePingUrl = "")
 {
+    /// <summary>Whether this build sends the anonymous usage count at all: the endpoint (<c>WaveeUsagePingUrl</c>, stamped only by the
+    /// release runner's pack steps) and the quad must both be stamped, and it is not a dev build. A `dotnet run`, a verify build and every
+    /// local end-to-end package leave the endpoint empty, so they never send.</summary>
+    public bool UsagePingAvailable => !string.IsNullOrWhiteSpace(UsagePingUrl) && !string.IsNullOrWhiteSpace(Quad) && !IsDev;
+
     public const string DefaultUpdateBaseUrl = "https://github.com/christosk92/WaveeMusic/releases/download/";
 
     /// <summary>The media origin a build without the stamp reads (R2 bucket <c>wavee-media</c> behind its custom domain).</summary>
@@ -687,7 +693,7 @@ public sealed record WaveeVersionInfo(
         if (feed.Length == 0) feed = "wavee-stable";
         return new(semver, core, beta, Get("PackageVersion"), Get("Codename"), channel, Get("Commit"), Get("BuildDate"),
                    feed, NormalizeUpdateBaseUrl(Get("UpdateBaseUrl")), Get("StoreId"),
-                   Get("CrashIngestUrl"), Get("CrashIngestKey"), NormalizeMediaBaseUrl(Get("MediaBaseUrl")));
+                   Get("CrashIngestUrl"), Get("CrashIngestKey"), NormalizeMediaBaseUrl(Get("MediaBaseUrl")), Get("UsagePingUrl"));
     }
 }
 

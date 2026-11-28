@@ -38,7 +38,9 @@ Requirements
 
 Privacy
 Wavee talks to Spotify with your own credentials and keeps its cache on your device. It contains no ads and no
-tracking. Privacy statement: https://cproducts.dev/privacy
+tracking. It sends one anonymous count a day so we know how many people use it: no id, no account data.
+Privacy statement: https://cproducts.dev/privacy
+
 
 Open source under the MIT licence: https://github.com/christosk92/WaveeMusic
 

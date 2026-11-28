@@ -69,6 +69,7 @@ $script:Cfg = @{
     ReleaseRoot    = 'C:\WAVEE\release'
     OpAccount      = 'my.1password.eu'
     CrashIngestUrl = 'https://crash.cproducts.dev'
+    UsagePingUrl   = 'https://ping.cproducts.dev'
     # The media origin (R2 bucket wavee-media): the notes' motion and the app's runtime media (ops/media/README.md).
     MediaBaseUrl   = 'https://media.cproducts.dev/'
     MediaBucket    = 'wavee-media'
@@ -1746,7 +1747,7 @@ function Get-StepPlan {
                 $lines.Add("op read `"op://Personal/Wavee crash ingest key/credential`" --account $($cfg.OpAccount)  (once per run; the key is never printed)")
                 $pub = ''
                 if ($ctx.PublicOnly) { $pub = ' -PublicOnly' }
-                $lines.Add("powershell -File $wt\ops\build\pack-wavee-msix.ps1 -Arch $a -Quad $q -Semver $v -Channel stable -Codename $($f.Codename) -Commit $rc -NotesDir $stage\notes -FeedRelease $($cfg.FeedRelease) -OutputDir $stage -CrashIngestUrl $($cfg.CrashIngestUrl) -CrashIngestKey <redacted> -NoSign$pub")
+                $lines.Add("powershell -File $wt\ops\build\pack-wavee-msix.ps1 -Arch $a -Quad $q -Semver $v -Channel stable -Codename $($f.Codename) -Commit $rc -NotesDir $stage\notes -FeedRelease $($cfg.FeedRelease) -OutputDir $stage -CrashIngestUrl $($cfg.CrashIngestUrl) -CrashIngestKey <redacted> -UsagePingUrl $($cfg.UsagePingUrl) -NoSign$pub")
             }
             $lines.Add('assert identity, publisher, crash stamp evidence, PlayReady export, symbols zip; record the commit and the package hash')
         }
@@ -2034,7 +2035,9 @@ function Invoke-StepPack {
             '-OutputDir', $stage,
             '-CrashIngestUrl', $cfg.CrashIngestUrl,
             '-CrashIngestKey', $crash.Key,
+            '-UsagePingUrl', $cfg.UsagePingUrl,
             '-NoSign',
+
             '-Configuration', $cfg.Configuration)
         if ($ctx.PublicOnly) { $packArgs += '-PublicOnly' }
         Write-RunnerLine "  packing $Arch (the output goes to the step log)"

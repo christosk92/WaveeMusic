@@ -162,6 +162,21 @@ A **secret only**, never a `[vars]` entry — the URL alone lets anyone post to 
 URL — `ptb.`/`canary.`/`discordapp.com` are accepted too), alerts are a silent no-op. What an alert says and
 when it fires: step 5b.
 
+### 4c. Usage counts (the dashboard's Users page)
+
+The Users page reads the anonymous daily "still in use" ping, which a separate Worker (`ops/usage/worker`) keeps as
+counter rows in its own D1 database **`wavee-usage`**: one row per (UTC day, version, channel, architecture) with
+the sums `pings`, `w`, `m` and `n` (`ops/usage/README.md`). This Worker binds that database as **`USAGE_DB`**
+(`wrangler.toml`) and sums the rows in `GET /v1/usage` (`src/usage.ts`), so there is no API token and no secret to
+set: the binding is the whole setup. The usage Worker owns the database (it creates the schema with its own
+migrations and runs the 92-day purge); this Worker only ever `SELECT`s from it. A D1 error gives `502 {"error":"usage
+query failed"}`, logged without the error text.
+
+The SQL is fixed: five statements (daily by channel / version / arch, weekly and monthly by channel), sent as one
+D1 batch, and the only request value that reaches them is `days`, clamped to an integer 1–92 (the usage Worker keeps
+92 days) and turned into bound `yyyy-MM-dd` cutoffs here. One page load reads at most a few thousand rows (Workers
+Free: 5 million rows read a day).
+
 ## 5. Deploy the Worker and the dashboard
 
 ```powershell
@@ -402,6 +417,7 @@ dashboard's polling ever gets chatty.
 | `GET /v1/stats` | verified Access JWT (header or `CF_Authorization` cookie) | `200`, `401` |
 | `GET /v1/symbols` | verified Access JWT (header or `CF_Authorization` cookie) | `200`, `401` |
 | `POST /v1/retention/run` | verified Access JWT (header or `CF_Authorization` cookie) | `200 {deleted, batches, more}`, `401` |
+| `GET /v1/usage?days=<1–92>` | verified Access JWT (header or `CF_Authorization` cookie) | `200`, `401`, `502` (D1 refused) |
 
 `wavee-crash/symbols/<quad>/win-<arch>.symmap` is written only via `wrangler r2 object put` (step 7
 above) — there is no HTTP route for it.
@@ -413,6 +429,13 @@ writes no tombstone: the install may keep reporting.
 
 **`PATCH /v1/issues/:fp`** with `status: "resolved"` also records `resolved_at` and `resolved_version` (the
 regression baseline, step 5b); reopening by hand clears neither.
+
+**`GET /v1/usage?days=`** (step 4c; default 30, clamped to 1–92) answers the Users page's one shape, every date
+UTC: `{days, today, generatedAt, daily: [{day, channel, dau, newInstalls}], dailyByVersion: [{day, version, dau}],
+dailyByArch: [{day, arch, dau}], weekly: [{week, channel, wau, newInstalls}], monthly: [{month, channel, mau,
+newInstalls}]}`. `daily*` cover the last `days` days including today (partial); `weekly` starts on the Monday of
+the range's first day and always includes last week; `monthly` starts at the first month that begins inside the
+range and always includes last month. Each count is a `SUM` of the `usage_daily` counters (`pings`, `w`, `m`, `n`).
 
 **`POST /v1/retention/run`** runs the daily purge now (step 5b); `more: true` means it stopped at its batch
 limit with expired rows left — run it again.

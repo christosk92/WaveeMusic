@@ -59,6 +59,9 @@ param(
   # anything; the release runner (ops/release/release.ps1) passes both for a real release.
   [string]$CrashIngestUrl = '',
   [string]$CrashIngestKey = '',
+  # The anonymous daily usage count's endpoint (docs/guide/usage-count.md), stamped the same way: empty by default, so a dev
+  # pack, a verify build and every local end-to-end package never send it. Only the release runner passes it.
+  [string]$UsagePingUrl = '',
   [switch]$PublicOnly,
   [string]$Configuration = 'Release',
   [string]$Publisher = 'CN=cproducts, O=cproducts, L=Utrecht, S=Utrecht, C=NL',
@@ -197,6 +200,7 @@ $pubArgs = @($csproj, '-c', $Configuration, '-r', $rid, '-o', $pubDir, '--nologo
              '/p:WaveeFakeCatalog=false', '/p:WaveeExplainerClipsLocal=false',
              "/p:WaveeCrashIngestUrl=$CrashIngestUrl",
              "/p:WaveeCrashIngestKey=$CrashIngestKey",
+             "/p:WaveeUsagePingUrl=$UsagePingUrl",
              # ALWAYS with symbols. A shipped build has StackTraceSupport=false, so a crash report carries nothing but
              # Wavee!<BaseAddress>+0x... offsets; without the PDB of the exact linked exe nothing can ever resolve them
              # (0.2.0.1 shipped that way and its NullReferenceException stayed a list of numbers). NativeDebugSymbols
@@ -496,6 +500,9 @@ Write-Host "    symbols: $symZip  (folder $symDir; keep it - a crash report from
 if ($UpdateBaseUrl -ne $defaultUpdateBaseUrl) { Write-Host "    base $UpdateBaseUrl" -ForegroundColor Yellow }
 if ($CrashIngestUrl) { Write-Host "    crash ingest: $CrashIngestUrl" }
 else { Write-Host "    crash ingest: (unstamped - Crash.Uploader.Configured will be false)" -ForegroundColor DarkGray }
+if ($UsagePingUrl) { Write-Host "    usage count: $UsagePingUrl" }
+else { Write-Host "    usage count: (unstamped - this package never sends it)" -ForegroundColor DarkGray }
+
 if (Test-Path $cerPath) {
   Write-Host "    cert: $cerPath"
   Write-Host "    On another machine (elevated once):"

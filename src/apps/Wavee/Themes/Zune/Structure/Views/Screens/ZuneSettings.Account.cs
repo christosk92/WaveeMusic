@@ -79,6 +79,7 @@ internal static partial class ZuneSettings
                 k.Row("zs:row:leaves-github", Loc.Get(PvFacts.Github), Loc.Get(PvFacts.GithubSub), null),
                 k.Row(aiKey, LabelOf(d.Focus, WhatLeavesAiDial, ZuneText.Label(Loc.Get(PvFacts.AiModels))), Loc.Get(PvFacts.AiModelsSub), null)
                     with { OnRealized = NoteRow(WhatLeavesAiDial) },
+                k.Row("zs:row:leaves-usage", Loc.Get(PvFacts.UsageService), Loc.Get(PvFacts.UsageServiceSub), null),
                 k.Row("zs:row:leaves-crash", Loc.Get(PvFacts.CrashService), Loc.Get(PvFacts.CrashServiceSub), null),
                 ZuneText.Hint(Loc.Get(PvFacts.Footer)),
             ],
@@ -86,6 +87,55 @@ internal static partial class ZuneSettings
     }
 
     const string WhatLeavesAiDial = "account.privacy.whatLeavesAi";
+
+    sealed record UsageArgs(SettingsBodyRow Row, SettingsArrival Focus);
+
+    /// <summary>The anonymous usage count (Platform/Usage.cs): a condition of use, so its answer is the word "required" and it has no switch. Under it "see exactly what's
+    /// sent" with the exact body (the last one sent, else the one the first count will be) and when, the acceptance's date and policy version, and the policy command, each
+    /// keyed as its dial's row. Subscribes to <see cref="Usage.Sent"/> alone, so an accepted count re-renders these lines and nothing else.</summary>
+    sealed class UsageCountRows : ZuneScreenComponent
+    {
+        public override Element Render()
+        {
+            var k = new ZuneKit(UseLayout());
+            var args = UseProps<UsageArgs>();
+            var row = args.Row;
+            _ = Usage.Sent.Value;   // subscribed
+            var facts = UsageCountFacts.Now();
+            var kids = new List<Element>(4)
+            {
+                k.Row(SettingsKeys.ZuneRow(row.Id), LabelOf(args.Focus, row.Id, ZuneText.Label(row.Label)), Loc.Get(PvFacts.UsageSub),
+                    ZuneText.Label(Loc.Get(PvFacts.UsageTag)) with { Color = Tok.TextPrimary }) with { OnRealized = NoteRow(row.Id) },
+            };
+            foreach (var child in row.Children)
+            {
+                if (child.Id == UsageSentDial)
+                {
+                    Element well = new BoxEl
+                    {
+                        Key = "zs:usage:json", Direction = 1, AlignSelf = FlexAlign.Stretch, MinWidth = 0f, Padding = Z.UsageJsonPadding, Fill = Tok.FillSolidTertiary,
+                        Children = [new TextEl(facts.Body) { FontFamily = Z.Mono, Size = Z.UsageJsonSize, Color = Tok.TextPrimary, Wrap = TextWrap.Wrap, MinWidth = 0f }],
+                    };
+                    // The body sits in the control column, where it has the width to read as one line (the label column would fold it in three).
+                    Element shown = facts.LastSentOn is null
+                        ? new BoxEl { Direction = 1, Gap = Z.RowGap, MinWidth = 0f, Children = [ZuneText.Hint(Loc.Get(PvFacts.UsageNextIs)), well] }
+                        : well;
+                    kids.Add(k.Row(SettingsKeys.ZuneRow(child.Id), LabelOf(args.Focus, child.Id, ZuneText.Label(child.Label)), facts.SentLine, shown)
+                        with { OnRealized = NoteRow(child.Id) });
+
+                }
+                else if (child.Kind == SettingsRowKind.Action)
+                    kids.Add(new BoxEl
+                    {
+                        Key = SettingsKeys.ZuneRow(child.Id), Direction = 1, Gap = Z.RowGap, AlignSelf = FlexAlign.Stretch, MinWidth = 0f, OnRealized = NoteRow(child.Id),
+                        Children = [ZuneText.Hint(facts.AcceptedLine), new BoxEl { Direction = 0, AlignSelf = FlexAlign.Start, Children = [k.Cmd(child.Label, RunOf(child))] }],
+                    });
+            }
+            return new BoxEl { Key = "zs:usage:rows", Direction = 1, Gap = Z.RowGap, AlignSelf = FlexAlign.Stretch, MinWidth = 0f, Children = kids.ToArray() };
+        }
+    }
+
+    const string UsageSentDial = "account.privacy.usageSent";
 
     sealed record CrashArgs(SettingsBodyRow Row, SettingsArrival Focus);
 

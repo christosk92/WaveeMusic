@@ -42,8 +42,9 @@ public static partial class Setup
     /// <summary>The primary button's treatment: Accent on every row today; Standard is honoured by the footer.</summary>
     public enum ButtonKind : byte { Accent, Standard }
 
-    /// <summary>What the footer table reads: the page and the two sub-states.</summary>
-    public readonly record struct WizardCtx(WizardPage Page, SignInFacet SignIn, RuntimeFacet Runtime);
+    /// <summary>What the footer table reads: the page and the two sub-states, and whether the Terms page shows its "declined" answer (the
+    /// usage count is a condition of use: Decline first explains, then the same button quits).</summary>
+    public readonly record struct WizardCtx(WizardPage Page, SignInFacet SignIn, RuntimeFacet Runtime, bool Declined = false);
 
     /// <summary>The footer's whole answer: loc KEYS (never text); null = no such button; a disabled button is a key with
     /// its flag false. <see cref="BlocksDismiss"/> is ported and read by nothing (ch 28 §6.1).</summary>
@@ -57,7 +58,7 @@ public static partial class Setup
         {
             CommandRow row = ctx.Page switch
             {
-                WizardPage.Terms => new CommandRow(Strings.Setup.Accept, Strings.Setup.Decline, ButtonKind.Accent, true, true, false, false),
+                WizardPage.Terms => new CommandRow(Strings.Setup.Accept, ctx.Declined ? Strings.Setup.QuitWavee : Strings.Setup.Decline, ButtonKind.Accent, true, true, false, false),
                 WizardPage.SignIn => SignInRow(ctx.SignIn),
                 WizardPage.Theme => new CommandRow(Strings.Setup.Next, null, ButtonKind.Accent, true, false, false, false),
                 _ => LocalPlaybackRow(ctx.Runtime),
@@ -165,7 +166,10 @@ public static partial class Setup
         public static WizardEntry EntryFor(bool completed, bool signedIn)
             => !completed ? WizardEntry.FirstRun : signedIn ? WizardEntry.TermsRearm : WizardEntry.Reauth;
 
-        public static WizardPage StartPage(WizardEntry entry) => entry == WizardEntry.Reauth ? WizardPage.SignIn : WizardPage.Terms;
+        /// <summary>A re-auth jumps straight to Sign in, unless the usage count still waits for its acceptance: then it starts on Terms
+        /// like every other entry (nobody continues past an unaccepted policy).</summary>
+        public static WizardPage StartPage(WizardEntry entry, bool usageDue = false)
+            => entry == WizardEntry.Reauth && !usageDue ? WizardPage.SignIn : WizardPage.Terms;
 
         /// <summary>One post for a first run / re-auth (the plate appears WITH the window — no empty-window flash); two for a
         /// terms re-arm, so it rises over an already-painted shell.</summary>
@@ -187,16 +191,17 @@ public static partial class Setup
         /// Theme page remounts the root), and the session is still on its page. Without it the shell stays dimmed under no plate.</summary>
         public static bool ReopensPlate(bool shownThisLaunch, bool sessionLive, bool rootHasPlate) => shownThisLaunch && sessionLive && !rootHasPlate;
 
-        /// <summary>Escape (a USER dismissal) may close the plate only on an idle terms re-arm; a programmatic close always
-        /// goes through and never reaches this.</summary>
-        public static bool EscapeClosesPlate(bool nestedOpen, WizardEntry entry, bool busy) => !nestedOpen && Gating.CanDismiss(entry, busy);
-
         public static Design.NavTransitionKind DirectionFor(WizardPage from, WizardPage to)
             => to == from ? Design.NavTransitionKind.Neutral : to > from ? Design.NavTransitionKind.Forward : Design.NavTransitionKind.Back;
 
-        /// <summary>A terms re-arm swaps only the header; the agreement is the same.</summary>
-        public static string TermsHeaderKey(WizardEntry entry)
-            => entry == WizardEntry.TermsRearm ? Strings.Setup.Terms.UpdatedTitle : Strings.Setup.Terms.Header;
+        /// <summary>"Before you start" on a first run; "Before you continue" for an install that used Wavee before (its page leads with
+        /// the dated "What changed" block).</summary>
+        public static string TermsHeaderKey(bool existingInstall)
+            => existingInstall ? Strings.Setup.Terms.UpdatedTitle : Strings.Setup.Terms.Header;
+
+        /// <summary>Does the Terms page lead with "What changed"? For an install that used Wavee before and has not accepted the
+        /// current usage-count policy: it accepted earlier terms, or finished setup. A first run never shows it.</summary>
+        public static bool ShowsWhatChanged(bool usageDue, bool completed, int termsAccepted) => usageDue && (completed || termsAccepted > 0);
 
         /// <summary>The crash-reporting consent card (crash-diagnostics plan §D, §F) shows on the Terms page for a fresh
         /// install and a terms re-arm — both HOST a Terms page. A re-auth jumps straight to Sign in (<see cref="StartPage"/>)
@@ -534,9 +539,6 @@ public static partial class Setup
         /// <summary>Skip the Sign in page for someone already signed in.</summary>
         public static bool SkipSignIn(bool authed) => authed;
 
-        /// <summary>Only a terms re-arm, and only while nothing long-running is in flight, may be dismissed by Escape.</summary>
-        public static bool CanDismiss(WizardEntry entry, bool busy) => entry == WizardEntry.TermsRearm && !busy;
-
         /// <summary>A completed install whose accepted terms are older than <paramref name="current"/>.</summary>
         public static bool NeedsTermsRearm(bool completed, int accepted, int current) => completed && accepted < current;
 
@@ -626,6 +628,18 @@ public static partial class Setup
             }
 
             RearmForTerms(settings);
+            RearmForUsage(settings);
+        }
+
+        /// <summary>The usage count is a condition of use: an install that has not accepted the current policy (an existing one, the
+        /// first launch after the update that brought it) gets the wizard again, on its Terms page with "What changed". Never
+        /// grandfathered: unlike the terms, an older install is asked, not stamped.</summary>
+        static void RearmForUsage(IAppSettings settings)
+        {
+            if (Usage.IsAccepted(settings) || settings.Get(Platform.Keys.SetupPending)) return;
+            settings.Set(Platform.Keys.SetupPending, true);
+            Log.Info("setup", "usage-count policy " + Usage.PolicyVersion + " not accepted yet (" + settings.Get(Platform.Keys.UsageAcceptedVersion)
+                + ") — wizard re-armed");
         }
 
         static void RearmForTerms(IAppSettings settings)

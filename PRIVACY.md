@@ -3,10 +3,23 @@
 Wavee is an independent Spotify desktop client. It is **not affiliated with, endorsed by, or sponsored by
 Spotify AB**. Spotify and the Spotify logo are trademarks of Spotify AB.
 
-Wavee has **no analytics and no telemetry of its own**. It has one optional exception: an **opt-in,
-off-by-default crash report** you can choose to send when Wavee crashes — covered in full under
-"Crash reports (opt-in)" below. Outside of that one feature, the author of Wavee receives nothing from
-your installation — not a ping, not usage data, not an error report you haven't chosen to send.
+Wavee has **no analytics and no tracking**. It sends **one anonymous count a day** so we know how many people
+use it; the count carries no id and no account data, and nothing we store can be linked to you or your PC. It
+is described in full, down to the exact bytes, under "Anonymous usage count" below. The only other thing the
+author of Wavee can receive from your installation is an **opt-in, off-by-default crash report** you choose to
+send (see "Crash reports (opt-in)").
+
+## What changed
+
+**28 November 2026 (Wavee 0.4.0):**
+
+- **Before:** Wavee sent nothing to its author unless you chose to send a crash report. This page said "not a
+  ping, not usage data".
+- **After:** Wavee also sends one anonymous count a day to `ping.cproducts.dev`, so the author can count how many
+  copies are in use across the Microsoft Store, GitHub and zip downloads. It is a condition of using Wavee: a new
+  install accepts it in the setup wizard, and an existing install is asked once, on the first launch after the
+  update, before Wavee continues. Declining quits Wavee, and nothing is sent. Everything else on this page is
+  unchanged.
 
 ## What stays on your machine
 
@@ -25,6 +38,7 @@ out yourself:
 | Playback session & navigation history | `session.json` | So Wavee reopens where you left off. |
 | Local play log | under `%LOCALAPPDATA%\Wavee` | Powers the local "recently played" surfaces. |
 | Settings | Windows registry, `HKCU` | Typed keys only. |
+| Usage count state | Settings (above) | The last UTC day, week and month a usage count was sent, whether one ever was, the last body sent and when, and the date you accepted the count. See "Anonymous usage count". |
 | On-device AI lyrics | `ai\lyrics\` | Only when you turn on word-by-word lyrics with on-device AI: the downloaded models and runtime, their compiled NPU caches, and for each song you played its lyric lines and their word timing (so a replay needs no NPU), plus the songs where you chose AI timing over a provider's. Settings › Appearance › Lyrics removes them. |
 | Dealer WebSocket archive | off by default | A debugging capture of Spotify's push frames, enabled only in Settings › Privacy & diagnostics › Tools › Realtime capture. Local file. |
 
@@ -63,13 +77,79 @@ Only these, and only to the parties named:
   To time a song, Wavee fetches that song's audio from Spotify's CDN once more (about 10 MB, the same encrypted
   file the player uses at that quality), decodes it in memory and discards it. It does not do this on a metered
   connection; a song that was timed before replays from the saved result without fetching anything.
+- **Wavee's usage count** at `https://ping.cproducts.dev`: one small anonymous request a day, described exactly
+  under "Anonymous usage count" below. No id, no account data.
 - **Wavee's own crash-reporting service** at `https://crash.cproducts.dev` (below), and only when you have
   set crash reporting to Automatic, or when you press Send on a specific report by hand. Off by default;
   nothing is sent until you opt in.
 
 Nothing else. In particular: there is no third-party analytics, advertising, or crash SDK anywhere in the
-app — the crash-reporting service above is code in this repository (`ops/crash/`), not a vendor's SDK,
-and nothing reaches it unless you've chosen Automatic or pressed Send.
+app — the usage count and the crash-reporting service above are code in this repository (`ops/usage/`,
+`ops/crash/`), not a vendor's SDK, and nothing reaches the crash service unless you've chosen Automatic or
+pressed Send.
+
+## Anonymous usage count
+
+Once a day, a couple of minutes after Wavee starts, it sends one request to `https://ping.cproducts.dev/v1/ping`
+so the author can count how many copies of Wavee are in use, and where people got them. Download counts can't
+tell that: the Store, GitHub and the zip each count differently, and a download is not a person still using the
+app. This count is a **condition of using Wavee**: the setup wizard shows it before anything else, with the exact
+body below, and Wavee does not continue until you accept it. There is no switch to turn it off; if you don't
+want it sent, don't use Wavee (declining in the wizard quits, and nothing is sent).
+
+**Exactly what is sent.** A `POST` with the header `User-Agent: Wavee`, the content type, and this JSON body,
+nothing else:
+
+```json
+{"v":"0.4.0","ch":"store","arch":"x64","w":1,"m":0,"n":0}
+```
+
+| Field | Meaning | Values |
+|---|---|---|
+| `v` | the Wavee version | `MAJOR.MINOR.PATCH`, e.g. `0.4.0` |
+| `ch` | where this copy came from | `store` (Microsoft Store), `github` (the .appinstaller / .msix from GitHub), `zip` (not installed as a package) |
+| `arch` | the build's processor architecture | `x64` or `arm64` |
+| `w` | this is the first count this week (ISO week, UTC) | `1` or `0` |
+| `m` | this is the first count this calendar month (UTC) | `1` or `0` |
+| `n` | this is the first count ever from this installation | `1` or `0` |
+
+From these alone the service can add up how many installations were used each day (every request), each week
+(`w`), each month (`m`) and how many are new (`n`), split by channel, version and architecture, without ever
+knowing which installation sent which request.
+
+**How Wavee decides the three flags.** It keeps four values in its local settings: the last UTC day, ISO week
+and month a count was accepted, and whether one ever was. That is all; they never leave your PC except as the
+three 0/1 flags above. A count is sent at most once per UTC day; if it fails (offline, or the service is busy),
+Wavee tries once more an hour later and otherwise waits for the next day. **Settings › Privacy & diagnostics ›
+Anonymous usage count › See exactly what's sent** shows the last body that was sent and when (or "Not sent
+yet"), and the date you accepted the count.
+
+**Never sent:** no install id or any other identifier (the crash reports' random install id is not reused), no
+Spotify account, username or anything about what you play, no hardware details or device name, no Windows
+version, language, time zone or location, no cookies.
+
+**What the service stores.** The service is a Cloudflare Worker whose source is in this repository
+(`ops/usage/worker`). It keeps no record of individual requests. For each valid request it adds one to a daily
+counter in a Cloudflare D1 database: the counter for that UTC day, version (`v`), channel (`ch`) and
+architecture (`arch`), together with running sums of the `w`, `m` and `n` flags. It stores nothing else: no IP
+address, no request headers, no raw body, not even the time of day, and request logging is turned off for the
+Worker. The daily counters are deleted after **three months** (92 days); the author keeps only the totals read
+from them (for example "1,234 people used Wavee in November").
+
+**What Cloudflare sees in transit.** Like any web server, Cloudflare's network sees your IP address while it
+delivers the request. The Worker uses it once, only to rate-limit abuse (a short-lived counter inside
+Cloudflare that is not stored by us), and never writes it anywhere. One caveat, so this page stays exact:
+Cloudflare's own security dashboard for the `cproducts.dev` domain shows a *sample* of recent requests to every
+site on that domain, with their IP addresses, for up to 31 days. That is Cloudflare's platform, not the
+service; it cannot be switched off per address, and the author does not export, combine or use it for the count.
+Cloudflare's handling of traffic is covered by [Cloudflare's privacy policy](https://www.cloudflare.com/privacypolicy/).
+
+**When nothing is sent at all:** before you accept the count; in builds you compile yourself, developer and
+test builds (only release builds carry the service's address); and in Wavee's offline demo and test modes.
+
+A future change to what is sent will be listed under "What changed" above, and Wavee will ask you to accept it
+again before it continues.
+
 
 ## Crash reports (opt-in)
 

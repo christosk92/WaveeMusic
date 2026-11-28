@@ -301,6 +301,7 @@ internal static partial class WinUiSettings
             case "account.identity": return IdentityCard(x);
             case "account.plan": return PlanCard(x);
             case "account.privacy.whatLeaves": return WhatLeavesCard(x);
+            case "account.privacy.usage": return UsageCountCardOf(x);
             case "account.privacy.crashReports": return CrashReportsCard(x);
             case "account.privacy.crashService": return CrashServiceCardOf(x);
             case "account.reports.saved": return SavedReportsCard(x);

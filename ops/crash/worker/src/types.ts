@@ -87,6 +87,8 @@ export interface Env {
   ACCESS_AUD: string;
   /** Discord webhook for new-issue/regression alerts — a secret only (`wrangler secret put`); unset → no alerts. */
   DISCORD_WEBHOOK_URL?: string;
+  /** The usage Worker's D1 database `wavee-usage` (`ops/usage/worker`), read by `GET /v1/usage` only. */
+  USAGE_DB: D1Database;
 }
 
 /** The subset of the Cloudflare Rate Limiting binding this worker uses. */

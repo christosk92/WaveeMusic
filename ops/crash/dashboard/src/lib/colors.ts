@@ -58,3 +58,22 @@ export function statusBadgeColor(status: string): NonNullable<BadgeProps["color"
       return "informative";
   }
 }
+
+/** Usage (Users page) series colours — one fixed hue per entity, never by rank, so a range change never repaints
+ *  a channel. Theme tokens that sit in the chart lightness band in BOTH themes, and the three together pass the
+ *  categorical checks (lightness, chroma, colour-blind separation, contrast vs the card) in light and dark:
+ *  blue `#0f6cbd`/`#479ef5`, orange `#da3b01`, grape `#881798`/`#b55fc1`. No fourth token passes beside them, so a
+ *  split with more than three values keeps three and folds the rest into a neutral "Older"/"Other". */
+export const usageSeriesColors = [
+  tokens.colorBrandForeground1,
+  tokens.colorPaletteDarkOrangeBackground3,
+  tokens.colorPaletteGrapeBorderActive,
+] as const;
+
+export const usageOtherColor = tokens.colorNeutralStrokeAccessible;
+
+export const channelColors: Record<"store" | "github" | "zip", string> = {
+  store: usageSeriesColors[0],
+  github: usageSeriesColors[1],
+  zip: usageSeriesColors[2],
+};

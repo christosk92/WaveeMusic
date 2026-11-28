@@ -461,6 +461,8 @@ public static partial class Diagnostics
                     return MixStylesVerb(id, name, a);   // the style table and the reference check: no mount
                 case Inspect.Verb.Lesson:
                     return LessonVerb(id, name, a);   // the lesson's statics and its takes: no mount
+                case Inspect.Verb.Usage:
+                    return UsageVerb(id, name, a);    // the usage count's statics and settings: no mount, no network
                 case Inspect.Verb.DjTts:
                     return DjTtsVerb(id, name, a);  // the TTS client's statics: no mount
             }
@@ -937,9 +939,23 @@ public static partial class Diagnostics
             ClearLeaks(a.Bool("keepRoute", false));
             if (!a.Bool("keepRoute", false)) Wavee.Shell.Headless.ResetNavigation();
             // `setup=true` mounts a first run: the pending marker is armed in the (in-memory, `--fake`) store and the wizard's boot decision is taken again, so its plate opens on the mount.
-            if (a.Bool("setup", false) || a.Str("setup") is "signin" or "theme")
+            // `setup=update` mounts an EXISTING install on the first launch after the update that brought the usage count: setup completed, the terms
+            // accepted, signed in, the count's policy not accepted yet. The wizard opens on its Terms page with "What changed" (a terms re-arm).
+            if (a.Str("setup") == "update")
+            {
+                Platform.Settings.Set(Platform.Keys.SetupCompleted, true);
+                Platform.Settings.Set(Platform.Keys.TermsAcceptedVersion, Setup.Gating.TermsVersion);
+                Platform.Settings.Set(Platform.Keys.UsageAcceptedVersion, 0);
+                Platform.Settings.Set(Platform.Keys.SetupPending, true);
+                Setup.Wizard.ResetForTests();
+                Setup.Wizard.Boot(Platform.Settings, true);
+            }
+            else if (a.Bool("setup", false) || a.Str("setup") is "signin" or "theme")
             {
                 Platform.Settings.Set(Platform.Keys.SetupPending, true);
+                Platform.Settings.Set(Platform.Keys.SetupCompleted, false);
+                Platform.Settings.Set(Platform.Keys.TermsAcceptedVersion, 0);
+                Platform.Settings.Set(Platform.Keys.UsageAcceptedVersion, 0);
                 Setup.Wizard.ResetForTests();
                 Setup.Wizard.Boot(Platform.Settings, false);
                 // `setup=signin` starts on the sign-in page (step 2) instead of the terms, `setup=theme` on the theme page (step 3: the picker and the active

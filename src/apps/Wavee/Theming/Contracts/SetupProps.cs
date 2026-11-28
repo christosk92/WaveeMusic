@@ -49,7 +49,18 @@ public sealed record SetupTermsProps
 
     /// <summary>The crash-reporting consent card's source.</summary>
     public required SetupConsent Consent { get; init; }
+
+    /// <summary>The anonymous usage count's card (contract 1.x additive): a condition of use, drawn first on the page. Null draws none (a
+    /// theme built before it). The session says whether the page leads with "What changed" (<c>Session.WhatChanged</c>) and whether it
+    /// shows its "declined" answer (<c>Session.Declined</c>, with <c>Session.Reconsider</c> as its way back).</summary>
+    public SetupUsage? Usage { get; init; }
 }
+
+/// <summary>The usage count's facts for the Terms page.</summary>
+/// <param name="Body">The exact JSON this build sends today (its real version, channel and architecture).</param>
+/// <param name="PolicyDate">The date the current policy took effect, in words, for the "What changed" block.</param>
+/// <param name="OpenPolicy">Opens the privacy policy's section on the count.</param>
+public sealed record SetupUsage(string Body, string PolicyDate, Action OpenPolicy);
 
 /// <summary>The crash-reporting consent card's facts and verb. The offered choices are a prefix of Off / Ask / Auto, so a choice index IS the stored mode.</summary>
 /// <param name="Choices">How many choices this build offers (3, or 2 on a build that cannot send: "Automatic" would be a promise it cannot keep).</param>

@@ -49,6 +49,7 @@ internal static partial class ClassicSettings
             Item(Loc.Get(PvFacts.Lyrics), Loc.Get(PvFacts.LyricsSub)),
             Item(Loc.Get(PvFacts.Github), Loc.Get(PvFacts.GithubSub)),
             FrameOf("account.privacy.whatLeavesAi", Item(Loc.Get(PvFacts.AiModels), Loc.Get(PvFacts.AiModelsSub), icon: GlyphOf(Dial("account.privacy.whatLeavesAi")))),
+            Item(Loc.Get(PvFacts.UsageService), Loc.Get(PvFacts.UsageServiceSub)),
             Item(Loc.Get(PvFacts.CrashService), Loc.Get(PvFacts.CrashServiceSub)),
         ],
         ItemsFooter = ExpanderFooter(FooterNote(Loc.Get(PvFacts.Footer))),
@@ -142,6 +143,44 @@ internal static partial class ClassicSettings
                     FrameOf("account.privacy.crashServiceCopy",
                         SubtleButton(Loc.Get(PvFacts.CopyId), () => Dial("account.privacy.crashServiceCopy").Writer.Run!(), isEnabled: fullId.Length > 0)),
                     StdButton(Loc.Get(PvFacts.DeleteMyData), OnDelete, isEnabled: configured)),
+            });
+        }
+    }
+
+    /// <summary>The anonymous usage count (Platform/Usage.cs): a condition of use, so the header answers "Required" and has no switch. Inside: "See exactly what's
+    /// sent" over the exact body (the last one sent, else the one the first count will be), the acceptance's date and policy version, and the policy section.
+    /// Its own component: an accepted count bumps <see cref="Usage.Sent"/> and only this card re-reads.</summary>
+    sealed class UsageCountCard : SettingsComponent
+    {
+        public override Element Render()
+        {
+            UseLayout();
+            _ = Usage.Sent.Value;   // subscribed
+            var facts = UsageCountFacts.Now();
+            Element well = new BoxEl
+            {
+                Key = "privacy.usage.json", Direction = 1, AlignSelf = FlexAlign.Stretch, MinWidth = 0f, Padding = ClassicSettingsRules.UsageJsonPadding,
+                Corners = Radii.ControlAll, Fill = Tok.FillSubtleSecondary,
+                Children = [new TextEl(facts.Body) { FontFamily = ClassicSettingsRules.MusicPathFont, Size = ClassicSettingsRules.MusicTextSize, Color = Tok.TextPrimary, Wrap = TextWrap.Wrap, MinWidth = 0f }],
+            };
+            Element shown = facts.LastSentOn is not null ? well
+                : new BoxEl { Direction = 1, Gap = Spacing.XS, AlignSelf = FlexAlign.Stretch, MinWidth = 0f, Children = [Caption(Loc.Get(PvFacts.UsageNextIs)) with { Color = Tok.TextSecondary }, well] };
+            var row = Dial("account.privacy.usage");
+            return SettingsExpander.Create(new SettingsExpander.Options
+            {
+                Header = Loc.Get(PvFacts.Usage),
+                Description = Loc.Get(PvFacts.UsageSub),
+                HeaderIcon = GlyphOf(row),
+                Content = ValueTag(Loc.Get(PvFacts.UsageTag)),
+                IsExpanded = ExpandCell(row.Id, false),
+                Items =
+                [
+                    FrameOf("account.privacy.usageSent", Item(Loc.Get(PvFacts.UsageSeeSent), facts.SentLine, shown, SettingsCard.ContentAlignment.Vertical,
+                        icon: GlyphOf(Dial("account.privacy.usageSent")))),
+                    Item(facts.AcceptedLine, null),
+                    FrameOf("account.privacy.usagePolicy", Item(Loc.Get(PvFacts.UsagePolicy), null, isClickEnabled: true,
+                        onClick: static () => Dial("account.privacy.usagePolicy").Writer.Run!(), icon: GlyphOf(Dial("account.privacy.usagePolicy")))),
+                ],
             });
         }
     }

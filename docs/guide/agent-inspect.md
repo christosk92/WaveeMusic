@@ -259,7 +259,7 @@ without `theme` or `kind` keeps the active ones.
 | `images` | `fake` (default): the engine's deterministic decoder paints every image as a per-image gradient. `real`: the app's own pipeline (WIC behind the disk-first fetcher) decodes the bundled photographs as they are, so text over a photograph renders, and lints, over the real picture. The fake artist `ar9` (The Longtime) carries a bright header photograph (`assets/covers/header-bright.jpg`, a white sky over a pale ground): the worst case for text on a photograph. |
 | `motion` | `full` (default) or `reduced`: Windows' Animation effects off for this mount (`Motion.ReducedMotion`), which a headless server never reads from the OS. A structure with page motion then fades its page swaps (WinUI: ControlFaster each way) with no slide, zoom or stagger; Classic and Zune cut. |
 | `keepRoute=true` | Keeps the current navigation and tabs. Without it, the mount starts from a fresh Home on the first tab. |
-| `setup=true`, `signin` or `theme` | (`1`, `on` and `yes` are `true`.) Mounts a first run: the setup wizard's plate opens over the shell (give `frames` ~120 before `render`). `signin` opens it on the sign-in page, `theme` on the theme page (the picker and the active theme's options: a headless run cannot sign in to get there). |
+| `setup=true`, `signin`, `theme` or `update` | (`1`, `on` and `yes` are `true`.) Mounts a first run: the setup wizard's plate opens over the shell (give `frames` ~120 before `render`). `signin` opens it on the sign-in page, `theme` on the theme page (the picker and the active theme's options: a headless run cannot sign in to get there). `update` mounts an existing install on the first launch after the update that brought the usage count: Terms page, "Before you continue", the dated What changed block. The footer's buttons are keyed `setup:footer:primary`/`secondary` (WinUI) and `zsetup:footer:*` (Zune); Decline shows the declined answer. |
 | `feedback=bug` or `feature` | Opens the report form over the page. |
 | `marquee=on` or `off` | Sets the app's marquee setting (Settings > Appearance) before the mount. |
 | `remote=<name>` | The play bar says it is playing on a remote output of that name (`--fake` has no Connect cluster). To turn the output remote on a live mount, use `play remote=<name>`. |
@@ -952,7 +952,24 @@ settings focus=lyrics.ai                    # opens Lyrics & Now playing on the 
 goto deeplink="wavee://open?route=settings&arg=playback/playback.crossfade"   # the same door from a link
 ```
 
+### `usage {sim?, fresh?, accept?, record?}`
+
+The anonymous daily usage count (`docs/guide/usage-count.md`), proven without the network (the inspector refuses
+every request and is itself one of the count's gates). No mount needed. The reply: `blocked` (why this process
+never sends: `--fake`, `headless/--inspect`, `dev build`, no endpoint stamped, ...), `endpoint`, `policyVersion`,
+`acceptedVersion`, `acceptedOn`, `facts{v, ch, arch}`, the stored `state{lastDay, lastWeek, lastMonth, ever}`,
+`today{day, due, body}` (the exact JSON it would send), `startDelaySec`, `retryDelaySec`, `nextCheckUtc`,
+`lastOutcome`, `lastBody`, `lastSentAt`. `sim=yyyy-MM-dd,...` walks those UTC dates through the same flag logic, each
+from the state the previous due day left (as if the service answered 204); `fresh=true` starts from a new install.
+`accept=true` stamps the acceptance and `record=true` stores today's count as a 204 would, in the in-memory store, so
+Settings › Privacy › Anonymous usage count can be drawn in each state.
+
+```
+usage sim=2026-11-28,2026-11-28,2026-11-29,2026-11-30,2026-12-01 fresh=true
+```
+
 ### `drop {path, import?}`
+
 
 Reads a local file with the tag readers (`LocalTags.TryRead`, #240) and imports it into Local files the way a dropped file
 is staged before it plays (`Playlist.ImportLocalFile`): the row gets the file's title tag (else its file name), its
