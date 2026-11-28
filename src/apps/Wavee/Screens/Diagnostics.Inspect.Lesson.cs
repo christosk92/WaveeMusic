@@ -3,7 +3,8 @@
 //
 //   lesson [do=status|open|close|go|next|set|compare|play|stop|bars|preset|key|bpm|sheet|closesheet|wav] [wait=5000]
 //       status (no mount needed): the chapter, the take-apart's beat, the values, the targets, the overlap, the preset, Sunrise's key and
-//       tempo, what plays and the playhead, every take (its view key, rendered, its length and start, its peak, a failure's message)
+//       tempo, what plays and the playhead, the output (its state, opens, rate, blocks written, underruns, the loudest sample it was handed
+//       since the last play), every take (its view key, rendered, its length and start, its peak, a failure's message)
 //       open / close: the dialog over the current page; go stage= step=; next (the primary action); set layer= v= (a value 0..1, as a drag
 //       lands it); compare before=true|false; play / stop; bars dir=±1; preset id=-1|1..22; key camelot=1..24; bpm dir=±1;
 //       sheet tab=0|1 (the tempo and key sheet over the lesson); closesheet; wav out=<folder> (the open chapter's pair as with.wav and
@@ -85,6 +86,18 @@ public static partial class Diagnostics
             w.WriteBoolean("sounding", MixLessonAudio.Sounding);
             w.WriteBoolean("pending", MixLessonAudio.Pending);
             w.WriteNumber("playheadMs", float.IsNaN(MixLesson.Playhead.Peek()) ? -1 : MixLesson.Playhead.Peek());
+            if (MixLessonAudio.Output is { } o)
+            {
+                w.WriteStartObject("output");
+                w.WriteString("state", o.State);
+                w.WriteNumber("opens", o.Stats.Opens);
+                w.WriteNumber("rate", o.Stats.SampleRate);
+                w.WriteNumber("channels", o.Stats.Channels);
+                w.WriteNumber("blocks", o.Stats.Blocks);
+                w.WriteNumber("underruns", o.Stats.Underruns);
+                w.WriteNumber("peak", Math.Round(o.Peak, 4));
+                w.WriteEndObject();
+            }
             w.WriteStartArray("layers");
             for (int l = 0; l < MixLesson.LayerCount; l++)
             {

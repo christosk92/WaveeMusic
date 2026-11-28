@@ -12,7 +12,8 @@
 // coming in at the swap and, beatmatched, its rate plan (WSOLA at 124/128, gliding back to 1 over two bars after the overlap) — the
 // stages the pump's MixRender feeds. A take is cached by its view; a render runs on a worker and lands on the UI thread.
 //
-// THE PLAYER is the engine's ClipSwitchPlayer on an aux output (the music's endpoint; the paced silent one headless). Every chapter has
+// THE PLAYER is the engine's ClipSwitchPlayer on an aux output, opened by the music's own rule at every (re)open (the chosen output when it
+// opens, else the Windows default; the paced silent endpoint headless), through a peak tap the inspector reads. Every chapter has
 // one pair of takes in its two slots (with the chapter's layer, and without it: the hard cut at Done, the finished mix and the hard cut
 // in the take-apart); Play plays the view once, the switch selects a slot at the playhead (a 50 ms crossfade), a drag while it plays
 // re-renders and crossfades into the new take where it is. The music pauses while the lesson plays and comes back when it closes.
@@ -43,10 +44,19 @@ public static class MixLessonAudio
 
     /// <summary>A play waits for its takes.</summary>
     public static bool Pending => s_pending > 0;
-    /// <summary>The player sounds (any thread).</summary>
-    public static bool Sounding => s_player?.Playing ?? false;
+    /// <summary>The player sounds: it plays a stretch AND its output runs, so the ticker ends a play no device carries (UI thread).</summary>
+    public static bool Sounding => s_player is { Playing: true } && s_output is { } o && o.State.Peek() == AudioDeviceState.Running;
     /// <summary>The playhead on the lesson's timeline (s).</summary>
     public static double Position => s_player?.PositionSeconds ?? 0;
+
+    /// <summary>What the output does (the inspector's `lesson` verb): its state and counters, and the loudest sample it was handed since the
+    /// last Play.</summary>
+    public readonly record struct OutputState(string State, AuxOutputStats Stats, float Peak);
+
+    /// <summary>The output now, or null when none is open.</summary>
+    public static OutputState? Output => s_output is { } o ? new(o.State.Peek().ToString(), o.Stats, s_meter?.Peak ?? 0f) : null;
+
+    static Meter? s_meter;
 
     /// <summary>Make the pair (once) and open the output, off the UI thread.</summary>
     public static void Prepare()
@@ -60,10 +70,11 @@ public static class MixLessonAudio
         });
         if (s_player is not null) return;
         s_player = new ClipSwitchPlayer { CrossfadeMs = MixLessonRules.CompareCrossfadeMs };
+        s_meter = new Meter(s_player);
         try
         {
-            s_output = Playback.Audio.OpenLessonOutput(s_player);
-            s_output?.Start();
+            s_output = Playback.Audio.OpenLessonOutput(s_meter);
+            s_output.Start();
         }
         catch (Exception e)
         {
@@ -77,8 +88,10 @@ public static class MixLessonAudio
     {
         Stop();
         var output = s_output;
+        if (output is not null) Log.Info("mix", "[lesson] output closed: " + Describe(output));
         s_output = null;
         s_player = null;
+        s_meter = null;
         if (output is not null) Task.Run(() => { try { output.Dispose(); } catch (Exception) { } });
         if (s_pausedMusic) { s_pausedMusic = false; Playback.Resume("mix-lesson"); }
     }
@@ -105,6 +118,9 @@ public static class MixLessonAudio
         var s = MixLesson.State.Peek();
         var (with, without, selectWith) = Pair(in s);
         (s_withKey, s_withoutKey, s_selectWith) = (with.TakeKey, without.TakeKey, selectWith);
+        s_meter?.Reset();
+        if (s_output is { } output && output.State.Peek() != AudioDeviceState.Running)
+            Log.Warn("mix", "[lesson] play while the output is not running: " + Describe(output));
         MixLesson.Playing.Value = true;
         int request = ++s_request;
         s_pending++;
@@ -147,8 +163,34 @@ public static class MixLessonAudio
         }
     }
 
+    static string Describe(AuxAudioOutput o)
+    {
+        var st = o.Stats;
+        return $"state={o.State.Peek()} opens={st.Opens} rate={st.SampleRate} ch={st.Channels} blocks={st.Blocks} underruns={st.Underruns} peak={(s_meter?.Peak ?? 0f):0.###}";
+    }
+
+    /// <summary>The output's tap: hands each block to the player and keeps the loudest sample since the last <see cref="Reset"/> (aux thread;
+    /// allocation-free).</summary>
+    sealed class Meter(ClipSwitchPlayer player) : IAuxAudioGenerator
+    {
+        int _peakBits;
+
+        public float Peak => BitConverter.Int32BitsToSingle(Volatile.Read(ref _peakBits));
+
+        public void Reset() => Volatile.Write(ref _peakBits, 0);
+
+        public void Render(Span<float> interleaved, int frames, in AuxBlock block)
+        {
+            player.Render(interleaved, frames, in block);
+            float peak = Peak;
+            foreach (float x in interleaved[..(frames * Math.Max(1, block.Channels))]) peak = MathF.Max(peak, MathF.Abs(x));
+            Volatile.Write(ref _peakBits, BitConverter.SingleToInt32Bits(peak));
+        }
+    }
+
     public static void Stop()
     {
+        if (s_output is { } output && MixLesson.Playing.Peek()) Log.Info("mix", "[lesson] stop: " + Describe(output));
         s_request++;
         s_player?.Stop();
         if (MixLesson.Playing.Peek()) MixLesson.Playing.Value = false;
@@ -383,16 +425,18 @@ public static partial class Playback
 {
     public static partial class Audio
     {
-        /// <summary>The lesson's aux output (Entities/Mix.Lesson.Audio.cs): on the music's endpoint (the Windows default when the music plays on
-        /// none, as under `--fake`); the paced silent endpoint headless. Null when no endpoint is known. Not started.</summary>
-        internal static AuxAudioOutput? OpenLessonOutput(IAuxAudioGenerator generator)
+        /// <summary>The lesson's aux output (Entities/Mix.Lesson.Audio.cs): opened by the music's own rule at every open and reopen (the chosen
+        /// output when it opens, else the Windows default), so it sounds wherever the music would: a chosen output that is unplugged or missing
+        /// falls back to the default as the music does, instead of waiting on an endpoint that never opens. Under `--fake` the outputs roster
+        /// is a fixture (its ids open nothing): the Windows default. The paced silent endpoint headless. Not started.</summary>
+        internal static AuxAudioOutput OpenLessonOutput(IAuxAudioGenerator generator)
         {
             if (s_forceSilent) return OpenAux("", generator);
-            string? id = MusicEndpointId();
-            if (id is null)
-                foreach (LocalAudioDevice d in Devices.Peek())
-                    if (d.IsDefault) { id = d.Id; break; }
-            return id is null ? null : OpenAux(id, generator);
+            return new AuxAudioOutput(static () => OpenByTheRule(LessonFormat, s_fakeOutputs ? null : s_outputTarget, "the lesson plays").Endpoint,
+                generator, new FluentGpu.Windows.Wasapi.MmcssProAudio());
         }
+
+        /// <summary>The format the lesson's output asks for (the device converts).</summary>
+        static readonly MixFormat LessonFormat = new(MixLessonAudio.Rate, MixLessonAudio.Channels);
     }
 }

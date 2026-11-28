@@ -396,20 +396,23 @@ public static partial class Playback
         /// (<see cref="NoteOpen"/>), the choice is kept, and playback moves back when that output returns (<see cref="ChosenOutputChanged"/>).</summary>
         static IAudioEndpoint OpenOutput(MixFormat format)
         {
-            string? target = s_outputTarget;
+            var (endpoint, onTarget) = OpenByTheRule(format, s_outputTarget, "playing");
+            s_onTarget = onTarget;
+            return endpoint;
+        }
+
+        /// <summary>THE RULE (<see cref="OpenOutput"/>) without the session's bookkeeping: <paramref name="target"/> when it is set and opens,
+        /// else the Windows default. <paramref name="who"/> names the stream in the log line a fallback writes.</summary>
+        static (IAudioEndpoint Endpoint, bool OnTarget) OpenByTheRule(MixFormat format, string? target, string who)
+        {
             if (target is not null)
             {
                 var chosen = new WasapiAudioDevice(format, target);
-                if (chosen.IsReady)
-                {
-                    s_onTarget = true;
-                    return chosen;
-                }
+                if (chosen.IsReady) return (chosen, true);
                 chosen.Dispose();
-                Log.Warn("audio", "the chosen output did not open: playing on the Windows default until it returns id=" + target);
+                Log.Warn("audio", "the chosen output did not open: " + who + " on the Windows default until it returns id=" + target);
             }
-            s_onTarget = false;
-            return new WasapiAudioDevice(format);
+            return (new WasapiAudioDevice(format), false);
         }
 
         /// <summary>#154: a second output for generated PCM (the LTC output) on <paramref name="endpointId"/>, filled by
