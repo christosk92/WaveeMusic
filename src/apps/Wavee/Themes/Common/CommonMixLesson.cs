@@ -19,11 +19,12 @@
 //   └──────────────────────────────────────────────────────────────────────────────────────────────┘
 //
 // MOTION. Every plane's box glides between chapters (a FLIP of its place and size, the concept's 0.9 s) and its pose on top (scale, opacity)
-// eases with the concept's delays. The take-apart's cards are paths drawn through the engine's camera (PathEl.Space, the concept's scene:
-// Rules, "The take-apart"). Each card makes ONE eased move out of the mix and one back (its box, its turn and its depth on one clock, the
-// sum first, then the parts 130 ms apart); while apart nothing moves but the peel's one change. The names ride their cards' projected
-// corners (a track sampled from the card's own path). The waveform's six paths, the bands' envelopes and the lane's curves keep a fixed verb
-// stream and morph to each new picture (PathEl.Morph); the lane follows the pointer at once while held.
+// eases with the concept's delays. The take-apart is an exploded view: its cards are paths drawn through one camera (PathEl.Space; Rules,
+// "The take-apart"). Each card makes ONE eased move out of the mix and one back (its box, its turn and its depth on one clock, the sum
+// first, then the parts 130 ms apart); while apart nothing moves but the peel's one change. The parts' names sit in a gutter on their
+// cards' left and ride their cards' projected left edges (a track sampled from the card's own path). The waveform's six paths, the bands'
+// envelopes and the lane's curves keep a fixed verb stream and morph to each new picture (PathEl.Morph); the lane follows the pointer at
+// once while held.
 
 using System.Collections.Immutable;
 using System.Globalization;
@@ -312,32 +313,34 @@ public static class CommonMixLesson
     static MotionTokenDef MorphMotion => MotionTokenDef.Eased(L.WaveMs, Easing.FluentDecelerate, ReducedMotionPolicy.SnapEnd);
     static MotionTokenDef CardMotion => MotionTokenDef.Eased(L.CardMs, Easing.FluentDecelerate, ReducedMotionPolicy.SnapEnd);
 
-    /// <summary>A card's box and space: turned into the scene while apart, else lying flat on the mix's own plane.</summary>
+    /// <summary>A card's box and space: turned into the deck while apart, else folded on the mix's own box (the sum flat at rest, a part
+    /// in the deck's turn: Rules, Folded).</summary>
     static (float L, float T, float W, float H, Space3D Space, float K) CardAt(int card, bool apart, MixLessonProps p, float sw, float sh)
     {
         float k = L.Fit(sw, sh).K;
         if (apart) { var a = L.Apart(card, sw, sh); return (a.L, a.T, a.W, a.H, a.Space, k); }
         var m = L.MixBox(p.Stage, p.Phase);
         var (l, t, w, h) = L.Scale(m.Top, m.Left, m.W, m.H, sw, sh);
-        return (l, t, w, h, L.Rest(sw, sh), k);
+        return (l, t, w, h, card < 0 ? L.Rest(sw, sh) : L.Folded(sw, sh), k);
     }
 
     /// <summary>A part of the take-apart as the concept's card: a translucent plate edged in its hue, its centre line, and its waveform as a
-    /// filled mirrored envelope with a soft glow under its name. Its box, turn and depth move together on one clock (<see cref="CardMotion"/>).
-    /// </summary>
+    /// filled mirrored envelope on the sum's time axis, centred in the card, under a white rim and a soft glow. The rim and the glow are fills
+    /// grown from the envelope (never strokes), so a silent stretch draws nothing but the centre line. Its box, turn and depth move together on
+    /// one clock (<see cref="CardMotion"/>).</summary>
     static Element Band(MixLessonBand b, int k, MixLessonProps p, MixLessonLook look, bool apart, float sw, float sh)
     {
         var (l, t, w, h, space, s) = CardAt(k, apart, p, sw, sh);
         ColorF hue = Hue(b.Hue);
-        float top = t + (L.BandHeadT + L.BandMarginT) * s + L.BandHeadH, ah = MathF.Max(1f, t + h - L.BandMarginB * s - top);
+        float inset = L.CardEnvInset * s, x0 = l + inset, ew = MathF.Max(1f, w - 2f * inset);
+        float top = t + L.CardEnvPadY * s, ah = MathF.Max(1f, h - 2f * L.CardEnvPadY * s);
         var motion = CardMotion;
+        // The peel recolours a part (the basses' clash): its hue cross-fades like the name's dot, never a one-frame swap.
         PathEl Projected(string part, PathData geo) => new()
         {
             Key = "mix:lesson:band:" + b.Key + ":" + part, Geometry = geo, Width = sw, Height = sh, JustifySelf = FlexAlign.Start, AlignSelf = FlexAlign.Start,
-            Morph = motion, Space = space, SpaceMotion = motion,
+            Morph = motion, Space = space, SpaceMotion = motion, BrushTransitionMs = L.BrushMs,
         };
-        float inset = L.CardEnvInset * s;
-        var env = Envelope(b.Levels, l + inset, top, MathF.Max(1f, w - 2f * inset), ah);
         var card = new BoxEl
         {
             Width = sw, Height = sh, ZStack = true, HitTestVisible = false,
@@ -345,55 +348,70 @@ public static class CommonMixLesson
             [
                 Projected("plate", L.Plate(l, t, w, h, look.PlaneCorner * s)) with { Fill = Mul(look.Plane, L.CardFillAlpha), StrokeColor = Mul(hue, L.CardEdgeAlpha),
                     Stroke = new StrokeStyle(L.BandStroke) },
-                Projected("line", HLine(l, l + w, top + ah / 2f)) with { StrokeColor = Mul(hue, L.BandLineAlpha), Stroke = new StrokeStyle(L.BandStroke) },
-                Projected("glow", env) with { StrokeColor = Mul(hue, L.BandGlowAlpha), Stroke = new StrokeStyle(L.BandGlow, LineCap.Butt, LineJoin.Round) },
-                Projected("env", env) with { Fill = Mul(hue, L.CardEnvAlpha), StrokeColor = Tok.TextPrimary with { A = L.CardEnvEdge },
-                    Stroke = new StrokeStyle(L.BandStroke, LineCap.Butt, LineJoin.Bevel) },
+                Projected("line", HLine(x0, x0 + ew, top + ah / 2f)) with { StrokeColor = Mul(hue, L.BandLineAlpha), Stroke = new StrokeStyle(L.BandStroke) },
+                Projected("glow", Envelope(b.Levels, x0, top, ew, ah, L.CardEnvGlow * s)) with { Fill = Mul(hue, L.CardEnvGlowAlpha) },
+                Projected("rim", Envelope(b.Levels, x0, top, ew, ah, L.CardEnvRim * s)) with { Fill = Tok.TextPrimary with { A = L.CardEnvEdge } },
+                Projected("env", Envelope(b.Levels, x0, top, ew, ah, 0f)) with { Fill = Mul(hue, L.CardEnvAlpha) },
             ],
         };
         return Pose("mix:lesson:band:" + b.Key, card, MixPose.Rest with { Opacity = apart ? 1f : 0f }, L.FadeMs, 0f);
     }
 
-    /// <summary>A part's name inside its card, top left: a 2D label that follows the card's projected corner.</summary>
+    /// <summary>A part's name in the gutter on its card's left: the dot and the name right-aligned to the card's projected left edge, centred
+    /// on the card, and (the peel's echo) a note on the line above it. A 2D label that follows the card's projected point; it shows once its
+    /// card is nearly home and is gone early on the way back (a folded card's left edge is the stage's, so its gutter lies outside it).</summary>
     static Element BandLabel(MixLessonBand b, int k, MixLessonProps p, MixLessonLook look, bool apart, float sw, float sh)
     {
-        var (l, t, _, _, space, s) = CardAt(k, apart, p, sw, sh);
-        var kids = new List<Element>(3)
+        var (l, t, _, h, space, _) = CardAt(k, apart, p, sw, sh);
+        var name = new BoxEl
         {
-            new BoxEl { Width = L.BandDot, Height = L.BandDot, Shrink = 0f, Corners = Round(L.BandDot, look), Fill = Hue(b.Hue), BrushTransitionMs = L.BrushMs },
-            look.Strong(b.Name) with { MaxLines = 1, Shrink = 0f },
+            Direction = 0, AlignItems = FlexAlign.Center, Justify = FlexJustify.End, Gap = L.BandGap, Width = L.LabelColumn, Height = L.LabelH, Shrink = 0f,
+            HitTestVisible = false,
+            Children =
+            [
+                new BoxEl { Width = L.BandDot, Height = L.BandDot, Shrink = 0f, Corners = Round(L.BandDot, look), Fill = Hue(b.Hue), BrushTransitionMs = L.BrushMs },
+                look.Strong(b.Name) with { MaxLines = 1, Trim = TextTrim.CharacterEllipsis, Shrink = 1f, MinWidth = 0f },
+            ],
         };
-        if (b.Note.Length > 0)
-            kids.Add(look.Meta(b.Note) with
-            {
-                Key = "mix:lesson:band:" + b.Key + ":note", MaxLines = 1, Shrink = 0f,
-                Enter = new EnterExit(Opacity: 0f, Active: true), Exit = new EnterExit(Opacity: 0f, Active: true),
-                Transition = MotionTokenDef.Eased(L.FadeMs, Easing.FluentDecelerate, ReducedMotionPolicy.SnapEnd),
-            });
-        var row = new BoxEl
+        // The note (the peel's echo) on the line ABOVE the name: a deeper card starts further right, so that corner is clear, while the card
+        // below reaches further left. Its slot is always there, so a note coming or going never moves the name.
+        var note = new BoxEl
         {
-            Direction = 0, AlignItems = FlexAlign.Center, Gap = L.BandGap, Width = L.LabelRowW, Height = L.BandHeadH, HitTestVisible = false, Children = kids.ToArray(),
+            Key = "mix:lesson:band:" + b.Key + ":note", Direction = 0, AlignItems = FlexAlign.End, Justify = FlexJustify.End, Width = L.LabelColumn, Height = L.NoteH,
+            Shrink = 0f, HitTestVisible = false,
+            Children = b.Note.Length == 0 ? [] :
+            [
+                new BoxEl
+                {
+                    Key = "mix:lesson:band:" + b.Key + ":note:text", Shrink = 1f, MinWidth = 0f, HitTestVisible = false,
+                    Enter = new EnterExit(Opacity: 0f, Active: true), Exit = new EnterExit(Opacity: 0f, Active: true),
+                    Transition = MotionTokenDef.Eased(L.FadeMs, Easing.FluentDecelerate, ReducedMotionPolicy.SnapEnd),
+                    Children = [look.Meta(b.Note) with { MaxLines = 1, Trim = TextTrim.CharacterEllipsis, Shrink = 1f, MinWidth = 0f }],
+                },
+            ],
         };
-        return Track("mix:lesson:band:" + b.Key + ":label", new Point2(l + L.BandHeadX * s, t + L.BandHeadT * s), space,
-            Pose("mix:lesson:band:" + b.Key + ":label:pose", row, MixPose.Rest with { Opacity = apart ? 1f : 0f }, L.FadeMs, 0f));
+        // The name's centre on the card's left edge.
+        var column = new BoxEl { Direction = 1, Width = L.LabelColumn, HitTestVisible = false, Children = [note, name] };
+        return Track("mix:lesson:band:" + b.Key + ":label", new Point2(l, t + h / 2f), space,
+            Pose("mix:lesson:band:" + b.Key + ":label:pose", column, MixPose.Rest with { Opacity = apart ? 1f : 0f }, L.FadeMs,
+                apart ? L.LabelInDelayMs : 0f, apart ? L.LabelInMs : L.LabelOutMs),
+            new Point2(-L.LabelColumn - L.LabelGap, -L.NoteH - L.LabelH / 2f));
     }
 
     static BoxEl Wrap(Element e) => new() { Direction = 1, Grow = 1f, Children = [e] };
 
-    /// <summary><paramref name="body"/> pinned to the projected point <paramref name="at"/> of <paramref name="space"/>, following it through
-    /// each card move.</summary>
-    static Element Track(string key, Point2 at, Space3D space, Element body)
-        => Embed.Comp(new TrackProps(key + ":at", body, at, space), static () => new MixTrack()) with { Key = key };
+    /// <summary><paramref name="body"/> pinned to the projected point <paramref name="at"/> of <paramref name="space"/> (its top left there,
+    /// moved by <paramref name="offset"/> on screen), following it through each card move.</summary>
+    static Element Track(string key, Point2 at, Space3D space, Element body, Point2 offset = default)
+        => Embed.Comp(new TrackProps(key + ":at", body, at, space, offset), static () => new MixTrack()) with { Key = key };
 
-    /// <summary>The take-apart, far to near: the parts (the first <paramref name="parts"/> out of the mix), each name right after its card so
-    /// the nearer cards cover it as they cover the card; then the sum in front.</summary>
+    /// <summary>The take-apart, far to near: the parts (the first <paramref name="parts"/> out of the mix), the furthest first, each name right
+    /// after its card; then the sum in front.</summary>
     internal static Element[] Bands(MixLessonProps p, MixLessonLook look, bool sum, int parts, bool shown, float sw, float sh)
     {
         var kids = new List<Element>(p.Bands.Length * 2 + 4 + p.Mix.Ruler.Length);
-        // The parts share one plane, so their order is their paint order (Rules: PartsHighestOnTop).
-        for (int i = 0, n = p.Bands.Length; i < n; i++)
+        for (int k = p.Bands.Length - 1; k >= 0; k--)
         {
-            int k = L.PartsHighestOnTop ? i : n - 1 - i;
             kids.Add(Band(p.Bands[k], k, p, look, k < parts, sw, sh));
             kids.Add(BandLabel(p.Bands[k], k, p, look, k < parts, sw, sh));
         }
@@ -507,7 +525,9 @@ public static class CommonMixLesson
         into.Add(Track("mix:lesson:sum:label", new Point2(f.HeadX, f.HeadT), f.Space, Pose("mix:lesson:sum:label:pose", row, MixPose.Rest with { Opacity = on }, L.FadeMs, 0f)));
         var cut = new BoxEl { Height = L.MixHeadH, HitTestVisible = false, Children = [look.Strong(m.CutLabel) with { MaxLines = 1 }] };
         float cutX = f.X0 + m.CutAt * f.Ww;
-        into.Add(Track("mix:lesson:sum:cut:label", new Point2(cutX + L.CutLabelX, f.Top + L.CutLabelY), f.Space,
+        // Apart, the cut's name sits in the sum's head row, level with its name: the card is scaled to the stage while the words are not, so
+        // inside the band (where the mix's own plane writes it) it would lie on the bars. Folded it is exactly where the plane writes it.
+        into.Add(Track("mix:lesson:sum:cut:label", new Point2(cutX + L.CutLabelX, f.Apart ? f.HeadT : f.Top + L.CutLabelY), f.Space,
             Pose("mix:lesson:sum:cut:label:pose", cut, MixPose.Rest with { Opacity = shown && m.ShowCut ? 1f : 0f }, L.FadeMs, 0f)));
         float tick = L.RulerTick * (f.Apart ? f.K : 1f);
         for (int i = 0; i < m.Ruler.Length; i++)
@@ -683,24 +703,32 @@ public static class CommonMixLesson
         return b.Finish(PathContentEpoch.Mint(), FillRule.NonZero);
     }
 
-    /// <summary>A band's level as a mirrored envelope in the box at (l, t, w, h) (the concept's: half the area at most).</summary>
-    static PathData Envelope(float[] levels, float l, float t, float w, float h)
+    /// <summary>A band's level as a mirrored envelope in the box at (l, t, w, h) (the concept's: half the area at most), grown by
+    /// <paramref name="grow"/> where it sounds (a rim or a glow drawn as a fill): the growth eases in with the level, so silence stays a
+    /// zero-width contour that draws nothing. The verb stream depends only on the level count, so every envelope morphs into the next.</summary>
+    static PathData Envelope(float[] levels, float l, float t, float w, float h, float grow)
     {
         var b = new PathBuilder();
         int n = levels.Length;
         float mid = t + h / 2f;
         for (int i = 0; i < n; i++)
         {
-            float x = l + (n > 1 ? i / (float)(n - 1) * w : 0f), d = MathF.Min(L.BandHalf, levels[i] * L.BandGain * L.BandHalf) * h;
+            float x = l + (n > 1 ? i / (float)(n - 1) * w : 0f), d = Half(levels[i], h, grow);
             if (i == 0) b.MoveTo(x, mid - d); else b.LineTo(x, mid - d);
         }
         for (int i = n - 1; i >= 0; i--)
         {
-            float x = l + (n > 1 ? i / (float)(n - 1) * w : 0f), d = MathF.Min(L.BandHalf, levels[i] * L.BandGain * L.BandHalf) * h;
+            float x = l + (n > 1 ? i / (float)(n - 1) * w : 0f), d = Half(levels[i], h, grow);
             b.LineTo(x, mid + d);
         }
         b.Close();
         return b.Finish(PathContentEpoch.Mint(), FillRule.NonZero);
+    }
+
+    static float Half(float level, float h, float grow)
+    {
+        float d = MathF.Min(L.BandHalf, level * L.BandGain * L.BandHalf) * h;
+        return grow > 0f ? d + grow * MathF.Min(1f, d / grow) : d;
     }
 
     static PathData HLine(float x0, float x1, float y)
@@ -921,7 +949,7 @@ internal sealed class MixBands : Component
     }
 }
 
-internal sealed record TrackProps(string Key, Element Body, Point2 At, Space3D Space);
+internal sealed record TrackProps(string Key, Element Body, Point2 At, Space3D Space, Point2 Offset);
 
 /// <summary>A 2D label pinned to a projected point of a card. When the card moves (its point and its space on the card's clock) the label
 /// follows the card's own path, sampled into a track: one move, no drift off its card. Interrupted mid-move, it sets off from where it is.
@@ -962,7 +990,8 @@ internal sealed class MixTrack : Component
         }, DepKey.From(HashCode.Combine(p.At, p.Space)));
         return new BoxEl
         {
-            Key = p.Key, JustifySelf = FlexAlign.Start, AlignSelf = FlexAlign.Start, Margin = new Edges4(at.X, at.Y, 0f, 0f), HitTestVisible = false, Children = [p.Body],
+            Key = p.Key, JustifySelf = FlexAlign.Start, AlignSelf = FlexAlign.Start, Margin = new Edges4(at.X + p.Offset.X, at.Y + p.Offset.Y, 0f, 0f),
+            HitTestVisible = false, Children = [p.Body],
         };
     }
 }
