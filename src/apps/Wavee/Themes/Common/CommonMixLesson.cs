@@ -156,10 +156,10 @@ public static class CommonMixLesson
         {
             var s = p.Segments[i];
             ColorF bar = s.Current ? look.Accent : s.Passed ? (s.Hue == 0 ? look.Accent : Hue(s.Hue)) : look.Track;
-            ColorF ink = s.Current ? Tok.TextPrimary : s.Passed ? Tok.TextSecondary : Tok.TextTertiary;
+            ColorF ink = s.Current ? Tok.TextPrimary : Tok.TextSecondary;
             segs[i] = new BoxEl
             {
-                Key = s.Key, Direction = 1, Gap = L.SegmentLabelGap, Grow = 1f, Basis = 0f, MinWidth = 0f, Role = AutomationRole.Button, Focusable = true,
+                Key = s.Key, Direction = 1, Gap = L.SegmentLabelGap, Grow = 1f, Basis = 0f, MinWidth = 0f, MinHeight = L.SegmentTarget, Role = AutomationRole.Button, Focusable = true,
                 Cursor = CursorId.Hand, OnClick = s.Go, Fill = ColorF.Transparent, HoverFill = ColorF.Transparent, PressedFill = ColorF.Transparent,
                 Children =
                 [
@@ -408,7 +408,7 @@ public static class CommonMixLesson
             {
                 Key = "mix:lesson:chip:" + N(i), Direction = 0, AlignItems = FlexAlign.Center, Gap = L.ChipGap, Shrink = 0f,
                 Padding = new Edges4(L.ChipPadL, L.ChipPadY, L.ChipPadR, L.ChipPadY), Corners = CornerRadius4.All(look.Square ?? L.MixHeadH),
-                BorderColor = c.Current ? Hue(c.Hue) : look.PlaneStroke, BorderWidth = 1f, Opacity = c.Lit ? 1f : L.ChipOff, BrushTransitionMs = L.BrushMs,
+                BorderColor = c.Current ? Hue(c.Hue) : look.PlaneStroke, BorderWidth = 1f, BrushTransitionMs = L.BrushMs,
                 Children =
                 [
                     new BoxEl { Width = L.ChipDot, Height = L.ChipDot, Corners = Round(L.ChipDot, look), Fill = dot, BrushTransitionMs = L.BrushMs },

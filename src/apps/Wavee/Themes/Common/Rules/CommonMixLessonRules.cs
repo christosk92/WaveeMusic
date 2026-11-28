@@ -50,7 +50,7 @@ public static class CommonMixLessonRules
     public const float FrameW = 1152f, FrameH = 448f, MinStageH = 300f;
     /// <summary>The head: its paddings, the title column, the gap between its parts and between the progress segments.</summary>
     public const float HeadPadL = 24f, HeadPadT = 18f, HeadPadR = 20f, HeadPadB = 14f, TitleColumn = 220f, HeadGap = 24f, SegmentGap = 6f, SegmentBar = 4f,
-        SegmentLabelGap = 6f, TitleGap = 2f, CloseSize = 40f, HeadH = 72f;
+        SegmentLabelGap = 6f, TitleGap = 2f, CloseSize = 40f, HeadH = 72f, SegmentTarget = 40f;
     /// <summary>The foot: its paddings, the gap after the stage, the gap between the words and the controls, the words' measure.</summary>
     public const float FootPadX = 24f, FootPadT = 20f, FootPadB = 22f, StageFoot = 14f, FootGap = 32f, CopyMax = 640f, CopyGap = 8f, ControlGap = 10f,
         CtaGap = 6f, HintHeight = 16f, TaskGap = 10f, TaskRing = 18f, TaskTop = 6f, DotSize = 8f, TaskCheck = 10f;
@@ -66,8 +66,8 @@ public static class CommonMixLessonRules
     public const float MixHeadH = 22f, MixHeadT = 12f, MixHeadX = 16f, MixHeadB = 6f, ChipGap = 6f, ChipDot = 8f, ChipPadL = 7f, ChipPadR = 9f, ChipPadY = 3f,
         MixHeadGap = 12f, WaveMarginX = 16f, RulerH = 22f, RulerTick = 14f, BarWidth = 3f, WaveSpare = 4f, MinHalf = 8f, MixHeadBlock = 44f,
         CutWidth = 1.5f, CutDash = 4f, CutLabelX = 8f, CutLabelY = 2f, PlayheadW = 2f, WashEdge = 1f, RulerLabelX = 4f, RulerLabelB = 2f;
-    /// <summary>The waveform's outer bars' and the echo's opacity, the wash's and its edges', a lit chip's dot, an unlit one's.</summary>
-    public const float OuterAlpha = 0.42f, EchoAlpha = 0.85f, WashAlpha = 0.035f, WashEdgeAlpha = 0.07f, ChipOff = 0.55f;
+    /// <summary>The waveform's outer bars' and the echo's opacity, the wash's and its edges'.</summary>
+    public const float OuterAlpha = 0.42f, EchoAlpha = 0.85f, WashAlpha = 0.035f, WashEdgeAlpha = 0.07f;
     /// <summary>A take-apart band: its head's paddings and dot, the band's margins, its fill's opacity, the centre line's.</summary>
     public const float BandHeadT = 10f, BandHeadX = 14f, BandDot = 9f, BandGap = 8f, BandMarginT = 4f, BandMarginB = 10f, BandFillAlpha = 0.9f,
         BandLineAlpha = 0.35f, BandEdgeAlpha = 0.4f, BandPlateAlpha = 0.42f, BandStroke = 1f, BandGain = 2.3f, BandHeadH = 20f, BandHalf = 0.48f;

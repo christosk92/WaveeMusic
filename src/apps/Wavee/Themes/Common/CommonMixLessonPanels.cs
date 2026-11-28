@@ -84,7 +84,7 @@ public static class CommonMixLessonPanels
             Children = [look.Meta(title) with { MaxLines = 1, Shrink = 1f, MinWidth = 0f, Trim = TextTrim.CharacterEllipsis }, look.Glyph("mix:lesson:info:" + name, Icons.Info, open, name == "tempo" ? s.TempoInfoLabel : s.KeyInfoLabel)],
         };
         BoxEl Row(params Element[] kids) => new() { Direction = 0, AlignItems = FlexAlign.Center, Gap = L.ChipRowGap, MinWidth = 0f, Children = kids };
-        Element Name(string n) => look.Body(n) with { Color = Tok.TextPrimary, MaxLines = 1, Shrink = 1f, MinWidth = 0f, Trim = TextTrim.CharacterEllipsis };
+        Element Name(string n) => look.PlaneName(n) with { Color = Tok.TextPrimary, MaxLines = 1, Shrink = 1f, MinWidth = 0f, Trim = TextTrim.CharacterEllipsis };
         Element Spacer() => new BoxEl { Grow = 1f, MinWidth = 0f };
 
         var tempo = Card("mix:lesson:songs:tempo", look,
@@ -245,7 +245,7 @@ internal static class CommonMixWheel
             {
                 JustifySelf = FlexAlign.Start, AlignSelf = FlexAlign.Start, Width = L.SquareSize, Height = L.TickHeight, Direction = 0, Justify = FlexJustify.Center,
                 AlignItems = FlexAlign.Center, Margin = new Edges4(c + rm * MathF.Sin(am) - L.SquareSize / 2f, c - rm * MathF.Cos(am) - L.TickHeight / 2f, 0f, 0f), HitTestVisible = false,
-                Children = [new TextEl(wd.Label) { Size = L.WedgeLabel, Weight = 600, Color = wd.IsA || wd.IsB ? Tok.TextOnAccentPrimary : Tok.TextSecondary, MaxLines = 1 }],
+                Children = [new TextEl(wd.Label) { Size = L.WedgeLabel, Weight = 600, Color = wd.IsA || wd.IsB ? Tok.TextOnAccentPrimary : Tok.TextPrimary, MaxLines = 1 }],
             });
         }
         ColorF[] fills =
