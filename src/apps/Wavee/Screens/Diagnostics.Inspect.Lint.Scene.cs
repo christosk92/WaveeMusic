@@ -260,6 +260,12 @@ public static partial class Diagnostics
         /// <summary>The first text at or under <paramref name="node"/>: a button's label, or its glyph (<paramref name="family"/>: its face).</summary>
         static string LabelOf(SceneStore scene, StringTable strings, NodeHandle node, out string? family)
         {
+            // A box named for assistive technology (BoxEl.AutomationName: a slider's handle, a glyph button) is called by that name.
+            if (scene.TryGetAutomationName(node, out string named) && named.Length > 0)
+            {
+                family = null;
+                return named;
+            }
             foreach (NodeHandle n in InspectKit.Subtree(scene, node))
             {
                 ref NodePaint p = ref scene.Paint(n);

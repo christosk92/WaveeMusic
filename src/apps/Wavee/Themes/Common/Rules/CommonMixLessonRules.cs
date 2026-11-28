@@ -5,9 +5,9 @@
 // scaled to the stage the dialog has, and the take-apart's turn in 3D.
 //
 // THE TURN. The concept turns the scene (rotateX 16°, rotateY −32°, scale 0.9, perspective 1700) and pushes each plane along depth. The
-// take-apart's part planes are paths, drawn through the engine's camera (PathEl.Space: `Space`), so they are truly projected and glide
-// in and out of depth. The mix's plane carries text and controls, which a projected path cannot: it takes the same camera's quad as a 2D
-// affine (`Turn`: translate · rotate · scale · rotate on two nested boxes), which for one plane at this distance matches the projection.
+// take-apart's planes (the parts and the sum in front of them) are paths drawn through the engine's camera (PathEl.Space: `Space`), so they
+// are truly projected and glide in and out of depth; their names are 2D labels at their projected corners. The mix's own plane (words and
+// controls, which a projected path cannot carry) fades while the sum stands for it.
 
 using FluentGpu.Dsl;
 using FluentGpu.Foundation;
@@ -64,13 +64,14 @@ public static class CommonMixLessonRules
         LaneMarginX = 16f, LaneMarginT = 4f, LaneMarginB = 12f, LaneCorner = 6f;
     /// <summary>The mix's head: its height and paddings, the chips' gap and their dot; the waveform's margins, its ruler, a bar's width.</summary>
     public const float MixHeadH = 22f, MixHeadT = 12f, MixHeadX = 16f, MixHeadB = 6f, ChipGap = 6f, ChipDot = 8f, ChipPadL = 7f, ChipPadR = 9f, ChipPadY = 3f,
-        MixHeadGap = 12f, WaveMarginX = 16f, RulerH = 22f, RulerTick = 14f, BarWidth = 3f, WaveSpare = 4f, MinHalf = 8f, MixHeadBlock = 44f,
+        MixHeadGap = 12f, WaveMarginX = 16f, RulerH = 22f, RulerTick = 14f, BarWidth = 3f, BarShare = 0.6f, WaveSpare = 4f, MinHalf = 8f, MixHeadBlock = 44f,
         CutWidth = 1.5f, CutDash = 4f, CutLabelX = 8f, CutLabelY = 2f, PlayheadW = 2f, WashEdge = 1f, RulerLabelX = 4f, RulerLabelB = 2f;
     /// <summary>The waveform's outer bars' and the echo's opacity, the wash's and its edges'.</summary>
     public const float OuterAlpha = 0.42f, EchoAlpha = 0.85f, WashAlpha = 0.035f, WashEdgeAlpha = 0.07f;
     /// <summary>A take-apart band: its head's paddings and dot, the band's margins, its fill's opacity, the centre line's.</summary>
-    public const float BandHeadT = 10f, BandHeadX = 14f, BandDot = 9f, BandGap = 8f, BandMarginT = 4f, BandMarginB = 10f, BandFillAlpha = 0.9f,
-        BandLineAlpha = 0.35f, BandEdgeAlpha = 0.4f, BandPlateAlpha = 0.42f, BandStroke = 1f, BandGain = 2.3f, BandHeadH = 20f, BandHalf = 0.48f;
+    public const float BandHeadT = 10f, BandHeadX = 14f, BandDot = 9f, BandGap = 8f, BandMarginT = 4f, BandMarginB = 10f, BandFillAlpha = 1f,
+        BandLineAlpha = 0.35f, BandEdgeAlpha = 0.7f, BandPlateAlpha = 0.42f, BandStroke = 1f, BandGain = 2.3f, BandHeadH = 20f, BandHalf = 0.48f,
+        BandGlow = 7f, BandGlowAlpha = 0.3f, CompactPad = 6f, LabelPadX = 6f;
     /// <summary>The focused lane: the handle, its inner dot, its hit box, the target ring, the tip; the nudge (ms, DIP).</summary>
     public const float Handle = 28f, HandleDot = 14f, HandleHit = 40f, Target = 38f, TipH = 26f, TipPadX = 10f, TipTimeDx = -34f, TipTimeDy = -54f,
         TipValueDx = 26f, TipValueDy = -13f, NudgeMs = 2600f, NudgeA = 6f, NudgeB = 4f, RingStroke = 2f, LaneAlpha = 0.03f, OffAlpha = 0.55f, HeldScale = 1.12f,
@@ -87,10 +88,14 @@ public static class CommonMixLessonRules
 
     // ── the stage in each chapter (the concept's planeBox / mixBox, in its 1152 × 448 frame) ─────────────────────────────
 
+    /// <summary>The take-apart's stairs (the frame's numbers): the sum's top and left, its width, a plane's height, the parts' width, the steps up, right
+    /// and back, the sum's depth.</summary>
+    public const float SplitTop = 380f, SplitLeft = 180f, SplitMixW = 560f, SplitH = 62f, SplitBandW = 480f, SplitStepY = 94f, SplitStepX = 20f, SplitStepZ = 60f,
+        SplitZ = 110f;
+
     /// <summary>Where the mix's plane is, and its depth.</summary>
     public static (float Top, float Left, float W, float H, float Z) MixBox(MixLessonStage st, MixLessonPhase phase) => st switch
     {
-        MixLessonStage.Apart when phase != MixLessonPhase.Flat => (238f, 140f, 760f, 196f, 210f),
         MixLessonStage.Apart or MixLessonStage.Build or MixLessonStage.Songs or MixLessonStage.Presets => (0f, 0f, FrameW, 160f, 0f),
         MixLessonStage.Overlap => (0f, 0f, FrameW, 250f, 0f),
         _ => (30f, 0f, FrameW, 330f, 0f),
@@ -108,10 +113,21 @@ public static class CommonMixLessonRules
             _ => (30f, 0f, FrameW, 300f, 0f, 0f, 0.97f, 0f),
         };
 
+    /// <summary>The sum (the take-apart's front plane): split, the lowest and leftmost stair, no larger than a part, so every part behind it
+    /// shows in full; folded, on the mix's own plane and invisible.</summary>
+    public static (float Top, float Left, float W, float H, float Z, float Opacity) SumBox(bool split, MixLessonStage st, MixLessonPhase phase)
+    {
+        if (split) return (SplitTop, SplitLeft, SplitMixW, SplitH, SplitZ, 1f);
+        var m = MixBox(st, phase);
+        return (m.Top, m.Left, m.W, m.H, 0f, 0f);
+    }
+
     /// <summary>A take-apart band (k: 0 nearest): split, the cascade along depth; else folded onto the mix's plane, gone.</summary>
     public static (float Top, float Left, float W, float H, float Z, float Opacity, float DelayMs) BandBox(int k, bool split, MixLessonStage st, MixLessonPhase phase)
     {
-        if (split) return (196f - k * 38f, 150f + k * 10f, 760f, 158f, 110f - k * 96f, 1f, 160f + k * 130f);
+        // Each part a stair up and to the right of the one in front and further back: with the turn (the plates rise to the right) no part
+        // is covered by a nearer one at any stage the dialog takes (checked from 820 x 400 to 1152 x 448).
+        if (split) return (SplitTop - SplitStepY * (k + 1), SplitLeft + SplitStepX * (k + 1), SplitBandW, SplitH, SplitZ - SplitStepZ * (k + 1), 1f, 160f + k * 130f);
         var m = MixBox(st, phase);
         return (m.Top, m.Left, m.W, m.H, 0f, 0f, 0f);
     }
@@ -134,27 +150,6 @@ public static class CommonMixLessonRules
     /// <summary>A plane's place in the scene: turned and pushed to depth <paramref name="z"/> while the mix is split, at rest otherwise.</summary>
     public static Space3D Space(bool split, float z, float sw, float sh)
         => split ? Camera(sw, sh) with { RotateX = TurnX, RotateY = TurnY, Scale = SceneScale, TranslateZ = z } : Camera(sw, sh);
-
-    /// <summary>A box's turn as two poses about its centre (outer: translate · rotate · scale, inner: rotate), fitted to the quad the camera
-    /// projects it to (the planes that carry text and controls, which a projected path cannot); at rest when flat.</summary>
-    public static (MixPose Outer, MixPose Inner) Turn(float l, float t, float w, float h, float z, bool split, float sw, float sh, float opacity)
-    {
-        if (!split || w <= 1f || h <= 1f) return (MixPose.Rest with { Opacity = opacity }, MixPose.Rest);
-        var sp = Space(true, z, sw, sh);
-        var p0 = sp.Project(new Point2(l, t));
-        var p1 = sp.Project(new Point2(l + w, t));
-        var p2 = sp.Project(new Point2(l, t + h));
-        // The linear part (column vectors) [[m00, m01], [m10, m11]] as R(α) · diag(s1, s2) · R(β), from its SVD.
-        float m00 = (p1.X - p0.X) / w, m10 = (p1.Y - p0.Y) / w, m01 = (p2.X - p0.X) / h, m11 = (p2.Y - p0.Y) / h;
-        float e = (m00 + m11) / 2f, f = (m00 - m11) / 2f, g = (m10 + m01) / 2f, hh = (m10 - m01) / 2f;
-        float q = MathF.Sqrt(e * e + hh * hh), r = MathF.Sqrt(f * f + g * g);
-        float a1 = MathF.Atan2(g, f), a2 = MathF.Atan2(hh, e);
-        float alpha = (a2 + a1) / 2f, beta = (a2 - a1) / 2f;
-        // The box's centre lands where the quad's centre is (the poses pivot on the box's own centre).
-        float cx = p0.X + m00 * w / 2f + m01 * h / 2f, cy = p0.Y + m10 * w / 2f + m11 * h / 2f;
-        float deg = 180f / MathF.PI;
-        return (new MixPose(cx - (l + w / 2f), cy - (t + h / 2f), alpha * deg, q + r, q - r, opacity), new MixPose(0f, 0f, beta * deg, 1f, 1f, 1f));
-    }
 
     /// <summary>A rounded rectangle as a path with a fixed verb stream (four lines, four cubics), so a plate can glide between boxes.</summary>
     public static PathData Plate(float l, float t, float w, float h, float r)

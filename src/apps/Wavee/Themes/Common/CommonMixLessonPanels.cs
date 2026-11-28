@@ -224,22 +224,27 @@ internal static class CommonMixWheel
     public static Element Create(MixLessonSongsPanel s, MixLessonLook look, float size)
     {
         float k = size / L.WheelBox, c = size / 2f;
-        var kids = new List<Element>(32);
-        // One path per fill (Night Drive's, Sunrise's, the blends, the careful ones, the clashes), each wedge a closed sub-path, and one
-        // outline over all; Sunrise's wedge is outlined in the primary ink.
-        var groups = new PathBuilder[5];
-        for (int g = 0; g < groups.Length; g++) groups[g] = new PathBuilder();
-        var edges = new PathBuilder();
-        var chosen = new PathBuilder();
+        var kids = new List<Element>(50);
         var labels = new List<Element>(24);
         foreach (var wd in s.Wedges)
         {
             var (n, major) = MixTempoKey.Split(wd.Camelot);
             float r2 = (major ? L.WheelOuter : L.WheelInner) * k, r1 = (major ? L.WheelMid : L.WheelCore) * k;
             float a0 = ((n - 1) - 0.5f) / 12f * 2f * MathF.PI + L.WedgeGap, a1 = (n - 0.5f) / 12f * 2f * MathF.PI - L.WedgeGap;
-            int g = wd.IsA ? 0 : wd.IsB ? 1 : wd.Tone switch { MixLessonTone.Good => 2, MixLessonTone.Care => 3, _ => 4 };
-            Wedge(groups[g], c, r1, r2, a0, a1);
-            Wedge(wd.IsB ? chosen : edges, c, r1, r2, a0, a1);
+            var b = new PathBuilder();
+            Wedge(b, c, r1, r2, a0, a1);
+            ColorF fill = wd.IsA ? R.Ink.DataDot(s.HueA) : wd.IsB ? R.Ink.DataDot(s.HueB) : wd.Tone switch
+            {
+                MixLessonTone.Good => look.Success with { A = look.Success.A * L.WedgeTint },
+                MixLessonTone.Care => look.Accent with { A = look.Accent.A * L.WedgeTint },
+                _ => Tok.TextPrimary with { A = L.WedgeClash },
+            };
+            // One path per wedge: its fill, and its edge (Sunrise's in the primary ink).
+            kids.Add(new PathEl
+            {
+                Key = "mix:lesson:wheel:" + wd.Label, Geometry = b.Finish(PathContentEpoch.Mint(), FillRule.NonZero), Width = size, Height = size, Fill = fill,
+                StrokeColor = wd.IsB ? Tok.TextPrimary : look.PanelCard, Stroke = new StrokeStyle(L.WedgeStroke),
+            });
             float am = (n - 1) / 12f * 2f * MathF.PI, rm = (r1 + r2) / 2f;
             labels.Add(new BoxEl
             {
@@ -248,18 +253,9 @@ internal static class CommonMixWheel
                 Children = [new TextEl(wd.Label) { Size = L.WedgeLabel, Weight = 600, Color = wd.IsA || wd.IsB ? Tok.TextOnAccentPrimary : Tok.TextPrimary, MaxLines = 1 }],
             });
         }
-        ColorF[] fills =
-        [
-            R.Ink.DataDot(s.HueA), R.Ink.DataDot(s.HueB), look.Success with { A = look.Success.A * L.WedgeTint }, look.Accent with { A = look.Accent.A * L.WedgeTint },
-            Tok.TextPrimary with { A = L.WedgeClash },
-        ];
-        string[] names = ["a", "b", "good", "care", "clash"];
-        for (int g = 0; g < groups.Length; g++)
-            kids.Add(new PathEl { Key = "mix:lesson:wheel:" + names[g], Geometry = groups[g].Finish(PathContentEpoch.Mint(), FillRule.NonZero), Width = size, Height = size, Fill = fills[g] });
-        kids.Add(new PathEl { Key = "mix:lesson:wheel:edges", Geometry = edges.Finish(PathContentEpoch.Mint(), FillRule.NonZero), Width = size, Height = size,
-            StrokeColor = look.PanelCard, Stroke = new StrokeStyle(L.WedgeStroke) });
-        kids.Add(new PathEl { Key = "mix:lesson:wheel:chosen", Geometry = chosen.Finish(PathContentEpoch.Mint(), FillRule.NonZero), Width = size, Height = size,
-            StrokeColor = Tok.TextPrimary, Stroke = new StrokeStyle(L.WedgeStroke) });
+        // Sunrise's wedge last, so its edge is drawn over its neighbours'.
+        int chosen = kids.FindIndex(e => e.Key == "mix:lesson:wheel:" + s.KeyB);
+        if (chosen >= 0) { var top = kids[chosen]; kids.RemoveAt(chosen); kids.Add(top); }
         kids.AddRange(labels);
         kids.Add(new BoxEl
         {

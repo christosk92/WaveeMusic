@@ -100,7 +100,8 @@ internal sealed class FluentLessonToggle : Component
         bool want = p.On;
         UseEffect(() => { on.Value = want; }, DepKey.From(want));
         var set = p.Set;
-        return ToggleSwitch.Create(on, v => { if (v != want) set(v); });
+        // The switch alone (no On / Off words, no WinUI 154 column): it sits at its row's right edge with the other rows' values.
+        return ToggleSwitch.Create(on, v => { if (v != want) set(v); }, style: ToggleSwitch.DefaultStyle with { MinWidth = 0f });
     }
 }
 

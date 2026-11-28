@@ -279,10 +279,9 @@ public static class CommonMixLesson
     {
         bool split = p.Stage == MixLessonStage.Apart && p.Phase != MixLessonPhase.Flat;
         var layers = new List<Element>(14);
-        // Back to front: the take-apart's bands (the furthest first, projected paths; only while the mix is taken apart), the layer
-        // planes, the mix in front.
-        if (p.Stage == MixLessonStage.Apart)
-            layers.Add(Embed.Comp(new BandsProps(p, look, split, sw, sh), static () => new MixBands()) with { Key = "mix:lesson:bands" });
+        // Back to front: the take-apart's bands (the furthest first, projected paths; folded on the mix and invisible outside the take-apart),
+        // the layer planes, the mix in front.
+        layers.Add(Embed.Comp(new BandsProps(p, look, split, sw, sh), static () => new MixBands()) with { Key = "mix:lesson:bands" });
         for (int j = p.Planes.Length - 1; j >= 0; j--) layers.Add(PlaneSlot(p.Planes[j], j, look, p, split, sw, sh));
         layers.Add(MixSlot(p, look, split, sw, sh));
         if (p.Songs is { } songs) layers.Add(Panel("mix:lesson:panel:songs", CommonMixLessonPanels.Songs(songs, look, sw), L.PanelTopSongs * sh / L.FrameH, sh));
@@ -323,7 +322,8 @@ public static class CommonMixLesson
         var (l, t, w, h) = L.Scale(box.Top, box.Left, box.W, box.H, sw, sh);
         var space = L.Space(split, box.Z, sw, sh);
         ColorF hue = Hue(b.Hue);
-        float top = t + L.BandHeadT + L.BandHeadH + L.BandMarginT, ah = MathF.Max(1f, h - L.BandHeadT - L.BandHeadH - L.BandMarginT - L.BandMarginB);
+        // The part's waveform takes its whole plate (its name sits on it, top left): a part reads in full even on a short plate.
+        float top = t + L.BandMarginT, ah = MathF.Max(1f, h - L.BandMarginT - L.BandMarginB);
         var motion = GlideMotion;
         var turn = TurnMotion;
         PathEl Projected(string part, PathData geo) => new()
@@ -338,8 +338,10 @@ public static class CommonMixLesson
             [
                 Projected("plate", L.Plate(l, t, w, h, look.PlaneCorner)) with { Fill = Mul(look.Plane, L.BandPlateAlpha), StrokeColor = Mul(hue, L.BandEdgeAlpha), Stroke = new StrokeStyle(L.BandStroke) },
                 Projected("line", HLine(l, l + w, top + ah / 2f)) with { StrokeColor = Mul(hue, L.BandLineAlpha), Stroke = new StrokeStyle(L.BandStroke) },
+                // The glow: the envelope's edge drawn wide and faint in its hue under the bright fill (the concept's drop-shadow).
+                Projected("glow", Envelope(b.Levels, l, top, w, ah)) with { StrokeColor = Mul(hue, L.BandGlowAlpha), Stroke = new StrokeStyle(L.BandGlow, LineCap.Butt, LineJoin.Bevel) },
                 Projected("env", Envelope(b.Levels, l, top, w, ah)) with { Fill = Mul(hue, L.BandFillAlpha), StrokeColor = Tok.TextPrimary with { A = L.BandLineAlpha },
-                    Stroke = new StrokeStyle(L.BandStroke) },
+                    Stroke = new StrokeStyle(L.BandStroke, LineCap.Butt, LineJoin.Bevel) },
             ],
         };
         // The band's opacity eases as the planes come and go (the paths take no input).
@@ -351,10 +353,12 @@ public static class CommonMixLesson
     {
         var box = L.BandBox(k, split, p.Stage, p.Phase);
         var (l, t, _, _) = L.Scale(box.Top, box.Left, box.W, box.H, sw, sh);
-        var at = L.Space(split, box.Z, sw, sh).Project(new Point2(l + L.BandHeadX, t + L.BandHeadT));
+        var at = L.Space(split, box.Z, sw, sh).Project(new Point2(l + L.BandHeadX, t + L.BandMarginT));
         var label = new BoxEl
         {
+            // On a small plate of its own: the name sits over its waveform and stays readable on the brightest part.
             Direction = 0, AlignItems = FlexAlign.Center, Gap = L.BandGap, Height = L.BandHeadH, MinWidth = 0f, HitTestVisible = false,
+            Padding = new Edges4(L.LabelPadX, 0f, L.LabelPadX, 0f), Corners = CornerRadius4.All(look.Square ?? L.LabelPadX), Fill = look.TipPlate,
             Children =
             [
                 new BoxEl { Width = L.BandDot, Height = L.BandDot, Shrink = 0f, Corners = Round(L.BandDot, look), Fill = Hue(b.Hue), BrushTransitionMs = L.BrushMs },
@@ -376,13 +380,67 @@ public static class CommonMixLesson
     /// as they cover the plate.</summary>
     internal static Element[] Bands(MixLessonProps p, MixLessonLook look, bool split, float sw, float sh)
     {
-        var kids = new Element[p.Bands.Length * 2];
+        var kids = new Element[p.Bands.Length * 2 + 2];
         for (int k = p.Bands.Length - 1, i = 0; k >= 0; k--)
         {
             kids[i++] = Band(p.Bands[k], k, p, look, split, sw, sh);
             kids[i++] = BandLabel(p.Bands[k], k, p, look, split, sw, sh);
         }
+        kids[^2] = Sum(p, look, split, sw, sh);
+        kids[^1] = SumLabel(p, look, split, sw, sh);
         return kids;
+    }
+
+    /// <summary>The sum in front of its parts: the mix's waveform on a plate, drawn through the same camera as the parts. Folded, it lies on
+    /// the mix's own plane (invisible: the plane is there); split, it is the lowest, leftmost stair, no larger than a part.</summary>
+    static Element Sum(MixLessonProps p, MixLessonLook look, bool split, float sw, float sh)
+    {
+        var box = L.SumBox(split, p.Stage, p.Phase);
+        var (l, t, w, h) = L.Scale(box.Top, box.Left, box.W, box.H, sw, sh);
+        var space = L.Space(split, box.Z, sw, sh);
+        var morph = GlideMotion;
+        var turn = TurnMotion;
+        PathEl Projected(string part, PathData geo) => new()
+        {
+            Key = "mix:lesson:sum:" + part, Geometry = geo, Width = sw, Height = sh, JustifySelf = FlexAlign.Start, AlignSelf = FlexAlign.Start,
+            Morph = morph, Space = space, SpaceMotion = turn,
+        };
+        var wv = p.Mix.Wave;
+        float x0 = l + L.CompactPad, ww = MathF.Max(1f, w - 2f * L.CompactPad), mid = t + h / 2f, scale = MathF.Max(1f, h - 2f * L.CompactPad);
+        var plate = new BoxEl
+        {
+            Width = sw, Height = sh, ZStack = true, HitTestVisible = false,
+            Children =
+            [
+                Projected("plate", L.Plate(l, t, w, h, look.PlaneCorner)) with { Fill = look.MixPlane, StrokeColor = look.PlaneStroke, Stroke = new StrokeStyle(L.BandStroke) },
+                Projected("outer-a", BarsAt(wv.OuterA, x0, ww, mid, scale)) with { Fill = Mul(Hue(MixLessonRules.HueA), L.OuterAlpha) },
+                Projected("core-a", BarsAt(wv.CoreA, x0, ww, mid, scale)) with { Fill = Hue(MixLessonRules.HueA) },
+                Projected("outer-b", BarsAt(wv.OuterB, x0, ww, mid, scale)) with { Fill = Mul(Hue(MixLessonRules.HueB), L.OuterAlpha) },
+                Projected("core-b", BarsAt(wv.CoreB, x0, ww, mid, scale)) with { Fill = Hue(MixLessonRules.HueB) },
+                Projected("clash-b", BarsAt(wv.ClashB, x0, ww, mid, scale)) with { Fill = Hue(MixLessonRules.HueClash) },
+                Projected("echo", BarsAt(wv.Echo, x0, ww, mid, scale)) with { Fill = Mul(Hue(MixLessonRules.HueEcho), L.EchoAlpha) },
+            ],
+        };
+        return Pose("mix:lesson:sum", plate, MixPose.Rest with { Opacity = box.Opacity }, L.FadeMs, 0f);
+    }
+
+    static Element SumLabel(MixLessonProps p, MixLessonLook look, bool split, float sw, float sh)
+    {
+        var box = L.SumBox(split, p.Stage, p.Phase);
+        var (l, t, _, _) = L.Scale(box.Top, box.Left, box.W, box.H, sw, sh);
+        var at = L.Space(split, box.Z, sw, sh).Project(new Point2(l + L.BandHeadX, t + L.BandMarginT));
+        var label = new BoxEl
+        {
+            Direction = 0, AlignItems = FlexAlign.Center, Height = L.BandHeadH, MinWidth = 0f, HitTestVisible = false,
+            Padding = new Edges4(L.LabelPadX, 0f, L.LabelPadX, 0f), Corners = CornerRadius4.All(look.Square ?? L.LabelPadX), Fill = look.TipPlate,
+            Children = [look.Strong(p.Mix.Label) with { Key = "mix:lesson:sum:label:text", MaxLines = 1, Shrink = 0f }],
+        };
+        return new BoxEl
+        {
+            Key = "mix:lesson:sum:label", JustifySelf = FlexAlign.Start, AlignSelf = FlexAlign.Start, Margin = new Edges4(at.X, at.Y, 0f, 0f),
+            HitTestVisible = false, Layout = new LayoutTransition(TransitionChannels.Position, TransitionDynamics.Tween(L.TurnMs, Easing.FluentDecelerate)),
+            Children = [Pose("mix:lesson:sum:label:pose", label, MixPose.Rest with { Opacity = box.Opacity }, L.FadeMs, 0f)],
+        };
     }
 
     // ── the mix's plane ──────────────────────────────────────────────────────────────────────────────────────────────
@@ -391,10 +449,9 @@ public static class CommonMixLesson
     {
         var box = L.MixBox(p.Stage, p.Phase);
         var (l, t, w, h) = L.Scale(box.Top, box.Left, box.W, box.H, sw, sh);
-        // The mix's plane carries its words and chips, so it turns as a box: the camera's quad as two nested poses.
-        var (outer, inner) = L.Turn(l, t, w, h, box.Z, split, sw, sh, 1f);
-        return Place("mix:lesson:mix", l, t, w, h, 0f,
-            Wrap(Pose("mix:lesson:mix:turn", Wrap(Pose("mix:lesson:mix:turn:inner", MixPlane(p.Mix, look, w, h), inner, L.TurnMs, 0f)), outer, L.TurnMs, 0f)));
+        // Taken apart, the mix's plane gives way to the sum (Sum: the same waveform, drawn through the camera with its parts).
+        return Place("mix:lesson:mix", l, t, w, h, 0f, Wrap(Pose("mix:lesson:mix:pose", MixPlane(p.Mix, look, w, h), MixPose.Rest with { Opacity = split ? 0f : 1f },
+            L.FadeMs, 0f)));
     }
 
     static BoxEl MixPlane(MixLessonMixPlane m, MixLessonLook look, float w, float h)
@@ -476,7 +533,7 @@ public static class CommonMixLesson
                 Children = [new BoxEl { Width = 1f, Shrink = 0f, AlignSelf = FlexAlign.Stretch, Fill = look.PlaneStroke }, look.Ruler(r.Label) with { MaxLines = 1 }],
             };
         }
-        kids.Add(new BoxEl { JustifySelf = FlexAlign.Stretch, AlignSelf = FlexAlign.End, Height = L.RulerH, ZStack = true, Children = marks });
+        kids.Add(new BoxEl { Key = "mix:lesson:ruler", JustifySelf = FlexAlign.Stretch, AlignSelf = FlexAlign.End, Height = L.RulerH, ZStack = true, Children = marks });
         var area = new BoxEl { Key = "mix:lesson:wave", Width = aw, Height = ah, Shrink = 0f, ZStack = true, Margin = new Edges4(L.WaveMarginX, 0f, L.WaveMarginX, 0f), Children = kids.ToArray() };
         return new BoxEl
         {
@@ -525,6 +582,25 @@ public static class CommonMixLesson
             b.Close();
         }
         return new PathEl { Key = "mix:lesson:wave:" + key, Geometry = b.Finish(PathContentEpoch.Mint(), FillRule.NonZero), Width = aw, Height = bandH, Fill = fill, Morph = MorphMotion };
+    }
+
+    /// <summary>One part of the waveform in the stage (the sum): a bar per column across <paramref name="w"/> from <paramref name="x0"/>,
+    /// centred on <paramref name="mid"/>, its height the level × <paramref name="scale"/> (the same verb stream as the mix's own bars).</summary>
+    static PathData BarsAt(float[] levels, float x0, float w, float mid, float scale)
+    {
+        var b = new PathBuilder();
+        int n = levels.Length;
+        float cw = w / Math.Max(1, n), bar = MathF.Min(L.BarWidth, cw * L.BarShare);
+        for (int i = 0; i < n; i++)
+        {
+            float hh = levels[i] * scale / 2f, bw = hh > 0f ? bar : 0f, x = x0 + (i + 0.5f) * cw - bw / 2f;
+            b.MoveTo(x, mid - hh);
+            b.LineTo(x + bw, mid - hh);
+            b.LineTo(x + bw, mid + hh);
+            b.LineTo(x, mid + hh);
+            b.Close();
+        }
+        return b.Finish(PathContentEpoch.Mint(), FillRule.NonZero);
     }
 
     /// <summary>A band's level as a mirrored envelope in the box at (l, t, w, h) (the concept's: half the area at most).</summary>
@@ -682,6 +758,7 @@ public static class CommonMixLesson
         {
             Key = pl.Key + ":handle", JustifySelf = FlexAlign.Start, AlignSelf = FlexAlign.Start, Margin = new Edges4(hx - L.HandleHit / 2f, hy - L.HandleHit / 2f, 0f, 0f),
             Width = L.HandleHit, Height = L.HandleHit, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center, Role = AutomationRole.Slider, Focusable = true,
+            AutomationName = pl.Name + ", " + pl.Readout,
             // The pointer passes through to the lane under it (its coordinates hold still while the handle follows the value).
             HitTestVisible = false,
             Layout = pl.Held ? null : new LayoutTransition(TransitionChannels.Position, TransitionDynamics.Tween(L.HandleMs, Easing.FluentDecelerate)),
@@ -736,8 +813,8 @@ public static class CommonMixLesson
 
 internal sealed record BandsProps(MixLessonProps P, MixLessonLook Look, bool Split, float Sw, float Sh);
 
-/// <summary>The take-apart's bands, mounted only while the mix is taken apart (their projected paths are not drawn the rest of the time).
-/// Their first frame lies folded on the mix; the next splits them, so the cascade unfolds from the mix rather than appearing split.</summary>
+/// <summary>The take-apart's bands. Their first frame lies folded on the mix (a dialog opened straight into the take-apart unfolds them
+/// rather than showing them split); outside the take-apart they rest folded and invisible.</summary>
 internal sealed class MixBands : Component
 {
     public override Element Render()
@@ -746,12 +823,7 @@ internal sealed class MixBands : Component
         var ready = UseSignal(false);
         UseEffect(() => { ready.Value = true; }, DepKey.Empty);
         bool split = p.Split && ready.Value;
-        return new BoxEl
-        {
-            Width = p.Sw, Height = p.Sh, ZStack = true, HitTestVisible = false,
-            Exit = new EnterExit(Opacity: 0f, Active: true), Transition = MotionTokenDef.Eased(CommonMixLessonRules.FadeMs, Easing.FluentDecelerate, ReducedMotionPolicy.SnapEnd),
-            Children = CommonMixLesson.Bands(p.P, p.Look, split, p.Sw, p.Sh),
-        };
+        return new BoxEl { Width = p.Sw, Height = p.Sh, ZStack = true, HitTestVisible = false, Children = CommonMixLesson.Bands(p.P, p.Look, split, p.Sw, p.Sh) };
     }
 }
 
