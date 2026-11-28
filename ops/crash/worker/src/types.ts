@@ -87,13 +87,8 @@ export interface Env {
   ACCESS_AUD: string;
   /** Discord webhook for new-issue/regression alerts — a secret only (`wrangler secret put`); unset → no alerts. */
   DISCORD_WEBHOOK_URL?: string;
-  /** Analytics Engine SQL API token ("Account Analytics: Read") for `GET /v1/usage` — a secret only
-   *  (`wrangler secret put USAGE_SQL_TOKEN`); unset → that route answers 503. */
-  USAGE_SQL_TOKEN?: string;
-  /** The account the usage dataset lives in — wrangler.toml [vars]; a public id, not a secret. */
-  CF_ACCOUNT_ID: string;
-  /** The usage Worker's Analytics Engine dataset (`ops/usage/worker`) — wrangler.toml [vars]. */
-  USAGE_DATASET: string;
+  /** The usage Worker's D1 database `wavee-usage` (`ops/usage/worker`), read by `GET /v1/usage` only. */
+  USAGE_DB: D1Database;
 }
 
 /** The subset of the Cloudflare Rate Limiting binding this worker uses. */

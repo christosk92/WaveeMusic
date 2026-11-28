@@ -849,7 +849,7 @@ export async function mockRunRetention(): Promise<AppRetentionResult> {
 }
 
 // ── GET /v1/usage (the Users page) ───────────────────────────────────────────────────────────────────
-// 92 days of the anonymous ping, as the Worker would sum it out of Analytics Engine: a few hundred daily
+// 92 days of the anonymous ping, as the Worker would sum it out of D1: a few hundred daily
 // installs growing slowly, a weekend dip, store > github > zip, the 0.3.13 and 0.4.0 rollouts over 0.3.12 (and a
 // 0.3.11 tail), ~11% arm64, a handful of new installs a day. The w/m flags follow from the calendar: every ping
 // on a Monday is an install's first of the week, fewer each day after (same for the month). Its own seeded PRNG,

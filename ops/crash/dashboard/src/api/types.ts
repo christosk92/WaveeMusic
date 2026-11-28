@@ -385,7 +385,7 @@ export interface IssuePatch {
 }
 
 // ── GET /v1/usage?days=<n> (the Users page; worker/src/usage.ts) ────────────────────────────────────
-// The anonymous daily ping's Analytics Engine dataset, summed with `_sample_interval`. Every date is UTC.
+// The anonymous daily ping's D1 counter rows (`usage_daily`), summed per day / ISO week / month. Every date is UTC.
 
 export interface WireUsageDailyRow {
   day: string; // "yyyy-MM-dd"

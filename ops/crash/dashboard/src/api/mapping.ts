@@ -228,7 +228,7 @@ function isoDay(ms: number): string {
   return new Date(ms).toISOString().slice(0, 10);
 }
 
-/** The Monday (UTC) of a "yyyy-MM-dd" day — Analytics Engine's `toStartOfWeek` also starts weeks on Monday. */
+/** The Monday (UTC) of a "yyyy-MM-dd" day — ISO weeks, as the Worker groups them. */
 export function mondayOf(day: string): string {
   const ms = dayMs(day);
   return isoDay(ms - ((new Date(ms).getUTCDay() + 6) % 7) * DAY_MS);

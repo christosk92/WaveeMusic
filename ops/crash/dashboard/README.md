@@ -11,7 +11,7 @@ states (loading/empty/error/ready) on every scene, screenshot-verified in both t
 All eight pages are real, routed in `src/app/router.tsx` and backed by `src/api/hooks.ts`: Overview,
 Issues → Issue detail, Reports → Report detail, Users, Versions, Symbols. Users is the one page that is not about
 crashes: the anonymous daily "still in use" ping (`ops/usage/README.md`), read through the Worker's `GET
-/v1/usage` (Analytics Engine SQL API, server side) — daily/weekly/monthly active installs, new installs, and the
+/v1/usage` (the usage count's D1 database, bound server side) — daily/weekly/monthly active installs, new installs, and the
 split by channel, version and architecture.
 
 ## Scripts
@@ -44,7 +44,7 @@ data comes back every run. It also seeds four version quads (`0.3.2-stable`, `0.
 `0.3.0-stable`, each ×`x64`/`arm64`) and their symbol maps — including one intentionally-missing map
 (`0.3.0-stable`/`arm64`) so the Symbols page's "missing" `Badge` is reviewable without a real gap.
 
-Users (`GET /v1/usage`) has its own generator: 92 days of pings (Analytics Engine's retention) shaped as the
+Users (`GET /v1/usage`) has its own generator: 92 days of pings (the usage Worker's retention) shaped as the
 Worker's wire rows and run through the same `mapUsage` as real data — a few hundred daily installs growing
 slowly with a weekend dip, store > github > zip, the 0.3.13 and 0.4.0 rollouts over 0.3.12 (plus a 0.3.11 tail),
 ~11% arm64, a handful of new installs a day, `w`/`m` flags that follow the calendar, and today as a partial day.
@@ -144,7 +144,7 @@ it's implemented exactly once, in `PageHeader`/`PageBody` themselves — a page 
 | App shell / left nav | `NavDrawer` (`type="inline" open size="medium"`, `type="overlay"` under 640px) + `NavDrawerHeader`/`Body`/`Footer`, `AppItem`, `NavSectionHeader`, `NavItem`, `Hamburger` | `src/app/AppFrame.tsx`; selection derives from the route, items navigate via `useNavigate` but keep `href` |
 | Scroll container | `<main>` only — `flex: 1 1 auto; overflow: auto` | Nothing else scrolls; `body` is `overflow: hidden` |
 | Page header | `Breadcrumb`/`BreadcrumbItem`/`BreadcrumbButton`/`BreadcrumbDivider` + `Title2` + `Body1` + `Toolbar`/`ToolbarGroup`/`ToolbarDivider` inside `Overflow`/`OverflowItem`/`useOverflowMenu`, trailing `ToolbarButton`s (e.g. Refresh) outside the overflow group | `src/scene/PageHeader.tsx`; sticky, canvas background; also carries the background-refetch `ProgressBar` |
-| Filters | `Dropdown`/`Option`, `SearchBox` | Passed into `PageHeader`'s `filters` slot (see Overview's range/version/channel `Dropdown`s). Issues' range adds "All time" (no `since`) for issues whose reports are all purged; Reports' search strips `-`, so the app's short id `3f9c-2b1a` matches the id prefix; Users' range is 30 or 90 days only (Analytics Engine keeps three months, so no "All time") |
+| Filters | `Dropdown`/`Option`, `SearchBox` | Passed into `PageHeader`'s `filters` slot (see Overview's range/version/channel `Dropdown`s). Issues' range adds "All time" (no `since`) for issues whose reports are all purged; Reports' search strips `-`, so the app's short id `3f9c-2b1a` matches the id prefix; Users' range is 30 or 90 days only (the usage Worker keeps 92 days, so no "All time") |
 | Page content grid | `PageBody` — a 12-column CSS grid, children set `gridColumn: span n` | `src/scene/PageBody.tsx` |
 | Card / panel | `Panel` = `Card appearance="filled" size="medium"` + `CardHeader` + optional `CardFooter` | `src/scene/Panel.tsx`; clickable panels get `focusMode="tab-exit"` |
 | Stat tile | bare `Card` (no `CardHeader`) + `Caption1`/`LargeTitle`/`Caption1` | `src/pages/Overview/parts.tsx` `StatTile` — deliberately lighter than `Panel`, no title row; Users reuses it (DAU with a week-over-week `Badge` where up is `success`, WAU/MAU of the last whole week/month with "so far" captions, new installs) |

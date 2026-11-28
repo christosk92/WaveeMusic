@@ -3,7 +3,7 @@ import { discordSink, type AlertSink } from "./alerts.js";
 import { computeFingerprint, deriveTitle, fingerprintVersion, type GroupingInput } from "./grouping.js";
 import { purgeExpiredReports, reportObjectKeys, type PurgeResult } from "./retention.js";
 import { symbolicate } from "./symbolicate.js";
-import { UsageQueryError, clampUsageDays, queryUsage } from "./usage.js";
+import { clampUsageDays, queryUsage } from "./usage.js";
 import { D1Store, parseFramesJson, type Store } from "./store.js";
 import { collectionFacts, validateSummary } from "./validate.js";
 import { ISSUE_STATUSES, type Env, type IssueStatus } from "./types.js";
@@ -420,17 +420,14 @@ async function handleDeleteInstall(
   return json({ deleted: refs.length }, 200);
 }
 
-/** `GET /v1/usage?days=<n>` — the Users page: daily/weekly/monthly active installs from the usage ping's Analytics
- *  Engine dataset (src/usage.ts). `days` is clamped to 1–92 (Analytics Engine keeps three months). 503 until the
- *  `USAGE_SQL_TOKEN` secret is set; 502 when the SQL API refuses (logged as its status code only). */
+/** `GET /v1/usage?days=<n>` — the Users page: daily/weekly/monthly active installs from the usage ping's counter rows
+ *  in the `wavee-usage` D1 database, bound as `USAGE_DB` (src/usage.ts). `days` is clamped to 1–92 (the usage Worker
+ *  keeps 92 days). 502 when D1 refuses (logged without the error text). */
 async function handleUsage(url: URL, env: Env, nowMs: number): Promise<Response> {
-  const token = env.USAGE_SQL_TOKEN;
-  if (!token) return json({ error: "usage not configured" }, 503);
   try {
-    return json(await queryUsage(env, token, clampUsageDays(url.searchParams.get("days")), nowMs), 200);
-  } catch (err) {
-    if (!(err instanceof UsageQueryError)) throw err;
-    console.error("usage query failed", err.status);
+    return json(await queryUsage(env.USAGE_DB, clampUsageDays(url.searchParams.get("days")), nowMs), 200);
+  } catch {
+    console.error("usage query failed");
     return json({ error: "usage query failed" }, 502);
   }
 }

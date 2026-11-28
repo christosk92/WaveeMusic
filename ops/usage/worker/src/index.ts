@@ -4,16 +4,18 @@
 //   Content-Type: application/json
 //   {"v":"0.4.0","ch":"store","arch":"x64","w":1,"m":0,"n":0}
 //
-// and this Worker turns each valid one into ONE Analytics Engine data point. There is no install id, and nothing
-// about the request is kept: the IP goes to the rate limiter only (`rateLimitKey`), headers and body are read for
-// validation only, and nothing is ever logged (no console.* here; Workers Logs are off in wrangler.toml).
+// and this Worker adds each valid one to ONE counter row in the D1 database `wavee-usage`: the row for (the UTC day
+// it arrived, v, ch, arch) gets +1 pings and +w, +m, +n. No request is stored as itself, there is no install id, and
+// nothing about the request is kept: the IP goes to the rate limiter only (`rateLimitKey`), headers and body are read
+// for validation only, and nothing is ever logged (no console.* here; Workers Logs are off in wrangler.toml). A daily
+// cron (`scheduled`) deletes rows older than `RETENTION_DAYS`.
 //
 // Every answer has an empty body: 204 accepted, 400 anything malformed, 404 wrong path, 405 wrong method, 429 rate
 // limited. No CORS headers: the caller is the desktop app, not a browser.
 
 export interface Env {
-  /** wrangler.toml [[analytics_engine_datasets]] — dataset `wavee_usage`. */
-  USAGE: AnalyticsEngineDataset;
+  /** wrangler.toml [[d1_databases]] — database `wavee-usage`, table `usage_daily` (migrations/0001_usage_daily.sql). */
+  DB: D1Database;
   /** wrangler.toml [[ratelimits]] — 10/min per IP. */
   RATE: RateLimiter;
 }
@@ -22,6 +24,17 @@ export interface Env {
 export interface RateLimiter {
   limit(options: { key: string }): Promise<{ success: boolean }>;
 }
+
+/** Counter rows are kept this many UTC days (today included), then deleted by the daily cron. The crash dashboard
+ *  reads at most 92 days back (ops/crash/worker/src/usage.ts `USAGE_MAX_DAYS`); PRIVACY.md says three months. */
+export const RETENTION_DAYS = 92;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** One upsert per accepted ping: the (day, v, ch, arch) row is created at 1 or incremented. Every value is bound. */
+const UPSERT =
+  "INSERT INTO usage_daily (day, v, ch, arch, pings, w, m, n) VALUES (?1, ?2, ?3, ?4, 1, ?5, ?6, ?7) " +
+  "ON CONFLICT (day, v, ch, arch) DO UPDATE SET pings = pings + 1, w = w + excluded.w, m = m + excluded.m, n = n + excluded.n";
 
 /** A valid body is ~60 bytes; anything past this is not a ping. Checked on Content-Length AND on the bytes read. */
 export const MAX_BODY_BYTES = 256;
@@ -54,7 +67,7 @@ function empty(status: number, headers?: Record<string, string>): Response {
 }
 
 /** Rate limiting binding key. This is the ONLY place the connecting IP is read; it is handed straight to
- *  Cloudflare's own rate-limiting infrastructure and never appears in the data point, a log line, or anywhere
+ *  Cloudflare's own rate-limiting infrastructure and never appears in the counter row, a log line, or anywhere
  *  else in this worker — see PRIVACY.md "Usage count". */
 function rateLimitKey(request: Request): string {
   return request.headers.get("cf-connecting-ip") ?? "unknown";
@@ -106,7 +119,12 @@ async function readCapped(request: Request, cap: number): Promise<Uint8Array | n
   return out;
 }
 
-export async function handle(request: Request, env: Env): Promise<Response> {
+/** "yyyy-MM-dd" (UTC) of a time in ms. */
+function utcDay(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+export async function handle(request: Request, env: Env, nowMs: number = Date.now()): Promise<Response> {
   const url = new URL(request.url);
   if (url.pathname !== PATH) return empty(404);
   if (request.method !== "POST") return empty(405, { Allow: "POST" });
@@ -134,14 +152,15 @@ export async function handle(request: Request, env: Env): Promise<Response> {
   const ping = parsePing(parsed);
   if (!ping) return empty(400);
 
-  // One data point, nothing else. Index = channel: Analytics Engine samples per index value, so a busy channel
-  // (store) never thins out the small ones (github, zip); at Wavee's volume nothing is sampled at all (README).
-  env.USAGE.writeDataPoint({
-    indexes: [ping.ch],
-    blobs: [ping.ch, ping.v, ping.arch],
-    doubles: [1, ping.w, ping.m, ping.n],
-  });
+  // One counter row, nothing else. Awaited, so a failed write answers 500 and the app retries (it counts only a 204).
+  await env.DB.prepare(UPSERT).bind(utcDay(nowMs), ping.v, ping.ch, ping.arch, ping.w, ping.m, ping.n).run();
   return empty(204);
+}
+
+/** Deletes counter rows older than `RETENTION_DAYS` (the oldest kept day is today − 91). Silent like the rest. */
+export async function purge(env: Env, nowMs: number): Promise<void> {
+  const oldestKept = utcDay(Math.floor(nowMs / DAY_MS) * DAY_MS - (RETENTION_DAYS - 1) * DAY_MS);
+  await env.DB.prepare("DELETE FROM usage_daily WHERE day < ?1").bind(oldestKept).run();
 }
 
 export default {
@@ -152,5 +171,10 @@ export default {
       // Deliberately silent: there is nothing to log that would not be about the request itself.
       return empty(500);
     }
+  },
+
+  /** wrangler.toml [triggers]: the daily retention purge. */
+  scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): void {
+    ctx.waitUntil(purge(env, controller.scheduledTime));
   },
 };

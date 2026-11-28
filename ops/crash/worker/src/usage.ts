@@ -1,24 +1,23 @@
-// `GET /v1/usage?days=<n>` — the dashboard's Users page. The anonymous daily ping (`ops/usage/worker`) lands in
-// the Workers Analytics Engine dataset `wavee_usage` (blobs [ch, v, arch], doubles [1, w, m, n]); this reads it
-// back through the Analytics Engine SQL API, server side, with the `USAGE_SQL_TOKEN` secret (an API token with
-// "Account Analytics: Read" — ops/crash/README.md "Usage counts"). The token never reaches the browser.
+// `GET /v1/usage?days=<n>` — the dashboard's Users page. The anonymous daily ping (`ops/usage/worker`) keeps one
+// counter row per (UTC day, v, ch, arch) in the D1 database `wavee-usage`, table `usage_daily` (pings, w, m, n:
+// ops/usage/worker/migrations/0001_usage_daily.sql). This Worker binds that database as `USAGE_DB` and sums the rows
+// here; no API token is involved (ops/crash/README.md "Usage counts").
 //
-// The SQL is a fixed set of five statements. The only values spliced into it are the dataset name from
-// wrangler.toml [vars] (checked against an identifier pattern) and Unix-second cutoffs computed here from the
-// clamped integer `days` — never a string from the request.
+// The SQL is a fixed set of five statements, sent as one D1 batch. The only values that reach them are three
+// "yyyy-MM-dd" cutoffs computed here from the clamped integer `days`, bound as parameters — never a string from the
+// request.
 
 import type { Env } from "./types.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-/** Analytics Engine keeps three months; a longer range would only return empty days. */
+/** The usage Worker keeps 92 days of rows (ops/usage/worker RETENTION_DAYS); a longer range would only return empty days. */
 export const USAGE_MAX_DAYS = 92;
 const USAGE_DEFAULT_DAYS = 30;
-const DATASET_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 
 export interface UsageDailyRow {
   day: string; // "yyyy-MM-dd" (UTC)
   channel: string;
-  /** Installs that pinged that day: SUM(_sample_interval * double1). */
+  /** Installs that pinged that day: SUM(pings). */
   dau: number;
   /** Of those, first ping ever (n = 1). */
   newInstalls: number;
@@ -37,7 +36,7 @@ export interface UsageDailyArchRow {
 }
 
 export interface UsageWeeklyRow {
-  week: string; // Monday "yyyy-MM-dd" (UTC) — Analytics Engine's toStartOfWeek starts weeks on Monday
+  week: string; // Monday "yyyy-MM-dd" (UTC): ISO weeks
   channel: string;
   /** Pings with w = 1 that landed in that week: each install counts once per ISO week. */
   wau: number;
@@ -89,70 +88,50 @@ function firstOfMonth(dayMs: number): number {
   return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
 }
 
-/** The three cutoffs (Unix seconds) the statements filter on. */
-export function usageCutoffs(days: number, nowMs: number): { daily: number; weekly: number; monthly: number } {
+/** The three cutoffs ("yyyy-MM-dd", inclusive) the statements filter on. */
+export function usageCutoffs(days: number, nowMs: number): { daily: string; weekly: string; monthly: string } {
   const today = utcMidnight(nowMs);
   const first = today - (days - 1) * DAY_MS;
   const weekly = Math.min(mondayOf(first), mondayOf(today) - 7 * DAY_MS);
   // Whole months only: the first month that starts inside the range (a month that started before it may predate
-  // Analytics Engine's retention and come back as a stub), but always last month in full, for the MAU tile.
+  // the 92-day retention and come back as a stub), but always last month in full, for the MAU tile.
   const lastMonth = firstOfMonth(firstOfMonth(today) - DAY_MS);
   const firstWholeMonth = firstOfMonth(first) === first ? first : firstOfMonth(firstOfMonth(first) + 32 * DAY_MS);
   const monthly = Math.min(firstWholeMonth, lastMonth);
-  return { daily: first / 1000, weekly: weekly / 1000, monthly: monthly / 1000 };
+  return { daily: isoDay(first), weekly: isoDay(weekly), monthly: isoDay(monthly) };
 }
 
-function statements(dataset: string, c: ReturnType<typeof usageCutoffs>): string[] {
-  const from = (since: number) => `FROM ${dataset} WHERE timestamp >= toDateTime(${since})`;
+/** The Monday of a "yyyy-MM-dd" day in SQLite: 'weekday 0' moves to that ISO week's Sunday (a Sunday stays). */
+const WEEK = "date(day, 'weekday 0', '-6 days')";
+const MONTH = "strftime('%Y-%m-01', day)";
+
+function statements(db: D1Database, c: ReturnType<typeof usageCutoffs>): D1PreparedStatement[] {
+  const q = (sql: string, since: string) => db.prepare(sql).bind(since);
   return [
-    `SELECT toStartOfDay(timestamp) AS t, blob1 AS ch, SUM(_sample_interval * double1) AS dau, ` +
-      `SUM(_sample_interval * double4) AS fresh ${from(c.daily)} GROUP BY t, ch ORDER BY t FORMAT JSON`,
-    `SELECT toStartOfDay(timestamp) AS t, blob2 AS v, SUM(_sample_interval * double1) AS dau ` +
-      `${from(c.daily)} GROUP BY t, v ORDER BY t FORMAT JSON`,
-    `SELECT toStartOfDay(timestamp) AS t, blob3 AS arch, SUM(_sample_interval * double1) AS dau ` +
-      `${from(c.daily)} GROUP BY t, arch ORDER BY t FORMAT JSON`,
-    `SELECT toStartOfWeek(timestamp) AS t, blob1 AS ch, SUM(_sample_interval * double2) AS wau, ` +
-      `SUM(_sample_interval * double4) AS fresh ${from(c.weekly)} GROUP BY t, ch ORDER BY t FORMAT JSON`,
-    `SELECT toStartOfMonth(timestamp) AS t, blob1 AS ch, SUM(_sample_interval * double3) AS mau, ` +
-      `SUM(_sample_interval * double4) AS fresh ${from(c.monthly)} GROUP BY t, ch ORDER BY t FORMAT JSON`,
+    q("SELECT day AS t, ch, SUM(pings) AS dau, SUM(n) AS fresh FROM usage_daily WHERE day >= ?1 GROUP BY t, ch ORDER BY t", c.daily),
+    q("SELECT day AS t, v, SUM(pings) AS dau FROM usage_daily WHERE day >= ?1 GROUP BY t, v ORDER BY t", c.daily),
+    q("SELECT day AS t, arch, SUM(pings) AS dau FROM usage_daily WHERE day >= ?1 GROUP BY t, arch ORDER BY t", c.daily),
+    q(`SELECT ${WEEK} AS t, ch, SUM(w) AS wau, SUM(n) AS fresh FROM usage_daily WHERE day >= ?1 GROUP BY t, ch ORDER BY t`, c.weekly),
+    q(`SELECT ${MONTH} AS t, ch, SUM(m) AS mau, SUM(n) AS fresh FROM usage_daily WHERE day >= ?1 GROUP BY t, ch ORDER BY t`, c.monthly),
   ];
 }
 
 type Row = Record<string, unknown>;
 
-export class UsageQueryError extends Error {
-  constructor(public readonly status: number) {
-    super(`analytics engine sql ${status}`);
-  }
-}
-
-async function runSql(env: Env, token: string, sql: string): Promise<Row[]> {
-  const res = await fetch(
-    `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(env.CF_ACCOUNT_ID)}/analytics_engine/sql`,
-    { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: sql },
-  );
-  if (!res.ok) throw new UsageQueryError(res.status);
-  const body = (await res.json()) as { data?: unknown };
-  return Array.isArray(body.data) ? (body.data as Row[]) : [];
-}
-
-/** A DateTime cell ("2026-11-01 00:00:00", or ISO) → "2026-11-01". */
+/** A "yyyy-MM-dd" cell (or anything longer that starts with one) → "yyyy-MM-dd". */
 function dayOf(cell: unknown): string {
   return String(cell ?? "").slice(0, 10);
 }
 
-/** Sums of `_sample_interval * double` are floats (and a 64-bit integer may arrive quoted): round to a count. */
+/** A SUM cell → a whole count (null for an empty group → 0). */
 function count(cell: unknown): number {
   const n = Number(cell);
   return Number.isFinite(n) ? Math.round(n) : 0;
 }
 
-export async function queryUsage(env: Env, token: string, days: number, nowMs: number): Promise<UsageResult> {
-  const dataset = env.USAGE_DATASET;
-  if (!DATASET_NAME.test(dataset)) throw new UsageQueryError(500);
-  const [daily, byVersion, byArch, weekly, monthly] = await Promise.all(
-    statements(dataset, usageCutoffs(days, nowMs)).map((sql) => runSql(env, token, sql)),
-  );
+export async function queryUsage(db: D1Database, days: number, nowMs: number): Promise<UsageResult> {
+  const results = await db.batch<Row>(statements(db, usageCutoffs(days, nowMs)));
+  const [daily, byVersion, byArch, weekly, monthly] = results.map((r) => r.results ?? []);
   return {
     days,
     today: isoDay(nowMs),

@@ -35,12 +35,23 @@ persist = false
 [observability.issues]
 enabled = false
 
-# ── Analytics Engine ─────────────────────────────────────────────────────────────
-# One data point per accepted ping: blobs [ch, v, arch], doubles [1, w, m, n], index [ch] (src/index.ts). The
-# dataset is created on its first write; Cloudflare keeps it three months. Queried with the SQL API (README).
-[[analytics_engine_datasets]]
-binding = "USAGE"
-dataset = "wavee_usage"
+# ── D1 ───────────────────────────────────────────────────────────────────────
+# One counter row per (UTC day, v, ch, arch): each accepted ping adds 1 to `pings` and its flags to w/m/n
+# (src/index.ts, schema in migrations/). The crash Worker binds the same database read-only for its dashboard's
+# Users page (ops/crash/worker/wrangler.toml USAGE_DB), so reading the counts needs no API token. Created once with
+# `wrangler d1 create wavee-usage`; schema changes are numbered files in migrations/, applied with
+# `wrangler d1 migrations apply wavee-usage --remote` (README).
+[[d1_databases]]
+binding = "DB"
+database_name = "wavee-usage"
+database_id = "1cbc7c72-913d-46c4-9cd9-8dddcf8f0f1a"
+migrations_dir = "migrations"
+
+# ── Cron ─────────────────────────────────────────────────────────────────────
+# Daily retention purge (src/index.ts `purge`): counter rows older than 92 days. 03:41 UTC, off the hour and off
+# the crash Worker's 03:17.
+[triggers]
+crons = ["41 3 * * *"]
 
 # ── Rate limiting ────────────────────────────────────────────────────────────
 # 10 requests/min per limiter key (the caller's IP, handed straight to Cloudflare's own rate-limiting

@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Cloudflare Worker for Wavee's anonymous daily \"still in use\" ping (Workers Analytics Engine). Deployed by hand, no CI.",
+  "description": "Cloudflare Worker for Wavee's anonymous daily \"still in use\" ping (counters in Cloudflare D1). Deployed by hand, no CI.",
   "scripts": {
     "typecheck": "tsc --noEmit",
     "deploy": "wrangler deploy"

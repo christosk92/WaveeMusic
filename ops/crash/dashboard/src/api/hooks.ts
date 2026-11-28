@@ -206,7 +206,7 @@ export function useSymbols(): UseQueryResult<AppSymbol[]> {
   });
 }
 
-/** `GET /v1/usage?days=` — the Users page: the anonymous daily ping's counts (Analytics Engine, via the Worker).
+/** `GET /v1/usage?days=` — the Users page: the anonymous daily ping's counts (D1 counter rows, via the Worker).
  *  Mock mode runs the generated wire rows through the same `mapUsage` the real response goes through. */
 export function useUsage(days: number): UseQueryResult<AppUsage> {
   return useQuery({

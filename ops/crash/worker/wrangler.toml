@@ -27,6 +27,13 @@ database_name = "wavee-crash"
 database_id = "1a00d669-661e-4fb2-b266-1db1ae1c2e32"
 migrations_dir = "migrations"
 
+# The usage count's database (ops/usage/worker owns it and writes it; README step 4c). GET /v1/usage (the dashboard's
+# Users page, src/usage.ts) only ever SELECTs from it. No migrations_dir here: ops/usage/worker applies its schema.
+[[d1_databases]]
+binding = "USAGE_DB"
+database_name = "wavee-usage"
+database_id = "1cbc7c72-913d-46c4-9cd9-8dddcf8f0f1a"
+
 # ── R2 ──────────────────────────────────────────────────────────────────────
 # Create once: `wrangler r2 bucket create wavee-crash`. The daily purge ([triggers]
 # below) deletes report objects with their rows; the 90-day lifecycle rule on
@@ -56,15 +63,9 @@ crons = ["17 3 * * *"]
 # reads it from `.dev.vars` (gitignored). Unset → every ingest/erase call is 401 (fails closed).
 # DISCORD_WEBHOOK_URL is a secret only, too (`wrangler secret put DISCORD_WEBHOOK_URL`): the crash alerts channel's
 # webhook. Unset → alerts are a no-op.
-# USAGE_SQL_TOKEN is a secret only, too (`wrangler secret put USAGE_SQL_TOKEN`): an API token with "Account Analytics:
-# Read" that GET /v1/usage (src/usage.ts) sends to the Analytics Engine SQL API. Unset → that route answers 503.
 [vars]
 # Cloudflare Access (README step 6). Public values, not secrets. Placeholders fail closed: every Access-gated route
 # answers 401 until both are real.
 ACCESS_TEAM_DOMAIN = "https://cproducts.cloudflareaccess.com"
 # AUD tag of the "Wavee crashes" application (the whole host; the ingest Bypass app has its own, never used here).
 ACCESS_AUD = "57c515f6bc8ab398e21bbaa7ee8ea7b989607fa875f7b808ebfbdd6a28b582a2"
-# GET /v1/usage (the dashboard's Users page) reads the usage ping's Analytics Engine dataset (ops/usage/worker) in this
-# account through the SQL API. Both public identifiers, not secrets.
-CF_ACCOUNT_ID = "b3fb8e5895b725d0f9381d2fa1d6d5f4"
-USAGE_DATASET = "wavee_usage"

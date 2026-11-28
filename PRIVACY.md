@@ -121,10 +121,11 @@ Spotify account, username or anything about what you play, no hardware details o
 version, language, time zone or location, no cookies.
 
 **What the service stores.** The service is a Cloudflare Worker whose source is in this repository
-(`ops/usage/worker`). For each valid request it writes one data point to Cloudflare Workers Analytics Engine
-holding exactly the six values above and the time it arrived. It stores nothing else: no IP address, no
-request headers, no raw body, and request logging is turned off for the Worker. Cloudflare's Analytics Engine
-keeps data points for **three months**, after which they are deleted; the author keeps only the totals read
+(`ops/usage/worker`). It keeps no record of individual requests. For each valid request it adds one to a daily
+counter in a Cloudflare D1 database: the counter for that UTC day, version (`v`), channel (`ch`) and
+architecture (`arch`), together with running sums of the `w`, `m` and `n` flags. It stores nothing else: no IP
+address, no request headers, no raw body, not even the time of day, and request logging is turned off for the
+Worker. The daily counters are deleted after **three months** (92 days); the author keeps only the totals read
 from them (for example "1,234 people used Wavee in November").
 
 **What Cloudflare sees in transit.** Like any web server, Cloudflare's network sees your IP address while it

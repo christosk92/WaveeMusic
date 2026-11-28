@@ -11,7 +11,7 @@ asked once after the update, and declining quits. This page is the end-to-end re
 | The sender, the flags, the gates | `src/apps/Wavee/Platform/Usage.cs` |
 | The acceptance (wizard Terms page, re-arm, decline) | `Screens/Setup.cs` (`WizardRules`, `Bootstrap.RearmForUsage`), `Screens/WizardModel.cs`, each theme's `*Setup.Pages.cs` |
 | Settings › Privacy › Anonymous usage count | dials in `Screens/SettingsSpec.Account.cs`, facts `UsageCountFacts` (`Screens/SettingsFacts.cs`), each theme's privacy card |
-| The receiving Worker (`ping.cproducts.dev`) | `ops/usage/worker`, runbook `ops/usage/README.md` |
+| The receiving Worker (`ping.cproducts.dev`) and its D1 database `wavee-usage` | `ops/usage/worker`, runbook `ops/usage/README.md` |
 | The dashboard's Users page | `ops/crash/dashboard/src/pages/Users`, data route `GET /v1/usage` in `ops/crash/worker/src/usage.ts` (`ops/crash/README.md` step 4c) |
 | The build stamp | `WaveeUsagePingUrl` in `Wavee.csproj`, `pack-wavee-msix.ps1 -UsagePingUrl`, the release runner and `wavee-store-submit.ps1` |
 | The headless proof | the `usage` inspector verb, `mount ... setup=true|update` |
@@ -108,25 +108,28 @@ On a real release build the log shows the whole story: `usage.scheduled in 120 s
 
 ## 6. Reading the dashboard
 
-`https://crash.cproducts.dev/users` (behind the same Cloudflare Access as the crash dashboard; needs the
-`USAGE_SQL_TOKEN` secret, `ops/crash/README.md` step 4c):
+`https://crash.cproducts.dev/users` (behind the same Cloudflare Access as the crash dashboard). The ping Worker keeps one
+counter row per (UTC day, version, channel, architecture) in the D1 database `wavee-usage`; the crash Worker binds the same
+database and sums the rows, so there is no token or secret to set (`ops/crash/README.md` step 4c):
 
-- **Daily active** = sum of `d` (every data point) per UTC day: installs that ran Wavee for at least two minutes that day.
+- **Daily active** = sum of `pings` (every accepted count) per UTC day: installs that ran Wavee for at least two minutes that day.
   Today is still filling.
 - **Weekly / monthly active** = sum of `w` / `m` per ISO week / calendar month: each install's first count in that
   period. Read last week's and last month's; the current ones are "so far".
 - **New installs** = sum of `n`: first counts ever. A reinstall that wiped the settings (or a factory reset) counts as new.
 - Every chart splits by channel; the version rollout and the tables split by version and architecture.
 
-Where the numbers are off by a little: the app sets the flags from its own UTC date while Analytics Engine buckets by
-arrival time, so a count sent just before a UTC boundary (or from a PC with a wrong clock) can land in the next period;
-installs that never run two minutes are invisible; the count can be inflated by anyone who sends valid requests (there is
-no install id to deduplicate on, by design); and Analytics Engine keeps three months, so the dashboard's range stops at
-92 days. Totals worth keeping longer have to be copied out by hand.
+Where the numbers are off by a little: the app sets the flags from its own UTC date while the Worker files a count under
+the UTC day it arrives, so a count sent just before a UTC boundary (or from a PC with a wrong clock) can land in the next
+period; installs that never run two minutes are invisible; the count can be inflated by anyone who sends valid requests
+(there is no install id to deduplicate on, by design); and the Worker deletes counter rows after 92 days, so the
+dashboard's range stops there. Totals worth keeping longer have to be copied out by hand.
 
 ## 7. Deploying
 
-`ops/usage/README.md`: dry run, deploy (creates `ping.cproducts.dev`), smoke, check that Workers Logs and Logpush are off,
-then the crash Worker's `USAGE_SQL_TOKEN` for the dashboard. The app side ships with the next release: the release runner
+`ops/usage/README.md`: dry run, schema (`wrangler d1 migrations apply wavee-usage --remote`), deploy (creates
+`ping.cproducts.dev`), smoke, check that Workers Logs and Logpush are off; then deploy the crash Worker, whose `USAGE_DB`
+binding is all the dashboard needs. Done on 2026-11-28: both Workers are live and the count stands at zero. The app side
+ships with the next release: the release runner
 stamps `-UsagePingUrl https://ping.cproducts.dev` into both feed packages and `wavee-store-submit.ps1` into the Store ones.
 Deploy the Worker **before** that release goes out, or the first counts are lost (the app retries once, then waits a day).

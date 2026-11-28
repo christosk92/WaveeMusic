@@ -164,28 +164,18 @@ when it fires: step 5b.
 
 ### 4c. Usage counts (the dashboard's Users page)
 
-The Users page reads the anonymous daily "still in use" ping, which a separate Worker writes to the Workers
-Analytics Engine dataset `wavee_usage` (`ops/usage/README.md`). This Worker reads it back server side through the
-Analytics Engine SQL API in `GET /v1/usage` (`src/usage.ts`), so the browser never holds a Cloudflare token:
+The Users page reads the anonymous daily "still in use" ping, which a separate Worker (`ops/usage/worker`) keeps as
+counter rows in its own D1 database **`wavee-usage`**: one row per (UTC day, version, channel, architecture) with
+the sums `pings`, `w`, `m` and `n` (`ops/usage/README.md`). This Worker binds that database as **`USAGE_DB`**
+(`wrangler.toml`) and sums the rows in `GET /v1/usage` (`src/usage.ts`), so there is no API token and no secret to
+set: the binding is the whole setup. The usage Worker owns the database (it creates the schema with its own
+migrations and runs the 92-day purge); this Worker only ever `SELECT`s from it. A D1 error gives `502 {"error":"usage
+query failed"}`, logged without the error text.
 
-1. Cloudflare dashboard → My Profile → **API Tokens → Create Token → Custom token**. Permissions: **Account →
-   Account Analytics → Read**, and nothing else. Account Resources: *Include → the account that holds
-   `cproducts.dev`* (`b3fb8e5895b725d0f9381d2fa1d6d5f4`). No zone permissions, no IP filter needed (the Worker calls
-   from Cloudflare's own network). Give it an expiry you will notice and put it in 1Password beside `INGEST_KEY`.
-2. ```powershell
-   npx wrangler secret put USAGE_SQL_TOKEN
-   # paste the token
-   ```
-
-A **secret only**, never a `[vars]` entry: the token reads every Analytics Engine dataset on the account. The
-account id and dataset name are public identifiers and live in `wrangler.toml` `[vars]` (`CF_ACCOUNT_ID`,
-`USAGE_DATASET = "wavee_usage"`). Unset, `GET /v1/usage` answers `503 {"error":"usage not configured"}` and the
-Users page says so instead of erroring; a token the SQL API refuses (expired, wrong permission) gives `502
-{"error":"usage query failed"}`, with only the SQL API's status code logged.
-
-The SQL is fixed: five statements (daily by channel / version / arch, weekly and monthly by channel), and the only
-request value that reaches them is `days`, clamped to an integer 1–92 (Analytics Engine keeps three months) and
-turned into Unix-second cutoffs here. One page load = five read queries (Workers Free: 10,000 a day).
+The SQL is fixed: five statements (daily by channel / version / arch, weekly and monthly by channel), sent as one
+D1 batch, and the only request value that reaches them is `days`, clamped to an integer 1–92 (the usage Worker keeps
+92 days) and turned into bound `yyyy-MM-dd` cutoffs here. One page load reads at most a few thousand rows (Workers
+Free: 5 million rows read a day).
 
 ## 5. Deploy the Worker and the dashboard
 
@@ -427,7 +417,7 @@ dashboard's polling ever gets chatty.
 | `GET /v1/stats` | verified Access JWT (header or `CF_Authorization` cookie) | `200`, `401` |
 | `GET /v1/symbols` | verified Access JWT (header or `CF_Authorization` cookie) | `200`, `401` |
 | `POST /v1/retention/run` | verified Access JWT (header or `CF_Authorization` cookie) | `200 {deleted, batches, more}`, `401` |
-| `GET /v1/usage?days=<1–92>` | verified Access JWT (header or `CF_Authorization` cookie) | `200`, `401`, `502` (SQL API refused), `503` (no `USAGE_SQL_TOKEN`) |
+| `GET /v1/usage?days=<1–92>` | verified Access JWT (header or `CF_Authorization` cookie) | `200`, `401`, `502` (D1 refused) |
 
 `wavee-crash/symbols/<quad>/win-<arch>.symmap` is written only via `wrangler r2 object put` (step 7
 above) — there is no HTTP route for it.
@@ -445,7 +435,7 @@ UTC: `{days, today, generatedAt, daily: [{day, channel, dau, newInstalls}], dail
 dailyByArch: [{day, arch, dau}], weekly: [{week, channel, wau, newInstalls}], monthly: [{month, channel, mau,
 newInstalls}]}`. `daily*` cover the last `days` days including today (partial); `weekly` starts on the Monday of
 the range's first day and always includes last week; `monthly` starts at the first month that begins inside the
-range and always includes last month. Each count is `SUM(_sample_interval * doubleN)`, rounded.
+range and always includes last month. Each count is a `SUM` of the `usage_daily` counters (`pings`, `w`, `m`, `n`).
 
 **`POST /v1/retention/run`** runs the daily purge now (step 5b); `more: true` means it stopped at its batch
 limit with expired rows left — run it again.

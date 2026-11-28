@@ -1,7 +1,6 @@
 import { Dropdown, InfoLabel, Option, Tooltip, ToolbarButton, makeStyles, tokens } from "@fluentui/react-components";
-import { ArrowClockwise24Regular, PeopleCommunity24Regular, PlugDisconnected24Regular } from "@fluentui/react-icons";
+import { ArrowClockwise24Regular, PeopleCommunity24Regular } from "@fluentui/react-icons";
 import { useState } from "react";
-import { ApiError } from "../../api/client";
 import { useUsage } from "../../api/hooks";
 import { PageBody } from "../../scene/PageBody";
 import { PageHeader, type HeaderCommand } from "../../scene/PageHeader";
@@ -35,17 +34,17 @@ const useStyles = makeStyles({
   },
 });
 
-// Analytics Engine keeps three months, so there is no "All time" (ops/usage/README.md).
+// The usage Worker keeps 92 days of counter rows, so there is no "All time" (ops/usage/README.md).
 const RANGE_OPTIONS = [
   { key: "30", label: "Last 30 days" },
   { key: "90", label: "Last 90 days" },
 ] as const;
 type RangeKey = (typeof RANGE_OPTIONS)[number]["key"];
 
-/** Users: the anonymous daily "still in use" ping (`ops/usage/worker` → Analytics Engine → `GET /v1/usage`).
+/** Users: the anonymous daily "still in use" ping (`ops/usage/worker` → D1 `wavee-usage` → `GET /v1/usage`).
  *  Counts of installs, never of people or ids: an install that pinged on a day is one daily active; its first
  *  ping of an ISO week / calendar month (UTC) counts it once for that week / month. All four states come from one
- *  `useUsage(days)` query; a Worker without its SQL token (503) gets its own "not set up" state. */
+ *  `useUsage(days)` query. */
 export default function UsersPage() {
   const styles = useStyles();
   const [range, setRange] = useState<RangeKey>("30");
@@ -56,7 +55,6 @@ export default function UsersPage() {
   const isRefetching = !isLoading && usageQuery.isFetching;
   const error = usageQuery.error;
   const usage = usageQuery.data;
-  const notConfigured = error instanceof ApiError && error.status === 503;
   const isEmpty =
     !isLoading &&
     !error &&
@@ -107,15 +105,7 @@ export default function UsersPage() {
         isFetching={isRefetching}
       />
       <PageBody isFetching={isRefetching}>
-        {notConfigured ? (
-          <div style={{ gridColumn: "span 12" }}>
-            <EmptyState
-              icon={<PlugDisconnected24Regular />}
-              title="Usage counts aren't set up"
-              hint="The crash Worker has no USAGE_SQL_TOKEN secret yet — see ops/crash/README.md, “Usage counts”."
-            />
-          </div>
-        ) : error ? (
+        {error ? (
           <div style={{ gridColumn: "span 12" }}>
             <ErrorBar error={error} onRetry={refetch} title="Couldn't load usage" />
           </div>
@@ -136,7 +126,7 @@ export default function UsersPage() {
             <EmptyState
               icon={<PeopleCommunity24Regular />}
               title="No pings yet"
-              hint="Once Wavee installs send their daily ping, the counts show up here. Analytics Engine keeps three months."
+              hint="Once Wavee installs send their daily ping, the counts show up here. Counts are kept for 92 days."
             />
           </div>
         ) : (
