@@ -5629,7 +5629,19 @@
       "save": "Save",
       "saveHere": "Save on this PC",
       "duplicateBody": "Duplicate the mix to keep this transition: the copy is yours, with your edit in it.",
-      "duplicating": "Duplicating the mix…"
+      "duplicating": "Duplicating the mix…",
+      "ingredients": "Ingredients",
+      "ingredientsNote": "Each ingredient is one layer of the mix.",
+      "learnMix": "Learn Mix",
+      "lead": "{state}.",
+      "customBody": "You changed an ingredient. Pick a preset or Reset to auto to go back.",
+      "outAt": "OUT · at {time}",
+      "inFrom": "IN · from {time}",
+      "saved": "Saved",
+      "tempoKeyInfo": "What are tempo and key?",
+      "beatmatchApart": "Unavailable: {from} and {to} BPM are too far apart (more than {reach}%).",
+      "beatmatchNoTempo": "Unavailable: the tempo of one of these songs is unknown.",
+      "beatmatchNoBeats": "Unavailable: one of these songs has no beat data yet."
     },
     "sentence": {
       "fade": "A smooth crossfade; the bass hands over at the middle.",
