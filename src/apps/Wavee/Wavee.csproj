@@ -48,6 +48,10 @@
          pack steps (via pack-wavee-msix.ps1 -CrashIngestUrl/-CrashIngestKey) sets these for a real release. -->
     <WaveeCrashIngestUrl Condition="'$(WaveeCrashIngestUrl)' == ''"></WaveeCrashIngestUrl>
     <WaveeCrashIngestKey Condition="'$(WaveeCrashIngestKey)' == ''"></WaveeCrashIngestKey>
+    <!-- The anonymous daily usage count's endpoint (docs/guide/usage-count.md), stamped the same way: empty on a `dotnet run`, a
+         verify build and every E2E package, so none of them ever sends (Usage.Blocked). Only the release runner's pack steps pass it
+         (pack-wavee-msix.ps1 -UsagePingUrl https://ping.cproducts.dev). -->
+    <WaveeUsagePingUrl Condition="'$(WaveeUsagePingUrl)' == ''"></WaveeUsagePingUrl>
     <!-- A local `dotnet run` is "0.2.0-dev"; the pack script stamps "<semver>+build.<N>.sha.<sha7>". -->
     <InformationalVersion Condition="'$(InformationalVersion)' == ''">$(WaveeVersion)-dev</InformationalVersion>
   </PropertyGroup>
@@ -62,6 +66,7 @@
     <AssemblyMetadata Include="StoreId"         Value="$(WaveeStoreId)" />
     <AssemblyMetadata Include="CrashIngestUrl"  Value="$(WaveeCrashIngestUrl)" />
     <AssemblyMetadata Include="CrashIngestKey"  Value="$(WaveeCrashIngestKey)" />
+    <AssemblyMetadata Include="UsagePingUrl"    Value="$(WaveeUsagePingUrl)" />
   </ItemGroup>
 
   <!-- Memory posture (2026-07 heap audit): the engine's PixelBufferPool bounds decoded-pixel retention; these bound

@@ -46,6 +46,14 @@ public static partial class SettingsSpec
                 captionKey: PvFacts.WhatLeavesSub),
             Make("account.privacy.whatLeavesAi", K.Fact, PvFacts.AiModels, SettingsWriter.ReadOnly, legacy: ["whatLeavesAi"],
                 parent: "account.privacy.whatLeaves", glyph: "RefineSparkle", captionKey: PvFacts.AiModelsSub),
+            // The anonymous daily usage count (Platform/Usage.cs): a condition of use, so a fact with no switch — the row says so. Its child shows the
+            // exact body last sent and when (or "Not sent yet" and the first one), the acceptance's date and policy version, and the policy section.
+            Make("account.privacy.usage", K.Fact, PvFacts.Usage, SettingsWriter.ReadOnly, glyph: "Shield",
+                captionKey: PvFacts.UsageSub, aliases: ["usage count", "ping", "active users"]),
+            Make("account.privacy.usageSent", K.Fact, PvFacts.UsageSeeSent, SettingsWriter.ReadOnly,
+                parent: "account.privacy.usage", glyph: "Code"),
+            Make("account.privacy.usagePolicy", K.Action, PvFacts.UsagePolicy,
+                SettingsWriter.OfAction("usage.openPolicy", SettingsVerbs.OpenUsagePolicy), parent: "account.privacy.usage", glyph: "OpenInNewWindow"),
             // Off / Ask each time / Automatic as three left-aligned radio items. Per-item enablement and captions are
             // `CrashModeEnablement` / `CrashModeCaptionKey`: Automatic alone is disabled (no service in this build), with its reason.
             Make("account.privacy.crashReports", K.Segmented, PvFacts.CrashReports,
@@ -172,6 +180,13 @@ public static partial class SettingsVerbs
     public static bool OpenPrivacyPolicy()
     {
         OpenUri(Crash.PrivacyUrl);
+        return false;
+    }
+
+    /// <summary>The privacy policy's section on the anonymous usage count.</summary>
+    public static bool OpenUsagePolicy()
+    {
+        OpenUri(Usage.PolicyUrl);
         return false;
     }
 

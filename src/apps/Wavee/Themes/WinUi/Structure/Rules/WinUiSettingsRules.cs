@@ -289,6 +289,9 @@ internal static class WinUiSettingsRules
     /// <summary>The folder path's face (the board's monospace path).</summary>
     public const string MusicPathFont = "Cascadia Mono";
 
+    /// <summary>Privacy › Anonymous usage count: the padding of the exact JSON's well (its face and size are the music path's).</summary>
+    public static readonly FluentGpu.Foundation.Edges4 UsageJsonPadding = new(12f, 8f, 12f, 8f);
+
     // ── Privacy & diagnostics ──
 
     /// <summary>A saved report's row: its height, the kind dot, the stacked stamp and id, and the fixed columns.</summary>

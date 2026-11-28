@@ -55,6 +55,7 @@ internal static partial class WinUiSettings
             PlainItem(Loc.Get(PvFacts.Lyrics), Loc.Get(PvFacts.LyricsSub)),
             PlainItem(Loc.Get(PvFacts.Github), Loc.Get(PvFacts.GithubSub)),
             HostedItem(x, "account.privacy.whatLeavesAi", PlainItem(Loc.Get(PvFacts.AiModels), Loc.Get(PvFacts.AiModelsSub))),
+            PlainItem(Loc.Get(PvFacts.UsageService), Loc.Get(PvFacts.UsageServiceSub)),
             PlainItem(Loc.Get(PvFacts.CrashService), Loc.Get(PvFacts.CrashServiceSub)),
         ];
         var header = BaseCard(x, ValueTag(Loc.Get(PvFacts.NoTelemetry))) with { Label = Loc.Get(PvFacts.WhatLeaves), Description = Loc.Get(PvFacts.WhatLeavesSub) };
@@ -109,6 +110,46 @@ internal static partial class WinUiSettings
             ],
         }, CardForm.Left, isEnabled: enabled);
     }
+
+    /// <summary>The anonymous usage count (Platform/Usage.cs): a condition of use, so its header answers "Required" and has no switch. Inside: "See exactly
+    /// what's sent" (the exact body last sent and when; before the first, "Not sent yet" and the body the first will be), the acceptance's date and policy
+    /// version, and the policy section. Its own component: an accepted count bumps <see cref="Usage.Sent"/> and only this card re-reads.</summary>
+    static Element UsageCountCardOf(RowCtx x) => Embed.Comp(new UsageCountProps(x), static () => new UsageCountCard()) with { Key = "privacy.usage" };
+
+    sealed record UsageCountProps(RowCtx X);
+
+    sealed class UsageCountCard : SettingsComponent
+    {
+        public override Element Render()
+        {
+            UseLayout();
+            var x = UseProps<UsageCountProps>().X;
+            _ = Usage.Sent.Value;   // subscribed: a count the service accepted re-renders the card
+            var facts = UsageCountFacts.Now();
+            var policy = Child(x, "account.privacy.usagePolicy");
+
+            Element well = UsageJson(facts.Body);
+            Element seen = facts.LastSentOn is { } on
+                ? well
+                : new BoxEl { Direction = 1, Gap = Spacing.XS, MinWidth = 0f, Children = [Caption(Loc.Get(PvFacts.UsageNextIs)) with { Color = Tok.TextSecondary }, well] };
+            Element[] items =
+            [
+                HostedItem(x, "account.privacy.usageSent", PlainItem(Loc.Get(PvFacts.UsageSeeSent), facts.SentLine, seen, CardForm.Vertical)),
+                PlainItem(facts.AcceptedLine, null),
+                HostedItem(x, "account.privacy.usagePolicy", PlainItem(Loc.Get(PvFacts.UsagePolicy), null, onClick: () => { if (policy is not null) Press(policy.Dial); })),
+            ];
+            var header = BaseCard(x, ValueTag(Loc.Get(PvFacts.UsageTag))) with { Label = Loc.Get(PvFacts.Usage), Description = Loc.Get(PvFacts.UsageSub) };
+            return Expander(header, items, x.Expanded);
+        }
+    }
+
+    /// <summary>A body as it goes over the wire: monospaced, wrapping, on the subtle fill.</summary>
+    static Element UsageJson(string json) => new BoxEl
+    {
+        Key = "privacy.usage.json", Direction = 1, AlignSelf = FlexAlign.Stretch, MinWidth = 0f, Padding = WinUiSettingsRules.UsageJsonPadding,
+        Corners = Radii.ControlAll, Fill = Tok.FillSubtleSecondary,
+        Children = [new TextEl(json) { FontFamily = WinUiSettingsRules.MusicPathFont, Size = WinUiSettingsRules.MusicTextSize, Color = Tok.TextPrimary, Wrap = TextWrap.Wrap, MinWidth = 0f }],
+    };
 
     /// <summary>"Your data on the crash service" (the crash service dial and its Copy child).</summary>
     static Element CrashServiceCardOf(RowCtx x) => Embed.Comp(new CrashServiceProps(x), static () => new CrashServiceCard()) with { Key = "privacy.crash-service" };

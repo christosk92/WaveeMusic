@@ -101,7 +101,7 @@ public static partial class Diagnostics
             None, Help, Status, Mount, Unmount, GoTo, Resize, Frames, Settle, Reset,
             Click, Hover, Key, Type, Scroll, Play, Option, Theme, Find, Dump, Render, Tiers, Lint, Crossing, Trace, State, Dialog,
             Views, Crossings, Setting, Settings, Hint, Recent, Drag, Skeleton, Window, Transport, Home, Hold, Focus, Said, Perf, Film, Pointer, PodcastPages, Nudge, Mix, Dj, Timecode, Drop, LocalScan, LocalIndex, Decode, Friends,
-            MixStyles, DjTts, Lesson, Quit,   // Quit stays last: the spec table is sized by it
+            MixStyles, DjTts, Lesson, Usage, Quit,   // Quit stays last: the spec table is sized by it
         }
 
         // ── the verb table ──────────────────────────────────────────────────────────────────────────────────────────
@@ -245,7 +245,7 @@ public static partial class Diagnostics
             Arg("homedoc", ArgType.Enum, "the pinned Home document the mount starts from (keep: the profile's file as it is)", "default", "default|keep|pins0|pins200|gonepin|custom|mixed|v2hidden|toonew|corrupt|unknown"),
             Arg("gpu", ArgType.Enum, "hardware (the default: the hardware adapter, WARP when the machine has none) or warp (WARP forced): the offscreen D3D12 surface (render works); none: no pixels", "hardware", "hardware|warp|none"),
             Arg("keepRoute", ArgType.Bool, "keep the current navigation (and tabs) instead of a fresh Home", "false"),
-            Arg("setup", ArgType.Enum, "mount a first run: the setup wizard's plate (signin: on the sign-in page; theme: on the theme page)", null, "true|false|signin|theme"),
+            Arg("setup", ArgType.Enum, "mount a first run: the setup wizard's plate (signin: on the sign-in page; theme: on the theme page; update: an existing install's first launch after the update that brought the usage count, on its Terms page with What changed)", null, "true|false|signin|theme|update"),
             Arg("feedback", ArgType.Enum, "open the report form over the page", null, "bug|feature"),
             Arg("home", ArgType.Enum, "the Home fixture: mock (the hybrid seed), capture (the redacted 1.3.8.620 answers, every facet), or a derived / synthetic All, or live1 / live2 (redacted live answers of 2026-11-16 and 2026-11-17, every facet; Entities.Fake.Home.cs), or releases (live2's All with four followed releases spliced in: the Release Spotlight's fold)", "mock", "mock|capture|new|free|podcast|region|synthetic|second|live1|live2|releases"),
             Arg("video", ArgType.Enum, "put the video surface up with a fake track playing", null, "fullscreen|docked|floating|pip"),
@@ -719,6 +719,13 @@ public static partial class Diagnostics
                         Arg("key", ArgType.Enum, "with do=set: the timecode dial", null, "enabled|device|rate|start|level|offset|clx"),
                         Arg("value", ArgType.String, "with do=set: true|false, an endpoint id (headless: any), 24|25|29.97|30, 0|1, dB, ms")],
             },
+            new(Verb.Usage, "usage", "The anonymous daily usage count (Platform/Usage.cs; docs/guide/usage-count.md), without the network: why this process never sends (blocked), the acceptance, the stored day/week/month state, today's decision and the exact body it would send, the scheduler's next check and last outcome, the last body sent; sim= walks a list of UTC dates through the flag logic from the stored state (or fresh=true: a new install) and answers each day's body, writing nothing", "usage sim=2026-11-28,2026-11-28,2026-11-30,2026-12-01 fresh=true")
+            {
+                Args = [Arg("sim", ArgType.String, "comma-separated UTC dates (yyyy-MM-dd), in order: each is decided from the state the previous one left (a due day counts as accepted by the service)"),
+                        Arg("fresh", ArgType.Bool, "with sim=: start from an empty state (a new install) instead of the stored one", "false"),
+                        Arg("accept", ArgType.Bool, "stamp the policy's acceptance (today) in the in-memory store, as the wizard's Accept does", "false"),
+                        Arg("record", ArgType.Bool, "store today's count as the service's 204 would (no network), so Settings shows a last-sent body", "false")],
+            },
             new(Verb.Lesson, "lesson", "#48 Mix lesson (Build a transition together, the learn-mix route): its state (the step, the values, the targets reached, the listens heard, what plays, the playhead) and its audio (each take: its view, rendered or not, its length, start and peak, how long it took, why it failed); wait= first blocks until the takes in flight are rendered (wall ms), so a headless play sounds on the next frames", "lesson wait=5000")
             {
                 Args = [IntArg("wait", "ms to wait (wall time) for the takes in flight (0: none)", "0", 0, 60_000)],
@@ -947,7 +954,7 @@ public static partial class Diagnostics
             "perf" => Verb.Perf, "film" => Verb.Film, "pointer" => Verb.Pointer, "podcastpages" => Verb.PodcastPages, "nudge" => Verb.Nudge, "timecode" => Verb.Timecode, "drop" => Verb.Drop, "localscan" => Verb.LocalScan, "localindex" => Verb.LocalIndex, "decode" => Verb.Decode,
             "djtts" => Verb.DjTts,
             "quit" or "exit" => Verb.Quit,
-            "mixstyles" => Verb.MixStyles, "lesson" => Verb.Lesson,
+            "mixstyles" => Verb.MixStyles, "lesson" => Verb.Lesson, "usage" => Verb.Usage,
             "friends" => Verb.Friends,
             _ => Verb.None,
         };

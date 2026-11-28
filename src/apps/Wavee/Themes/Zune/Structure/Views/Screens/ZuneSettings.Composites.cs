@@ -44,6 +44,7 @@ internal static partial class ZuneSettings
             "storage.metadata.clear" => DialRow(d, row, ConfirmCmd(d.K, row, Words(row.Confirm?.TitleKey) ?? row.Label), MetadataSub(d.Props.Storage.Meta)),
             "account.identity" => AccountCard(d, row),
             "account.privacy.whatLeaves" => WhatLeaves(d, row),
+            "account.privacy.usage" => Embed.Comp(new UsageArgs(row, d.Focus), static () => new UsageCountRows()) with { Key = "zs:usage" },
             "account.privacy.crashReports" => Embed.Comp(new CrashArgs(row, d.Focus), static () => new CrashModeRows()) with { Key = "zs:crash-mode" },
             "account.privacy.crashService" => Embed.Comp(new CrashArgs(row, d.Focus), static () => new CrashServiceRow()) with { Key = "zs:crash-service" },
             "account.reports.saved" => Embed.Comp(new ReportsArgs(row), static () => new SavedReports()) with { Key = "zs:reports" },

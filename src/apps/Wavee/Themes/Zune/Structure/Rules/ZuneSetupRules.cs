@@ -139,6 +139,10 @@ public static class ZuneSetupTiers
 /// <summary>The numbers of Zune's setup views.</summary>
 public static class ZuneSetupRules
 {
+    /// <summary>The anonymous usage count's JSON on the Terms page: the monospace face and its size.</summary>
+    public const string UsageJsonFont = "Cascadia Code";
+    public const float UsageJsonSize = 13f;
+
     /// <summary>The pages the keep-alive holds, and the window margin a plate keeps.</summary>
     public const int KeepAlivePages = 3;
     public const float PlateMargin = 16f;
