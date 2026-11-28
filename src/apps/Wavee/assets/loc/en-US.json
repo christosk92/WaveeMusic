@@ -4321,7 +4321,7 @@
       "usageBody": "It tells ping.cproducts.dev that a copy of Wavee is in use and where it came from: the Microsoft Store, GitHub or a zip. That is how a free app knows how many people rely on it, and what to fix first.",
       "usageExactly": "Exactly this, nothing more:",
       "usageFields": "v is the Wavee version · ch is where you got it (store, github or zip) · arch is x64 or arm64 · w, m and n are 1 on the first count this week, this month and ever on this PC, otherwise 0.",
-      "usageNever": "Never sent: no install id, nothing about your Spotify account or what you play, nothing about your PC, no language or location, no cookies. The service keeps the count and nothing else, not even your IP address.",
+      "usageNever": "Never sent: no install id, nothing about your Spotify account or what you play, nothing about your PC, no language or location, no cookies. Our service keeps the count and nothing else, and stores no IP address. Cloudflare, which runs it, briefly keeps a sample of requests for security.",
       "usageLink": "How the usage count works",
       "declinedTitle": "Wavee can't run without the usage count",
       "declinedBody": "The count is a condition of using Wavee. It is the only way to know how many people use it across the Store, GitHub and zip downloads, and it decides what gets built and fixed. It carries no id and nothing about you or your account.",
