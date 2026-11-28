@@ -102,14 +102,15 @@ internal static partial class ClassicSettings
             // The clip fills the card inside its padding at the clip's own 16 : 9 (320 x 180 in the tip's own width).
             float clipW = MathF.Min(ClassicSettingsRules.ExplainClipWidth, MathF.Max(1f, tip.Width - 2f * ClassicSettingsRules.ExplainTipPadding));
             float clipH = clipW * ClassicSettingsRules.ExplainClipHeight / ClassicSettingsRules.ExplainClipWidth;
-            Element clip = p.ClipPath is { } path
+            // The package carries the clip's first frame: the still, and the clip over it once it is on disk (SettingsExplain.ClipLayer fetches it).
+            Element clip = (p.StillPath ?? p.ClipPath) is { } face
                 ? new BoxEl
                 {
                     ZStack = true, Width = clipW, Height = clipH, Shrink = 0f,
                     Corners = Radii.ControlAll, ClipToBounds = true, Fill = Tok.FillSolidBase,
                     Children = playing
-                        ? [ClipImage(path, clipW, clipH, animate: true)]
-                        : [ClipImage(path, clipW, clipH, animate: false), PlayButton(() => setPlayed(true))],
+                        ? [ClipImage(face, clipW, clipH, animate: false), SettingsExplain.ClipLayer(p, ClipImage("", clipW, clipH, animate: true))]
+                        : [ClipImage(face, clipW, clipH, animate: false), SettingsExplain.ClipLayer(p, ClipImage("", clipW, clipH, animate: false)), PlayButton(() => setPlayed(true))],
                 }
                 : new BoxEl
                 {
@@ -131,7 +132,7 @@ internal static partial class ClassicSettings
             };
         }
 
-        static Element ClipImage(string path, float width, float height, bool animate) => new ImageEl
+        static ImageEl ClipImage(string path, float width, float height, bool animate) => new ImageEl
         {
             Source = path, Fit = ImageFit.Cover, Width = width, Height = height,
             DecodePx = ClassicSettingsRules.ExplainClipDecodePx, Placeholder = ColorF.Transparent, Animate = animate,

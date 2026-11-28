@@ -29,7 +29,7 @@ Import-Module (Join-Path $PSScriptRoot 'Wavee.Store.psm1') -Force -DisableNameCh
 $script:EmDash = [char]0x2014
 
 $script:StepNames = @('preflight', 'changelog', 'bump', 'notes', 'tag', 'pack-arm64', 'pack-x64', 'symbols', 'sign',
-    'stage', 'push', 'release', 'feed', 'open-next', 'merge-main', 'forward-port', 'store-submit', 'notify', 'store-poll')
+    'stage', 'push', 'media', 'release', 'feed', 'open-next', 'merge-main', 'forward-port', 'store-submit', 'notify', 'store-poll')
 
 # What each step needs done (or not applicable) before it may run. A full -Go runs the steps in order, so this only
 # bites with -From / -Only, where it refuses to run a step whose ground is not there yet.
@@ -44,7 +44,8 @@ $script:Needs = @{
     'sign'         = @('pack-arm64', 'pack-x64')
     'stage'        = @('notes', 'sign')
     'push'         = @('tag', 'symbols', 'stage')
-    'release'      = @('push', 'stage')
+    'media'        = @('stage')
+    'release'      = @('push', 'stage', 'media')
     'feed'         = @('release')
     'open-next'    = @('feed')
     'merge-main'   = @('feed', 'open-next')
@@ -69,6 +70,9 @@ $script:Cfg = @{
     OpAccount      = 'my.1password.eu'
     CrashIngestUrl = 'https://crash.cproducts.dev'
     UsagePingUrl   = 'https://ping.cproducts.dev'
+    # The media origin (R2 bucket wavee-media): the notes' motion and the app's runtime media (ops/media/README.md).
+    MediaBaseUrl   = 'https://media.cproducts.dev/'
+    MediaBucket    = 'wavee-media'
     StoreProductId = '9NJPVWTQPT9H'
     BodyCap        = 125000
 }
@@ -1001,6 +1005,24 @@ function Get-PreflightItems {
         }))
     }
 
+    if (-not $Setup) {
+        $items.Add((Invoke-PreflightCheck 'media origin' {
+            $health = $cfg.MediaBaseUrl + '_health/hello.txt'
+            $code = 0
+            try {
+                $req = [Net.HttpWebRequest]::Create($health)
+                $req.Method = 'HEAD'
+                $req.Timeout = 15000
+                $resp = $req.GetResponse()
+                $code = [int]$resp.StatusCode
+                $resp.Close()
+            }
+            catch [Net.WebException] { if ($_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode } }
+            if ($code -ne 200) { return New-PreflightItem '' 'action' "$health answers $code; the media step uploads there" 'check the R2 custom domain media.cproducts.dev (ops/media/README.md)' }
+            "$($cfg.MediaBaseUrl) answers"
+        }))
+    }
+
     $items.Add((Invoke-PreflightCheck 'PlayPlay junction' {
         if ($ctx.PublicOnly) { return 'not needed (-PublicOnly builds the public variant)' }
         if ($ctx.InWorktree) {
@@ -1258,7 +1280,8 @@ $script:ItemNeededBy = @{
     'x64 cross toolchain' = @('pack-x64', 'store-submit')
     'Trusted Signing'     = @('sign')
     'signing metadata'    = @('sign')
-    'wrangler'            = @('symbols', 'store-submit')
+    'wrangler'            = @('symbols', 'media', 'store-submit')
+    'media origin'        = @('media')
     'PlayPlay junction'   = @('pack-arm64', 'pack-x64', 'store-submit')
     'whatsnew.json'       = @('notes')
 }
@@ -1445,6 +1468,47 @@ function Test-StepPush {
     New-Judge $true "origin/$($f.Branch) and $($f.Tag) at $(Format-Sha $f.ReleaseCommit); fluent-gpu $($f.Tag) at $(Format-Sha $f.EngineSha)"
 }
 
+# What the media step publishes to the media origin: the notes' media (when the release has any) and the app's runtime media
+# (the settings explainer clips), each with the manifest Publish-WaveeMedia.ps1 writes.
+function Get-ReleaseMediaPlan {
+    $ctx = $script:Ctx
+    $f = Get-RunnerFacts
+    $plan = @()
+    $notes = Join-Path $f.NotesOut 'media'
+    if ((Test-Path -LiteralPath $notes) -and @(Get-ChildItem -LiteralPath $notes -File).Count -gt 0) {
+        $plan += @{ Name = 'notes'; Area = 'notes'; Prefix = ''; Source = $notes; Manifest = (Join-Path $f.Stage 'media-notes.json') }
+    }
+    $plan += @{ Name = 'app'; Area = 'app'; Prefix = 'settings-explain'; Source = (Join-Path $ctx.Wt 'src\apps\Wavee\assets\settings-explain')
+        Manifest = (Join-Path $f.Stage 'media-app-settings-explain.json') }
+    $plan
+}
+
+function Test-StepMedia {
+    $f = Get-RunnerFacts
+    if (-not $f.ReleaseCommit) { return New-Judge $false 'runs after the notes' }
+    $rec = Get-StepRecord 'media'
+    if (-not $rec -or $rec.status -ne 'DONE') { return New-Judge $false "nothing published to $($script:Cfg.MediaBaseUrl) for this release yet" }
+    $parts = @()
+    foreach ($p in (Get-ReleaseMediaPlan)) {
+        $want = $null
+        if ($rec.manifests -is [hashtable]) { $want = $rec.manifests[$p.Name] }
+        if (-not $want -or -not (Test-Path -LiteralPath $p.Manifest)) { return New-Judge $false "no $($p.Name) media published yet" }
+        if ((Get-FileSha256 $p.Manifest) -ne $want) { return New-Judge $false "$(Split-Path -Leaf $p.Manifest) is not the one the media step recorded" }
+        $doc = Get-Content -LiteralPath $p.Manifest -Raw | ConvertFrom-Json
+        if ($doc.dryRun) { return New-Judge $false "$(Split-Path -Leaf $p.Manifest) is a dry run" }
+        $objects = @($doc.objects)
+        foreach ($o in $objects) {
+            if (-not $o.verified) { return New-Judge $false "$($o.key) is not verified on the media origin" }
+            $file = Join-Path $p.Source ($o.file -replace '/', '\')
+            if ((Get-FileSha256 $file) -ne $o.sha256) { return New-Judge $false "$($o.file) changed after it was published (keys are immutable: a changed file needs a new name)" }
+        }
+        $now = @(Get-ChildItem -LiteralPath $p.Source -File -Recurse).Count
+        if ($now -ne $objects.Count) { return New-Judge $false "$($p.Source) holds $now file(s), the $($p.Name) manifest $($objects.Count)" }
+        $parts += "$($p.Name) $($objects.Count)"
+    }
+    New-Judge $true "verified on $($script:Cfg.MediaBaseUrl)wavee/$($f.Version)/: $($parts -join ', ') file(s)"
+}
+
 # Problems between the published release's assets and the staged files (digest when GitHub gives one, else size).
 function Compare-ReleaseAssets {
     param($Release, [string]$Stage, [string[]]$Names)
@@ -1619,6 +1683,7 @@ $script:StepJudges = @{
     'sign'         = { Test-StepSign }
     'stage'        = { Test-StepStage }
     'push'         = { Test-StepPush }
+    'media'        = { Test-StepMedia }
     'release'      = { Test-StepRelease }
     'feed'         = { Test-StepFeed }
     'open-next'    = { Test-StepOpenNext }
@@ -1666,8 +1731,8 @@ function Get-StepPlan {
             $lines.Add("git -C $wt log $($f.PrevTag)..HEAD + rev-list --first-parent -> $stage\commits.json (firstParent per commit)")
             $h = ''
             if ($f.Hotfix) { $h = ' --hotfix' }
-            $lines.Add("dotnet run --project src/apps/Wavee.ReleaseTool -c Release -- validate --semver $v --quad $q --codename $($f.Codename) --channel stable --changelog $wt\CHANGELOG.md --notes $wt\ops\release\wavee\$v --out $stage\notes --repo $($cfg.Repo) --previous-index <it> --previous-tag $($f.PrevTag) --commits $stage\commits.json$h  (GITHUB_TOKEN from gh auth token, in the environment only)")
-            $lines.Add("check $stage\notes\RELEASE_BODY.md is under $($cfg.BodyCap) characters")
+            $lines.Add("dotnet run --project src/apps/Wavee.ReleaseTool -c Release -- validate --semver $v --quad $q --codename $($f.Codename) --channel stable --changelog $wt\CHANGELOG.md --notes $wt\ops\release\wavee\$v --out $stage\notes --repo $($cfg.Repo) --media-base $($cfg.MediaBaseUrl) --previous-index <it> --previous-tag $($f.PrevTag) --commits $stage\commits.json$h  (GITHUB_TOKEN from gh auth token, in the environment only)")
+            $lines.Add("check $stage\notes\RELEASE_BODY.md is under $($cfg.BodyCap) characters; the package embeds $stage\notes\package (the documents and the stills)")
         }
         'tag' {
             $lines.Add("git -C $wt tag -a $($f.Tag) -m `"release: Wavee $v $($f.Codename) (build $q)`" $rc")
@@ -1705,6 +1770,16 @@ function Get-StepPlan {
             $lines.Add("git -C $wt push origin HEAD:refs/heads/$($f.Branch)  (fast-forward only; stops when origin moved)")
             $lines.Add("git -C $wt push origin refs/tags/$($f.Tag)")
             $lines.Add("git -C $ewt push origin refs/tags/$($f.Tag)")
+        }
+        'media' {
+            $plans = @()
+            try { $plans = @(Get-ReleaseMediaPlan) } catch { }
+            foreach ($p in $plans) {
+                $pre = ''
+                if ($p.Prefix) { $pre = " -Prefix $($p.Prefix)" }
+                $lines.Add("powershell -File $wt\ops\media\Publish-WaveeMedia.ps1 -Version $v -Source $($p.Source) -Area $($p.Area)$pre -Origin $($cfg.MediaBaseUrl) -Bucket $($cfg.MediaBucket) -Manifest $($p.Manifest) -Wrangler <the crash Worker's wrangler>")
+            }
+            $lines.Add("  (HEAD every key first: the same bytes are skipped, other bytes stop the step; upload with the immutable cache header; then every URL must answer 200 with those bytes)")
         }
         'release' {
             $lines.Add("gh release create $($f.Tag) --repo $($cfg.Repo) --draft --verify-tag --title `"Wavee $v $($script:EmDash) $($f.Codename)`" --notes-file $stage\RELEASE_BODY.md")
@@ -1865,7 +1940,8 @@ function Invoke-StepNotes {
         '--changelog', (Join-Path $wt 'CHANGELOG.md'),
         '--notes', (Join-Path $wt "ops\release\wavee\$($f.Version)"),
         '--out', $f.NotesOut,
-        '--repo', $cfg.Repo)
+        '--repo', $cfg.Repo,
+        '--media-base', $cfg.MediaBaseUrl)
     if ($prev) { $toolArgs += @('--previous-index', $prev) }
     if ($f.PrevTag) {
         $commits = @(Get-RangeCommits 'HEAD')
@@ -2084,6 +2160,32 @@ function Invoke-StepPush {
     "pushed $($f.Branch) and $($f.Tag) at $(Format-Sha $head); fluent-gpu $($f.Tag) at $(Format-Sha $f.EngineSha)"
 }
 
+function Invoke-StepMedia {
+    param($Extra)
+    $ctx = $script:Ctx
+    $cfg = $script:Cfg
+    $f = Get-RunnerFacts
+    $wrangler = Get-WranglerPath -RepoRoot $ctx.Wt
+    $publish = Join-Path $ctx.Wt 'ops\media\Publish-WaveeMedia.ps1'
+    $manifests = @{}
+    $parts = @()
+    foreach ($p in (Get-ReleaseMediaPlan)) {
+        $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $publish, '-Version', $f.Version, '-Source', $p.Source, '-Area', $p.Area,
+            '-Origin', $cfg.MediaBaseUrl, '-Bucket', $cfg.MediaBucket, '-Manifest', $p.Manifest, '-Wrangler', $wrangler)
+        if ($p.Prefix) { $a += @('-Prefix', $p.Prefix) }
+        Write-RunnerLine "  publishing the $($p.Name) media of $($f.Version) (the output goes to the step log)"
+        $r = Invoke-RunnerChild 'powershell' $a
+        if ($r.ExitCode -ne 0) { Stop-RunnerStep ("Publish-WaveeMedia.ps1 -Area $($p.Area) exited $($r.ExitCode): " + (@($r.Tail | Select-Object -Last 4) -join ' / ')) }
+        $manifests[$p.Name] = Get-FileSha256 $p.Manifest
+        $doc = Get-Content -LiteralPath $p.Manifest -Raw | ConvertFrom-Json
+        $up = @($doc.objects | Where-Object { $_.status -eq 'uploaded' }).Count
+        $parts += "$($p.Name): $up uploaded, $(@($doc.objects).Count - $up) already there"
+        Write-RunnerLine "  $($parts[-1])" 'Green'
+    }
+    $Extra.manifests = $manifests
+    "$($cfg.MediaBaseUrl)wavee/$($f.Version)/ $($parts -join '; ')"
+}
+
 function Invoke-StepRelease {
     param($Extra)
     $ctx = $script:Ctx
@@ -2299,6 +2401,7 @@ $script:StepRuns = @{
     'sign'         = { param($x) Invoke-StepSign $x }
     'stage'        = { param($x) Invoke-StepStage $x }
     'push'         = { param($x) Invoke-StepPush $x }
+    'media'        = { param($x) Invoke-StepMedia $x }
     'release'      = { param($x) Invoke-StepRelease $x }
     'feed'         = { param($x) Invoke-StepFeed $x }
     'open-next'    = { param($x) Invoke-StepOpenNext $x }

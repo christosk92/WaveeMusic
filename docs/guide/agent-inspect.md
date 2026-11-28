@@ -21,6 +21,7 @@ Wavee.exe --inspect --pipe wavee-inspect                                      # 
 |---|---|
 | `--pipe <name>` | Serve one client on `\\.\pipe\<name>` (stdout first prints `{"kind":"listening","pipe":...}`). Only a process of the user who started the server can connect (`PipeOptions.CurrentUserOnly`). Default: stdin/stdout. |
 | `--profile <dir>` | The scratch profile. The default is a new folder under `%TEMP%\wavee-inspect`, which is deleted at exit. The user's `%LOCALAPPDATA%\Wavee` is refused. |
+| `--whatsnew <dir>` | A release's notes folder the What's new page shows as the running build's own (`ops/release/wavee/<semver>`, the release tool's output, or its `package/`: what the MSIX embeds, the posters without the motion). `tools/inspect.py --whatsnew <dir>` passes it. The server is offline, so a motion WebP that is not in the folder stays its poster unless it is in the profile's `cache\whatsnew\<semver>\media\`; a settings explainer clip likewise comes from beside the exe (Debug) or the profile's `cache\media\<semver>pp\settings-explain\`. |
 | `--text dwrite\|headless` | `dwrite` (default): real DirectWrite metrics, plus the offscreen GPU for `render`. `headless`: a 0.55 × size font model and a recording device. |
 | `--fg <switches>` | Engine switches (`EngineSwitches`), e.g. `--fg motion` writes the projected-motion decisions (capture, animate, snap) to stderr. `tools/inspect.py` drains stderr on a thread, so a chatty server cannot block. |
 

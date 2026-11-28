@@ -108,6 +108,10 @@ internal static class WinUiSettingsRules
     /// <summary>The explanation tip's clip: 320 x 180 (the clips are recorded at twice that), its play glyph over the poster or the placeholder.</summary>
     public const float ExplainClipW = 320f, ExplainClipH = 180f, ExplainPlayGlyph = 28f, ExplainPlayCell = 56f;
 
+    /// <summary>The clip's and its still's decode width (twice the tip's 320: the clips are recorded at 640 x 360). The hero's width is fluid
+    /// (the tip's own), so the images name their decode size, as Classic's tip does.</summary>
+    public const float ExplainClipDecodePx = 640f;
+
     /// <summary>The "Also in" footer of a row: its padding (the card's 16 lead) and the gap between its words.</summary>
     public static readonly Edges4 AlsoInPadding = new(16f, 6f, 16f, 6f);
     public const float AlsoInGap = 8f;

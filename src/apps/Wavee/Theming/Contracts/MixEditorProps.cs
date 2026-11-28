@@ -22,7 +22,12 @@ public sealed record MixIngredientModel(string Key, string Label, string Value, 
 public sealed record MixLengthModel(string Label, bool CanLess, bool CanMore, Action Less, Action More);
 
 /// <summary>The editor's numbers: "Mix out 3:44.0", "In 0:08.2", "4.1 s · 8 beats". They follow a drag on every pointer move.</summary>
-public readonly record struct MixReadout(string Out, string In, string Length);
+public readonly record struct MixReadout(string Out, string In, string Length)
+{
+    /// <summary>The out-point and the in-point alone ("3:44.0", "0:08.2"), for a theme that heads each song with its own point.</summary>
+    public string OutClock { get; init; } = "";
+    public string InClock { get; init; } = "";
+}
 
 /// <summary>One song of the pair as the editor heads it (Spotify's "Unloving You • Anson Seabra  ! 122 BPM  2B").</summary>
 /// <param name="Tempo">"122 BPM", or "" when unknown.</param>
@@ -130,6 +135,10 @@ public sealed record MixEditorProps
     public required MixTrackFacts B { get; init; }
     /// <summary>"118 → 120 BPM · 1A → 2A — these sit well together." (the tempo mark's tooltip).</summary>
     public required string Compat { get; init; }
+    /// <summary><see cref="Compat"/> warns (the tempos far apart or the keys clashing) rather than reassures.</summary>
+    public bool CompatWarning { get; init; }
+    /// <summary>Opens what tempo and key mean (the compatibility line's info button). Null: no button.</summary>
+    public Action? TempoKeyInfo { get; init; }
 
     /// <summary>"Presets".</summary>
     public required string PresetsLabel { get; init; }
@@ -155,6 +164,8 @@ public sealed record MixEditorProps
     public required bool BeatmatchAvailable { get; init; }
     /// <summary>"" or "Beatmatch unavailable" (no grid or tempos too far apart).</summary>
     public required string BeatmatchNote { get; init; }
+    /// <summary>Why the pair can't be beatmatched, as a sentence ("Unavailable: 104 and 73 BPM are too far apart (more than 20%)."), or "".</summary>
+    public string BeatmatchReason { get; init; } = "";
     public required Action<bool> SetBeatmatch { get; init; }
     /// <summary>Clears every style and curve override (the preset's own styles again).</summary>
     public required Action ClearCustom { get; init; }

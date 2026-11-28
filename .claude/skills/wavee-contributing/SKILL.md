@@ -97,7 +97,7 @@ move those PRs first (GitHub's auto-delete closes PRs whose base disappears).
 - **Release** (`ops/release/release.ps1 -Version <v>`; the runbook is `docs/guide/releasing-wavee.md`): a plain run is a
   dry run; `-Go` acts; done steps are skipped on the next `-Go`. `-Go -To changelog` assembles the change files so the
   owner can curate the section and the What's new highlights. Steps: preflight, changelog, bump, notes, tag, pack-arm64,
-  pack-x64, symbols, sign, stage, push, release, feed, open-next, merge-main, forward-port (hotfix), store-submit,
+  pack-x64, symbols, sign, stage, push, media (uploads the notes' and the app's media to media.cproducts.dev), release, feed, open-next, merge-main, forward-port (hotfix), store-submit,
   notify, store-poll. Agents never start a `-Go` run on their own; the dry run and `-Status` are read-only.
 - **Watch window**: 48 h after the feed moves: crash rate (`https://crash.cproducts.dev`), Store failures
   (`tools/store-failures.ps1`), new issues. S1 (crash at start or on a common path, data loss, wiped login, playback

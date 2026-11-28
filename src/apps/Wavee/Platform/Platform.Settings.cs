@@ -601,10 +601,14 @@ public enum InstallChannel : byte { Store, Sideload, Source }
 /// `dotnet run` and E2E package, which is what keeps <see cref="CrashReportingAvailable"/> (and so
 /// <c>Crash.Uploader.Configured</c>) false and uploads off entirely.</param>
 /// <param name="CrashIngestKey">The <c>X-Wavee-Ingest</c> public key sent with every crash upload; "" when unstamped.</param>
+/// <param name="MediaBaseUrl">The media origin the release-notes media and the app's runtime media are fetched from
+/// (<c>&lt;base&gt;wavee/&lt;semver&gt;/notes|app/...</c>, <see cref="MediaOrigin"/>); always ends in "/". Build-time metadata like
+/// <paramref name="UpdateBaseUrl"/>: the local release harness packs a build that reads a loopback origin.</param>
 public sealed record WaveeVersionInfo(
     string SemVer, string Core, int? Beta, string Quad, string Codename, string Channel, string Commit, string BuildDate,
     string FeedRelease = "wavee-stable", string UpdateBaseUrl = WaveeVersionInfo.DefaultUpdateBaseUrl, string StoreId = "",
-    string CrashIngestUrl = "", string CrashIngestKey = "", string UsagePingUrl = "")
+    string CrashIngestUrl = "", string CrashIngestKey = "", string MediaBaseUrl = WaveeVersionInfo.DefaultMediaBaseUrl,
+    string UsagePingUrl = "")
 {
     /// <summary>Whether this build sends the anonymous usage count at all: the endpoint (<c>WaveeUsagePingUrl</c>, stamped only by the
     /// release runner's pack steps) and the quad must both be stamped, and it is not a dev build. A `dotnet run`, a verify build and every
@@ -612,6 +616,9 @@ public sealed record WaveeVersionInfo(
     public bool UsagePingAvailable => !string.IsNullOrWhiteSpace(UsagePingUrl) && !string.IsNullOrWhiteSpace(Quad) && !IsDev;
 
     public const string DefaultUpdateBaseUrl = "https://github.com/christosk92/WaveeMusic/releases/download/";
+
+    /// <summary>The media origin a build without the stamp reads (R2 bucket <c>wavee-media</c> behind its custom domain).</summary>
+    public const string DefaultMediaBaseUrl = "https://media.cproducts.dev/";
 
     /// <summary>A Store build: the Store owns updates, "Update now" opens the product page.</summary>
     public bool IsStore => Channel == "store";
@@ -630,12 +637,21 @@ public sealed record WaveeVersionInfo(
         !string.IsNullOrWhiteSpace(CrashIngestUrl) && !string.IsNullOrWhiteSpace(CrashIngestKey) && !string.IsNullOrWhiteSpace(Quad);
 
     /// <summary>Trim; empty → the default; guarantee the trailing slash (every caller concatenates a tail).</summary>
-    public static string NormalizeUpdateBaseUrl(string? raw)
+    public static string NormalizeUpdateBaseUrl(string? raw) => NormalizeBase(raw, DefaultUpdateBaseUrl);
+
+    /// <summary>The media origin's root, normalized like <see cref="NormalizeUpdateBaseUrl"/>.</summary>
+    public static string NormalizeMediaBaseUrl(string? raw) => NormalizeBase(raw, DefaultMediaBaseUrl);
+
+    static string NormalizeBase(string? raw, string fallback)
     {
         string s = raw?.Trim() ?? "";
-        if (s.Length == 0) return DefaultUpdateBaseUrl;
+        if (s.Length == 0) return fallback;
         return s.EndsWith('/') ? s : s + "/";
     }
+
+    /// <summary>The version folder of this build's media on the media origin (<c>wavee/&lt;this&gt;/app/...</c>): the release's semver, the
+    /// same as its tag <c>wavee-v&lt;semver&gt;</c>; a dev build reads the release it is the next build of (its core).</summary>
+    public string MediaVersion => IsDev ? Core : SemVer;
 
     /// <summary>The culture-free product name: <c>Wavee 0.3.0 “Crest”</c>; an unstamped codename drops the quotes; a dev
     /// build shows its raw semver. Crash headers and copied diagnostics use it; the UI renders a localized form.</summary>
@@ -677,7 +693,7 @@ public sealed record WaveeVersionInfo(
         if (feed.Length == 0) feed = "wavee-stable";
         return new(semver, core, beta, Get("PackageVersion"), Get("Codename"), channel, Get("Commit"), Get("BuildDate"),
                    feed, NormalizeUpdateBaseUrl(Get("UpdateBaseUrl")), Get("StoreId"),
-                   Get("CrashIngestUrl"), Get("CrashIngestKey"), Get("UsagePingUrl"));
+                   Get("CrashIngestUrl"), Get("CrashIngestKey"), NormalizeMediaBaseUrl(Get("MediaBaseUrl")), Get("UsagePingUrl"));
     }
 }
 

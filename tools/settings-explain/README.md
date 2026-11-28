@@ -158,7 +158,11 @@ not too much), set in `clips.json` `defaults.frame` per theme and app mode and d
 
 ## Budget
 
-At most **120 KB per clip** and **9 MB for the whole folder** (it ships inside every package). The encoder retries at
+At most **120 KB per clip** and **9 MB for the whole folder** (what a tip downloads: since 0.4.0 the package carries each
+clip's first frame only, cut out of the clip at build time as `<clip>.still.webp`, and the clips are published per release to
+`https://media.cproducts.dev/wavee/<semver>/app/settings-explain/<theme>/<mode>/<clip>.webp` by the release runner's `media`
+step, `ops/media/README.md`; a Debug build copies them beside the exe). The first frame must be one full-canvas VP8 frame,
+which WebPAnimEncoder always writes; the build fails on a clip whose still it cannot cut. The encoder retries at
 lower quality (from the entry's quality down to 55 at 15 fps, then 12 fps from 55 down to 25) until a clip fits.
 
 `--check` fails on a clip over 120 KB, a total over 9 MB, a file that is not a 640x360 animated WebP, a loop outside 2-4 s

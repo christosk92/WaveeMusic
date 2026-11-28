@@ -18,7 +18,7 @@
   powershell -File ops\build\pack-wavee-msix.ps1 -Arch x64 -NoSign -OutputDir artifacts\x64-probe
   powershell -File ops\build\pack-wavee-msix.ps1 -Arch x64 -NoAot            # self-contained JIT if AOT cannot target this arch
   powershell -File ops\build\pack-wavee-msix.ps1 -Quad 0.2.0.7 -Semver 0.2.0 -Channel stable -TrustedSigning
-  powershell -File ops\build\pack-wavee-msix.ps1 -FeedRelease wavee-local -UpdateBaseUrl http://127.0.0.1:8099/   # local E2E
+  powershell -File ops\build\pack-wavee-msix.ps1 -FeedRelease wavee-local -UpdateBaseUrl http://127.0.0.1:8099/ -MediaBaseUrl http://127.0.0.1:8099/media/   # local E2E
 #>
 #requires -Version 5.1
 [CmdletBinding()]
@@ -40,8 +40,9 @@ param(
   [string]$Protocol = 'wavee',
   [string]$Commit = '',
   [string]$BuildDate = '',
-  # Release-notes payload (whatsnew.json + media) copied to layout\Assets\whatsnew\ so the running app can show the
-  # notes for its OWN version with no network.
+  # Release-notes payload copied to layout\Assets\whatsnew\ so the running app can show the notes for its OWN version with no
+  # network. The release tool's emit (<notes>\package\ when present: the documents and the posters, never the motion, which the
+  # app fetches from the media origin) - else the folder as it is (an authored folder, the local harness's -NoNotes).
   [string]$NotesDir = '',
   # The rolling GitHub release carrying the .appinstaller feed this package polls. Build-time metadata (stamped into
   # the assembly), never a runtime switch - an E2E test package is packed with wavee-stable-test.
@@ -50,6 +51,9 @@ param(
   # and <base>wavee-v<semver>/whatsnew.json. Build-time metadata like -FeedRelease, never a runtime switch - the local
   # end-to-end harness packs against http://127.0.0.1:8099/ and the produced package genuinely polls loopback.
   [string]$UpdateBaseUrl = 'https://github.com/christosk92/WaveeMusic/releases/download/',
+  # The media origin the What's new motion and the settings explainer clips are fetched from (<base>wavee/<semver>/notes|app/...).
+  # Build-time metadata like -UpdateBaseUrl: the local end-to-end harness points it at its loopback listener.
+  [string]$MediaBaseUrl = 'https://media.cproducts.dev/',
   # The opt-in crash & diagnostics pipeline's ingest endpoint + public key (crash & diagnostics plan section B.5), stamped
   # exactly like -UpdateBaseUrl: build-time metadata only. Empty by default, so a plain dev pack never uploads
   # anything; the release runner (ops/release/release.ps1) passes both for a real release.
@@ -98,23 +102,24 @@ if (-not $Commit) {
 }
 if (-not $BuildDate) { $BuildDate = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ') }
 
-# The update base URL is baked into the assembly, so a malformed value ships a package that can never find its feed
-# (and a plain-http value shipped to real users would download an update over an unauthenticated channel). Absolute
+# The update and media base URLs are baked into the assembly, so a malformed value ships a package that can never find its
+# feed or its media (and a plain-http value shipped to real users would download over an unauthenticated channel). Absolute
 # http(s) only; plain http only when the host is loopback, which is exactly the local end-to-end harness.
 $defaultUpdateBaseUrl = 'https://github.com/christosk92/WaveeMusic/releases/download/'
-$baseUri = $UpdateBaseUrl -as [Uri]
-if ($null -eq $baseUri -or -not $baseUri.IsAbsoluteUri) {
-  throw "-UpdateBaseUrl must be an absolute URL (e.g. $defaultUpdateBaseUrl); got '$UpdateBaseUrl'."
+$defaultMediaBaseUrl = 'https://media.cproducts.dev/'
+function Assert-StampedBaseUrl([string]$Name, [string]$Value, [string]$Example) {
+  $u = $Value -as [Uri]
+  if ($null -eq $u -or -not $u.IsAbsoluteUri) { throw "-$Name must be an absolute URL (e.g. $Example); got '$Value'." }
+  if ($u.Scheme -ne 'http' -and $u.Scheme -ne 'https') { throw "-$Name must be http or https; got scheme '$($u.Scheme)' in '$Value'." }
+  if ($u.Scheme -eq 'http' -and -not $u.IsLoopback) {
+    throw "-$Name may only use plain http for a loopback host (127.0.0.1 / localhost, the local E2E feed); got '$Value'."
+  }
+  # Trailing slash is part of the contract: the app concatenates <base><tail>. WaveeVersionInfo normalizes it too, but
+  # normalizing here means the banner, the summary and the stamped metadata all agree.
+  if ($Value.EndsWith('/')) { $Value } else { $Value + '/' }
 }
-if ($baseUri.Scheme -ne 'http' -and $baseUri.Scheme -ne 'https') {
-  throw "-UpdateBaseUrl must be http or https; got scheme '$($baseUri.Scheme)' in '$UpdateBaseUrl'."
-}
-if ($baseUri.Scheme -eq 'http' -and -not $baseUri.IsLoopback) {
-  throw "-UpdateBaseUrl may only use plain http for a loopback host (127.0.0.1 / localhost, the local E2E feed); got '$UpdateBaseUrl'."
-}
-# Trailing slash is part of the contract: the app concatenates <base><feed>/<asset>. WaveeVersionInfo normalizes it
-# too, but normalizing here means the banner, the summary and the stamped metadata all agree.
-if (-not $UpdateBaseUrl.EndsWith('/')) { $UpdateBaseUrl = $UpdateBaseUrl + '/' }
+$UpdateBaseUrl = Assert-StampedBaseUrl 'UpdateBaseUrl' $UpdateBaseUrl $defaultUpdateBaseUrl
+$MediaBaseUrl = Assert-StampedBaseUrl 'MediaBaseUrl' $MediaBaseUrl $defaultMediaBaseUrl
 
 # InformationalVersion is what the app reports as its own version and what About / the crash header / the release
 # notes store read back. The build metadata after '+' is ignored by the semver comparison, so it is free to carry the
@@ -158,6 +163,7 @@ $symZip = Join-Path $outRoot "Wavee-$Quad-$rid-symbols.zip"
 
 $baseNote = ''
 if ($UpdateBaseUrl -ne $defaultUpdateBaseUrl) { $baseNote = ", base $UpdateBaseUrl" }
+if ($MediaBaseUrl -ne $defaultMediaBaseUrl) { $baseNote += ", media $MediaBaseUrl" }
 Step "Wavee $Semver `"$Codename`" -> $Quad ($Channel, $Arch, feed $FeedRelease$baseNote)"
 
 $tools = Get-WindowsSdkTools
@@ -188,6 +194,10 @@ $pubArgs = @($csproj, '-c', $Configuration, '-r', $rid, '-o', $pubDir, '--nologo
              "/p:WaveeCodename=$Codename",
              "/p:WaveeFeedRelease=$FeedRelease",
              "/p:WaveeUpdateBaseUrl=$UpdateBaseUrl",
+             "/p:WaveeMediaBaseUrl=$MediaBaseUrl",
+             # A package never carries the fake catalog (the --fake / --inspect fixtures) or the explainer clips (fetched from the
+             # media origin; each clip's first frame ships): explicit, whatever -Configuration and the environment say.
+             '/p:WaveeFakeCatalog=false', '/p:WaveeExplainerClipsLocal=false',
              "/p:WaveeCrashIngestUrl=$CrashIngestUrl",
              "/p:WaveeCrashIngestKey=$CrashIngestKey",
              "/p:WaveeUsagePingUrl=$UsagePingUrl",
@@ -380,10 +390,17 @@ foreach ($ts in 16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 256) {
 # Release notes for THIS version, embedded so the What's new page and the after-update dialog render offline.
 if ($NotesDir) {
   if (-not (Test-Path $NotesDir)) { throw "-NotesDir not found: $NotesDir" }
-  Step "Embedding release notes from $NotesDir"
+  # The release tool writes what the package carries into <notes>\package\ (the documents and the posters; a motion WebP or a
+  # video stays on the media origin and the release). A folder without it (an authored one) is embedded as it is.
+  $notesSrc = Join-Path $NotesDir 'package'
+  if (-not (Test-Path (Join-Path $notesSrc 'whatsnew.json'))) {
+    $notesSrc = $NotesDir
+    Write-Warning "no package\ in $NotesDir (not a Wavee.ReleaseTool emit): embedding the folder as it is"
+  }
+  Step "Embedding release notes from $notesSrc"
   $notesDst = Join-Path $layout 'Assets\whatsnew'
   New-Item -ItemType Directory -Force -Path $notesDst | Out-Null
-  Copy-Item (Join-Path $NotesDir '*') $notesDst -Recurse -Force
+  Copy-Item (Join-Path $notesSrc '*') $notesDst -Recurse -Force
 }
 
 # ReadAllText with an explicit UTF-8 decoder, NOT Get-Content -Raw: under Windows PowerShell 5.1 Get-Content
