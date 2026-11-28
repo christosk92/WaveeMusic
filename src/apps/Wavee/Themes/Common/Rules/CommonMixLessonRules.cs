@@ -4,10 +4,12 @@
 // (the concept's, learn-mix-v4/concept.dc.html) and the STAGE: where each plane sits in each chapter, in the concept's 1152 × 448 frame,
 // scaled to the stage the dialog has, and the take-apart's turn in 3D.
 //
-// THE TURN. The concept turns the scene (rotateX 16°, rotateY −32°, scale 0.9, perspective 1700) and pushes each plane along depth. The
-// take-apart's planes (the parts and the sum in front of them) are paths drawn through the engine's camera (PathEl.Space: `Space`), so they
-// are truly projected and glide in and out of depth; their names are 2D labels at their projected corners. The mix's own plane (words and
-// controls, which a projected path cannot carry) fades while the sum stands for it.
+// THE TAKE-APART. The concept turns its scene (perspective 1700 from 50% 30%; rotateX 16°, rotateY −32°, translateX −20, scale 0.9 about
+// the stage's centre) and pushes each card along depth: the sum in front (238, 140, 760 × 196, z 210), the five parts behind it in a gentle
+// cascade (196 − 38k, 150 + 10k, 760 × 158, z 110 − 96k). Those cards are paths drawn through the engine's camera (PathEl.Space), the whole
+// scene scaled uniformly to the stage (never a squashed card). The engine's camera has one origin for its perspective and its turn, so the
+// concept's two (50% 30% and the centre) become a fixed shift of the cards and of their depth (`Apart`), exact to the pixel. Their names are
+// 2D labels that follow each card's projected corner frame by frame. The mix's own plane (words and controls) steps aside for the sum.
 
 using FluentGpu.Dsl;
 using FluentGpu.Foundation;
@@ -68,16 +70,16 @@ public static class CommonMixLessonRules
         CutWidth = 1.5f, CutDash = 4f, CutLabelX = 8f, CutLabelY = 2f, PlayheadW = 2f, WashEdge = 1f, RulerLabelX = 4f, RulerLabelB = 2f;
     /// <summary>The waveform's outer bars' and the echo's opacity, the wash's and its edges'.</summary>
     public const float OuterAlpha = 0.42f, EchoAlpha = 0.85f, WashAlpha = 0.035f, WashEdgeAlpha = 0.07f;
-    /// <summary>A take-apart band: its head's paddings and dot, the band's margins, its fill's opacity, the centre line's.</summary>
-    public const float BandHeadT = 10f, BandHeadX = 14f, BandDot = 9f, BandGap = 8f, BandMarginT = 4f, BandMarginB = 10f, BandFillAlpha = 1f,
-        BandLineAlpha = 0.35f, BandEdgeAlpha = 0.7f, BandPlateAlpha = 0.42f, BandStroke = 1f, BandGain = 2.3f, BandHeadH = 20f, BandHalf = 0.48f,
-        BandGlow = 7f, BandGlowAlpha = 0.3f, CompactPad = 6f, LabelPadX = 6f;
+    /// <summary>A take-apart card: its head's paddings and dot, the envelope's margins, the centre line's opacity, the stroke, the gain, the glow.</summary>
+    public const float BandHeadT = 10f, BandHeadX = 14f, BandDot = 9f, BandGap = 8f, BandMarginT = 4f, BandMarginB = 10f,
+        BandLineAlpha = 0.35f, BandStroke = 1f, BandGain = 2.3f, BandHeadH = 20f, BandHalf = 0.48f,
+        BandGlow = 7f, BandGlowAlpha = 0.3f;
     /// <summary>The focused lane: the handle, its inner dot, its hit box, the target ring, the tip; the nudge (ms, DIP).</summary>
     public const float Handle = 28f, HandleDot = 14f, HandleHit = 40f, Target = 38f, TipH = 26f, TipPadX = 10f, TipTimeDx = -34f, TipTimeDy = -54f,
         TipValueDx = 26f, TipValueDy = -13f, NudgeMs = 2600f, NudgeA = 6f, NudgeB = 4f, RingStroke = 2f, LaneAlpha = 0.03f, OffAlpha = 0.55f, HeldScale = 1.12f,
         TipW = 140f;
     /// <summary>The planes' motion (the concept's): their boxes, the 3D turn, their opacity; the lane's handle; the waveform's crossfade.</summary>
-    public const float MoveMs = 900f, TurnMs = 1100f, SceneMs = 1200f, FadeMs = 600f, HandleMs = 450f, WaveMs = 450f;
+    public const float MoveMs = 900f, TurnMs = 1100f, FadeMs = 600f, HandleMs = 450f, WaveMs = 450f;
     /// <summary>The panels (songs, overlap, presets): their rise, the cards' gap, padding and inner gap, the wheel, the rows.</summary>
     public const float PanelRise = 10f, PanelMs = 550f, CardGap = 14f, CardPadX = 16f, CardPadY = 14f, CardInnerGap = 10f, WheelColumn = 286f,
         WheelSize = 252f, WheelPad = 8f, OverlapColumn = 360f, TickHeight = 14f, TickWidth = 2f, PillPadX = 8f, PillPadY = 2f, SquareSize = 32f,
@@ -87,11 +89,6 @@ public static class CommonMixLessonRules
         WheelShare = 0.25f, OverlapShare = 0.32f;
 
     // ── the stage in each chapter (the concept's planeBox / mixBox, in its 1152 × 448 frame) ─────────────────────────────
-
-    /// <summary>The take-apart's stairs (the frame's numbers): the sum's top and left, its width, a plane's height, the parts' width, the steps up, right
-    /// and back, the sum's depth.</summary>
-    public const float SplitTop = 380f, SplitLeft = 180f, SplitMixW = 560f, SplitH = 62f, SplitBandW = 480f, SplitStepY = 94f, SplitStepX = 20f, SplitStepZ = 60f,
-        SplitZ = 110f;
 
     /// <summary>Where the mix's plane is, and its depth.</summary>
     public static (float Top, float Left, float W, float H, float Z) MixBox(MixLessonStage st, MixLessonPhase phase) => st switch
@@ -113,25 +110,6 @@ public static class CommonMixLessonRules
             _ => (30f, 0f, FrameW, 300f, 0f, 0f, 0.97f, 0f),
         };
 
-    /// <summary>The sum (the take-apart's front plane): split, the lowest and leftmost stair, no larger than a part, so every part behind it
-    /// shows in full; folded, on the mix's own plane and invisible.</summary>
-    public static (float Top, float Left, float W, float H, float Z, float Opacity) SumBox(bool split, MixLessonStage st, MixLessonPhase phase)
-    {
-        if (split) return (SplitTop, SplitLeft, SplitMixW, SplitH, SplitZ, 1f);
-        var m = MixBox(st, phase);
-        return (m.Top, m.Left, m.W, m.H, 0f, 0f);
-    }
-
-    /// <summary>A take-apart band (k: 0 nearest): split, the cascade along depth; else folded onto the mix's plane, gone.</summary>
-    public static (float Top, float Left, float W, float H, float Z, float Opacity, float DelayMs) BandBox(int k, bool split, MixLessonStage st, MixLessonPhase phase)
-    {
-        // Each part a stair up and to the right of the one in front and further back: with the turn (the plates rise to the right) no part
-        // is covered by a nearer one at any stage the dialog takes (checked from 820 x 400 to 1152 x 448).
-        if (split) return (SplitTop - SplitStepY * (k + 1), SplitLeft + SplitStepX * (k + 1), SplitBandW, SplitH, SplitZ - SplitStepZ * (k + 1), 1f, 160f + k * 130f);
-        var m = MixBox(st, phase);
-        return (m.Top, m.Left, m.W, m.H, 0f, 0f, 0f);
-    }
-
     /// <summary>The stage's box for a frame box: x scaled to the stage's width, y to its height.</summary>
     public static (float L, float T, float W, float H) Scale(float top, float left, float w, float h, float sw, float sh)
     {
@@ -139,17 +117,65 @@ public static class CommonMixLessonRules
         return (left * kx, top * ky, w * kx, h * ky);
     }
 
-    // ── the turn ─────────────────────────────────────────────────────────────────────────────────────────────────────
+    // ── the take-apart ───────────────────────────────────────────────────────────────────────────────────────────────
 
-    /// <summary>The concept's camera and scene: perspective 1700, the scene turned rotateX 16°, rotateY −32° and scaled 0.9.</summary>
-    const float Perspective = 1700f, TurnX = 16f, TurnY = -32f, SceneScale = 0.9f;
+    /// <summary>The concept's camera and scene: perspective 1700 seen from 50% 30%; the scene turned rotateX 16°, rotateY −32°, shifted
+    /// −20 along x and scaled 0.9 about its centre.</summary>
+    const float Perspective = 1700f, ViewY = 0.3f, TurnX = 16f, TurnY = -32f, TurnShiftX = -20f, SceneScale = 0.9f;
+    /// <summary>The take-apart's cards (the frame's numbers): the sum's box and depth; the parts' first box, their steps up and right, their
+    /// size, the first depth and the step back.</summary>
+    public const float SumTop = 238f, SumLeft = 140f, SumW = 760f, SumH = 196f, SumZ = 210f, CardTop = 196f, CardStepY = 38f, CardLeft = 150f,
+        CardStepX = 10f, CardW = 760f, CardH = 158f, CardZ = 110f, CardStepZ = 96f;
+    /// <summary>A card's one move (out and back), the stagger between cards, the mix plane stepping aside for the sum and stepping back in,
+    /// and the samples a label's track takes of its card's path.</summary>
+    public const float CardMs = 1150f, CardStaggerMs = 130f, StepAsideMs = 120f, StepBackMs = 240f, TrackSamples = 24f;
+    /// <summary>The mix plane steps back in once the last card is home: the stagger of the five parts, then the sum's move.</summary>
+    public const float StepBackDelayMs = 5f * CardStaggerMs + CardMs - StepBackMs;
+    /// <summary>A card's plate: its fill's opacity (the concept's rgba(38,46,66,0.42)) and its hue edge's; its envelope's fill and white edge.</summary>
+    public const float CardFillAlpha = 0.42f, CardEdgeAlpha = 0.4f, CardEnvAlpha = 0.9f, CardEnvEdge = 0.35f;
+    /// <summary>The sum's insides (frame units): its head's paddings and height, its waveform's side margins and the ruler under it.</summary>
+    public const float SumHeadT = 12f, SumHeadX = 16f, SumHeadB = 6f, SumWaveX = 16f, SumRulerH = 22f, SumSpare = 4f;
+    /// <summary>A label row's width (fixed, so a note appearing never resizes it).</summary>
+    public const float LabelRowW = 420f;
+    /// <summary>The scene's least scale at which the sum's head still carries the pair after its name.</summary>
+    public const float SumSubMinScale = 0.9f;
 
-    /// <summary>The stage's camera at rest (every point maps to itself), its origin the stage's centre.</summary>
-    public static Space3D Camera(float sw, float sh) => new() { Perspective = Perspective, OriginX = sw / 2f, OriginY = sh / 2f };
+    /// <summary>The scene's uniform scale and its offset in a stage of <paramref name="sw"/> × <paramref name="sh"/>: the frame fitted and
+    /// centred.</summary>
+    public static (float K, float X, float Y) Fit(float sw, float sh)
+    {
+        float k = MathF.Min(sw / FrameW, sh / FrameH);
+        return (k, (sw - FrameW * k) / 2f, (sh - FrameH * k) / 2f);
+    }
 
-    /// <summary>A plane's place in the scene: turned and pushed to depth <paramref name="z"/> while the mix is split, at rest otherwise.</summary>
-    public static Space3D Space(bool split, float z, float sw, float sh)
-        => split ? Camera(sw, sh) with { RotateX = TurnX, RotateY = TurnY, Scale = SceneScale, TranslateZ = z } : Camera(sw, sh);
+    /// <summary>A take-apart card (frame units): <paramref name="k"/> −1 the sum, 0..4 the parts, nearest first.</summary>
+    public static (float Top, float Left, float W, float H, float Z) Card(int k) => k < 0
+        ? (SumTop, SumLeft, SumW, SumH, SumZ)
+        : (CardTop - CardStepY * k, CardLeft + CardStepX * k, CardW, CardH, CardZ - CardStepZ * k);
+
+    /// <summary>The camera at rest (every point maps to itself) with the take-apart's perspective and origin, so a card glides from it.</summary>
+    public static Space3D Rest(float sw, float sh)
+    {
+        var (k, ox, oy) = Fit(sw, sh);
+        return new Space3D { Perspective = Perspective * k, OriginX = ox + FrameW / 2f * k, OriginY = oy + FrameH * ViewY * k };
+    }
+
+    /// <summary>A card turned into the scene: its box in the stage (shifted so the engine's one origin draws the concept's two) and its
+    /// space. Exact: the concept's perspective-origin (50% 30%) and transform-origin (the centre) differ by d = (0, 0.2 · 448); the engine
+    /// turns about the perspective origin, so the turn's pre-image of d (and the −20 shift) moves the box and its depth.</summary>
+    public static (float L, float T, float W, float H, Space3D Space) Apart(int card, float sw, float sh)
+    {
+        var (top, left, w, h, z) = Card(card);
+        var (k, ox, oy) = Fit(sw, sh);
+        float d = (0.5f - ViewY) * FrameH * k;
+        float rx = TurnX * (MathF.PI / 180f), ry = TurnY * (MathF.PI / 180f);
+        float sx = MathF.Sin(rx), cx = MathF.Cos(rx), sy = MathF.Sin(ry), cy = MathF.Cos(ry);
+        // (RX · RY)⁻¹ (0, d, 0): undo rotateX, then rotateY.
+        float wx = sy * sx * d, wy = cx * d, wz = -cy * sx * d;
+        float dx = (TurnShiftX * k + wx) / SceneScale, dy = -d + wy / SceneScale;
+        var space = Rest(sw, sh) with { RotateX = TurnX, RotateY = TurnY, Scale = SceneScale, TranslateZ = z * k + wz };
+        return (ox + left * k + dx, oy + top * k + dy, w * k, h * k, space);
+    }
 
     /// <summary>A rounded rectangle as a path with a fixed verb stream (four lines, four cubics), so a plate can glide between boxes.</summary>
     public static PathData Plate(float l, float t, float w, float h, float r)
