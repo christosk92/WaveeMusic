@@ -180,10 +180,10 @@ public sealed record MixEditorProps
     public Action? Learn { get; init; }
     public string LearnLabel { get; init; } = "";
 
-    /// <summary>The ⓘ beside the songs' tempo and key facts: the tempo and key sheet (0: its tempo tab, 1: its key tab). Null: no button.</summary>
-    public Action<int>? Explain { get; init; }
-    public string ExplainTempoLabel { get; init; } = "";
-    public string ExplainKeyLabel { get; init; } = "";
+    /// <summary>The ⓘ beside the songs' tempo and key facts: opens the tempo and key sheet over the editor. Null: no button.</summary>
+    public Action? TempoKeyInfo { get; init; }
+    /// <summary>The ⓘ's name ("What are tempo and key?").</summary>
+    public string TempoKeyInfoLabel { get; init; } = "";
 }
 
 /// <summary>What a transition chip says (<see cref="MixSeamProps.Kind"/>): Spotify's "Auto" (a sparkle), a preset by name or "Custom" (a

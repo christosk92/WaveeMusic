@@ -45,9 +45,9 @@ internal static class WinUiMixEditor
             rows.Add(Caption(p.Compat) with { Key = "mix:ed:compat", Color = Tok.TextSecondary, Wrap = TextWrap.Wrap });
         else
         {
-            rows.Add(Song(p.A, p.Compat, "mix:ed:a", p.Explain, p.ExplainTempoLabel));
+            rows.Add(Song(p.A, p.Compat, "mix:ed:a", p.TempoKeyInfo, p.TempoKeyInfoLabel));
             rows.Add(MixTimelineView.Create(p.Timeline, E.Look(window, page), HearIt(p, target), overview: page));
-            rows.Add(Song(p.B, p.Compat, "mix:ed:b", p.Explain, p.ExplainTempoLabel));
+            rows.Add(Song(p.B, p.Compat, "mix:ed:b", p.TempoKeyInfo, p.TempoKeyInfoLabel));
             rows.Add(Readouts(p, target));
             rows.Add(Section(p.PresetsLabel));
             rows.Add(Presets(p, target));
@@ -110,7 +110,7 @@ internal static class WinUiMixEditor
     ];
 
     /// <summary>One song of the pair: its cover, title and artists, its tempo (the caution mark when the two are far apart) and key.</summary>
-    static Element Song(MixTrackFacts t, string compat, string key, Action<int>? explain, string explainLabel)
+    static Element Song(MixTrackFacts t, string compat, string key, Action? info, string infoLabel)
     {
         var tail = new List<Element>(4);
         if (t.TempoApart)
@@ -124,8 +124,8 @@ internal static class WinUiMixEditor
                 Children = [Caption(t.Key) with { Color = Tok.TextSecondary, MaxLines = 1 }],
             });
         // The ⓘ beside the facts: what tempo and key are (the tempo and key sheet, over the editor).
-        if (explain is not null && (t.Tempo.Length > 0 || t.Key.Length > 0))
-            tail.Add(ToolTip.Wrap(IconButton.Create(Icons.Info, () => explain(0)) with { Key = key + ":info" }, explainLabel));
+        if (info is not null && (t.Tempo.Length > 0 || t.Key.Length > 0))
+            tail.Add(ToolTip.Wrap(IconButton.Create(Icons.Info, info) with { Key = key + ":info" }, infoLabel));
         return new BoxEl
         {
             Key = key, Direction = 0, AlignItems = FlexAlign.Center, Gap = E.RowGap, MinWidth = 0f,

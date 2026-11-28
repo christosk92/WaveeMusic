@@ -146,7 +146,7 @@ internal static class MixLessonSongs
             for (int i = 0; i < n && i0 + i < _bus.Length; i++)
             {
                 double dt = (double)i / _rate;
-                _bus[i0 + i] += st.Process(Osc(w, hz * dt), in c) * Env(dt, 0.006, peak, dur) * Out;
+                _bus[i0 + i] += st.Process(Osc(w, hz * dt, hz / _rate), in c) * Env(dt, 0.006, peak, dur) * Out;
             }
         }
 
@@ -164,22 +164,32 @@ internal static class MixLessonSongs
                     {
                         double dt = (double)i / _rate;
                         double g = dt < dur * 0.35 ? dt / (dur * 0.35) : Math.Max(0, 1 - (dt - dur * 0.35) / (dur * 0.65));
-                        _bus[i0 + i] += st.Process(Osc(Wave.Saw, f * dt), in c) * (float)(peak * g) * Out;
+                        _bus[i0 + i] += st.Process(Osc(Wave.Saw, f * dt, f / _rate), in c) * (float)(peak * g) * Out;
                     }
                 }
         }
 
-        /// <summary>One sample of a waveform at <paramref name="cycles"/> (phase in cycles).</summary>
-        static float Osc(Wave w, double cycles)
+        /// <summary>One sample of a waveform at <paramref name="cycles"/> (phase in cycles) advancing <paramref name="inc"/> cycles a sample. The saw's
+        /// and the square's jumps are band-limited (PolyBLEP): a naive edge folds its harmonics above the Nyquist back into the audible band
+        /// (a square at 988 Hz put its 49th harmonic at 400 Hz, at −34 dB), which the voice's low-pass after it cannot remove.</summary>
+        static float Osc(Wave w, double cycles, double inc)
         {
             double p = cycles - Math.Floor(cycles);
             return w switch
             {
-                Wave.Saw => (float)(2 * p - 1),
-                Wave.Square => p < 0.5 ? 1f : -1f,
+                Wave.Saw => (float)(2 * p - 1 - Blep(p, inc)),
+                Wave.Square => (float)((p < 0.5 ? 1 : -1) + Blep(p, inc) - Blep(p + 0.5 - Math.Floor(p + 0.5), inc)),
                 Wave.Triangle => (float)(p < 0.5 ? 4 * p - 1 : 3 - 4 * p),
                 _ => (float)Math.Sin(2 * Math.PI * p),
             };
+        }
+
+        /// <summary>The PolyBLEP residual of a unit step at phase 0 (two samples wide), for a phase <paramref name="p"/> in [0, 1).</summary>
+        static double Blep(double p, double inc)
+        {
+            if (p < inc) { double t = p / inc; return t + t - t * t - 1; }
+            if (p > 1 - inc) { double t = (p - 1) / inc; return t * t + t + t + 1; }
+            return 0;
         }
 
         public float[] Stereo()
