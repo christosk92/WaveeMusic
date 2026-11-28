@@ -62,8 +62,13 @@ layer on top of it. Writing bullets into `sections` by hand is silently overwrit
   The motion budget was 600 KB per file and 1.5 MB per release until 2026-11-11. It was raised for **smooth motion at
   60 fps**: the owner chose an animated WebP that plays in the card at an even 60 fps over a lower frame rate or quality
   ("no lower frame rate, ultra butter smooth. increase the file size if necessary"). Real 1440x810 app footage at
-  60 fps, lossy q75, runs about 1.1 MB a second, so a 12-15 second cut is 13-15 MB. It is still a limit: every byte ships
-  inside every package and as a release asset.
+  60 fps, lossy q75, runs about 1.1 MB a second, so a 12-15 second cut is 13-15 MB. It is still a limit: it is what a
+  reader downloads the first time the card shows (motion lives on the media origin, not in the package, since 0.4.0).
+- **With `--media-base` (the release runner passes `https://media.cproducts.dev/`)**, every media file must be on the media
+  origin with these bytes (`wavee/<semver>/notes/<basename>`) or be staged for upload (its key free). A key that already holds
+  other bytes is exit 2: the origin's keys are immutable and cached for a year, so the file needs a new name. The check is
+  read-only (HEAD); an origin it cannot reach is a warning, because the runner's `media` step checks every URL after the
+  upload anyway.
 - **Every `#n` / `!n` referenced by the changelog must exist** in the repo. The tool fetches each one and snapshots
   `title` / `state` / `state_reason` / whether it is a PR into the emitted document, so the page can show the state
   the release shipped with even offline. A 404 is an error (the changelog names something that does not exist).
@@ -83,9 +88,20 @@ layer on top of it. Writing bullets into `sections` by hand is silently overwrit
 
 ## Media
 
-Keep it small and keep it still where you can. A `.webp` still that the page can show instantly beats an `.mp4`
-that has to buffer, and the whole folder ships **inside the MSIX** as well as as release assets — every byte here
-is a byte in every install.
+Keep it small and keep it still where you can. A still that the page can show instantly beats an `.mp4` that has to
+buffer. Where each file goes:
+
+| File | The package (`Assets/whatsnew/`) | The media origin | The GitHub release |
+|---|---|---|---|
+| a still: an image's `src` and `srcLight`, a motion's or video's `poster` | yes: the release's offline face | `wavee/<semver>/notes/<basename>` | an asset |
+| motion: a `kind: "motion"` WebP, a video | **no** | `wavee/<semver>/notes/<basename>` | an asset (the fallback) |
+
+The release tool decides it (`ReleaseNotesValidation.IsPackagedMedia`: everything billed as a still) and writes what the
+package carries into `<out>/package/`. The app shows the poster at once (and alone offline), fetches the motion from the media
+origin when a card or the viewer shows it (from the release asset of the same name when the origin does not answer), checks it
+against the stamped hash, caches it in the profile and plays it from there. The runner's `media` step uploads the folder
+before the release is published (`ops/media/README.md`), so every still also ships, at no cost, to installs of other
+versions that read this release's notes.
 
 ```jsonc
 "media": {
@@ -117,7 +133,8 @@ painting; scrolled away or minimised it stops and frees its decoder. `0.3.9` is 
 }
 ```
 
-- **The poster is the WebP's first frame.** It shows under the WebP until the first frame lands, alone on a machine
+- **The poster is the WebP's first frame.** It shows under the WebP until the first frame lands: while the WebP is fetched
+  from the media origin the first time (the package carries the poster only), offline, alone on a machine
   without the WebP Image Extension (Windows cannot decode WebP at all there), and reduced motion shows the WebP's first
   frame and never plays it, so the two must be the same picture.
 - **Author it at 1440x810** (the viewer's plate at 150 %). The engine decodes frames at the file's own size (a decoder
@@ -200,6 +217,8 @@ if either is missing.
   use it for a poster.
 - **Source PNGs stay out of git.** Captures live in `artifacts\media-src\` (gitignored). Only the encoded
   ≤150 KB JPEG belongs in `ops\release\wavee\<semver>\media\`, and it ships inside the MSIX - every byte counts.
+- **A published file is never changed.** Once the runner's `media` step has uploaded `wavee/<semver>/notes/<name>`, a new cut
+  of that file is a new name (`hero-2.jpg`): the origin and every client cache it for a year.
 - **`src` must be `media/<basename>`.** Release assets are flattened to basenames, so that is the only path shape
   the app can resolve.
 
@@ -237,7 +256,7 @@ ops\release\tools\New-ReleaseImage.ps1 -Appearance light -Shot artifacts\media-s
     -Out ops\release\wavee\0.3.6\media\home-light.jpg
 ```
 
-The same path rules and budgets apply, and both files count toward the release's 1.5 MB.
+The same path rules and budgets apply, and both files count toward the release's 17.5 MB.
 
 ### Measured numbers (`-Variant stats`)
 
@@ -278,7 +297,7 @@ dotnet run --project src/apps/Wavee.ReleaseTool -- validate `
   --semver 0.2.0 --quad 0.2.0.17 --codename Breaker --channel stable `
   --changelog CHANGELOG.md --notes ops/release/wavee/0.2.0 `
   --out artifacts/release/0.2.0/notes --repo christosk92/WaveeMusic `
-  --previous-tag wavee-v0.1.2 --github-token (gh auth token)
+  --previous-tag wavee-v0.1.2 --github-token (gh auth token) --media-base https://media.cproducts.dev/
 ```
 
 Exit `0` ok, `2` the release is not shippable (every problem is listed), `1` usage or I/O. On failure **nothing is
@@ -289,10 +308,11 @@ It emits, into `--out`:
 | File | What it is |
 |---|---|
 | `whatsnew.json` | the merged document — shipped in the MSIX (`Assets/whatsnew/`) and as a release asset |
+| `package/` | what the MSIX embeds (`pack-wavee-msix.ps1 -NotesDir` takes it from here): `whatsnew.json`, `whatsnew-index.json` and the stills of `media/`, never the motion |
 | `whatsnew-index.json` | the ≤12 newest releases, newest first; uploaded to the **rolling feed release**, not the version tag |
 | `RELEASE_BODY.md` | the GitHub release body (`gh release create --notes-file`) |
 | `store-listing.txt` | tagline + highlight titles, ≤1500 characters |
-| `media/*` | every referenced media file, flat, by basename |
+| `media/*` | every referenced media file, flat, by basename: the release assets, and what the runner's `media` step uploads to `wavee/<semver>/notes/` |
 
 To iterate on wording without re-running validation (no network, no writes):
 

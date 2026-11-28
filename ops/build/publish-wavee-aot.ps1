@@ -7,6 +7,8 @@
   pwsh ops/build/publish-wavee-aot.ps1
   pwsh ops/build/publish-wavee-aot.ps1 -Arch x64
   pwsh ops/build/publish-wavee-aot.ps1 -Diag     # diagnostics build (ScrollTrace + RenderBudget + FG_OPAQUE_WINDOW armed)
+  pwsh ops/build/publish-wavee-aot.ps1 -FakeCatalog
+                                                 # a Release publish that keeps the --fake catalog (benches: bench-wavee.ps1)
   pwsh ops/build/publish-wavee-aot.ps1 -CrashService
                                                  # crash-reporting verify build (#165): stamped for crash.cproducts.dev,
                                                  # quad 0.0.1.0, symbols, stamp proven, Wavee.symmap uploaded to R2
@@ -78,7 +80,12 @@ param(
   [string]$Channel = 'dev',
   # Feed location stamped like pack-wavee-msix.ps1's: empty = the csproj defaults (GitHub, wavee-stable).
   [string]$UpdateBaseUrl = '',
-  [string]$FeedRelease = ''
+  [string]$FeedRelease = '',
+  # The media origin stamped like pack-wavee-msix.ps1's -MediaBaseUrl: empty = the csproj default (https://media.cproducts.dev/).
+  [string]$MediaBaseUrl = '',
+  # Keep the --fake catalog (the fixtures --fake and --inspect read) in a Release publish, which leaves it out by default
+  # (Wavee.csproj WaveeFakeCatalog): a bench of the fake catalog needs it. Never for a build that ships.
+  [switch]$FakeCatalog
 )
 $ErrorActionPreference = 'Stop'
 
@@ -119,6 +126,17 @@ if ([bool]$CrashIngestUrl -and -not $Quad) {
 }
 if ($Channel -ne 'dev' -and -not $Quad) {
   throw "-Channel $Channel needs -Quad: a build without a quad is a dev build and never checks for updates."
+}
+$MediaBaseUrl = "$MediaBaseUrl".Trim()
+if ($MediaBaseUrl) {
+  $mediaUri = $MediaBaseUrl -as [Uri]
+  if ($null -eq $mediaUri -or -not $mediaUri.IsAbsoluteUri -or ($mediaUri.Scheme -ne 'http' -and $mediaUri.Scheme -ne 'https')) {
+    throw "-MediaBaseUrl must be an absolute http(s) URL; got '$MediaBaseUrl'."
+  }
+  if ($mediaUri.Scheme -eq 'http' -and -not $mediaUri.IsLoopback) {
+    throw "-MediaBaseUrl may only use plain http for a loopback host; got '$MediaBaseUrl'."
+  }
+  if (-not $MediaBaseUrl.EndsWith('/')) { $MediaBaseUrl = $MediaBaseUrl + '/' }
 }
 if ($UpdateBaseUrl) {
   $baseUri = $UpdateBaseUrl -as [Uri]
@@ -224,6 +242,12 @@ if ($UpdateBaseUrl) {
 }
 if ($FeedRelease) {
   $pubArgs += "/p:WaveeFeedRelease=$FeedRelease"
+}
+if ($MediaBaseUrl) {
+  $pubArgs += "/p:WaveeMediaBaseUrl=$MediaBaseUrl"
+}
+if ($FakeCatalog) {
+  $pubArgs += '/p:WaveeFakeCatalog=true'
 }
 & dotnet publish @pubArgs
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed ($LASTEXITCODE)." }
