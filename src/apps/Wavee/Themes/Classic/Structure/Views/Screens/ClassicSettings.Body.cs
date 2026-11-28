@@ -370,10 +370,7 @@ internal static partial class ClassicSettings
     static Element? Badged(string dialId, SettingsExplainInfo? explain, Element? control)
     {
         if (explain is not { } info) return control;
-        Element badge = ExplainBadge(new ExplainerProps
-        {
-            DialId = dialId, Caption = info.Caption, ClipPath = info.ClipPath, ReducedMotion = Design.Reduced, Surface = SettingsSurfaces.Settings,
-        });
+        Element badge = ExplainBadge(info.Props with { DialId = dialId, ReducedMotion = Design.Reduced, Surface = SettingsSurfaces.Settings });
         if (control is null) return badge;
         bool touch = s_layout.Touch;
         // The control's own box is remembered by dial, so an arrival gives the keyboard to the control, not to the badge in front of it.

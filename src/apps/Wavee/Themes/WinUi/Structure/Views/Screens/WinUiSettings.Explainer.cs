@@ -5,9 +5,11 @@
 //   · hover (or keyboard focus) shows the "Show me" tooltip only; a click, a tap or Enter opens the TEACHING TIP, targeted at the badge, light-dismiss and
 //     with no focus trap (the keyboard stays where it was): the 320 x 180 clip as its hero, the dial's name, the one-line caption (the clip's alt text). The open
 //     badge is the filled accent dot of the board; a second press closes the tip;
-//   · the clip (an animated WebP on disk) plays only while the tip is open, looping; with Windows' animation effects off it shows its poster frame and a
-//     play button instead (`ExplainerProps.ReducedMotion` is a value: the clip's `Animate` reads it). Where the clip is not on disk yet (the recording
-//     command lands with phase 6), the hero is the clip's placeholder at the same size, so the tip is the same shape either way.
+//   · the clip (an animated WebP) plays only while the tip is open, looping; with Windows' animation effects off it shows its poster frame and a
+//     play button instead (`ExplainerProps.ReducedMotion` is a value: the clip's `Animate` reads it). The package carries the clip's first frame (its
+//     still): the hero draws the still and the clip over it (`SettingsExplain.ClipLayer`, which fetches the clip the first time), so the tip shows its
+//     picture at once and offline, and the clip's arrival moves nothing. Where the dial has neither, the hero is the clip's placeholder at the same
+//     size, so the tip is the same shape either way.
 
 using FluentGpu;
 using FluentGpu.Controls;
@@ -84,8 +86,8 @@ internal static partial class WinUiSettings
         }
     }
 
-    /// <summary>The tip's hero: the clip at 320 x 180 (looping while the tip is open), its poster and a play button under reduced motion, or the clip's
-    /// placeholder where the clip is not on disk yet.</summary>
+    /// <summary>The tip's hero: the clip at 320 x 180 (looping while the tip is open) over its still, the still and a play button under reduced motion,
+    /// or the clip's placeholder where the dial has no clip in this build.</summary>
     sealed class ExplainerClip : Component
     {
         public override Element Render()
@@ -93,22 +95,27 @@ internal static partial class WinUiSettings
             var p = UseProps<ExplainerProps>();
             var playing = UseSignal(!p.ReducedMotion);
             bool play = playing.Value;
-            var layers = new List<Element>(2);
-            if (p.ClipPath is { } path)
-                layers.Add(new ImageEl
+            var layers = new List<Element>(3);
+            string? face = p.StillPath ?? p.ClipPath;
+            if (face is not null)
+            {
+                var look = new ImageEl
                 {
-                    Source = path, Height = WinUiSettingsRules.ExplainClipH, AlignSelf = FlexAlign.Stretch, Fit = ImageFit.Cover,
+                    Height = WinUiSettingsRules.ExplainClipH, AlignSelf = FlexAlign.Stretch, Fit = ImageFit.Cover, DecodePx = WinUiSettingsRules.ExplainClipDecodePx,
                     Placeholder = Tok.FillSubtleSecondary, Animate = play,
-                });
-            if (p.ClipPath is null || !play)
+                };
+                layers.Add(look with { Source = face, Animate = false });
+                layers.Add(SettingsExplain.ClipLayer(p, look));
+            }
+            if (face is null || !play)
                 layers.Add(new BoxEl
                 {
                     AlignSelf = FlexAlign.Center, JustifySelf = FlexAlign.Center, Width = WinUiSettingsRules.ExplainPlayCell, Height = WinUiSettingsRules.ExplainPlayCell,
                     AlignItems = FlexAlign.Center, Justify = FlexJustify.Center, Corners = Radii.FullAll,
                     Fill = Tok.FillSubtleSecondary, HoverFill = Tok.FillSubtleTertiary, PressedFill = Tok.FillSubtleTertiary,
-                    Role = p.ClipPath is null ? AutomationRole.None : AutomationRole.Button, Focusable = p.ClipPath is not null,
-                    HitTestVisible = p.ClipPath is not null,
-                    OnClick = p.ClipPath is null ? null : () => playing.Value = true,
+                    Role = face is null ? AutomationRole.None : AutomationRole.Button, Focusable = face is not null,
+                    HitTestVisible = face is not null,
+                    OnClick = face is null ? null : () => playing.Value = true,
                     Children = [Icon(Icons.Play, WinUiSettingsRules.ExplainPlayGlyph, Tok.TextSecondary)],
                 });
             return new BoxEl

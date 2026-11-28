@@ -866,7 +866,8 @@ public static partial class ReleaseNotes
         /// highlight). Raised from 600 KB on 2026-11-11 for smooth motion at 60 fps: the owner chose an animated WebP that plays in
         /// the card at an even 60 fps over a lower frame rate or quality ("no lower frame rate, ultra butter smooth. increase the
         /// file size if necessary"): real 1440x810 app footage at 60 fps, lossy q75, runs about 1.1 MB a second, so a 12-15 second
-        /// cut is 13-15 MB. Still a limit: the notes ship inside every package and as release assets.</summary>
+        /// cut is 13-15 MB. Still a limit: it is what a reader downloads from the media origin (motion stays out of the package,
+        /// <see cref="IsPackagedMedia"/>).</summary>
         public const long MaxMotionBytes = 16_000_000;
 
         /// <summary>Cap on every media file of one release added together (raised with <see cref="MaxMotionBytes"/>: one 60 fps
@@ -1058,6 +1059,44 @@ public static partial class ReleaseNotes
                 list.Add(new ReleaseMedia { Src = src, Bytes = new FileInfo(full).Length, Sha256 = Convert.ToHexStringLower(hash) });
             }
             return list.ToArray();
+        }
+
+        /// <summary>The folder of the emitted notes that the package embeds (<c>&lt;out&gt;/package/</c>: the documents and the stills).</summary>
+        public const string PackageFolder = "package";
+
+        /// <summary>Does the package carry this media entry? Every STILL does (an image's <c>src</c> and <c>srcLight</c>, a video's or a
+        /// motion's <c>poster</c>): they are the release's offline face, ≤ 150 KB each. Motion (a motion WebP, a video) never does: it is
+        /// megabytes every install would carry, so it is published to the media origin
+        /// (<c>https://media.cproducts.dev/wavee/&lt;semver&gt;/notes/&lt;basename&gt;</c>) and fetched when a card shows it.</summary>
+        public static bool IsPackagedMedia(in ReleaseMediaEntry entry) => !entry.Motion;
+
+        /// <summary>The media origin key of a media reference: <c>wavee/&lt;version&gt;/notes/&lt;basename&gt;</c> (the bucket is flat per
+        /// release, like the release assets).</summary>
+        public static string MediaOriginKey(string version, string src) => "wavee/" + version + "/notes/" + Path.GetFileName(src);
+
+        /// <summary>Writes the package's copy of the notes into <c>&lt;outDir&gt;/package/</c>: the emitted <c>whatsnew.json</c> and
+        /// <c>whatsnew-index.json</c> (already in <paramref name="outDir"/>) and the packaged media (<see cref="IsPackagedMedia"/>) under
+        /// <c>media/</c>. Replaces an older copy.</summary>
+        /// <returns>The number of media files the package carries.</returns>
+        public static int CopyPackage(ReleaseNotesDocument doc, string notesDir, string outDir)
+        {
+            string package = Path.Combine(outDir, PackageFolder);
+            if (Directory.Exists(package)) Directory.Delete(package, recursive: true);
+            Directory.CreateDirectory(package);
+            foreach (string name in (string[])["whatsnew.json", "whatsnew-index.json"])
+                if (File.Exists(Path.Combine(outDir, name))) File.Copy(Path.Combine(outDir, name), Path.Combine(package, name), overwrite: true);
+            int copied = 0;
+            foreach (var entry in MediaEntries(doc))
+            {
+                if (!IsPackagedMedia(entry) || !IsSafeRelativePath(entry.Src)) continue;
+                string full = Path.Combine(notesDir, entry.Src);
+                if (!File.Exists(full)) continue;
+                string dest = Path.Combine(package, MediaFolder, Path.GetFileName(entry.Src));
+                Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+                File.Copy(full, dest, overwrite: true);
+                copied++;
+            }
+            return copied;
         }
 
         /// <summary>Copies every referenced media file into <c>&lt;outDir&gt;/media/</c> (flat, by basename).</summary>

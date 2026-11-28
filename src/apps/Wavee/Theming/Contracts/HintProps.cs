@@ -133,7 +133,9 @@ public sealed record HintProps
 }
 
 /// <summary>The props of <see cref="ViewKeys.Explainer"/> (design 6.5): a dial's explanation badge and the tip it opens. The core
-/// mounts it only for a dial whose clip exists for the active theme and app mode (a badge shows only where its clip exists).</summary>
+/// mounts it only for a dial whose clip exists for the active theme and app mode (a badge shows only where its clip exists). The package
+/// carries each clip's first frame (<see cref="StillPath"/>); the clip itself is fetched from the media origin the first time its tip
+/// shows (<c>SettingsExplain.ClipLayer</c>), so a template draws the still and the clip layer over it: the still alone offline.</summary>
 public sealed record ExplainerProps
 {
     /// <summary>The dial it explains (a registry id); a template keys its badge <see cref="SettingsKeys.Explain"/> (<c>settings:explain:&lt;dialId&gt;</c>).</summary>
@@ -142,8 +144,17 @@ public sealed record ExplainerProps
     /// <summary>The caption (resolved <c>settings.explain.&lt;dialId&gt;</c>), also the clip's alt text.</summary>
     public required string Caption { get; init; }
 
-    /// <summary>The clip (an animated WebP on disk) for the active theme and app mode, or null when it has none (then nothing draws).</summary>
+    /// <summary>The clip (an animated WebP on disk) for the active theme and app mode, or null while it is not on disk (not fetched yet,
+    /// or offline): <c>SettingsExplain.ClipLayer</c> fetches it, and the still shows meanwhile.</summary>
     public string? ClipPath { get; init; }
+
+    /// <summary>The clip's first frame as a still WebP, shipped in the package: the tip's picture until the clip is on disk, and offline.
+    /// Null only where the dial has no clip for this theme and app mode (then nothing draws). Optional.</summary>
+    public string? StillPath { get; init; }
+
+    /// <summary>The clip's place in the media origin's app area (<c>settings-explain/&lt;theme&gt;/&lt;mode&gt;/&lt;clip&gt;.webp</c>), which
+    /// <c>SettingsExplain.ClipLayer</c> fetches when <see cref="ClipPath"/> is null. Null when the clip ships beside the exe. Optional.</summary>
+    public string? ClipKey { get; init; }
 
     /// <summary>Windows' Animation effects are off: show the poster frame and a play button instead of autoplay (a value, not a branch).</summary>
     public required bool ReducedMotion { get; init; }

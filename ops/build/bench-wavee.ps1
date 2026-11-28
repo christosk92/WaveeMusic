@@ -31,10 +31,11 @@ if (-not $OutputDir) { $OutputDir = Join-Path $root 'artifacts\bench' }
 function Step($m) { Write-Host "==> $m" -ForegroundColor Cyan }
 
 if ($PublishFirst) {
-  & (Join-Path $PSScriptRoot 'publish-wavee-aot.ps1') -Arch $Arch -Configuration $Configuration
+  # -FakeCatalog: the bench runs --fake, and a Release publish leaves the fake catalog out by default (Wavee.csproj WaveeFakeCatalog).
+  & (Join-Path $PSScriptRoot 'publish-wavee-aot.ps1') -Arch $Arch -Configuration $Configuration -FakeCatalog
 }
 if (-not (Test-Path $Exe)) {
-  throw "Wavee.exe not found at $Exe. Run publish-wavee-aot.cmd first or pass -PublishFirst."
+  throw "Wavee.exe not found at $Exe. Run publish-wavee-aot.ps1 -FakeCatalog first or pass -PublishFirst."
 }
 
 New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null

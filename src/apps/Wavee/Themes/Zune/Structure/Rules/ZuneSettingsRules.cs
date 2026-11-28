@@ -273,6 +273,10 @@ public static class ZuneSettingsRules
     /// <summary>The monospace face the page uses for ids, versions and paths.</summary>
     public const string Mono = "Cascadia Code";
 
+    /// <summary>Privacy › anonymous usage count: the exact JSON's padding and size (its face is <see cref="Mono"/>).</summary>
+    public static readonly Edges4 UsageJsonPadding = new(12f, 8f, 12f, 8f);
+    public const float UsageJsonSize = 13f;
+
     /// <summary>"No value": the em dash.</summary>
     public const string Dash = "—";
 

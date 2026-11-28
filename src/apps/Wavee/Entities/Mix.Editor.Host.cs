@@ -176,14 +176,14 @@ internal sealed class MixEditorHost(int playlistSlot, int index, bool expanded) 
         bool apart = Playback.Mix.Tempo(pair.A.Tempo, pair.B.Tempo) == Playback.Mix.TempoRelation.Apart;
         var props = Frame() with
         {
-            A = Facts(pair.A, apart), B = Facts(pair.B, apart), Compat = MixEdit.Compatibility(in pair),
+            A = Facts(pair.A, apart), B = Facts(pair.B, apart), Compat = MixEdit.Compatibility(in pair), CompatWarning = MixEdit.CompatibilityWarns(in pair),
             Presets = presets.ToImmutable(), MorePresets = more.ToImmutable(), MoreLabel = moreLabel, MoreOn = moreOn,
             State = state, Sentence = MixEdit.Sentence(in d),
             Timeline = Timeline(in pair, in d, in timing),
             Length = new MixLengthModel(Loc.Get(Strings.Mix.Overlap), canLess, canMore, _less!, _more!),
             Ingredients = ingredients.ToImmutable(),
             Beatmatched = d.Beatmatched, BeatmatchAvailable = canBeatmatch && timed,
-            BeatmatchNote = canBeatmatch ? "" : Loc.Get(Strings.Mix.Editor.BeatmatchUnavailable),
+            BeatmatchNote = canBeatmatch ? "" : Loc.Get(Strings.Mix.Editor.BeatmatchUnavailable), BeatmatchReason = MixEdit.BeatmatchReason(in pair),
             Custom = d.Custom,
             CanUndo = MixEditSession.Undo.Count > 0, CanRedo = MixEditSession.Redo.Count > 0,
             PreviewLabel = Loc.Get(previewOn ? Strings.Mix.Editor.Stop : Strings.Mix.Editor.HearIt), PreviewAvailable = MixHearIt.Available,
@@ -248,10 +248,12 @@ internal sealed class MixEditorHost(int playlistSlot, int index, bool expanded) 
     static MixReadout ReadoutOf(in MixEdit.Pair pair, in MixDraft d)
     {
         if (d.Mode == MixDraftMode.None)
-            return new MixReadout(Strings.Mix.Editor.MixOut(MixEdit.Clock(pair.A.DurationMs)), Strings.Mix.Editor.In(MixEdit.Clock(0)), "—");
-        return new MixReadout(Strings.Mix.Editor.MixOut(MixEdit.Clock(d.OutStartMs)), Strings.Mix.Editor.In(MixEdit.Clock(d.InStartMs)),
-            LengthText(in pair, d.OutStartMs, d.OverlapMs, d.Beatmatched));
+            return Readout(MixEdit.Clock(pair.A.DurationMs), MixEdit.Clock(0), "—");
+        return Readout(MixEdit.Clock(d.OutStartMs), MixEdit.Clock(d.InStartMs), LengthText(in pair, d.OutStartMs, d.OverlapMs, d.Beatmatched));
     }
+
+    static MixReadout Readout(string outClock, string inClock, string length)
+        => new(Strings.Mix.Editor.MixOut(outClock), Strings.Mix.Editor.In(inClock), length) { OutClock = outClock, InClock = inClock };
 
     static string LengthText(in MixEdit.Pair pair, long outStart, long ms, bool beatmatched)
     {

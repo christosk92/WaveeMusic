@@ -17,7 +17,8 @@
 //   AfterUpdateChromeView (zero-size) → gates → loads FIRST → OpenPlate opens ViewKeys.ReleaseNotesAfterUpdatePlate at its final height (ch 28 §9.4 option a)
 //
 // Every decision a test can reach is in ReleaseNotes.Host.cs's PURE region; this file is wiring. The page is a DOCUMENT, not a virtualized list (ch 28 §9.2):
-// posters are resolved in the loader, and nothing here touches the disk or the network.
+// posters are resolved in the loader, and nothing here touches the disk or the network (a motion layer asks the store for its WebP, which
+// fetches it off the UI thread).
 
 using FluentGpu.Animation;
 using FluentGpu.Controls;
@@ -302,20 +303,62 @@ public static partial class ReleaseNotes
     /// serves the card and the viewer over it.</summary>
     public const float MotionDecodePx = 1440f;
 
-    /// <summary>A <c>kind: "motion"</c> highlight's animated WebP as a layer over its poster (null for every other highlight, and
-    /// when the file is missing): <c>ImageEl.Animate</c>, looping while the card or the viewer is in view, the first frame
-    /// fading in over the poster (the poster IS that frame), a transparent placeholder so the poster shows until then and on
-    /// a machine without a WebP decoder, the first frame only with reduced motion. Each theme places it in its poster's
-    /// ZStack, right above the poster, with the poster's corners: the layer has no size of its own (it stretches over the band the
-    /// poster sizes) and so asks for the same decode everywhere (<see cref="MotionDecodePx"/> square, fit within), whatever the
-    /// band's shape.</summary>
-    public static ImageEl? MotionLayer(HighlightItem item, CornerRadius4 corners = default)
-        => item.Motion is not { Length: > 0 } src ? null : new ImageEl
+    /// <summary>A <c>kind: "motion"</c> highlight's animated WebP as a layer over its poster (null for every other highlight):
+    /// <c>ImageEl.Animate</c>, looping while the card or the viewer is in view, the first frame fading in over the poster (the poster
+    /// IS that frame), a transparent placeholder so the poster shows until then and on a machine without a WebP decoder, the first
+    /// frame only with reduced motion. The package carries the poster only: until the WebP is on disk the layer is empty and asks the
+    /// store for it (<see cref="Store.EnsureMotionAsync"/>: the media origin, then the release asset), so the poster shows offline and
+    /// the motion plays once it has landed, from the cached file. Each theme places it in its poster's ZStack, right above the poster,
+    /// with the poster's corners: the layer has no size of its own (it stretches over the band the poster sizes), so its arrival moves
+    /// nothing, and it asks for the same decode everywhere (<see cref="MotionDecodePx"/> square, fit within), whatever the band's
+    /// shape.</summary>
+    public static Element? MotionLayer(HighlightItem item, CornerRadius4 corners = default)
+        => item.Highlight.Media is { } m && ReleaseNotesValidation.IsMotionKind(m.Kind) && m.Src is { Length: > 0 }
+            ? Embed.Comp(new MotionLayerProps(item, m.Src, corners), static () => new MotionLayerView())
+            : null;
+
+    sealed record MotionLayerProps(HighlightItem Item, string Src, CornerRadius4 Corners);
+
+    /// <summary>The layer: empty (the poster under it shows) until the WebP is on disk, then the playing image.</summary>
+    sealed class MotionLayerView : Component
+    {
+        public override Element Render()
         {
-            Source = src, Animate = true, Fit = ImageFit.Cover, DecodePx = MotionDecodePx,
-            Corners = corners, Placeholder = ColorF.Transparent,
-            AlignSelf = FlexAlign.Stretch, JustifySelf = FlexAlign.Stretch,
-        };
+            var p = UseProps<MotionLayerProps>();
+            var post = UsePost();
+            var fetched = UseSignal<(string Key, string? Path)>(("", null));
+            string key = p.Item.Doc.Version + "/" + p.Src;
+            var got = fetched.Value;
+            string? path = p.Item.Motion ?? (got.Key == key ? got.Path : null);
+            UseEffect(() =>
+            {
+                if (p.Item.Motion is not null) return null;
+                var cts = new CancellationTokenSource();
+                var task = Notes.EnsureMotionAsync(p.Item.Doc, p.Src);
+                _ = task.ContinueWith(t =>
+                {
+                    if (t.IsCompletedSuccessfully && t.Result is { } landed)
+                        post(() => { if (!cts.IsCancellationRequested) fetched.Value = (key, landed); });
+                }, TaskScheduler.Default);
+                return (Action?)(() => cts.Cancel());
+            }, DepKey.From(StringComparer.Ordinal.GetHashCode(key)));
+            // The anchor is the poster ZStack's layer; this box fills it (Grow on the anchor's main axis, Stretch across), and the
+            // image fills the box once the file is on disk. The box stays, so the landing adds one child and moves nothing.
+            return new BoxEl
+            {
+                ZStack = true, Grow = 1f, AlignSelf = FlexAlign.Stretch, JustifySelf = FlexAlign.Stretch, HitTestVisible = false,
+                Children = path is null ? [] :
+                [
+                    new ImageEl
+                    {
+                        Source = path, Animate = true, Fit = ImageFit.Cover, DecodePx = MotionDecodePx,
+                        Corners = p.Corners, Placeholder = ColorF.Transparent,
+                        AlignSelf = FlexAlign.Stretch, JustifySelf = FlexAlign.Stretch,
+                    },
+                ],
+            };
+        }
+    }
 
     /// <summary>A poster band's ZStack layers: the poster (when there is one), then the motion layer over it (when the highlight
     /// has one).</summary>

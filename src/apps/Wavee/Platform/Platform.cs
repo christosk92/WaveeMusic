@@ -383,6 +383,22 @@ public static partial class Platform
         /// EVERY launch, whether or not that bundle was offered.</summary>
         public static readonly SettingKey<string> CrashSeenBundle = new("crash.seenBundle", "");
 
+        // ── the anonymous usage count (docs/guide/usage-count.md; Platform/Usage.cs) ──
+        /// <summary>The usage-count policy version this install accepted in the setup wizard (0 = never). Below
+        /// <see cref="Usage.PolicyVersion"/> the wizard asks again, and Wavee does not continue until it is accepted.</summary>
+        public static readonly SettingKey<int> UsageAcceptedVersion = new("usage.acceptedVersion", 0);
+        /// <summary>When it was accepted: the UTC date, <c>yyyy-MM-dd</c> ("" = never). Shown in Settings › Privacy.</summary>
+        public static readonly SettingKey<string> UsageAcceptedOn = new("usage.acceptedOn", "");
+        /// <summary>The UTC day (<c>yyyy-MM-dd</c>), ISO week (<c>yyyy-Www</c>) and month (<c>yyyy-MM</c>) of the last count the
+        /// service accepted, and whether one ever was: all the app keeps to decide the count's three flags. No id.</summary>
+        public static readonly SettingKey<string> UsageLastDay = new("usage.lastDay", "");
+        public static readonly SettingKey<string> UsageLastWeek = new("usage.lastWeek", "");
+        public static readonly SettingKey<string> UsageLastMonth = new("usage.lastMonth", "");
+        public static readonly SettingKey<bool> UsagePingedEver = new("usage.pingedEver", false);
+        /// <summary>The exact body of the last count sent, and when (UTC, ISO 8601): Settings' "See exactly what's sent".</summary>
+        public static readonly SettingKey<string> UsageLastBody = new("usage.lastBody", "");
+        public static readonly SettingKey<string> UsageLastSentAt = new("usage.lastSentAt", "");
+
         // ── notification area (docs/plans/wavee/wavee-0.3-tray-implementation.md §8, defaults per its §13) ──
         /// <summary>0 Always · 1 Only while the window is hidden · 2 Never (<see cref="Tray.IconMode"/>; read it through
         /// <see cref="Tray.ModeFrom"/>). DEFAULT 1 = WhileHidden (§13): a user who never hides Wavee keeps a clean tray.

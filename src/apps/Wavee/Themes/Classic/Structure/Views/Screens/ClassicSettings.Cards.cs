@@ -49,6 +49,7 @@ internal static partial class ClassicSettings
             case "account.identity": card = IdentityRow(row, group); return true;
             case "account.plan": return group is not null;   // the identity row's description (a result draws its own fact)
             case "account.privacy.whatLeaves": card = WhatLeavesExpander(row); return true;
+            case "account.privacy.usage": card = Embed.Comp(static () => new UsageCountCard()) with { Key = "privacy.usage" }; return true;
             case "account.privacy.crashReports": card = CrashReportsExpander(row); return true;
             case "account.privacy.crashService": card = Embed.Comp(static () => new CrashServiceCard()) with { Key = "privacy.crash-service" }; return true;
             case "account.privacy.policy": card = PrivacyPolicyCard(row); return true;

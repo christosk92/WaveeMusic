@@ -70,7 +70,10 @@ public static partial class Setup
         public static WizardModel? Boot(IAppSettings? settings, bool signedIn)
         {
             var entry = Decide(settings, signedIn);
-            Due = entry is { } e ? new WizardModel(e, signedIn) : null;
+            bool usageDue = !Usage.IsAccepted(settings);
+            bool whatChanged = settings is not null
+                && WizardRules.ShowsWhatChanged(usageDue, Gating.IsCompleted(settings), settings.Get(Platform.Keys.TermsAcceptedVersion));
+            Due = entry is { } e ? new WizardModel(e, signedIn, usageDue: usageDue, whatChanged: whatChanged) : null;
             return Due;
         }
 
@@ -111,6 +114,17 @@ public static partial class Setup
         public readonly bool SkipTheme;
         public Action? RequestClose;
 
+        /// <summary>The usage-count policy was not accepted when this session began (it starts on Terms, whatever the entry).</summary>
+        public readonly bool UsageDue;
+
+        /// <summary>This install used Wavee before the current usage-count policy: the Terms page says "Before you continue" and leads
+        /// with the dated "What changed" block (<see cref="WizardRules.ShowsWhatChanged"/>).</summary>
+        public readonly bool WhatChanged;
+
+        /// <summary>The Terms page shows its "declined" answer: why Wavee cannot run without the count, Accept and continue, Quit Wavee.
+        /// Decline sets it; Accept, or "Back to the details", clears it.</summary>
+        public readonly Signal<bool> Declined = new(false);
+
         /// <summary>The pairing code the Sign in page shows ("" while none is live), as a bound value: reading it inside a bind
         /// thunk subscribes to the sign-in state, so a view can bind the code without re-rendering its page.</summary>
         public Prop<string> PairingCode { get; }
@@ -122,13 +136,15 @@ public static partial class Setup
         /// host is installed (D3), which is the page's model-null arm.</summary>
         public RuntimeModel? Model { get; private set; }
 
-        public WizardModel(WizardEntry entry, bool signedIn, Action<Action>? post = null)
+        public WizardModel(WizardEntry entry, bool signedIn, Action<Action>? post = null, bool usageDue = false, bool whatChanged = false)
         {
             Entry = entry;
             SkipSignIn = Gating.SkipSignIn(signedIn);
             SkipTheme = !Gating.ShowsTheme(entry);
+            UsageDue = usageDue;
+            WhatChanged = whatChanged;
             _post = post;
-            Page = new(WizardRules.StartPage(entry));
+            Page = new(WizardRules.StartPage(entry, usageDue));
             PairingCode = Prop.Of(PairingCodeNow);
         }
 
@@ -207,7 +223,7 @@ public static partial class Setup
         {
             Spotify.SignInState st = Spotify.SignIn.State.Value;
             var ctx = new WizardCtx(Page.Value, SignInRules.Project(in st, Spotify.Status.Value, Spotify.Fault.Value),
-                Model is { } m ? Commands.FacetFor(m.Phase.Value) : RuntimeFacet.Offer);
+                Model is { } m ? Commands.FacetFor(m.Phase.Value) : RuntimeFacet.Offer, Declined.Value);
             return Commands.ResolveFor(in ctx, Model is not null);
         }
 
@@ -222,6 +238,9 @@ public static partial class Setup
         }
 
         public void Back() => Advance(Gating.PrevPage(Page.Peek(), SkipSignIn, SkipTheme));
+
+        /// <summary>The "declined" answer's "Back to the details": the Terms page again, the decision still open.</summary>
+        public void Reconsider() => Declined.Value = false;
 
         /// <summary>Ends the runtime session and the sign-in flows (the plate's close).</summary>
         public void End()
@@ -250,7 +269,9 @@ public static partial class Setup
                 case WizardPage.Terms:
                     // A consent leaves a durable record BEFORE the advance, so a crash in between cannot lose it.
                     Platform.Settings.Set(Platform.Keys.TermsAcceptedVersion, Gating.TermsVersion);
+                    Usage.Accept(Platform.Settings, DateTime.UtcNow);          // the usage count's policy version and date; lets the sender start
                     WizardRules.MarkConsentAsked(Platform.Settings, Entry);   // crash-diagnostics §F: consent asked iff the card was shown
+                    Declined.Value = false;
                     if (Entry == WizardEntry.TermsRearm) Finish();
                     else Advance(Gating.NextPage(WizardPage.Terms, SkipSignIn, SkipTheme));
                     break;
@@ -290,9 +311,14 @@ public static partial class Setup
             switch (Page.Peek())
             {
                 case WizardPage.Terms:
-                    // Pre-auth there is nothing behind a first run's plate: Decline quits and the marker stays armed. A re-arm
-                    // has a live shell behind it and just closes.
-                    if (Entry == WizardEntry.TermsRearm) RequestClose?.Invoke();
+                    // The usage count is a condition of use (owner decision 2026-11-28): Decline first says why Wavee cannot run
+                    // without it (the page swaps to its "declined" answer, the button becomes Quit Wavee); the second press quits,
+                    // for a first run and a re-arm alike. Nothing was sent, and the marker stays armed, so the next launch asks again.
+                    if (!Declined.Peek())
+                    {
+                        Log.Info("setup", "setup wizard: usage count declined — explaining before quitting");
+                        Declined.Value = true;
+                    }
                     else QuitApp();
                     break;
                 case WizardPage.SignIn:

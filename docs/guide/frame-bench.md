@@ -11,10 +11,12 @@ It replaces `--perf-bench` for frame cost (that arm stays, but its frames suppre
 ## Running it
 
 Always a Release build, always beside (never instead of) a running Wavee: `--profile` gives the bench its own single
-instance, settings and caches. Run one bench at a time.
+instance, settings and caches. Run one bench at a time. A Release build leaves the `--fake` catalogue out (only Debug
+and the inspector need it; a package never carries it), so a fake-catalogue bench builds it in with
+`-p:WaveeFakeCatalog=true` (the exe is the same; without it `--fake` exits 78 with a message).
 
 ```powershell
-dotnet build Wavee.slnx -c Release
+dotnet build Wavee.slnx -c Release -p:WaveeFakeCatalog=true
 $exe = 'src\apps\Wavee\bin\Release\net11.0\Wavee.exe'
 
 # Offline (no account, no network): the --fake catalogue, a silent audio endpoint.

@@ -37,13 +37,13 @@ const useStyles = makeStyles({
  *  must be shaped like the final layout, not just present). */
 const FULL_WIDTH = { width: "100%" } as const;
 
-/** Five stat cards, shaped like Overview's stat row (plan §0.4). Mirrors `StatTile`'s own bare `Card`
- *  (no `CardHeader`) so the loading and ready chrome match exactly. */
-export function StatsSkeleton() {
+/** Stat cards, shaped like a page's stat row (plan §0.4; Overview has five, Users four). Mirrors `StatTile`'s own
+ *  bare `Card` (no `CardHeader`) so the loading and ready chrome match exactly. */
+export function StatsSkeleton({ count = 5 }: { count?: number }) {
   const styles = useStyles();
   return (
     <div className={styles.statsRow}>
-      {Array.from({ length: 5 }, (_, i) => (
+      {Array.from({ length: count }, (_, i) => (
         <Card key={i} appearance="filled" size="medium">
           <Skeleton animation="wave" className={styles.card}>
             <SkeletonItem shape="rectangle" size={12} style={FULL_WIDTH} />
