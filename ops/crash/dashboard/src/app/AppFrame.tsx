@@ -27,6 +27,7 @@ import {
   Bug24Regular,
   Code24Regular,
   DocumentBulletList24Regular,
+  People24Regular,
   Pulse24Regular,
   Tag24Regular,
   WeatherMoon24Regular,
@@ -121,6 +122,7 @@ function selectedValueFor(pathname: string): string {
   if (pathname === "/" || pathname === "") return "overview";
   if (pathname.startsWith("/issues")) return "issues";
   if (pathname.startsWith("/reports")) return "reports";
+  if (pathname.startsWith("/users")) return "users";
   if (pathname.startsWith("/versions")) return "versions";
   if (pathname.startsWith("/symbols")) return "symbols";
   return "overview";
@@ -232,6 +234,9 @@ export function AppFrame() {
           </NavItem>
           <NavItem value="reports" icon={<DocumentBulletList24Regular />} href="/reports" onClick={go("/reports")}>
             Reports
+          </NavItem>
+          <NavItem value="users" icon={<People24Regular />} href="/users" onClick={go("/users")}>
+            Users
           </NavItem>
           <NavSectionHeader>Manage</NavSectionHeader>
           <NavItem value="versions" icon={<Tag24Regular />} href="/versions" onClick={go("/versions")}>

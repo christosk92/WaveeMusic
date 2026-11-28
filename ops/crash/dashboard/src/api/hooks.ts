@@ -9,6 +9,7 @@ import {
   mapRetentionResult,
   mapStats,
   mapSymbol,
+  mapUsage,
   mapVersionCount,
 } from "./mapping";
 import {
@@ -24,6 +25,7 @@ import {
   mockRunRetention,
   mockStats,
   mockSymbols,
+  mockUsage,
   mockVersions,
 } from "./mock";
 import type {
@@ -36,6 +38,7 @@ import type {
   AppRetentionResult,
   AppStats,
   AppSymbol,
+  AppUsage,
   AppVersionCount,
   IssuePatch,
   IssuesFilter,
@@ -50,6 +53,7 @@ import type {
   WireRetentionRunResponse,
   WireStats,
   WireSymbolsResponse,
+  WireUsage,
   WireVersionsResponse,
 } from "./types";
 
@@ -64,6 +68,7 @@ export const queryKeys = {
   reportPart: (id: string, part: ReportPart) => ["reportPart", id, part] as const,
   versions: () => ["versions"] as const,
   symbols: () => ["symbols"] as const,
+  usage: (days: number) => ["usage", days] as const,
 };
 
 /** `VITE_MOCK_STATE=refetching`/`?mockState=refetching` (plan: skeleton only on the first load; any
@@ -198,6 +203,22 @@ export function useSymbols(): UseQueryResult<AppSymbol[]> {
       return wire.symbols.map(mapSymbol);
     },
     refetchInterval: mockRefetchInterval(),
+  });
+}
+
+/** `GET /v1/usage?days=` — the Users page: the anonymous daily ping's counts (Analytics Engine, via the Worker).
+ *  Mock mode runs the generated wire rows through the same `mapUsage` the real response goes through. */
+export function useUsage(days: number): UseQueryResult<AppUsage> {
+  return useQuery({
+    queryKey: queryKeys.usage(days),
+    queryFn: async () => {
+      const wire = isMockEnabled()
+        ? await mockUsage(days)
+        : await fetchJson<WireUsage>(`/v1/usage${buildQuery({ days })}`);
+      return mapUsage(wire);
+    },
+    refetchInterval: mockRefetchInterval(),
+    placeholderData: keepPreviousData,
   });
 }
 

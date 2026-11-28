@@ -56,9 +56,15 @@ crons = ["17 3 * * *"]
 # reads it from `.dev.vars` (gitignored). Unset → every ingest/erase call is 401 (fails closed).
 # DISCORD_WEBHOOK_URL is a secret only, too (`wrangler secret put DISCORD_WEBHOOK_URL`): the crash alerts channel's
 # webhook. Unset → alerts are a no-op.
+# USAGE_SQL_TOKEN is a secret only, too (`wrangler secret put USAGE_SQL_TOKEN`): an API token with "Account Analytics:
+# Read" that GET /v1/usage (src/usage.ts) sends to the Analytics Engine SQL API. Unset → that route answers 503.
 [vars]
 # Cloudflare Access (README step 6). Public values, not secrets. Placeholders fail closed: every Access-gated route
 # answers 401 until both are real.
 ACCESS_TEAM_DOMAIN = "https://cproducts.cloudflareaccess.com"
 # AUD tag of the "Wavee crashes" application (the whole host; the ingest Bypass app has its own, never used here).
 ACCESS_AUD = "57c515f6bc8ab398e21bbaa7ee8ea7b989607fa875f7b808ebfbdd6a28b582a2"
+# GET /v1/usage (the dashboard's Users page) reads the usage ping's Analytics Engine dataset (ops/usage/worker) in this
+# account through the SQL API. Both public identifiers, not secrets.
+CF_ACCOUNT_ID = "b3fb8e5895b725d0f9381d2fa1d6d5f4"
+USAGE_DATASET = "wavee_usage"

@@ -1,0 +1,53 @@
+name = "wavee-usage"
+main = "src/index.ts"
+compatibility_date = "2026-10-01"
+
+# Served ONLY on ping.cproducts.dev (zone on Cloudflare — ops/crash/README.md step 0). workers.dev and preview URLs
+# are off so the ping has exactly one address, the one the app stamps in.
+workers_dev = false
+preview_urls = false
+routes = [{ pattern = "ping.cproducts.dev", custom_domain = true }]
+
+# ── Nothing is logged ──────────────────────────────────────────────────────────
+# The promise in PRIVACY.md is "one anonymous counter per day, nothing else stored". Cloudflare's own Workers
+# Logs would otherwise keep an invocation log per request (request + response metadata, enriched by Cloudflare)
+# for 3 days (free) / 7 days (paid), and a newly created Worker has observability ON by default — so every switch
+# is turned off explicitly here rather than left to the dashboard default. No Logpush trace events, no Tail or
+# streaming Tail consumers: nothing else receives this Worker's invocations. (The code has no console.* calls
+# either, so there would be nothing but the invocation log to keep.) README "Verify nothing is logged".
+logpush = false
+tail_consumers = []
+streaming_tail_consumers = []
+
+[observability]
+enabled = false
+head_sampling_rate = 0
+
+[observability.logs]
+enabled = false
+invocation_logs = false
+persist = false
+
+[observability.traces]
+enabled = false
+persist = false
+
+[observability.issues]
+enabled = false
+
+# ── Analytics Engine ─────────────────────────────────────────────────────────────
+# One data point per accepted ping: blobs [ch, v, arch], doubles [1, w, m, n], index [ch] (src/index.ts). The
+# dataset is created on its first write; Cloudflare keeps it three months. Queried with the SQL API (README).
+[[analytics_engine_datasets]]
+binding = "USAGE"
+dataset = "wavee_usage"
+
+# ── Rate limiting ────────────────────────────────────────────────────────────
+# 10 requests/min per limiter key (the caller's IP, handed straight to Cloudflare's own rate-limiting
+# infrastructure and never written to the dataset or anywhere else; see src/index.ts `rateLimitKey`). An install
+# pings at most once a day, so 10/min only bites a script, or a crowd of installs behind one NAT starting in the
+# same minute. namespace_id is distinct from the crash Worker's "1001": bindings sharing an id share counters.
+[[ratelimits]]
+name = "RATE"
+namespace_id = "1002"
+simple = { limit = 10, period = 60 }

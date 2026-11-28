@@ -18,6 +18,7 @@ import type {
   Kind,
   ReportPart,
   ReportsFilter,
+  WireUsage,
 } from "./types";
 
 // ── Mock-mode switches (plan §4 `api/mock.ts`) ──────────────────────────────────────────────────────
@@ -845,4 +846,134 @@ export const MOCK_RETENTION_RESULT: AppRetentionResult = { deleted: 12, batches:
 export async function mockRunRetention(): Promise<AppRetentionResult> {
   await delay(getMockDelay());
   return MOCK_RETENTION_RESULT;
+}
+
+// ── GET /v1/usage (the Users page) ───────────────────────────────────────────────────────────────────
+// 92 days of the anonymous ping, as the Worker would sum it out of Analytics Engine: a few hundred daily
+// installs growing slowly, a weekend dip, store > github > zip, the 0.3.13 and 0.4.0 rollouts over 0.3.12 (and a
+// 0.3.11 tail), ~11% arm64, a handful of new installs a day. The w/m flags follow from the calendar: every ping
+// on a Monday is an install's first of the week, fewer each day after (same for the month). Its own seeded PRNG,
+// re-seeded per call, so the values depend only on the day — not on how many times the page fetched. Today is the
+// partial day the real dataset would show (55% of a full one).
+
+const USAGE_DAY_MS = 24 * 60 * 60 * 1000;
+const USAGE_RETAINED_DAYS = 92;
+const USAGE_CHANNEL_SHARE = { store: 0.6, github: 0.28, zip: 0.12 } as const;
+
+function usageIsoDay(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+function logistic(daysSinceRelease: number): number {
+  if (daysSinceRelease < 0) return 0;
+  return 0.92 / (1 + Math.exp(-(daysSinceRelease - 5) / 1.8));
+}
+
+function generateUsage(days: number, nowMs: number): WireUsage {
+  const r = mulberry32(0x05a9e);
+  const todayMs = Math.floor(nowMs / USAGE_DAY_MS) * USAGE_DAY_MS;
+  const firstMs = todayMs - (days - 1) * USAGE_DAY_MS;
+  const mondayMs = (ms: number) => ms - ((new Date(ms).getUTCDay() + 6) % 7) * USAGE_DAY_MS;
+  const monthStartMs = (ms: number) => {
+    const d = new Date(ms);
+    return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
+  };
+  // The Worker's own cutoffs (worker/src/usage.ts `usageCutoffs`).
+  const weeklyFrom = Math.min(mondayMs(firstMs), mondayMs(todayMs) - 7 * USAGE_DAY_MS);
+  const firstWholeMonthMs = monthStartMs(firstMs) === firstMs ? firstMs : monthStartMs(monthStartMs(firstMs) + 32 * USAGE_DAY_MS);
+  const monthlyFrom = Math.min(firstWholeMonthMs, monthStartMs(monthStartMs(todayMs) - USAGE_DAY_MS));
+
+  const out: WireUsage = {
+    days,
+    today: usageIsoDay(todayMs),
+    generatedAt: new Date(nowMs).toISOString(),
+    daily: [],
+    dailyByVersion: [],
+    dailyByArch: [],
+    weekly: [],
+    monthly: [],
+  };
+  const weekly = new Map<string, { wau: number; newInstalls: number }>();
+  const monthly = new Map<string, { mau: number; newInstalls: number }>();
+
+  for (let i = 0; i < USAGE_RETAINED_DAYS; i++) {
+    const ms = todayMs - (USAGE_RETAINED_DAYS - 1 - i) * USAGE_DAY_MS;
+    const date = new Date(ms);
+    const dow = (date.getUTCDay() + 6) % 7; // Monday = 0
+    const dom = date.getUTCDate() - 1;
+    const partial = ms === todayMs ? 0.55 : 1;
+    const weekend = dow >= 5 ? 0.84 : 1;
+    const base = (300 + 240 * (i / (USAGE_RETAINED_DAYS - 1))) * weekend * (0.95 + r() * 0.1) * partial;
+    const fresh = (5 + 0.08 * i) * (0.7 + r() * 0.6) * partial;
+    const day = usageIsoDay(ms);
+    const inDaily = ms >= firstMs;
+
+    for (const [channel, share] of Object.entries(USAGE_CHANNEL_SHARE)) {
+      const dau = Math.round(base * share * (0.94 + r() * 0.12));
+      const newInstalls = Math.min(dau, Math.round(fresh * share * (0.8 + r() * 0.4)));
+      const w1 = Math.max(newInstalls, Math.round(dau * 0.62 ** dow));
+      const m1 = Math.max(newInstalls, Math.round(dau * 0.78 ** dom));
+      if (inDaily) out.daily.push({ day, channel, dau, newInstalls });
+      if (ms >= weeklyFrom) {
+        const key = `${usageIsoDay(mondayMs(ms))}|${channel}`;
+        const w = weekly.get(key) ?? { wau: 0, newInstalls: 0 };
+        w.wau += w1;
+        w.newInstalls += newInstalls;
+        weekly.set(key, w);
+      }
+      if (ms >= monthlyFrom) {
+        const key = `${day.slice(0, 7)}|${channel}`;
+        const m = monthly.get(key) ?? { mau: 0, newInstalls: 0 };
+        m.mau += m1;
+        m.newInstalls += newInstalls;
+        monthly.set(key, m);
+      }
+    }
+    if (!inDaily) continue;
+
+    const total = out.daily.filter((d) => d.day === day).reduce((n, d) => n + d.dau, 0);
+    const s040 = logistic(i - 78);
+    const s0313 = logistic(i - 24) * (1 - s040);
+    const s0311 = 0.04 * Math.max(0, 1 - i / 40);
+    const versionShares: [string, number][] = [
+      ["0.4.0", s040],
+      ["0.3.13", s0313],
+      ["0.3.11", s0311],
+    ];
+    let left = total;
+    for (const [version, share] of versionShares) {
+      const dau = Math.min(left, Math.round(total * share));
+      if (dau > 0) out.dailyByVersion.push({ day, version, dau });
+      left -= dau;
+    }
+    if (left > 0) out.dailyByVersion.push({ day, version: "0.3.12", dau: left });
+    const arm = Math.round(total * (0.1 + 0.025 * (i / USAGE_RETAINED_DAYS)));
+    out.dailyByArch.push({ day, arch: "x64", dau: total - arm }, { day, arch: "arm64", dau: arm });
+  }
+  for (const [key, v] of weekly) {
+    const [week, channel] = key.split("|") as [string, string];
+    out.weekly.push({ week, channel, ...v });
+  }
+  for (const [key, v] of monthly) {
+    const [month, channel] = key.split("|") as [string, string];
+    out.monthly.push({ month, channel, ...v });
+  }
+  return out;
+}
+
+/** `GET /v1/usage?days=` stand-in. `empty` is a dataset with no pings yet (a fresh deploy). */
+export function mockUsage(days: number): Promise<WireUsage> {
+  return mockResult(
+    () => generateUsage(days, Date.now()),
+    () => ({
+      days,
+      today: usageIsoDay(Date.now()),
+      generatedAt: new Date().toISOString(),
+      daily: [],
+      dailyByVersion: [],
+      dailyByArch: [],
+      weekly: [],
+      monthly: [],
+    }),
+  );
 }

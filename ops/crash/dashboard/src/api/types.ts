@@ -383,3 +383,110 @@ export interface IssuePatch {
   status?: string;
   githubIssue?: number;
 }
+
+// ── GET /v1/usage?days=<n> (the Users page; worker/src/usage.ts) ────────────────────────────────────
+// The anonymous daily ping's Analytics Engine dataset, summed with `_sample_interval`. Every date is UTC.
+
+export interface WireUsageDailyRow {
+  day: string; // "yyyy-MM-dd"
+  channel: string;
+  dau: number;
+  newInstalls: number;
+}
+
+export interface WireUsageDailyVersionRow {
+  day: string;
+  version: string;
+  dau: number;
+}
+
+export interface WireUsageDailyArchRow {
+  day: string;
+  arch: string;
+  dau: number;
+}
+
+export interface WireUsageWeeklyRow {
+  week: string; // the Monday, "yyyy-MM-dd"
+  channel: string;
+  /** Pings with w = 1 that landed in that week — each install once per ISO week. */
+  wau: number;
+  newInstalls: number;
+}
+
+export interface WireUsageMonthlyRow {
+  month: string; // "yyyy-MM"
+  channel: string;
+  /** Pings with m = 1 that landed in that month. */
+  mau: number;
+  newInstalls: number;
+}
+
+export interface WireUsage {
+  days: number;
+  /** Today's UTC date: the newest day, week and month are partial. */
+  today: string;
+  generatedAt: string;
+  daily: WireUsageDailyRow[];
+  dailyByVersion: WireUsageDailyVersionRow[];
+  dailyByArch: WireUsageDailyArchRow[];
+  weekly: WireUsageWeeklyRow[];
+  monthly: WireUsageMonthlyRow[];
+}
+
+export const USAGE_CHANNELS = ["store", "github", "zip"] as const;
+export type UsageChannel = (typeof USAGE_CHANNELS)[number];
+
+export type ChannelCounts = Record<UsageChannel, number>;
+
+/** One bucket (a day, an ISO week or a month), split by channel. */
+export interface AppUsageBucket {
+  key: string;
+  byChannel: ChannelCounts;
+  total: number;
+  newByChannel: ChannelCounts;
+  newInstalls: number;
+}
+
+/** One day split by an open-ended dimension (version, arch). */
+export interface AppUsageSplitDay {
+  day: string;
+  counts: Record<string, number>;
+}
+
+export interface AppUsageShare {
+  label: string;
+  count: number;
+  /** 0–100, of the latest full day's total. */
+  share: number;
+}
+
+export interface AppUsage {
+  days: number;
+  today: string;
+  /** Every day of the range, oldest first, missing days as zeros; the last one is today (partial). */
+  daily: AppUsageBucket[];
+  /** ISO weeks (Monday keys) from the range's first week (and at least last week), the current partial one last. */
+  weekly: AppUsageBucket[];
+  /** Months ("yyyy-MM") from the first one that starts inside the range (and at least last month), the current
+   *  partial one last. */
+  monthly: AppUsageBucket[];
+  /** Versions newest first (semver order). */
+  versions: string[];
+  dailyByVersion: AppUsageSplitDay[];
+  dailyByArch: AppUsageSplitDay[];
+  /** The newest full UTC day (yesterday). */
+  latestFullDay: string;
+  dau: number;
+  /** The same weekday one week earlier, for the delta. */
+  dauWeekBefore: number;
+  wauThisWeek: number;
+  wauLastWeek: number;
+  mauThisMonth: number;
+  mauLastMonth: number;
+  newInRange: number;
+  /** Shares of the latest full day. */
+  byChannel: AppUsageShare[];
+  byVersion: AppUsageShare[];
+  byArch: AppUsageShare[];
+}

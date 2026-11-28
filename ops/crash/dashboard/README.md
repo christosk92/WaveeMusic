@@ -8,8 +8,11 @@ from-scratch rebuild per `docs/plans/wavee/crash-dashboard-implementation.md`: e
 stock `@fluentui/react-components`/`@fluentui/react-charts` component, one `<main>` scroll container, four
 states (loading/empty/error/ready) on every scene, screenshot-verified in both themes.
 
-All seven pages are real, routed in `src/app/router.tsx` and backed by `src/api/hooks.ts`: Overview,
-Issues → Issue detail, Reports → Report detail, Versions, Symbols.
+All eight pages are real, routed in `src/app/router.tsx` and backed by `src/api/hooks.ts`: Overview,
+Issues → Issue detail, Reports → Report detail, Users, Versions, Symbols. Users is the one page that is not about
+crashes: the anonymous daily "still in use" ping (`ops/usage/README.md`), read through the Worker's `GET
+/v1/usage` (Analytics Engine SQL API, server side) — daily/weekly/monthly active installs, new installs, and the
+split by channel, version and architecture.
 
 ## Scripts
 
@@ -40,6 +43,14 @@ issues, including the plan's named sample issues (`NullReferenceException · Det
 data comes back every run. It also seeds four version quads (`0.3.2-stable`, `0.3.2-beta`, `0.3.1-stable`,
 `0.3.0-stable`, each ×`x64`/`arm64`) and their symbol maps — including one intentionally-missing map
 (`0.3.0-stable`/`arm64`) so the Symbols page's "missing" `Badge` is reviewable without a real gap.
+
+Users (`GET /v1/usage`) has its own generator: 92 days of pings (Analytics Engine's retention) shaped as the
+Worker's wire rows and run through the same `mapUsage` as real data — a few hundred daily installs growing
+slowly with a weekend dip, store > github > zip, the 0.3.13 and 0.4.0 rollouts over 0.3.12 (plus a 0.3.11 tail),
+~11% arm64, a handful of new installs a day, `w`/`m` flags that follow the calendar, and today as a partial day.
+Its PRNG is re-seeded per call, so values depend only on the date, not on how often the page fetched. `empty` is
+a dataset with no pings yet. (The Worker's `503` "usage not configured" state has no mock switch; it renders an
+`EmptyState` naming the missing secret.)
 
 The issue lifecycle and the newer Worker fields each have a case:
 
@@ -87,6 +98,8 @@ dev` server on `5173` can stay up while shots run), and visits every route × mo
 required viewports (1280×800, 1920×1080), saving `shots/out/<route>-<state>-<theme>-<width>.png`
 (gitignored). The run fails (non-zero exit) on any browser console error or on
 `document.documentElement.scrollWidth > window.innerWidth` (horizontal overflow) at either viewport.
+`SHOTS_ROUTES=users npm run shots` (comma-separated slugs) shoots only those routes, for a quick look while
+working on one page; the full pass is the one that counts.
 
 ## Configuration
 
@@ -131,13 +144,13 @@ it's implemented exactly once, in `PageHeader`/`PageBody` themselves — a page 
 | App shell / left nav | `NavDrawer` (`type="inline" open size="medium"`, `type="overlay"` under 640px) + `NavDrawerHeader`/`Body`/`Footer`, `AppItem`, `NavSectionHeader`, `NavItem`, `Hamburger` | `src/app/AppFrame.tsx`; selection derives from the route, items navigate via `useNavigate` but keep `href` |
 | Scroll container | `<main>` only — `flex: 1 1 auto; overflow: auto` | Nothing else scrolls; `body` is `overflow: hidden` |
 | Page header | `Breadcrumb`/`BreadcrumbItem`/`BreadcrumbButton`/`BreadcrumbDivider` + `Title2` + `Body1` + `Toolbar`/`ToolbarGroup`/`ToolbarDivider` inside `Overflow`/`OverflowItem`/`useOverflowMenu`, trailing `ToolbarButton`s (e.g. Refresh) outside the overflow group | `src/scene/PageHeader.tsx`; sticky, canvas background; also carries the background-refetch `ProgressBar` |
-| Filters | `Dropdown`/`Option`, `SearchBox` | Passed into `PageHeader`'s `filters` slot (see Overview's range/version/channel `Dropdown`s). Issues' range adds "All time" (no `since`) for issues whose reports are all purged; Reports' search strips `-`, so the app's short id `3f9c-2b1a` matches the id prefix |
+| Filters | `Dropdown`/`Option`, `SearchBox` | Passed into `PageHeader`'s `filters` slot (see Overview's range/version/channel `Dropdown`s). Issues' range adds "All time" (no `since`) for issues whose reports are all purged; Reports' search strips `-`, so the app's short id `3f9c-2b1a` matches the id prefix; Users' range is 30 or 90 days only (Analytics Engine keeps three months, so no "All time") |
 | Page content grid | `PageBody` — a 12-column CSS grid, children set `gridColumn: span n` | `src/scene/PageBody.tsx` |
 | Card / panel | `Panel` = `Card appearance="filled" size="medium"` + `CardHeader` + optional `CardFooter` | `src/scene/Panel.tsx`; clickable panels get `focusMode="tab-exit"` |
-| Stat tile | bare `Card` (no `CardHeader`) + `Caption1`/`LargeTitle`/`Caption1` | `src/pages/Overview/parts.tsx` `StatTile` — deliberately lighter than `Panel`, no title row |
+| Stat tile | bare `Card` (no `CardHeader`) + `Caption1`/`LargeTitle`/`Caption1` | `src/pages/Overview/parts.tsx` `StatTile` — deliberately lighter than `Panel`, no title row; Users reuses it (DAU with a week-over-week `Badge` where up is `success`, WAU/MAU of the last whole week/month with "so far" captions, new installs) |
 | Sortable/multiselect grid | `DataGrid`/`DataGridHeader`/`DataGridBody`/`DataGridRow`/`DataGridCell`/`createTableColumn`, `columnSizingOptions` | Overview "Top issues" |
-| Plain table | `Table`/`TableHeader`/`TableRow`/`TableHeaderCell`/`TableBody`/`TableCell`/`TableCellLayout` | Overview "Where it happened", Versions (one row per semver+quad+arch), Symbols (one row per quad+arch) |
-| Charts | `VerticalStackedBarChart` (Overview "Reports per day"), `DonutChart` (Overview "By kind"), `HorizontalBarChart` (Overview "By version") — all `@fluentui/react-charts`, colours from `src/lib/colors.ts`'s theme-token palette | No `@fluentui/react-charting` (the deprecated v8-era package) anywhere |
+| Plain table | `Table`/`TableHeader`/`TableRow`/`TableHeaderCell`/`TableBody`/`TableCell`/`TableCellLayout` | Overview "Where it happened", Versions (one row per semver+quad+arch), Symbols (one row per quad+arch), Users "By version" and "By channel and architecture" (yesterday's daily actives + share) |
+| Charts | `VerticalStackedBarChart` (Overview "Reports per day"; Users' daily/weekly/monthly active, new installs per week and version rollout, stacked by channel or version), `DonutChart` (Overview "By kind", Users "By channel"), `HorizontalBarChart` (Overview "By version") — all `@fluentui/react-charts`, colours from `src/lib/colors.ts`'s theme-token palette | No `@fluentui/react-charting` (the deprecated v8-era package) anywhere. Users' series colours (`usageSeriesColors`/`channelColors`) are fixed per entity, three tokens that pass the categorical colour checks in both themes; a fourth+ version folds into a grey "Older". Day axes label Mondays only |
 | States: empty | `EmptyState` — icon + `Body1Strong` + `Caption1` + optional `Button` | `src/scene/EmptyState.tsx`; Issue detail's report-backed tabs (Occurrences, Environment, Log tail) show `PurgedReportsState` ("Reports older than 90 days are deleted; this issue's counts are kept.") when an issue has no reports left |
 | States: error | `ErrorBar` — `MessageBar intent="error"` + `MessageBarBody`/`MessageBarTitle` + `MessageBarActions` Retry `Button` | `src/scene/ErrorBar.tsx` |
 | States: initial load | `Skeleton` + `SkeletonItem`s shaped like the final layout (`StatsSkeleton`/`ChartSkeleton`/`GridSkeleton`/`FactsSkeleton`/`DetailSkeleton`), wrapped in the *same* `Panel`/`Card` the ready state uses | `src/scene/skeletons.tsx` — **only** for the first load with no cached data |
@@ -146,7 +159,7 @@ it's implemented exactly once, in `PageHeader`/`PageBody` themselves — a page 
 | Destructive commands | `Button`/`ToolbarButton` → confirm `Dialog` → mutation → toast | Report detail "Delete report" (`DELETE /v1/reports/:id`, then back to Reports); Overview "Run retention now" (`POST /v1/retention/run`, toast "{n} reports purged" + "More remain…" when the run hit its batch cap). The retention `Dialog` is rendered by the page, not the button, so it still opens when the command sits in the toolbar's overflow menu |
 | Badges | `Badge` (`appearance="tint"`; `color` from `src/lib/colors.ts`'s `kindBadgeColor`/`statusBadgeColor`, or a page-local map for things like a version's channel or a symbol map's uploaded/missing status), `CounterBadge` for the nav's open-issue count; `appearance="filled" color="danger"` "Regressed" | Kind pills, channel pills, symbol upload status, delta pills; "Regressed" replaces "Open" in the Issues status column (`IssueStatusBadge`, `src/pages/Issues/parts.tsx`, the regression facts as its `Tooltip` description) and leads Issue detail's header beside a visible "Resolved in ≤ {version} · reopened … · n regressions" caption |
 | Native fault | monospace `Text` / a Facts row: `{NTSTATUS name} in {module}+0x{offset}` (`nativeFaultText`, `src/lib/format.ts` — the Worker's code names, else `0x` + 8 hex) | Issue detail header (newest report), Report detail "Native fault" fact |
-| Info affordance | `InfoLabel` | Overview's "By version" panel header, Versions' subtitle ("Counts only — there is no active-user denominator") |
+| Info affordance | `InfoLabel` | Overview's "By version" panel header, Versions' subtitle ("Counts only — there is no active-user denominator"), Users' weekly/monthly panels (how `w`/`m` make an install count once) |
 | Truncated grid cell + tooltip | `TableCellLayout truncate` (or a bare `Tooltip`) | `DataGrid`'s Issue column; Symbols' relative "Uploaded" time (`Tooltip` shows the absolute `formatDateTime`) |
 | Theme toggle | nav footer `Menu`/`MenuTrigger`/`MenuButton`/`MenuPopover`/`MenuList`/`MenuItemRadio` (Auto/Light/Dark) | `src/app/AppFrame.tsx` |
 | Theme provider | `FluentProvider` with `webLightTheme`/`webDarkTheme` from `useTheme()` | `src/main.tsx`, `src/app/theme.ts` |
@@ -162,6 +175,9 @@ src/
   api/                  client.ts, types.ts (Wire*/App*), mapping.ts, mock.ts, hooks.ts
   scene/                PageHeader, PageBody, Panel, EmptyState, ErrorBar, skeletons.tsx, toast.ts
   pages/Overview/       index.tsx (data + layout), parts.tsx (stat tiles, charts, grid columns, tables)
+  pages/Users/          index.tsx — the usage ping over 30/90 days (useUsage → GET /v1/usage): stat tiles, active
+                        installs per day/week/month and new installs per week by channel, version rollout,
+                        by-version and channel/arch tables; parts.tsx
   pages/Versions/       index.tsx — one Table row per semver+quad+arch, per-kind counts + a total
   pages/Symbols/        index.tsx — one Table row per quad+arch, upload status/debug id/entries/uploaded
   pages/Issues/         index.tsx — filterable multiselect DataGrid over useIssues, parts.tsx

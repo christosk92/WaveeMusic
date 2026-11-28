@@ -31,9 +31,14 @@ const ROUTES = [
   { path: "/reports", slug: "reports", states: ALL_STATES },
   { path: `/reports/${RID}`, slug: "report", states: DETAIL_STATES },
   { path: "/reports/missing-id", slug: "report-missing", states: ["ready"] },
+  { path: "/users", slug: "users", states: ALL_STATES },
   { path: "/versions", slug: "versions", states: ALL_STATES },
   { path: "/symbols", slug: "symbols", states: ALL_STATES },
 ];
+// `SHOTS_ROUTES=users,overview npm run shots` shoots only those slugs (a quick look while iterating on one page);
+// the full pass, every route, is the one that counts.
+const ONLY = (process.env.SHOTS_ROUTES ?? "").split(",").filter(Boolean);
+const SHOT_ROUTES = ONLY.length > 0 ? ROUTES.filter((r) => ONLY.includes(r.slug)) : ROUTES;
 const THEMES = ["light", "dark"];
 const VIEWPORTS = [
   { width: 1280, height: 800 },
@@ -143,7 +148,7 @@ async function main() {
   try {
     for (const viewport of VIEWPORTS) {
       for (const theme of THEMES) {
-        for (const route of ROUTES) {
+        for (const route of SHOT_ROUTES) {
           for (const state of route.states) {
             await shootOne(page, { route, state, theme, viewport });
           }
@@ -151,7 +156,7 @@ async function main() {
       }
     }
     for (const viewport of NARROW_VIEWPORTS) {
-      for (const route of ROUTES) {
+      for (const route of SHOT_ROUTES) {
         await shootOne(page, { route, state: "ready", theme: "light", viewport });
       }
     }
@@ -160,8 +165,8 @@ async function main() {
     await server.close();
   }
 
-  const perTheme = ROUTES.reduce((n, r) => n + r.states.length, 0);
-  const total = VIEWPORTS.length * THEMES.length * perTheme + NARROW_VIEWPORTS.length * ROUTES.length;
+  const perTheme = SHOT_ROUTES.reduce((n, r) => n + r.states.length, 0);
+  const total = VIEWPORTS.length * THEMES.length * perTheme + NARROW_VIEWPORTS.length * SHOT_ROUTES.length;
   console.log(`\nWrote ${total} screenshots to ${outDir}`);
 
   let failed = false;

@@ -162,6 +162,31 @@ A **secret only**, never a `[vars]` entry — the URL alone lets anyone post to 
 URL — `ptb.`/`canary.`/`discordapp.com` are accepted too), alerts are a silent no-op. What an alert says and
 when it fires: step 5b.
 
+### 4c. Usage counts (the dashboard's Users page)
+
+The Users page reads the anonymous daily "still in use" ping, which a separate Worker writes to the Workers
+Analytics Engine dataset `wavee_usage` (`ops/usage/README.md`). This Worker reads it back server side through the
+Analytics Engine SQL API in `GET /v1/usage` (`src/usage.ts`), so the browser never holds a Cloudflare token:
+
+1. Cloudflare dashboard → My Profile → **API Tokens → Create Token → Custom token**. Permissions: **Account →
+   Account Analytics → Read**, and nothing else. Account Resources: *Include → the account that holds
+   `cproducts.dev`* (`b3fb8e5895b725d0f9381d2fa1d6d5f4`). No zone permissions, no IP filter needed (the Worker calls
+   from Cloudflare's own network). Give it an expiry you will notice and put it in 1Password beside `INGEST_KEY`.
+2. ```powershell
+   npx wrangler secret put USAGE_SQL_TOKEN
+   # paste the token
+   ```
+
+A **secret only**, never a `[vars]` entry: the token reads every Analytics Engine dataset on the account. The
+account id and dataset name are public identifiers and live in `wrangler.toml` `[vars]` (`CF_ACCOUNT_ID`,
+`USAGE_DATASET = "wavee_usage"`). Unset, `GET /v1/usage` answers `503 {"error":"usage not configured"}` and the
+Users page says so instead of erroring; a token the SQL API refuses (expired, wrong permission) gives `502
+{"error":"usage query failed"}`, with only the SQL API's status code logged.
+
+The SQL is fixed: five statements (daily by channel / version / arch, weekly and monthly by channel), and the only
+request value that reaches them is `days`, clamped to an integer 1–92 (Analytics Engine keeps three months) and
+turned into Unix-second cutoffs here. One page load = five read queries (Workers Free: 10,000 a day).
+
 ## 5. Deploy the Worker and the dashboard
 
 ```powershell
@@ -402,6 +427,7 @@ dashboard's polling ever gets chatty.
 | `GET /v1/stats` | verified Access JWT (header or `CF_Authorization` cookie) | `200`, `401` |
 | `GET /v1/symbols` | verified Access JWT (header or `CF_Authorization` cookie) | `200`, `401` |
 | `POST /v1/retention/run` | verified Access JWT (header or `CF_Authorization` cookie) | `200 {deleted, batches, more}`, `401` |
+| `GET /v1/usage?days=<1–92>` | verified Access JWT (header or `CF_Authorization` cookie) | `200`, `401`, `502` (SQL API refused), `503` (no `USAGE_SQL_TOKEN`) |
 
 `wavee-crash/symbols/<quad>/win-<arch>.symmap` is written only via `wrangler r2 object put` (step 7
 above) — there is no HTTP route for it.
@@ -413,6 +439,13 @@ writes no tombstone: the install may keep reporting.
 
 **`PATCH /v1/issues/:fp`** with `status: "resolved"` also records `resolved_at` and `resolved_version` (the
 regression baseline, step 5b); reopening by hand clears neither.
+
+**`GET /v1/usage?days=`** (step 4c; default 30, clamped to 1–92) answers the Users page's one shape, every date
+UTC: `{days, today, generatedAt, daily: [{day, channel, dau, newInstalls}], dailyByVersion: [{day, version, dau}],
+dailyByArch: [{day, arch, dau}], weekly: [{week, channel, wau, newInstalls}], monthly: [{month, channel, mau,
+newInstalls}]}`. `daily*` cover the last `days` days including today (partial); `weekly` starts on the Monday of
+the range's first day and always includes last week; `monthly` starts at the first month that begins inside the
+range and always includes last month. Each count is `SUM(_sample_interval * doubleN)`, rounded.
 
 **`POST /v1/retention/run`** runs the daily purge now (step 5b); `more: true` means it stopped at its batch
 limit with expired rows left — run it again.
