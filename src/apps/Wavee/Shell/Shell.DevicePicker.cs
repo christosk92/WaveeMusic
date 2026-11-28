@@ -66,16 +66,7 @@ public static partial class Shell
         /// Windows or the chosen one left the roster (unplugged).</summary>
         public static int InUse(ReadOnlySpan<Playback.Audio.LocalAudioDevice> local, string? selectedLocalId, string? unresponsiveId,
             out int chosen, out int windowsDefault)
-        {
-            chosen = windowsDefault = -1;
-            for (int i = 0; i < local.Length; i++)
-            {
-                if (chosen < 0 && !string.IsNullOrEmpty(selectedLocalId) && string.Equals(local[i].Id, selectedLocalId, StringComparison.OrdinalIgnoreCase)) chosen = i;
-                if (windowsDefault < 0 && local[i].IsDefault) windowsDefault = i;
-            }
-            bool stuck = chosen >= 0 && Same(local[chosen].Id, unresponsiveId);
-            return chosen >= 0 && !stuck ? chosen : windowsDefault >= 0 ? windowsDefault : local.Length > 0 ? 0 : -1;
-        }
+            => Playback.Audio.OutputInUse(local, selectedLocalId, unresponsiveId, out chosen, out windowsDefault);
 
         static bool Same(string? a, string? b) => a is { Length: > 0 } && string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 

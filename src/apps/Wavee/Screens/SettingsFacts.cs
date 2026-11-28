@@ -49,6 +49,9 @@ public interface ISettingsFacts
     /// <summary>#154: a timecode output is chosen (the "Send timecode" switch is enabled only then).</summary>
     bool TimecodeDeviceChosen { get; }
 
+    /// <summary>An output is chosen but the Windows default plays in its place (it is missing or did not open).</summary>
+    bool OutputStandsIn { get; }
+
     /// <summary>#154: the "Send timecode" switch is on (its child dials follow it).</summary>
     bool TimecodeEnabled { get; }
 
@@ -105,6 +108,7 @@ public sealed class LiveSettingsFacts : ISettingsFacts
     public bool EqualizerEnabled => Platform.Settings.Get(Platform.Keys.EqualizerEnabled);
     public bool CrossfadeEnabled => Platform.Settings.Get(Platform.Keys.CrossfadeEnabled);
     public bool TimecodeDeviceChosen => Platform.Settings.Get(Platform.Keys.TimecodeLtcDeviceId).Length > 0;
+    public bool OutputStandsIn => Playback.Audio.ChosenStandsIn();
     public bool TimecodeEnabled => Platform.Settings.Get(Platform.Keys.TimecodeLtcEnabled);
     public bool LinkedVideosPresent => Video.LinkedVideos.Present;
     public bool SidebarEditing => Sidebar.Editing.Value;

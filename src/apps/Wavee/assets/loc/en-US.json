@@ -2158,6 +2158,7 @@
       "showRemainingSub": "Count down time left instead of showing the track duration",
       "outputDevice": "Output device",
       "outputDeviceSub": "Where local playback is heard",
+      "outputDeviceStandIn": "Your chosen output is not responding: playing on the Windows default until it is back",
       "normalization": "Audio normalization",
       "normalizationSub": "Play every track at a similar loudness",
       "normalizationMode": "Loudness level",
