@@ -269,6 +269,9 @@ public static class App
         // The crash handler's whole life is here, before ANYTHING else — it never opens settings, the store or the
         // app log (crash-diagnostics-implementation.md §B.1, §I: "Child arm").
         if (Crash.Handler.TryRun(args, out int handlerCode)) return handlerCode;
+        // `--fake` / `--inspect` read the fake catalog, which a Release build and every package leave out (Entities/FakeCatalog.cs): say so
+        // and exit, before a demo boots over files that are not there.
+        if (FakeCatalog.TryRefuse(args, out int fakeCode)) return fakeCode;
         // `--inspect` (docs/guide/agent-inspect.md): the agent server boots its own headless shell on a SCRATCH profile, so it
         // runs here, before `Platform.Boot` would open the user's profile, and never reaches the single-instance gate.
         if (Diagnostics.Probe.TryRunInspect(args, out int inspectCode)) return inspectCode;

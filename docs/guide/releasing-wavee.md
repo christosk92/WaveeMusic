@@ -75,7 +75,9 @@ thing:
   `community` credit fills itself from the CHANGELOG items it shares an issue with.
 
 Leave `sections`, `links`, `packageVersion`, `date`, `generatedAt` and the `media` hash list empty — the tool writes
-them. Everything in that folder ships **inside the MSIX** as well as as release assets.
+them. Every media file is a release asset and goes to the **media origin** (`https://media.cproducts.dev/wavee/<semver>/notes/`,
+step `media`); the MSIX embeds the document and the stills (the posters) only, and the app fetches a motion WebP or a video
+from the origin when a card shows it (`ops/release/wavee/README.md` "Media", `ops/media/README.md`).
 
 Everything else is the runner's: `<WaveeVersion>` comes from `-Version`, `<WaveeCodename>` from `-Codename` on a new
 minor, `<WaveeBuild>` goes up by one, the CHANGELOG section is assembled from the change files (you curate it after
@@ -96,7 +98,7 @@ hand-edit `<WaveeBuild>`: the feed's monotonic gate depends on it.
 | **`ops/build/signing/metadata.json`** (gitignored) | copy `ops/build/signing/metadata.template.json` and fill in account / profile / endpoint |
 | **`gh` authenticated** — `gh auth login` | used for the release, the feed, and (via `gh auth token`) the issue/PR lookups the notes tool makes |
 | **`src/apps/Wavee.PlayPlay` junction** | a release build is **PlayPlay-inclusive**; preflight hard-fails without it. `-PublicOnly` opts out and builds the public variant deliberately |
-| **The crash Worker's `wrangler`, logged in** — the `symbols` phase uploads with `ops\crash\worker\node_modules\.bin\wrangler.cmd`, never a global one | `npm --prefix ops/crash/worker ci`, then `npx wrangler login` inside `ops/crash/worker`; preflight `wrangler (crash symbols)` runs `wrangler whoami` |
+| **The crash Worker's `wrangler`, logged in** — the `symbols` and `media` steps upload with `ops\crash\worker\node_modules\.bin\wrangler.cmd`, never a global one | `npm --prefix ops/crash/worker ci`, then `npx wrangler login` inside `ops/crash/worker`; preflight `wrangler (crash symbols)` runs `wrangler whoami` |
 | **1Password CLI (`op`), unlocked** — the crash ingest key (§5b) | `op read "op://Personal/Wavee crash ingest key/credential" --account my.1password.eu` must print the key (Windows Hello unlock); preflight checks `op whoami` first and prints `op signin --account my.1password.eu` |
 
 The junction is per-checkout: a `-Go` links the release worktree's junction to the one in the checkout you run it from
@@ -144,24 +146,26 @@ the release branch after the bump re-runs the notes and the packs (a local tag m
 | 0 | `preflight` | read-only; the list below | |
 | 1 | `changelog` | `Wavee.ReleaseTool changelog assemble`: the CHANGELOG `[<semver>] - unreleased` section from the change files, the contract bump and `docs/themes/contract-history.md`, new contributors in `CONTRIBUTORS.md`; deletes the change files; commits | no change file left and the CHANGELOG has `[<semver>]` |
 | 2 | `bump` | `<WaveeVersion>`, `<WaveeCodename>` (with `-Codename`), `<WaveeBuild>+1`; dates the CHANGELOG heading (UTC); commits `release: Wavee <semver> <codename> (build <quad>)` | that commit is on the branch since the previous tag |
-| 3 | `notes` | `Wavee.ReleaseTool validate` into `<staging>\notes\` (reads the published `whatsnew-index.json` first: a 404 means first release, any other failure stops, because `feed` clobbers it); `commits.json` marks each commit `firstParent`, so the body's commit fold lists merge commits only; checks the body is under GitHub's 125,000 characters | recorded for the release commit, the outputs exist, `packageVersion` is the quad |
+| 3 | `notes` | `Wavee.ReleaseTool validate --media-base https://media.cproducts.dev/` into `<staging>\notes\` (reads the published `whatsnew-index.json` first: a 404 means first release, any other failure stops, because `feed` clobbers it); a highlight's media key that already holds other bytes on the media origin stops it (the file needs a new name); `commits.json` marks each commit `firstParent`, so the body's commit fold lists merge commits only; checks the body is under GitHub's 125,000 characters; `<staging>\notes\package\` is what the packs embed | recorded for the release commit, the outputs exist, `packageVersion` is the quad |
 | 4 | `tag` | annotated `wavee-v<semver>` at the release commit, and in the engine worktree at the pinned engine commit (locally) | both tags at the right commits |
 | 5 | `pack-arm64`, `pack-x64` | `pack-wavee-msix.ps1 -NoSign` with the crash ingest URL and the key (`op read`, once per run, never logged); asserts identity, publisher, crash stamp, PlayReady export, symbols zip | the staged package carries this quad and was built from this commit |
 | 6 | `symbols` | per arch, `Wavee.ReleaseTool symbol-map`, then `wrangler r2 object put` of the `.symmap`, `Wavee.exe` and the symbols zip (4 tries each, backoff 5/15/45 s) | recorded for this quad with the staged hashes |
 | 7 | `sign` | one Azure Trusted Signing `signtool` call over every `.msix` | `signtool verify /pa` passes on each |
 | 8 | `stage` | one `.appinstaller` per arch, the flattened assets, `MANIFEST.txt` | the staged files match the manifest |
 | 9 | `push` | the release branch (fast-forward only) and both tags; when origin moved meanwhile it stops: merge origin into the worktree branch and `-Go` again | origin has the release commit and both tags |
-| 10 | `release` | `gh release`: draft, upload, publish, always `--latest=false` (`releases/latest` belongs to the gallery) | published, every asset byte-equal to the staged file |
-| 11 | `feed` | repoints `wavee-stable` (and `wavee-beta` if it exists): **the moment installs see the release** | every feed serves this quad and this release's msix on both arches |
-| 12 | `open-next` | creates `release/<next patch>` from the release head and moves every open PR off `release/<semver>` and `main`, one comment each | the branch exists and no open PR targets either |
-| 13 | `merge-main` | opens and merges a PR `release/<semver>` -> `main` with a merge commit (never deleting the branch) | the release commit is in `main` |
-| 14 | `forward-port` | a hotfix only (§6b): merges the hotfix branch into the renamed next branch through a PR | the hotfix head is in the next branch |
-| 15 | `store-submit` | `wavee-store-submit.ps1` (the Store engine, §5c) packs, uploads and commits the Store submission | the Store ledger, or `msstore`, shows it committed |
-| 16 | `notify` | comments on every issue the release closed (never closes or reopens one) | each carries the release comment |
-| 17 | `store-poll` | waits up to `-PollMinutes` (15) for Published; not reaching it is no failure | Published (`WAITING` otherwise; `-Status` reports it) |
+| 10 | `media` | `ops/media/Publish-WaveeMedia.ps1`, twice, with the crash Worker's wrangler: the notes' media (`<staging>\notes\media` -> `wavee-media/wavee/<semver>/notes/`) and the app's runtime media (the settings explainer clips, `src\apps\Wavee\assets\settings-explain` -> `wavee/<semver>/app/settings-explain/`). HEADs every key first (the same bytes are skipped; other bytes stop the step, nothing uploaded), uploads with `Cache-Control: public, max-age=31536000, immutable`, then every URL must answer 200 with those bytes; manifests `<staging>\media-notes.json`, `media-app-settings-explain.json` | both manifests recorded, every object verified, the sources unchanged since |
+| 11 | `release` | `gh release`: draft, upload, publish, always `--latest=false` (`releases/latest` belongs to the gallery) | published, every asset byte-equal to the staged file |
+| 12 | `feed` | repoints `wavee-stable` (and `wavee-beta` if it exists): **the moment installs see the release** | every feed serves this quad and this release's msix on both arches |
+| 13 | `open-next` | creates `release/<next patch>` from the release head and moves every open PR off `release/<semver>` and `main`, one comment each | the branch exists and no open PR targets either |
+| 14 | `merge-main` | opens and merges a PR `release/<semver>` -> `main` with a merge commit (never deleting the branch) | the release commit is in `main` |
+| 15 | `forward-port` | a hotfix only (§6b): merges the hotfix branch into the renamed next branch through a PR | the hotfix head is in the next branch |
+| 16 | `store-submit` | `wavee-store-submit.ps1` (the Store engine, §5c) packs, uploads and commits the Store submission | the Store ledger, or `msstore`, shows it committed |
+| 17 | `notify` | comments on every issue the release closed (never closes or reopens one) | each carries the release comment |
+| 18 | `store-poll` | waits up to `-PollMinutes` (15) for Published; not reaching it is no failure | Published (`WAITING` otherwise; `-Status` reports it) |
 
 **Preflight** (1Password first, with `op signin --account my.1password.eu` as the fix): Windows SDK tools · x64 cross
-toolchain · a Trusted Signing token and `metadata.json` · `gh` admin on both repos · wrangler logged in · the PlayPlay
+toolchain · a Trusted Signing token and `metadata.json` · `gh` admin on both repos · wrangler logged in (the `symbols` and
+`media` uploads) · the media origin answers (`https://media.cproducts.dev/_health/hello.txt`) · the PlayPlay
 junction (unless `-PublicOnly`) · `origin/release/<semver>` · `engine.lock` on that branch and the commit in fluent-gpu ·
 the runner and `ops/release/wavee/<semver>/whatsnew.json` on the branch · valid change files · **feed monotonic** (the
 new quad above both feed heads) · the tag free in both repos · `-Codename` on a new minor · **issue refs** (every commit
@@ -178,7 +182,7 @@ done, 1 usage, 2 preflight refused (nothing changed), 3 stopped on a condition, 
 
 ## 5. Verify
 
-Phase 11 already checked the mechanical things; these are the by-hand confirmations.
+Phases 10-12 already checked the mechanical things; these are the by-hand confirmations.
 
 ```powershell
 # the feed head, per architecture - this is what installed clients poll
@@ -193,7 +197,9 @@ gh release view wavee-vX.Y.Z --repo christosk92/WaveeMusic --json assets -q '.as
 Expect on the **version** release: `Wavee_<quad>_arm64.msix`, `Wavee_<quad>_x64.msix`,
 `Wavee-<quad>-win-arm64-symbols.zip`, `Wavee-<quad>-win-x64-symbols.zip`, `whatsnew.json`, every media file,
 `THIRD-PARTY-NOTICES.txt`, `MANIFEST.txt`. On **`wavee-stable`**: `Wavee.arm64.appinstaller`,
-`Wavee.x64.appinstaller`, `whatsnew-index.json` — and nothing else.
+`Wavee.x64.appinstaller`, `whatsnew-index.json` — and nothing else. On the **media origin**: every file of
+`<staging>\media-notes.json` and `media-app-settings-explain.json` (`curl.exe -sI <url>`: 200, the content type, the immutable
+cache header).
 
 Then, on a **clean VM** (a machine that has never had Wavee installed) — the only x64 observation we get:
 
@@ -333,6 +339,7 @@ Fix the cause and run the same `-Go` again: done steps are skipped.
 | notes validation | the release is not shippable; every problem is listed | fix `whatsnew.json` or the CHANGELOG section in the release worktree, commit, `-Go` |
 | a pack or `sign` | the tags are local only | fix, `-Go` (nothing done is redone); or `-Abort -Go` to delete the local tags and the runner's commits |
 | `push`: origin moved | a PR merged into the release branch while the run built | merge `origin/release/<semver>` into the worktree branch, `-Go` (the notes and packs re-run for the new commit) |
+| `media` | a key on the media origin already holds other bytes (nothing was uploaded), or an upload or a URL check failed | other bytes: the file needs a new name (keys are immutable): rename it in `ops/release/wavee/<semver>/media` and `whatsnew.json`, commit, `-Go` (the notes and packs re-run). A failed upload: `npx wrangler login` in `ops\crash\worker` if the login expired, then `-Go` (keys already there with the same bytes are skipped) |
 | after `push`, before `feed` | the commit and tags are public; a draft release is invisible; installs see nothing | `-Go`. **Never delete a pushed tag** |
 | `feed` did not come up | GitHub asset lag | `-Go` again |
 | `merge-main` refused | the ruleset blocked the merge | read the message; `-Go` again once fixed (never `--admin`) |
@@ -539,12 +546,15 @@ C:\wavee-feed\                              served as http://127.0.0.1:8099/
   pkg\Wavee_0.2.0.9002_arm64.msix
   wavee-local\Wavee.arm64.appinstaller      root Uri == the URL it is served from (App Installer's redirect rule)
   wavee-local\whatsnew-index.json           <base><feed-release>/whatsnew-index.json
-  wavee-v0.2.0\whatsnew.json + media\       <base>wavee-v<semver>/whatsnew.json
+  wavee-v0.2.0\whatsnew.json + media\       <base>wavee-v<semver>/whatsnew.json  (the release assets: the media's fallback)
+  media\wavee\0.2.0\notes\<file>            <base>media/wavee/<semver>/notes/<file>  (the media origin)
   feed-requests.log                         time / method / path / status / range / bytes / user-agent
 ```
 
 **Why the base URL is baked at pack time.** `pack-wavee-msix.ps1 -UpdateBaseUrl http://127.0.0.1:8099/` stamps
-`AssemblyMetadata UpdateBaseUrl` into the assembly, exactly like `-FeedRelease`. There is no environment variable and
+`AssemblyMetadata UpdateBaseUrl` into the assembly, exactly like `-FeedRelease`, and `-MediaBaseUrl http://127.0.0.1:8099/media/`
+stamps the media origin the same way (`AssemblyMetadata MediaBaseUrl`; a release keeps the default
+`https://media.cproducts.dev/`), so the packages read the What's new motion from the loopback listener. There is no environment variable and
 no runtime switch: the package genuinely polls loopback, so the code that runs is the code that ships. The pack script
 refuses a non-absolute URL, refuses a non-http(s) scheme, and refuses plain `http` unless the host is loopback — a
 package that would fetch its updates unauthenticated over the wire cannot be built by accident.

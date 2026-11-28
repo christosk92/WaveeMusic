@@ -1292,7 +1292,9 @@ function Publish-LocalFeed {
         <feed>\Wavee.<arch>.appinstaller        <base><feed>/...         root Uri  (App Installer's redirect rule:
                                                                           the root Uri MUST equal the served URL)
         <feed>\whatsnew-index.json              <base><feed>/whatsnew-index.json
-        wavee-v<semver>\whatsnew.json + media\  <base>wavee-v<semver>/whatsnew.json
+        wavee-v<semver>\whatsnew.json + media\  <base>wavee-v<semver>/whatsnew.json   (the release assets: the media's fallback)
+        media\wavee\<semver>\notes\<file>       <base>media/wavee/<semver>/notes/<file>  (the media origin the packages are
+                                                  stamped with: -MediaBaseUrl <base>media/)
     #>
     param(
         [Parameter(Mandatory = $true)][string]$Quad,
@@ -1326,8 +1328,15 @@ function Publish-LocalFeed {
         foreach ($item in @(Get-ChildItem -LiteralPath $NotesDir -Force)) {
             # whatsnew-index.json belongs beside the .appinstaller, not in the per-release folder; RELEASE_BODY.md
             # and store-listing.txt are GitHub-release text the client never fetches.
-            if ($item.Name -in @('whatsnew-index.json', 'RELEASE_BODY.md', 'store-listing.txt')) { continue }
+            if ($item.Name -in @('whatsnew-index.json', 'RELEASE_BODY.md', 'store-listing.txt', 'package')) { continue }
             Copy-Item -LiteralPath $item.FullName -Destination $notesDst -Recurse -Force
+        }
+        # The media origin: the package embeds the posters only, and fetches a motion WebP or a video from here.
+        $mediaSrc = Join-Path $NotesDir 'media'
+        if (Test-Path -LiteralPath $mediaSrc) {
+            $originDst = Join-Path $script:FeedDirFull ('media\wavee\' + $Semver + '\notes')
+            New-Item -ItemType Directory -Force -Path $originDst | Out-Null
+            Copy-Item -Path (Join-Path $mediaSrc '*') -Destination $originDst -Force
         }
     }
 
@@ -1474,6 +1483,7 @@ function Invoke-PackWavee {
         Codename      = $Codename
         FeedRelease   = $FeedRelease
         UpdateBaseUrl = $script:BaseUrl
+        MediaBaseUrl  = $script:BaseUrl + 'media/'
         Publisher     = $Publisher
         IdentityName  = $IdentityName
         OutputDir     = $OutputDir

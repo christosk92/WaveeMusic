@@ -42,6 +42,8 @@ static class Validator
         bool allowUnlinked = a.Flag("allow-unlinked");
         // A hotfix ships its fix list without a highlight: What's new shows the tagline and the sections (design D3).
         bool hotfix = a.Flag("hotfix");
+        // The media origin the highlight media is published to (ops/media/Publish-WaveeMedia.ps1); absent = not checked.
+        string? mediaBase = a.Get("media-base");
         if (missing.Count > 0)
         {
             Console.Error.WriteLine("error: missing required argument(s): " + string.Join(", ", missing));
@@ -119,6 +121,7 @@ static class Validator
         errors.AddRange(ReleaseNotesValidation.ValidateMedia(doc, notesDir));
         errors.AddRange(ReleaseNotesValidation.ValidateDeepLinks(doc));
         errors.AddRange(ValidateCommunity(doc));
+        if (mediaBase is not null) await MediaOriginCheck.RunAsync(doc, notesDir, mediaBase, errors, warnings, ct).ConfigureAwait(false);
 
         // ── commits.json cross-check ────────────────────────────────────────────────────────────────────────
         DefaultRepos(doc, repo);
@@ -187,9 +190,11 @@ static class Validator
         IndexWriter.Write(outDir, previousIndex, doc);
         BodyWriter.Write(outDir, doc, repo, generated);
         int copied = ReleaseNotesValidation.CopyMedia(doc, notesDir, outDir);
+        int packaged = ReleaseNotesValidation.CopyPackage(doc, notesDir, outDir);
 
         Console.WriteLine($"ok: Wavee {semver} \"{codename}\" ({quad}, {channel}) -> {Path.GetFullPath(outDir)}");
         Console.WriteLine($"    whatsnew.json + whatsnew-index.json + RELEASE_BODY.md + store-listing.txt + {copied} media file(s)");
+        Console.WriteLine($"    {ReleaseNotesValidation.PackageFolder}/: the documents + {packaged} still(s) the package embeds; {copied - packaged} motion file(s) only on the media origin and the release");
         int items = 0;
         int linked = 0;
         foreach (var s in doc.Sections)

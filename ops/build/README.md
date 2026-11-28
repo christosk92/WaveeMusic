@@ -71,9 +71,10 @@ A real release passes every value explicitly; these are the flags it uses:
 | `-Codename <name>` | `AssemblyMetadata Codename` (default: the props `<WaveeCodename>`) |
 | `-IdentityName` / `-DisplayName` / `-Protocol` | manifest `Identity/@Name` (`cproducts.Wavee`), display name, and the `wavee://` scheme — a beta identity would vary all three |
 | `-Commit <sha7>` / `-BuildDate <iso>` | About receipts and the crash header (both default from git / UTC now) |
-| `-NotesDir <dir>` | copies the validated release notes into `layout\Assets\whatsnew\`, so the installed app can show its **own** What's new page with no network |
+| `-NotesDir <dir>` | copies the validated release notes into `layout\Assets\whatsnew\`, so the installed app can show its **own** What's new page with no network: the release tool's `<dir>\package\` (the documents and the posters; a motion WebP or a video is fetched from the media origin), else the folder as it is |
 | `-FeedRelease <name>` | the rolling GitHub release whose `.appinstaller` this package polls (default `wavee-stable`) — build-time metadata, never a runtime switch, which is how an E2E test package targets `wavee-stable-test` |
 | `-UpdateBaseUrl <url>` | `AssemblyMetadata UpdateBaseUrl` — the root the feed and the release-notes documents hang off (default `https://github.com/christosk92/WaveeMusic/releases/download/`). Absolute http(s); plain `http` is accepted only for a loopback host, which is how `ops/release/tests/local-update-e2e.ps1` packs a build that polls `http://127.0.0.1:8099/` |
+| `-MediaBaseUrl <url>` | `AssemblyMetadata MediaBaseUrl` — the media origin the What's new motion and the settings explainer clips are fetched from (default `https://media.cproducts.dev/`, `ops/media/README.md`). The same rules as `-UpdateBaseUrl`; the local end-to-end harness packs `http://127.0.0.1:8099/media/`. A pack never carries the `--fake` catalog or the explainer clips (`/p:WaveeFakeCatalog=false /p:WaveeExplainerClipsLocal=false`) |
 | `-PublicOnly` | `-p:WaveeSkipPrivateSources=true` — builds without PlayPlay |
 
 The script verifies what it produced: every `.exe`/`.dll` in the layout must have the right PE machine type, and the

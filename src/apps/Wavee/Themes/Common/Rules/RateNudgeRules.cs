@@ -38,8 +38,9 @@ internal static class RateNudgeRules
     /// Premium's star, per app mode (read per render, so a mode switch re-resolves it).</summary>
     public static ColorF StarInk => Theme.Dark ? ColorF.FromRgba(0xE6, 0xC2, 0x6C) : ColorF.FromRgba(0x8A, 0x63, 0x12);
 
-    /// <summary>Where the icon ships: `assets\**` is copied beside the exe (Wavee.csproj), the 1254-px source the .ico is cut from.</summary>
-    public const string IconFolder = "assets/AppIcon", IconFile = "appicon-source.png";
+    /// <summary>Where the icon ships: `assets\**` is copied beside the exe (Wavee.csproj). The card's copy is the 1254-px source cut to
+    /// <see cref="IconDecodePx"/> (assets/AppIcon/generate-appicon.ps1); the source itself never ships.</summary>
+    public const string IconFolder = "assets/AppIcon", IconFile = "appicon-card.png";
 
     /// <summary>The divider between a milestone's head and its body.</summary>
     public const float Hairline = 1f;
