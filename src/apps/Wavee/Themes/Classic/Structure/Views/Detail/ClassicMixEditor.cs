@@ -42,8 +42,6 @@ internal static class ClassicMixEditor
     public static Element Template(MixEditorProps p, in ViewContext ctx)
     {
         var window = ctx.Tier().Window;
-        // The Mix lesson's editor: the same editor in its teaching mode (its head and the timeline's layer view; the guide holds the rest).
-        if (p.Teach is { } teach) return CommonMixTeach.Editor(p, teach, E.TeachLook(window, ctx.Tier().Content), E.Teach(ctx.Tier().Content));
         float target = E.TargetFor(window);
         bool page = p.Expanded;
         var rows = new List<Element>(5);

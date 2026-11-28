@@ -38,8 +38,6 @@ internal static class WinUiMixEditor
     public static Element Template(MixEditorProps p, in ViewContext ctx)
     {
         var window = ctx.Tier().Window;
-        // The Mix lesson's editor: the same editor in its teaching mode (its head and the timeline's layer view; the guide holds the rest).
-        if (p.Teach is { } teach) return CommonMixTeach.Editor(p, teach, E.TeachLook(window, ctx.Tier().Content), E.Teach(ctx.Tier().Content));
         float target = E.TargetFor(window);
         bool page = p.Expanded;
         var rows = new List<Element>(12);
@@ -47,9 +45,9 @@ internal static class WinUiMixEditor
             rows.Add(Caption(p.Compat) with { Key = "mix:ed:compat", Color = Tok.TextSecondary, Wrap = TextWrap.Wrap });
         else
         {
-            rows.Add(Song(p.A, p.Compat, "mix:ed:a"));
+            rows.Add(Song(p.A, p.Compat, "mix:ed:a", p.TempoKeyInfo, p.TempoKeyInfoLabel));
             rows.Add(MixTimelineView.Create(p.Timeline, E.Look(window, page), HearIt(p, target), overview: page));
-            rows.Add(Song(p.B, p.Compat, "mix:ed:b"));
+            rows.Add(Song(p.B, p.Compat, "mix:ed:b", p.TempoKeyInfo, p.TempoKeyInfoLabel));
             rows.Add(Readouts(p, target));
             rows.Add(Section(p.PresetsLabel));
             rows.Add(Presets(p, target));
@@ -112,9 +110,9 @@ internal static class WinUiMixEditor
     ];
 
     /// <summary>One song of the pair: its cover, title and artists, its tempo (the caution mark when the two are far apart) and key.</summary>
-    static Element Song(MixTrackFacts t, string compat, string key)
+    static Element Song(MixTrackFacts t, string compat, string key, Action? info, string infoLabel)
     {
-        var tail = new List<Element>(3);
+        var tail = new List<Element>(4);
         if (t.TempoApart)
             tail.Add(ToolTip.Wrap(new BoxEl { Shrink = 0f, Children = [Icon(Icons.Warning, E.ChipGlyph, Tok.SystemFillCaution)] }, compat));
         if (t.Tempo.Length > 0)
@@ -125,6 +123,9 @@ internal static class WinUiMixEditor
                 Shrink = 0f, Padding = new Edges4(E.KeyPadX, 0f, E.KeyPadX, 0f), Corners = CornerRadius4.All(E.KeyCorner), Fill = Tok.FillSubtleSecondary,
                 Children = [Caption(t.Key) with { Color = Tok.TextSecondary, MaxLines = 1 }],
             });
+        // The ⓘ beside the facts: what tempo and key are (the tempo and key sheet, over the editor).
+        if (info is not null && (t.Tempo.Length > 0 || t.Key.Length > 0))
+            tail.Add(ToolTip.Wrap(IconButton.Create(Icons.Info, info) with { Key = key + ":info" }, infoLabel));
         return new BoxEl
         {
             Key = key, Direction = 0, AlignItems = FlexAlign.Center, Gap = E.RowGap, MinWidth = 0f,

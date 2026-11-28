@@ -1,15 +1,16 @@
-// ── Entities/Mix.Lesson.Host.cs — #48 Mix, the lesson's page and its editor: the core hosts that hand each theme its props ───────
+// ── Entities/Mix.Lesson.Host.cs — #48 Mix, the Learn Mix dialog: its opener and the core host that hands each theme its props ────────
 //
-//   MixLessonPage     the `learn-mix` route: the guide's props (the hero, the steps, the open step's body) for ViewKeys.MixLesson, with
-//                     the editor placed as an element; the take-apart's beat and the playhead's ticker; the sound released on leaving
-//   MixLessonEditor   the editor in its teaching mode: MixEditorProps with `Teach`, the timeline's layer view (what you hear, the five
-//                     layer lanes with their handles and targets, the ruler, the cut, the playhead) for ViewKeys.MixEditor — the theme's
-//                     own Edit transition template. It re-renders on a value (a drag) without the guide; the guide's live value is bound.
+//   MixLessonChrome   mounted in the shell's overlay lane for the life of the root: every door (MixLesson.Open) bumps a request and this
+//                     opens the dialog in the core's modal popup (the house's Modal chrome: the smoke, the focus trap, Escape, the open and
+//                     close motion) over whatever is on screen; closing it gives the sound back
+//   MixLessonDialog   the dialog's content: the lesson's state as MixLessonProps for ViewKeys.MixLesson (each theme's card), the
+//                     take-apart's beats (two timeouts per run), the playhead's ticker while the sound plays, the tempo and key sheet's doors
 
 using System.Collections.Immutable;
 using System.Globalization;
 using FluentGpu.Controls;
 using FluentGpu.Dsl;
+using FluentGpu.Foundation;
 using FluentGpu.Hooks;
 using FluentGpu.Localization;
 using Wavee.Theming.Contracts;
@@ -17,289 +18,389 @@ using Slots = FluentGpu.Theming.Slots;
 
 namespace Wavee;
 
-[CoreHost]
-internal sealed class MixLessonPage : Component
+public static partial class MixLessonDoors
 {
-    Element? _editor;
+    /// <summary>The opener, for the shell's overlay lane.</summary>
+    public static Element Chrome() => Embed.Comp(static () => new MixLessonChrome());
+}
+
+/// <summary>Opens the dialog on a door's request (see the file header). It draws nothing (a zero-size anchor in the overlay lane).</summary>
+internal sealed class MixLessonChrome : Component
+{
+    // A STATIC baseline, as the report dialog's opener: a remounted overlay host must not swallow the next request.
+    static int s_served;
+    static OverlayHandle? s_open;
+
+    public override Element Render()
+    {
+        var overlay = UseContext(Overlay.Service);
+        int request = MixLesson.Requested.Value;
+        UseEffect(() =>
+        {
+            if (request == s_served) return;
+            s_served = request;
+            Show(overlay);
+        }, request);
+        return new BoxEl { Width = 0f, Height = 0f, HitTestVisible = false, Shrink = 0f };
+    }
+
+    /// <summary>Open the dialog (once: a second door while it is open does nothing).</summary>
+    internal static void Show(IOverlayService overlay)
+    {
+        if (Controls.IsNullOverlay(overlay) || s_open is { IsOpen: true }) return;
+        OverlayHandle? handle = null;
+        handle = overlay.Open(
+            static () => NodeHandle.Null,
+            () => Embed.Comp(() => new MixLessonDialog(() => handle?.Close(), overlay)),
+            FlyoutPlacement.BottomCenter,
+            new PopupOptions(FocusTrap: true, DismissBehavior: DismissBehavior.Modal, Chrome: PopupChrome.Modal) { ScrimVisual = true });
+        handle.ClosedAction = static () => { s_open = null; MixLesson.Closed(); };
+        s_open = handle;
+    }
+
+    /// <summary>The dialog's handle while it is open (the inspector closes it).</summary>
+    internal static OverlayHandle? Showing => s_open;
+}
+
+/// <summary>The dialog's content (see the file header).</summary>
+[CoreHost]
+internal sealed class MixLessonDialog(Action close, IOverlayService overlay) : Component
+{
+    MixLessonWave? _wave;
+    MixLessonMix _waveOf;
+    int _waveVersion;
+    float[][]? _bands;
+    MixLessonMix _bandsOf;
+    (int Layer, bool On, float V, double Bars, MixLessonArt Art)? _art;
 
     public override Element Render()
     {
         UseEffect(() =>
         {
             MixLesson.Mounted();
-            MixLesson.Prefetch();
-            return static () => MixLesson.Closed();
+            MixLessonAudio.Sync();
+            return static () => { };
         }, DepKey.Empty);
-        int step = MixLesson.Step.Value;
-        _ = MixLesson.Epoch.Value;
-        string playing = MixLesson.Playing.Value;
-        UseInterval(static () => MixLesson.PeelStep(), MixLessonRules.PeelStepMs, enabled: MixLesson.Peeling);
-        UseInterval(static () => MixLesson.Tick(), MixLessonRules.TickMs, enabled: playing.Length > 0 || MixLesson.JustHit >= 0);
-        _editor ??= Embed.Comp(static () => new MixLessonEditor()) with { Key = "mix:lesson:editor" };
-        return Slots.View(ViewKeys.MixLesson, Props(step, playing, _editor));
+        var s = MixLesson.State.Value;
+        int drag = MixLesson.Drag.Value;
+        bool playing = MixLesson.Playing.Value;
+        int run = s.Run;
+        bool apart = s.Stage == MixLessonStage.Apart;
+        UseTimeout(() => { if (apart) MixLesson.Advance(run, MixLessonPhase.Peel); }, MixLessonRules.PeelAtMs, DepKey.From(run));
+        UseTimeout(() => { if (apart) MixLesson.Advance(run, MixLessonPhase.Flat); }, MixLessonRules.FlatAtMs, DepKey.From(run));
+        UseInterval(static () => MixLesson.Tick(), MixLessonRules.TickMs, enabled: playing);
+        return Slots.View(ViewKeys.MixLesson, Props(in s, drag, playing));
     }
 
-    static readonly MixLessonStep[] Listed =
-        [MixLessonStep.Cut, MixLessonStep.Volume, MixLessonStep.Bass, MixLessonStep.Filter, MixLessonStep.Echo, MixLessonStep.Tempo, MixLessonStep.Final];
-
-    static MixLessonProps Props(int step, string playing, Element editor)
+    MixLessonProps Props(in MixLessonState s, int drag, bool playing)
     {
-        var steps = ImmutableArray.CreateBuilder<MixLessonStepModel>(Listed.Length);
-        foreach (var s in Listed)
+        var mix = MixLesson.MixNow(in s);
+        bool build = s.Stage == MixLessonStage.Build;
+        bool split = s.Stage == MixLessonStage.Apart && s.Phase != MixLessonPhase.Flat;
+        int built = build ? s.Step : s.Stage == MixLessonStage.Apart ? 0 : MixLesson.LayerCount;
+        string songA = Loc.Get(Strings.Mix.Lesson.SongA), songB = Loc.Get(Strings.Mix.Lesson.SongB);
+        float bars = s.CurBars;
+
+        // The waveform and the take-apart's parts: computed when what sounds changes, never per frame.
+        if (_wave is null || _waveOf != mix) { _wave = MixLessonPicture.Wave(in mix); _waveOf = mix; _waveVersion++; }
+        // The bands show the finished mix while it splits and the collision while the layers peel.
+        var bandMix = s.Phase == MixLessonPhase.Explode || s.Stage != MixLessonStage.Apart ? new MixLessonMix(MixLesson.AllLayers, MixLessonFive.One, bars) : mix;
+        if (_bands is null || _bandsOf != bandMix) { _bands = MixLessonPicture.Bands(in bandMix); _bandsOf = bandMix; }
+
+        var chips = ImmutableArray.CreateBuilder<MixLessonChip>(MixLesson.LayerCount);
+        for (int j = 0; j < MixLesson.LayerCount; j++)
         {
-            int i = (int)s;
-            int layer = MixLesson.LayerOf(s);
-            bool current = i == step, done = MixLesson.StepDone(i);
-            bool filled = !done && layer >= 0 && MixLesson.IsFilled((MixLessonLayer)layer) && !current;
-            var state = current ? StepState.Current : done ? StepState.Done : filled ? StepState.Skipped : StepState.Upcoming;
-            string marker = s == MixLessonStep.Cut ? Icons.Cut : s == MixLessonStep.Final ? Icons.Flag : (layer + 1).ToString(CultureInfo.CurrentCulture);
-            steps.Add(new MixLessonStepModel(Key(s), Title(s), filled ? Loc.Get(Strings.Mix.Lesson.SetForYou) : Sub(s), state, marker,
-                MarkerIsGlyph: layer < 0, Passed: i < step, Hue: layer >= 0 ? MixLessonRules.Hue((MixLessonLayer)layer) : 0));
+            bool lit = j < built && !s.IsOff(j) || build && j == s.Step && !s.Before
+                       || s.Stage is not (MixLessonStage.Build or MixLessonStage.Apart) && !s.Before && !s.IsOff(j);
+            chips.Add(new MixLessonChip(MixLesson.LayerName(j), MixLessonRules.Hue(j), lit, build && j == s.Step));
         }
+        var ruler = ImmutableArray.CreateBuilder<MixLessonRulerMark>(8);
+        for (int b = 4; b <= 11; b++)
+            ruler.Add(new MixLessonRulerMark((float)MixLessonPicture.U(b),
+                b == 4 ? Strings.Mix.Lesson.Bar(b.ToString(CultureInfo.CurrentCulture)) : b.ToString(CultureInfo.CurrentCulture)));
+        bool cutShown = !(mix.Has(0) && mix.Vals.V0 > 0.01f);
+        var mixPlane = new MixLessonMixPlane(MixLabel(in s, split), build ? Strings.Mix.Lesson.Mix.LayersIn(built.ToString(CultureInfo.CurrentCulture))
+                : Strings.Mix.Lesson.Mix.Pair(songA, songB), chips.ToImmutable(), _wave, _waveVersion,
+            (float)MixLessonPicture.U(7 - bars / 2), (float)MixLessonPicture.U(7 + bars / 2), (float)MixLessonPicture.U(7), cutShown,
+            Loc.Get(Strings.Mix.Lesson.Cut), ruler.ToImmutable(), s.Stage == MixLessonStage.Done, MixLesson.Playhead,
+            (float)(MixLesson.V0 * 1000), (float)(MixLesson.V1 * 1000));
+
+        bool peel = s.Stage == MixLessonStage.Apart && s.Phase == MixLessonPhase.Peel;
+        var bands = ImmutableArray.Create(
+            new MixLessonBand("a-low", Strings.Mix.Lesson.Band.Lows(songA), MixLessonRules.HueA, "", _bands[0]),
+            new MixLessonBand("a-high", Strings.Mix.Lesson.Band.Highs(songA), MixLessonRules.HueAHigh, "", _bands[1]),
+            new MixLessonBand("b-low", Strings.Mix.Lesson.Band.Lows(songB), peel ? MixLessonRules.HueClash : MixLessonRules.HueB, "", _bands[2]),
+            new MixLessonBand("b-high", Strings.Mix.Lesson.Band.Highs(songB), MixLessonRules.HueBHigh, "", _bands[3]),
+            new MixLessonBand("echo", Loc.Get(Strings.Mix.Lesson.Band.Echo), MixLessonRules.HueEcho, peel ? Loc.Get(Strings.Mix.Lesson.Band.Silent) : "", _bands[4]));
+
         return new MixLessonProps
         {
-            Editor = editor,
-            Eyebrow = Loc.Get(Strings.Mix.Lesson.Eyebrow), Title = Loc.Get(Strings.Mix.Lesson.Title), Lead = Loc.Get(Strings.Mix.Lesson.Lead),
-            ListenLabel = Loc.Get(playing == "listen-first" ? Strings.Mix.Lesson.Stop : Strings.Mix.Lesson.Listen), ListenPlaying = playing == "listen-first",
-            Listen = static () => MixLesson.Press("listen-first"),
-            ShowMeLabel = Loc.Get(Strings.Mix.Lesson.ShowMe), ShowMe = static () => MixLesson.Go((int)MixLessonStep.Cut),
-            SoundNote = Loc.Get(Strings.Mix.Lesson.SoundNote), AtIntro = step == 0,
-            StepsTitle = Loc.Get(Strings.Mix.Lesson.StepsTitle),
-            StepsCount = step == 0 ? Strings.Mix.Lesson.StepsCount(Num(MixLesson.ListedSteps))
-                : Strings.Mix.Lesson.StepOf(Num(step), Num(MixLesson.ListedSteps)),
-            Progress = step / (float)MixLesson.ListedSteps,
-            Steps = steps.ToImmutable(), Open = step - 1, Body = step == 0 ? null : Body((MixLessonStep)step, playing),
-            Select = static i => MixLesson.Go(i + 1), Close = Shell.GoBack, CloseLabel = Loc.Get(Strings.Mix.Lesson.Close),
+            Title = Loc.Get(Strings.Mix.Lesson.Title),
+            Sub = Strings.Mix.Lesson.Sub(songA, songB, MixLesson.Num(bars)),
+            Segments = Segments(in s), Close = close, CloseLabel = Loc.Get(Strings.Mix.Lesson.Close),
+            Stage = s.Stage, Phase = s.Phase, Step = s.Step, Mix = mixPlane, Bands = bands, Planes = Planes(in s, drag),
+            Songs = s.Stage == MixLessonStage.Songs ? Songs(in s, songA, songB) : null,
+            Overlap = s.Stage == MixLessonStage.Overlap ? Overlap(in s) : null,
+            Presets = s.Stage == MixLessonStage.Presets ? Presets(in s) : null,
+            Copy = Copy(in s),
+            Compare = MixLesson.HasCompare(in s) ? Compare(in s) : null,
+            PlayLabel = Loc.Get(playing ? Strings.Mix.Lesson.Stop : s.Stage == MixLessonStage.Intro ? Strings.Mix.Lesson.PlayMix : Strings.Mix.Lesson.Play),
+            Playing = playing, TogglePlay = MixLesson.TogglePlay,
+            CtaLabel = Cta(in s), Next = MixLesson.Next,
+            CtaHint = build && !s.IsReached(s.Step) ? Loc.Get(Strings.Mix.Lesson.SkipHint) : "",
             TargetHue = MixLessonRules.HueTarget,
         };
     }
 
-    static string Num(int n) => n.ToString(CultureInfo.CurrentCulture);
-
-    static string Key(MixLessonStep s) => s switch
+    static string MixLabel(in MixLessonState s, bool split) => s.Stage switch
     {
-        MixLessonStep.Cut => "cut", MixLessonStep.Final => "final", _ => MixLesson.Id((MixLessonLayer)MixLesson.LayerOf(s)),
+        MixLessonStage.Intro or MixLessonStage.Songs => Loc.Get(Strings.Mix.Lesson.Mix.Finished),
+        MixLessonStage.Presets => s.Preset < 0 ? Loc.Get(Strings.Mix.Auto) : MixEdit.PresetName(s.Preset),
+        MixLessonStage.Overlap => Strings.Mix.Lesson.Mix.Overlap(MixLesson.Num(s.Bars * 4)),
+        MixLessonStage.Apart => split && s.Phase == MixLessonPhase.Explode ? Loc.Get(Strings.Mix.Lesson.Mix.Sum) : Loc.Get(Strings.Mix.Lesson.Mix.HardCut),
+        MixLessonStage.Done => Loc.Get(s.Before ? Strings.Mix.Lesson.Mix.TheHardCut : Strings.Mix.Lesson.Mix.Rebuilt),
+        _ => Loc.Get(Strings.Mix.Lesson.Mix.Yours),
     };
 
-    internal static string Title(MixLessonStep s) => Loc.Get(s switch
+    static ImmutableArray<MixLessonSegment> Segments(in MixLessonState s)
     {
-        MixLessonStep.Cut => Strings.Mix.Lesson.Step.Cut.Title, MixLessonStep.Volume => Strings.Mix.Lesson.Step.Vol.Title,
-        MixLessonStep.Bass => Strings.Mix.Lesson.Step.Eq.Title, MixLessonStep.Filter => Strings.Mix.Lesson.Step.Filter.Title,
-        MixLessonStep.Echo => Strings.Mix.Lesson.Step.Echo.Title, MixLessonStep.Tempo => Strings.Mix.Lesson.Step.Tempo.Title,
-        _ => Strings.Mix.Lesson.Step.Final.Title,
-    });
-
-    static string Sub(MixLessonStep s) => Loc.Get(s switch
-    {
-        MixLessonStep.Cut => Strings.Mix.Lesson.Step.Cut.Sub, MixLessonStep.Volume => Strings.Mix.Lesson.Step.Vol.Sub,
-        MixLessonStep.Bass => Strings.Mix.Lesson.Step.Eq.Sub, MixLessonStep.Filter => Strings.Mix.Lesson.Step.Filter.Sub,
-        MixLessonStep.Echo => Strings.Mix.Lesson.Step.Echo.Sub, MixLessonStep.Tempo => Strings.Mix.Lesson.Step.Tempo.Sub,
-        _ => Strings.Mix.Lesson.Step.Final.Sub,
-    });
-
-    /// <summary>A layer step's words: (concept, concept, task, alone, alone-for, together, together-for, done). Volume's "alone" is its one listen.</summary>
-    static (string Say1, string Say2, string Task, string Alone, string AloneFor, string Together, string TogetherFor, string Done) Words(MixLessonLayer l) => l switch
-    {
-        MixLessonLayer.Volume => (Strings.Mix.Lesson.Step.Vol.Say1, Strings.Mix.Lesson.Step.Vol.Say2, Strings.Mix.Lesson.Step.Vol.Task,
-            Strings.Mix.Lesson.Step.Vol.Listen, Strings.Mix.Lesson.Step.Vol.ListenFor, "", "", Strings.Mix.Lesson.Step.Vol.Done),
-        MixLessonLayer.Bass => (Strings.Mix.Lesson.Step.Eq.Say1, Strings.Mix.Lesson.Step.Eq.Say2, Strings.Mix.Lesson.Step.Eq.Task,
-            Strings.Mix.Lesson.Step.Eq.Alone, Strings.Mix.Lesson.Step.Eq.AloneFor, Strings.Mix.Lesson.Step.Eq.Together, Strings.Mix.Lesson.Step.Eq.TogetherFor,
-            Strings.Mix.Lesson.Step.Eq.Done),
-        MixLessonLayer.Filter => (Strings.Mix.Lesson.Step.Filter.Say1, Strings.Mix.Lesson.Step.Filter.Say2, Strings.Mix.Lesson.Step.Filter.Task,
-            Strings.Mix.Lesson.Step.Filter.Alone, Strings.Mix.Lesson.Step.Filter.AloneFor, Strings.Mix.Lesson.Step.Filter.Together,
-            Strings.Mix.Lesson.Step.Filter.TogetherFor, Strings.Mix.Lesson.Step.Filter.Done),
-        MixLessonLayer.Echo => (Strings.Mix.Lesson.Step.Echo.Say1, Strings.Mix.Lesson.Step.Echo.Say2, Strings.Mix.Lesson.Step.Echo.Task,
-            Strings.Mix.Lesson.Step.Echo.Alone, Strings.Mix.Lesson.Step.Echo.AloneFor, Strings.Mix.Lesson.Step.Echo.Together,
-            Strings.Mix.Lesson.Step.Echo.TogetherFor, Strings.Mix.Lesson.Step.Echo.Done),
-        _ => (Strings.Mix.Lesson.Step.Tempo.Say1, Strings.Mix.Lesson.Step.Tempo.Say2, Strings.Mix.Lesson.Step.Tempo.Task,
-            Strings.Mix.Lesson.Step.Tempo.Alone, Strings.Mix.Lesson.Step.Tempo.AloneFor, Strings.Mix.Lesson.Step.Tempo.Together,
-            Strings.Mix.Lesson.Step.Tempo.TogetherFor, Strings.Mix.Lesson.Step.Tempo.Done),
-    };
-
-    static (string Without, string Seg, string Hint) CompareWords(MixLessonLayer? l) => l switch
-    {
-        MixLessonLayer.Volume => (Strings.Mix.Lesson.Compare.Vol.Without, Strings.Mix.Lesson.Compare.Vol.Seg, Strings.Mix.Lesson.Compare.Vol.Hint),
-        MixLessonLayer.Bass => (Strings.Mix.Lesson.Compare.Eq.Without, Strings.Mix.Lesson.Compare.Eq.Seg, Strings.Mix.Lesson.Compare.Eq.Hint),
-        MixLessonLayer.Filter => (Strings.Mix.Lesson.Compare.Filter.Without, Strings.Mix.Lesson.Compare.Filter.Seg, Strings.Mix.Lesson.Compare.Filter.Hint),
-        MixLessonLayer.Echo => (Strings.Mix.Lesson.Compare.Echo.Without, Strings.Mix.Lesson.Compare.Echo.Seg, Strings.Mix.Lesson.Compare.Echo.Hint),
-        MixLessonLayer.Tempo => (Strings.Mix.Lesson.Compare.Tempo.Without, Strings.Mix.Lesson.Compare.Tempo.Seg, Strings.Mix.Lesson.Compare.Tempo.Hint),
-        _ => (Strings.Mix.Lesson.Compare.Final.Without, Strings.Mix.Lesson.Compare.Final.Seg, Strings.Mix.Lesson.Compare.Final.Hint),
-    };
-
-    static MixLessonTask Listen(string act, string label, string hint, MixLessonTaskState state, string playing)
-        => new("mix:lesson:task:" + act, MixLessonTaskKind.Listen, playing == act ? MixLessonTaskState.Playing : state,
-            playing == act ? Loc.Get(Strings.Mix.Lesson.Stop) : Loc.Get(label), Loc.Get(hint), null, () => MixLesson.Press(act));
-
-    static MixLessonCompare Compare(MixLessonLayer? l, bool enabled, string playing)
-    {
-        var (without, seg, hint) = CompareWords(l);
-        var cmp = MixLesson.Comparing;
-        return new MixLessonCompare(Loc.Get(Strings.Mix.Lesson.Compare.Title), Loc.Get(hint) + " " + Loc.Get(Strings.Mix.Lesson.Compare.Flip),
-            Loc.Get(Strings.Mix.Lesson.Compare.Original), Loc.Get(seg), enabled, playing == "cmp",
-            cmp == MixLesson.Compare.Original ? 0 : cmp == MixLesson.Compare.With ? 1 : -1,
-            static () => MixLesson.CompareTo(MixLesson.Compare.None),
-            static i => MixLesson.CompareTo(i == 0 ? MixLesson.Compare.Original : MixLesson.Compare.With),
-            Loc.Get(Strings.Mix.Lesson.Compare.Play), Loc.Get(Strings.Mix.Lesson.Compare.Stop));
-    }
-
-    static MixLessonBody Body(MixLessonStep s, string playing)
-    {
-        int i = (int)s;
-        bool done = MixLesson.StepDone(i);
-        bool last = s == MixLessonStep.Final;
-        string next = last ? "" : Strings.Mix.Lesson.Next(Title((MixLessonStep)(i + 1)));
-        Action? goNext = last ? null : () => MixLesson.Go(i + 1);
-        string nextHint = done ? "" : Loc.Get(Strings.Mix.Lesson.NextHint);
-        var empty = ImmutableArray<(int, uint, string, string)>.Empty;
-        if (s == MixLessonStep.Cut)
+        int cur = s.Segment;
+        var list = ImmutableArray.CreateBuilder<MixLessonSegment>(MixLesson.SegmentCount);
+        for (int i = 0; i < MixLesson.SegmentCount; i++)
         {
-            var tasks = ImmutableArray.Create(Listen("cut", Strings.Mix.Lesson.Step.Cut.Listen, Strings.Mix.Lesson.Step.Cut.ListenFor,
-                MixLesson.Heard("cut") ? MixLessonTaskState.Done : MixLessonTaskState.Now, playing));
-            return new MixLessonBody([Loc.Get(Strings.Mix.Lesson.Step.Cut.Say)], tasks, null, done ? Loc.Get(Strings.Mix.Lesson.Step.Cut.Done) : "",
-                next, done, nextHint, goNext, empty, "", "", null);
-        }
-        if (last)
-        {
-            var recap = ImmutableArray.CreateBuilder<(int, uint, string, string)>(MixLesson.LayerCount);
-            for (int l = 0; l < MixLesson.LayerCount; l++)
+            int at = i;
+            string label = i switch
             {
-                var layer = (MixLessonLayer)l;
-                string job = Loc.Get(layer switch
-                {
-                    MixLessonLayer.Volume => Strings.Mix.Lesson.Step.Final.Vol, MixLessonLayer.Bass => Strings.Mix.Lesson.Step.Final.Eq,
-                    MixLessonLayer.Filter => Strings.Mix.Lesson.Step.Final.Filter, MixLessonLayer.Echo => Strings.Mix.Lesson.Step.Final.Echo,
-                    _ => Strings.Mix.Lesson.Step.Final.Tempo,
-                });
-                recap.Add((l + 1, MixLessonRules.Hue(layer), MixLesson.LayerName(layer), job));
-            }
-            var tasks = ImmutableArray.Create(Listen("final", Strings.Mix.Lesson.Step.Final.Play, Strings.Mix.Lesson.Step.Final.PlayFor,
-                MixLesson.Heard("final") ? MixLessonTaskState.Done : MixLessonTaskState.Now, playing));
-            return new MixLessonBody([Loc.Get(Strings.Mix.Lesson.Step.Final.Say)], tasks, Compare(null, true, playing), "", "", false, "", null,
-                recap.ToImmutable(), Loc.Get(Strings.Mix.Lesson.Step.Final.Note), Loc.Get(Strings.Mix.Lesson.Restart), MixLesson.Restart);
+                0 => Loc.Get(Strings.Mix.Lesson.Segment.Mix), 1 => Loc.Get(Strings.Mix.Lesson.Segment.Songs), 2 => Loc.Get(Strings.Mix.Lesson.Segment.Apart),
+                8 => Loc.Get(Strings.Mix.Lesson.Segment.Overlap), 9 => Loc.Get(Strings.Mix.Lesson.Segment.Presets), 10 => Loc.Get(Strings.Mix.Lesson.Segment.Done),
+                _ => MixLesson.LayerName(i - 3),
+            };
+            uint hue = i is >= 3 and <= 7 ? MixLessonRules.Hue(i - 3) : 0u;
+            list.Add(new MixLessonSegment("mix:lesson:seg:" + i.ToString(CultureInfo.InvariantCulture), label, hue, i < cur, i == cur, () => MixLesson.GoToSegment(at)));
         }
-        var l2 = (MixLessonLayer)MixLesson.LayerOf(s);
-        var w = Words(l2);
-        bool hit = MixLesson.IsHit(l2);
-        var list = ImmutableArray.CreateBuilder<MixLessonTask>(3);
-        list.Add(new MixLessonTask("mix:lesson:task:" + MixLesson.Id(l2) + ":drag", MixLessonTaskKind.Drag,
-            hit ? MixLessonTaskState.Done : MixLessonTaskState.Now, Loc.Get(w.Task), "",
-            () => MixLesson.TaskValue(l2, MixLesson.Values.Value), null));
-        if (l2 == MixLessonLayer.Volume)
-        {
-            string act = MixLesson.Act(l2, "listen");
-            list.Add(Listen(act, w.Alone, w.AloneFor, MixLesson.Heard(act) ? MixLessonTaskState.Done : hit ? MixLessonTaskState.Now : MixLessonTaskState.Wait, playing));
-        }
-        else
-        {
-            string alone = MixLesson.Act(l2, "alone"), together = MixLesson.Act(l2, "together");
-            bool heardAlone = MixLesson.Heard(alone);
-            list.Add(Listen(alone, w.Alone, w.AloneFor, heardAlone ? MixLessonTaskState.Done : hit ? MixLessonTaskState.Now : MixLessonTaskState.Wait, playing));
-            list.Add(Listen(together, w.Together, w.TogetherFor,
-                MixLesson.Heard(together) ? MixLessonTaskState.Done : heardAlone ? MixLessonTaskState.Now : MixLessonTaskState.Wait, playing));
-        }
-        return new MixLessonBody([Loc.Get(w.Say1), Loc.Get(w.Say2)], list.ToImmutable(), Compare(l2, hit, playing), done ? Loc.Get(w.Done) : "",
-            next, done, nextHint, goNext, empty, "", "", null);
+        return list.ToImmutable();
     }
-}
 
-/// <summary>The lesson's editor: the theme's Edit transition in its teaching mode, from the lesson's view.</summary>
-[CoreHost]
-internal sealed class MixLessonEditor : Component
-{
-    (string Key, MixHeardLevels Heard, uint[] A, bool[] DownA, uint[] B, bool[] DownB)? _picture;
-    static readonly Action<long> NoMs = static _ => { };
-    static readonly Func<long, long> Same = static ms => ms;
-
-    public override Element Render()
+    ImmutableArray<MixLessonPlane> Planes(in MixLessonState s, int drag)
     {
-        var view = MixLesson.View();
-        int step = MixLesson.Step.Value;
-        string playing = MixLesson.Playing.Value;
-        int justHit = MixLesson.JustHit;
-        string key = view.TakeKey;
-        if (_picture is not { } pic || pic.Key != key)
+        var list = ImmutableArray.CreateBuilder<MixLessonPlane>(MixLesson.LayerCount);
+        bool split = s.Stage == MixLessonStage.Apart && s.Phase != MixLessonPhase.Flat;
+        for (int j = 0; j < MixLesson.LayerCount; j++)
         {
-            var (a, da, b, db) = MixLessonPicture.Beats(in view);
-            _picture = pic = (key, MixLessonPicture.Heard(in view), a, da, b, db);
-        }
-        int focusStep = MixLesson.LayerOf((MixLessonStep)step);
-        var layers = ImmutableArray.CreateBuilder<MixLayerLane>(MixLesson.LayerCount);
-        for (int i = 0; i < MixLesson.LayerCount; i++)
-        {
-            var l = (MixLessonLayer)i;
-            bool on = view.Shows(l);
-            bool active = focusStep == i && on && !MixLesson.Peeling;
-            MixLayerHandle? handle = null;
-            MixLayerTarget? target = null;
-            if (active)
+            int layer = j;
+            MixLessonPlaneRole role;
+            int deck = 0;
+            if (s.Stage == MixLessonStage.Apart) role = split ? MixLessonPlaneRole.Hidden : MixLessonPlaneRole.Row;
+            else if (s.Stage == MixLessonStage.Build)
             {
-                var (ms, y, axis) = MixLessonPicture.HandleAt(l, view.Values);
-                handle = new MixLayerHandle(ms, y, axis, HandleName(l),
-                    (pms, py) => MixLesson.Set(l, MixLessonPicture.FromPoint(l, MixLesson.Values.Peek(), pms, py)),
-                    (dir, big) => MixLesson.Set(l, MixLessonPicture.Stepped(l, MixLesson.Values.Peek(), dir, big)),
-                    Nudge: !MixLesson.IsTouched(l));
-                bool hit = MixLesson.IsHit(l);
-                if (!hit || justHit == i)
-                {
-                    var (tms, ty, _) = MixLessonPicture.HandleAt(l, MixLesson.Auto);
-                    target = new MixLayerTarget(tms, ty, Loc.Get(hit ? Strings.Mix.Lesson.Done : Strings.Mix.Lesson.DragHere), hit, MixLessonRules.HueTarget);
-                }
+                role = j < s.Step ? MixLessonPlaneRole.Merged : j == s.Step ? MixLessonPlaneRole.Focus : MixLessonPlaneRole.Deck;
+                deck = j - s.Step - 1;
             }
-            bool dim = view.Dims(l) || view.Focus >= 0 && !on;
-            layers.Add(new MixLayerLane(MixLesson.Id(l), i + 1, MixLesson.LayerName(l), MixLesson.Readout(l, in view), MixLessonRules.Hue(l), on,
-                view.Focus == i, dim, MixLessonPicture.Marks(l, in view), handle, target, MixLessonRules.Share(l)));
+            else role = MixLessonPlaneRole.Hidden;
+            bool focus = role == MixLessonPlaneRole.Focus;
+            bool on = focus ? !s.Before : role == MixLessonPlaneRole.Merged;
+            float v = s.Vals[j];
+            bool hit = focus && MathF.Abs(v - 1f) < 0.001f;
+            MixLessonArt? art = null;
+            if (focus)
+            {
+                if (_art is not { } a || a.Layer != j || a.On != on || a.V != v || a.Bars != s.CurBars)
+                    _art = (j, on, v, s.CurBars, MixLessonPicture.Art(j, on, v, true, s.CurBars));
+                art = _art!.Value.Art;
+            }
+            string tag = role switch
+            {
+                MixLessonPlaneRole.Deck => deck == 0 ? Loc.Get(Strings.Mix.Lesson.Tag.UpNext) : "",
+                MixLessonPlaneRole.Focus => s.Before ? Loc.Get(Strings.Mix.Lesson.Tag.OffCompare) : "",
+                MixLessonPlaneRole.Row => Loc.Get(Strings.Mix.Lesson.Tag.Off),
+                _ => "",
+            };
+            string readout = role is MixLessonPlaneRole.Deck or MixLessonPlaneRole.Merged or MixLessonPlaneRole.Hidden ? "" : MixLesson.Readout(j, v, on);
+            list.Add(new MixLessonPlane("mix:lesson:plane:" + j.ToString(CultureInfo.InvariantCulture), j + 1, MixLesson.LayerName(j), MixLessonRules.Hue(j), role,
+                deck, on, tag, readout, art, hit, drag == j, focus && !s.IsTouched(j) && drag != j && !hit,
+                Loc.Get(hit ? Strings.Mix.Lesson.LockedIn : Strings.Mix.Lesson.DragHere),
+                focus ? (fx, fy) => { MixLesson.HoldHandle(layer); MixLesson.SetVal(layer, MixLessonPicture.Pick(layer, fx, fy)); } : null,
+                focus ? MixLesson.ReleaseHandle : null,
+                focus ? dir => MixLesson.StepVal(layer, dir) : null));
         }
-        var ruler = ImmutableArray.CreateBuilder<MixRulerMark>(8);
-        for (int bar = 4; bar <= 11; bar++)
-            ruler.Add(new MixRulerMark((long)Math.Round((bar - 1) * MixLesson.Bar * 1000),
-                bar == 4 ? Strings.Mix.Lesson.Bar(bar.ToString(CultureInfo.CurrentCulture)) : bar.ToString(CultureInfo.CurrentCulture)));
-        var timeline = new MixTimelineModel
-        {
-            LevelsA = [], LevelsB = [], StepMs = MixLessonRules.LevelStepMs, BeatsA = pic.A, DownA = pic.DownA, BeatsB = pic.B, DownB = pic.DownB,
-            DurationA = (long)(MixLesson.Ov1 * 1000), DurationB = (long)(MixLesson.V1 * 1000), OutStartMs = (long)(MixLesson.Ov0 * 1000),
-            OverlapMs = (long)((MixLesson.Ov1 - MixLesson.Ov0) * 1000), InStartMs = 0, InWindowMs = 0, SpeedB = 1f, VolumeOut = [], VolumeIn = [],
-            Editable = false, None = false, LabelA = Loc.Get(Strings.Mix.Lesson.SongA), LabelB = Loc.Get(Strings.Mix.Lesson.SongB),
-            SnapOut = Same, SnapIn = Same, SnapOverlap = Same, Preview = static _ => throw new InvalidOperationException("The lesson's timeline has no band."),
-            EndPreview = static () => { }, CommitOut = NoMs, CommitIn = NoMs, CommitOverlap = NoMs, CommitBend = static (_, _) => { }, BendOut = 0f, BendIn = 0f,
-            Window = new MixTimelineWindow((long)(MixLesson.V0 * 1000), (long)(MixLesson.V1 * 1000)), Heard = pic.Heard, Layers = layers.ToImmutable(),
-            Ruler = ruler.ToImmutable(), CutAtMs = view.Volume == MixLessonVolume.Cut ? (long)(MixLesson.Mid * 1000) : -1,
-            CutLabel = Loc.Get(Strings.Mix.Lesson.HardCut), PlayheadMs = MixLesson.Playhead,
-            HeardCaption = Loc.Get(Strings.Mix.Lesson.HeardCaption), LayersCaption = Loc.Get(Strings.Mix.Lesson.LayersCaption),
-            FactsA = Loc.Get(Strings.Mix.Lesson.FactsA), FactsB = Loc.Get(Strings.Mix.Lesson.FactsB),
-        };
-        string songA = Loc.Get(Strings.Mix.Lesson.SongA), songB = Loc.Get(Strings.Mix.Lesson.SongB);
-        var teach = new MixTeachModel(songA, songB, MixLessonRules.HueA, MixLessonRules.HueB, view.Status,
-            view.Focus >= 0 ? MixLessonRules.Hue((MixLessonLayer)view.Focus) : 0, playing.Length > 0);
-        return Slots.View(ViewKeys.MixEditor, MixEditorTeach.Props(timeline, teach));
+        return list.ToImmutable();
     }
 
-    static string HandleName(MixLessonLayer l) => Loc.Get(l switch
+    static MixLessonCopy Copy(in MixLessonState s)
     {
-        MixLessonLayer.Volume => Strings.Mix.Lesson.Handle.Vol, MixLessonLayer.Bass => Strings.Mix.Lesson.Handle.Eq,
-        MixLessonLayer.Filter => Strings.Mix.Lesson.Handle.Filter, MixLessonLayer.Echo => Strings.Mix.Lesson.Handle.Echo, _ => Strings.Mix.Lesson.Handle.Tempo,
-    });
-}
-
-/// <summary>The editor's props in its teaching mode: the head's title and nothing to edit beyond the timeline's layer lanes.</summary>
-internal static class MixEditorTeach
-{
-    static readonly Action Nothing = static () => { };
-    static readonly Action<int> NoPick = static _ => { };
-    static readonly Action<bool> NoFlag = static _ => { };
-
-    public static MixEditorProps Props(MixTimelineModel timeline, MixTeachModel teach)
-    {
-        var none = new MixTrackFacts("", "", null, "", "", false);
-        return new MixEditorProps
+        switch (s.Stage)
         {
-            Title = Loc.Get(Strings.Mix.Editor.Title), Expanded = true, ToggleExpand = Nothing, ExpandLabel = "", Close = Nothing, CloseLabel = "",
-            A = none, B = none, Compat = "", PresetsLabel = "", Presets = [], MorePresets = [], MoreLabel = "", MoreOn = false, PickPreset = NoPick,
-            State = "", Sentence = "", Timeline = timeline, Readout = static () => default, Length = new MixLengthModel("", false, false, Nothing, Nothing),
-            Ingredients = [], BeatmatchLabel = "", Beatmatched = false, BeatmatchAvailable = false, BeatmatchNote = "", SetBeatmatch = NoFlag,
-            ClearCustom = Nothing, ClearCustomLabel = "", Custom = false, CanUndo = false, CanRedo = false, Undo = Nothing, Redo = Nothing,
-            PreviewLabel = "", PreviewAvailable = false, Previewing = false, TogglePreview = Nothing, SaveLine = "", Saving = false, ShowRetry = false,
-            Retry = Nothing, Dirty = false, CanReset = false, Reset = Nothing, Save = Nothing, UndoLabel = "", RedoLabel = "", ResetLabel = "",
-            SaveLabel = "", RetryLabel = "", Teach = teach,
+            case MixLessonStage.Intro:
+                return new(Loc.Get(Strings.Mix.Lesson.Eyebrow.Intro), 0, false, Loc.Get(Strings.Mix.Lesson.Chapter.Intro.Title), Loc.Get(Strings.Mix.Lesson.Chapter.Intro.Body), null);
+            case MixLessonStage.Songs:
+                return new(Loc.Get(Strings.Mix.Lesson.Eyebrow.Songs), 0, false, Loc.Get(Strings.Mix.Lesson.Chapter.Songs.Title), Loc.Get(Strings.Mix.Lesson.Chapter.Songs.Body), null);
+            case MixLessonStage.Apart:
+                string eyebrow = Loc.Get(Strings.Mix.Lesson.Eyebrow.Apart);
+                return s.Phase switch
+                {
+                    MixLessonPhase.Explode => new(eyebrow, 0, false, Loc.Get(Strings.Mix.Lesson.Chapter.Explode.Title), Loc.Get(Strings.Mix.Lesson.Chapter.Explode.Body), null),
+                    MixLessonPhase.Peel => new(eyebrow, 0, false, Loc.Get(Strings.Mix.Lesson.Chapter.Peel.Title), Loc.Get(Strings.Mix.Lesson.Chapter.Peel.Body), null),
+                    _ => new(eyebrow, 0, false, Loc.Get(Strings.Mix.Lesson.Chapter.Flat.Title), Loc.Get(Strings.Mix.Lesson.Chapter.Flat.Body), null),
+                };
+            case MixLessonStage.Overlap:
+                return new(Loc.Get(Strings.Mix.Lesson.Eyebrow.Overlap), 0, false, Loc.Get(Strings.Mix.Lesson.Chapter.Overlap.Title), Loc.Get(Strings.Mix.Lesson.Chapter.Overlap.Body), null);
+            case MixLessonStage.Presets:
+                return new(Loc.Get(Strings.Mix.Lesson.Eyebrow.Presets), 0, false, Loc.Get(Strings.Mix.Lesson.Chapter.Presets.Title), Loc.Get(Strings.Mix.Lesson.Chapter.Presets.Body), null);
+            case MixLessonStage.Done:
+                return new(Loc.Get(Strings.Mix.Lesson.Eyebrow.Done), 0, true, Loc.Get(Strings.Mix.Lesson.Chapter.Done.Title), Loc.Get(Strings.Mix.Lesson.Chapter.Done.Body), null);
+        }
+        int k = s.Step;
+        var (title, body, task, target) = StepWords(k);
+        bool done = s.IsReached(k);
+        var t = new MixLessonTask(done ? Strings.Mix.Lesson.LockedAt(Loc.Get(target)) : Loc.Get(task),
+            done ? "" : Strings.Mix.Lesson.TaskValue(MixLesson.Readout(k, s.Vals[k], true), Loc.Get(target)), done);
+        return new(Strings.Mix.Lesson.Eyebrow.Layer((k + 1).ToString(CultureInfo.CurrentCulture), MixLesson.LayerName(k)), MixLessonRules.Hue(k), false,
+            Loc.Get(title), Loc.Get(body), t);
+    }
+
+    static (string Title, string Body, string Task, string Target) StepWords(int k) => k switch
+    {
+        0 => (Strings.Mix.Lesson.Step.Vol.Title, Strings.Mix.Lesson.Step.Vol.Body, Strings.Mix.Lesson.Step.Vol.Task, Strings.Mix.Lesson.Step.Vol.Target),
+        1 => (Strings.Mix.Lesson.Step.Eq.Title, Strings.Mix.Lesson.Step.Eq.Body, Strings.Mix.Lesson.Step.Eq.Task, Strings.Mix.Lesson.Step.Eq.Target),
+        2 => (Strings.Mix.Lesson.Step.Filter.Title, Strings.Mix.Lesson.Step.Filter.Body, Strings.Mix.Lesson.Step.Filter.Task, Strings.Mix.Lesson.Step.Filter.Target),
+        3 => (Strings.Mix.Lesson.Step.Echo.Title, Strings.Mix.Lesson.Step.Echo.Body, Strings.Mix.Lesson.Step.Echo.Task, Strings.Mix.Lesson.Step.Echo.Target),
+        _ => (Strings.Mix.Lesson.Step.Tempo.Title, Strings.Mix.Lesson.Step.Tempo.Body, Strings.Mix.Lesson.Step.Tempo.Task, Strings.Mix.Lesson.Step.Tempo.Target),
+    };
+
+    static MixLessonCompare Compare(in MixLessonState s)
+    {
+        if (s.Stage == MixLessonStage.Done)
+            return new(Loc.Get(Strings.Mix.Lesson.Compare.HardCut), Loc.Get(Strings.Mix.Lesson.Compare.Yours), s.Before, MixLesson.Compare);
+        string name = MixLesson.LayerName(s.Step).ToLower(CultureInfo.CurrentCulture);
+        return new(Strings.Mix.Lesson.Compare.Without(name), Strings.Mix.Lesson.Compare.With(name), s.Before, MixLesson.Compare);
+    }
+
+    static string Cta(in MixLessonState s) => s.Stage switch
+    {
+        MixLessonStage.Intro => Loc.Get(Strings.Mix.Lesson.Cta.Intro),
+        MixLessonStage.Songs => Loc.Get(Strings.Mix.Lesson.Cta.Songs),
+        MixLessonStage.Apart => Loc.Get(Strings.Mix.Lesson.Cta.Apart),
+        MixLessonStage.Overlap => Loc.Get(Strings.Mix.Lesson.Cta.Overlap),
+        MixLessonStage.Presets => Loc.Get(Strings.Mix.Lesson.Cta.Finish),
+        MixLessonStage.Done => Loc.Get(Strings.Mix.Lesson.Cta.Restart),
+        _ => s.Step < MixLesson.LayerCount - 1 ? Strings.Mix.Lesson.Cta.Next(MixLesson.LayerName(s.Step + 1)) : Loc.Get(Strings.Mix.Lesson.Cta.ToOverlap),
+    };
+
+    // ── the songs ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+    MixLessonSongsPanel Songs(in MixLessonState s, string songA, string songB)
+    {
+        ushort tempoA = (ushort)(MixLesson.BpmA * 10), tempoB = (ushort)(s.BpmB * 10);
+        var tempo = Playback.Mix.Tempo(tempoA, tempoB);
+        bool reach = MixEdit.WithinBeatmatchReach(tempoA, tempoB);
+        var (tTitle, tBody, tTone) = tempo switch
+        {
+            Playback.Mix.TempoRelation.Matched => (Strings.Mix.Lesson.Songs.Tempo.Matched.Title, Strings.Mix.Lesson.Songs.Tempo.Matched.Body, MixLessonTone.Good),
+            Playback.Mix.TempoRelation.HalfTime or Playback.Mix.TempoRelation.DoubleTime
+                => (Strings.Mix.Lesson.Songs.Tempo.Half.Title, Strings.Mix.Lesson.Songs.Tempo.Half.Body, MixLessonTone.Good),
+            _ => (Strings.Mix.Lesson.Songs.Tempo.Apart.Title, reach ? Strings.Mix.Lesson.Songs.Tempo.Apart.Body : Strings.Mix.Lesson.Songs.Tempo.Apart.Unavailable, MixLessonTone.Clash),
         };
+        var key = Playback.Mix.Key(MixLesson.KeyA, s.KeyB);
+        var (kTitle, kBody, kTone) = Relation(key);
+        var wedges = ImmutableArray.CreateBuilder<MixWheelWedge>(24);
+        for (byte c = 1; c <= 24; c++)
+            wedges.Add(new MixWheelWedge(c, Track.Format.CamelotLabel(c) ?? "", Tone(Playback.Mix.Key(MixLesson.KeyA, c)), c == MixLesson.KeyA, c == s.KeyB));
+        string keyA = Track.Format.CamelotLabel(MixLesson.KeyA) ?? "", keyB = Track.Format.CamelotLabel(s.KeyB) ?? "";
+        var overlay1 = overlay;
+        return new MixLessonSongsPanel
+        {
+            TempoTitle = Loc.Get(Strings.Mix.Lesson.Songs.TempoTitle), KeyTitle = Loc.Get(Strings.Mix.Lesson.Songs.KeyTitle),
+            OpenTempo = () => MixTempoKey.OpenFromLesson(overlay1, 0), OpenKey = () => MixTempoKey.OpenFromLesson(overlay1, 1),
+            TempoInfoLabel = Loc.Get(Strings.Mix.Lesson.Songs.TempoInfo), KeyInfoLabel = Loc.Get(Strings.Mix.Lesson.Songs.KeyInfo),
+            SongA = songA, SongB = songB, HueA = MixLessonRules.HueA, HueB = MixLessonRules.HueB,
+            BpmA = Strings.Mix.Lesson.Songs.Bpm(MixLesson.Num(MixLesson.BpmA)), BpmB = Strings.Mix.Lesson.Songs.Bpm(s.BpmB.ToString(CultureInfo.CurrentCulture)),
+            Slower = static () => MixLesson.StepBpm(-1), Faster = static () => MixLesson.StepBpm(1),
+            SlowerLabel = Loc.Get(Strings.Mix.Lesson.Songs.Slower), FasterLabel = Loc.Get(Strings.Mix.Lesson.Songs.Faster),
+            TempoWarn = tempo == Playback.Mix.TempoRelation.Apart, TempoWarnTip = Loc.Get(Strings.Mix.CompatApart),
+            TicksA = Ticks(MixLesson.BpmA), TicksB = Ticks(s.BpmB),
+            TempoVerdict = Loc.Get(tTitle), TempoTone = tTone, TempoBody = Loc.Get(tBody),
+            KeyA = keyA, KeyNameA = MixTempoKey.KeyName(MixLesson.KeyA), KeyB = keyB, KeyNameB = MixTempoKey.KeyName(s.KeyB),
+            KeyWarn = key == Playback.Mix.KeyRelation.Clash, KeyWarnTip = Loc.Get(Strings.Mix.CompatClash),
+            KeyExplain = Loc.Get(Strings.Mix.Lesson.Songs.KeyExplain), KeyVerdict = Loc.Get(kTitle), KeyTone = kTone, KeyBody = Loc.Get(kBody),
+            Wedges = wedges.ToImmutable(), PickKey = MixLesson.SetKey,
+            WheelLabel = Strings.Mix.Lesson.Songs.Wheel(songA, keyA, songB, keyB),
+            WheelInner1 = Loc.Get(Strings.Mix.Lesson.Songs.Inner1), WheelInner2 = Loc.Get(Strings.Mix.Lesson.Songs.Inner2),
+        };
+    }
+
+    /// <summary>A key relation's words and tone (the editor's rules: Same, Relative and Adjacent blend; Energy up works with care).</summary>
+    internal static (string Title, string Body, MixLessonTone Tone) Relation(Playback.Mix.KeyRelation key) => key switch
+    {
+        Playback.Mix.KeyRelation.Same => (Strings.Mix.Lesson.Songs.Key.Same.Title, Strings.Mix.Lesson.Songs.Key.Same.Body, MixLessonTone.Good),
+        Playback.Mix.KeyRelation.Relative => (Strings.Mix.Lesson.Songs.Key.Relative.Title, Strings.Mix.Lesson.Songs.Key.Relative.Body, MixLessonTone.Good),
+        Playback.Mix.KeyRelation.Adjacent => (Strings.Mix.Lesson.Songs.Key.Adjacent.Title, Strings.Mix.Lesson.Songs.Key.Adjacent.Body, MixLessonTone.Good),
+        Playback.Mix.KeyRelation.EnergyUp => (Strings.Mix.Lesson.Songs.Key.Energy.Title, Strings.Mix.Lesson.Songs.Key.Energy.Body, MixLessonTone.Care),
+        _ => (Strings.Mix.Lesson.Songs.Key.Clash.Title, Strings.Mix.Lesson.Songs.Key.Clash.Body, MixLessonTone.Clash),
+    };
+
+    static MixLessonTone Tone(Playback.Mix.KeyRelation key) => key switch
+    {
+        Playback.Mix.KeyRelation.Same or Playback.Mix.KeyRelation.Relative or Playback.Mix.KeyRelation.Adjacent => MixLessonTone.Good,
+        Playback.Mix.KeyRelation.EnergyUp => MixLessonTone.Care,
+        _ => MixLessonTone.Clash,
+    };
+
+    /// <summary>A tempo's beats over four seconds (places 0..1).</summary>
+    static float[] Ticks(double bpm)
+    {
+        double beat = 60 / bpm;
+        int n = (int)Math.Ceiling(4 / beat - 1e-9);
+        var t = new float[n];
+        for (int i = 0; i < n; i++) t[i] = (float)(i * beat / 4);
+        return t;
+    }
+
+    // ── the overlap and the presets ──────────────────────────────────────────────────────────────────────────────────
+
+    static MixLessonOverlapPanel Overlap(in MixLessonState s)
+    {
+        double ms = s.Bars * 4 * MixLesson.Beat * 1000;
+        string value = Strings.Mix.Readout(MixEdit.Seconds((long)Math.Round(ms)), MixLesson.Num(s.Bars * 4));
+        string hint = Loc.Get(s.Bars <= 1.5f ? Strings.Mix.Lesson.Overlap.Short : s.Bars >= 5f ? Strings.Mix.Lesson.Overlap.Long : Strings.Mix.Lesson.Overlap.Between);
+        return new MixLessonOverlapPanel(Loc.Get(Strings.Mix.Overlap), value, static () => MixLesson.StepBars(-1), static () => MixLesson.StepBars(1),
+            Loc.Get(Strings.Mix.Lesson.Overlap.Shorter), Loc.Get(Strings.Mix.Lesson.Overlap.Longer), s.Bars > MixLesson.MinBars, s.Bars < MixLesson.MaxBars, hint,
+            [
+                new(Loc.Get(Strings.Mix.Lesson.Overlap.Cards.Longer.Title), Loc.Get(Strings.Mix.Lesson.Overlap.Cards.Longer.Body)),
+                new(Loc.Get(Strings.Mix.Lesson.Overlap.Cards.Shorter.Title), Loc.Get(Strings.Mix.Lesson.Overlap.Cards.Shorter.Body)),
+                new(Loc.Get(Strings.Mix.Lesson.Overlap.Cards.Seconds.Title), Strings.Mix.Lesson.Overlap.Cards.Seconds.Body(MixLesson.Num(MixLesson.BpmA),
+                    (MixLesson.Beat).ToString("0.00", CultureInfo.CurrentCulture))),
+            ]);
+    }
+
+    /// <summary>The styles the lesson's Auto plays, as the editor names them: the mix the learner built (all five layers).</summary>
+    static readonly MixStyleSet AutoStyles = new(MixVolumeStyle.CrossShape, MixEqStyle.BassSwap, MixFilterStyle.LowPassFilterOut, MixFxStyle.Echo3QOutEnd, 0,
+        MixLoopingStyle.None);
+
+    static MixLessonPresetsPanel Presets(in MixLessonState s)
+    {
+        var chips = ImmutableArray.CreateBuilder<MixLessonPresetChip>(MixLessonPresets.Order.Length + 1);
+        chips.Add(new MixLessonPresetChip("mix:lesson:preset:auto", Loc.Get(Strings.Mix.Auto), s.Preset < 0, static () => MixLesson.PickPreset(-1)));
+        foreach (var id in MixLessonPresets.Order)
+        {
+            sbyte p = (sbyte)id;
+            chips.Add(new MixLessonPresetChip("mix:lesson:preset:" + ((int)id).ToString(CultureInfo.InvariantCulture), MixEdit.PresetName((int)id), s.Preset == p,
+                () => MixLesson.PickPreset(p)));
+        }
+        var set = s.Preset < 0 ? AutoStyles : MixStyles.Preset(s.Preset);
+        string sentence = s.Preset < 0
+            ? Strings.Mix.Lesson.Presets.AutoSentence(Strings.Mix.AutoChose(Loc.Get(Strings.Mix.Lesson.Presets.AllFive)))
+            : Strings.Mix.Lesson.Presets.Sentence(MixEdit.PresetName(s.Preset), MixEdit.PresetSentence(s.Preset));
+        var rows = ImmutableArray.CreateBuilder<MixLessonIngredientRow>(5);
+        for (int i = 0; i < 5; i++)
+        {
+            var ingredient = (MixIngredient)i;
+            string layer = i < 4 ? Strings.Mix.Lesson.Presets.LayerRow((i + 1).ToString(CultureInfo.CurrentCulture), MixLesson.LayerName(i))
+                : Loc.Get(Strings.Mix.Lesson.Presets.LoopRow);
+            rows.Add(new MixLessonIngredientRow("mix:lesson:row:" + i.ToString(CultureInfo.InvariantCulture), MixEdit.IngredientName(ingredient), layer,
+                i < 4 ? MixLessonRules.Hue(i) : MixLessonRules.HueLoop, MixEdit.StyleName(ingredient, MixEdit.StyleOf(in set, ingredient))));
+        }
+        bool bm = !s.IsOff((int)MixLessonLayer.Tempo);
+        return new MixLessonPresetsPanel(Loc.Get(Strings.Mix.Editor.Presets), chips.ToImmutable(), sentence, rows.ToImmutable(), Loc.Get(Strings.Mix.Editor.Beatmatching),
+            Loc.Get(bm ? Strings.Mix.Lesson.Presets.BeatmatchOn : Strings.Mix.Lesson.Presets.BeatmatchOff), bm, MixLesson.SetBeatmatch, MixLessonRules.HueTempo);
     }
 }

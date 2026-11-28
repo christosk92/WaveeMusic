@@ -1,59 +1,50 @@
-// ── Entities/Mix.Lesson.Picture.cs — #48 Mix, what the lesson's editor draws: what you hear and the layer lanes ──────────────────
+// ── Entities/Mix.Lesson.Picture.cs — #48 Mix, what the lesson draws: the mix's parts, its waveform and each layer's lane ─────────────
 //
-// The same functions the sound is rendered from (Mix.Lesson.Audio.cs) drawn as the editor's layer view (MixTimelineModel.Heard, .Layers):
+// The concept's own maths (learn-mix-v4/concept.dc.html: gains, parts, mixColumns, envelope, layerArt, pick), so the dialog draws what the
+// owner approved:
 //
-//   what you hear   Night Drive and Sunrise after every layer that is on: each song's whole sound and its lows (the core), from the
-//                   songs' scores (their kick, hat, bass and clap hits as a level every 20 ms, the picture the concept drew before its
-//                   songs were rendered), Sunrise placed by its tempo; the echo's repeats as fading copies of Night Drive's last beat
-//   Volume          the two gain curves and the fade's stretch (off: the hard cut's steps)
-//   Bass            each song's bass as a bar, handed over at the swap (off: both bars over the overlap, the clash washed)
-//   Filter          Night Drive's low-pass closing over the overlap, on a log scale (off: open)
-//   Echo            the beat it catches and one ring per repeat, each quieter (off: a flat line)
-//   Tempo           Night Drive's 124 dashed, Sunrise's tempo while both play and its glide back (off: Sunrise at 128)
+//   parts      per column of the view (bar 4 to 11.3): each song's lows and highs and the echo, after every layer that is on; their sum is
+//              the waveform (the outer bars are a song's whole sound, the inner its lows; Sunrise's lows turn red where both basses pile up)
+//   envelope   one part as a mirrored band (the take-apart's planes)
+//   art        a layer's lane in the concept's 1000 × 100 box: its curves, its blocks, its rings, its handle and its target (a dashed ghost
+//              of the target curve while it is the step's layer)
+//   pick       the value under a pointer in the focused lane, snapped (a beat, a twentieth of the filter, a repeat, half a BPM)
 //
-// Each lane's handle and target are the value and Auto's value at the same place; a drag maps the pointer back through the same scale and
-// snaps as the concept does (a beat, a semitone of cutoff, a whole repeat, half a BPM).
+// Every array here keeps its length whatever the values (COLS columns, 41 points a curve), so a path drawn from it keeps its verb stream
+// and can glide to new points (the engine's path morph).
 
 using System.Collections.Immutable;
-using FluentGpu.Localization;
 using Wavee.Theming.Contracts;
 
 namespace Wavee;
 
-/// <summary>The lesson's fixed numbers: its data hues (ARGB, painted through each theme's data-hue ink), timings and audio settings.</summary>
+/// <summary>The lesson's fixed numbers: its data hues (ARGB, painted through each theme's data-hue ink) and its audio settings.</summary>
 public static class MixLessonRules
 {
-    /// <summary>The songs' hues: Night Drive blue, Sunrise orange (their waveforms, their curves, their bass bars, their tempo lines).</summary>
-    public const uint HueA = 0xFF8F9FE3, HueB = 0xFFE9A57A;
+    /// <summary>The songs' hues: Night Drive blue, Sunrise orange; their lighter highs in the take-apart.</summary>
+    public const uint HueA = 0xFF8F9FE3, HueB = 0xFFE9A57A, HueAHigh = 0xFFC3CBF2, HueBHigh = 0xFFF5D0B2;
     /// <summary>Each layer's hue: colour means a layer and nothing else.</summary>
     public const uint HueVolume = 0xFFD0D0D0, HueBass = 0xFFE6C04F, HueFilter = 0xFFB59AF0, HueEcho = 0xFF4FC9B0, HueTempo = 0xFFEF8A7A;
-    /// <summary>The hint colour: a target, its guide and the guide's "marker" words (no song, layer or accent uses it).</summary>
+    /// <summary>The hint colour: a target and its ghost (no song, layer or accent uses it).</summary>
     public const uint HueTarget = 0xFFFF5CC8;
-    /// <summary>The overlap's two basses piling up (the Bass lane while it is off).</summary>
+    /// <summary>Two basses piling up.</summary>
     public const uint HueClash = 0xFFFF6E6E;
+    /// <summary>The Looping row (no lesson layer).</summary>
+    public const uint HueLoop = 0xFF6B7385;
+    /// <summary>The typical-tempo ranges' hues (the tempo and key sheet).</summary>
+    public const uint HueHipHop = 0xFFB59AF0, HuePop = 0xFF4FC9B0, HueHouse = 0xFFE6C04F, HueTechno = 0xFFEF8A7A, HueDnb = 0xFF8FDCFF;
 
-    public static uint Hue(MixLessonLayer l) => l switch
-    {
-        MixLessonLayer.Volume => HueVolume, MixLessonLayer.Bass => HueBass, MixLessonLayer.Filter => HueFilter, MixLessonLayer.Echo => HueEcho, _ => HueTempo,
-    };
+    public static uint Hue(int l) => l switch { 0 => HueVolume, 1 => HueBass, 2 => HueFilter, 3 => HueEcho, _ => HueTempo };
 
-    /// <summary>Each lane's height as a share of the theme's layer lane (the concept's 54 / 40 / 60 / 42 / 52).</summary>
-    public static float Share(MixLessonLayer l) => l switch
-    {
-        MixLessonLayer.Volume => 1.08f, MixLessonLayer.Bass => 0.8f, MixLessonLayer.Filter => 1.2f, MixLessonLayer.Echo => 0.84f, _ => 1.04f,
-    };
-
-    /// <summary>The take-apart's beat (ms): one layer off per beat, after a first pause.</summary>
-    public const int PeelStepMs = 430, PeelFirstMs = 520;
-    /// <summary>A reached target says "Done" this long before it goes.</summary>
-    public const int DoneHoldMs = 1600;
-    /// <summary>The page's ticker while something plays or moves (ms).</summary>
+    /// <summary>The take-apart's beats (ms from the chapter's start): the layers peel off, then the planes fold back.</summary>
+    public const int PeelAtMs = 2300, FlatAtMs = 4100;
+    /// <summary>The dialog's ticker while the sound plays (ms).</summary>
     public const int TickMs = 33;
 
     /// <summary>The comparison's switch at the playhead (ms).</summary>
     public const float CompareCrossfadeMs = 50f;
     /// <summary>Takes kept (a view's audio, re-used when the learner plays it again).</summary>
-    public const int CachedTakes = 12;
+    public const int CachedTakes = 16;
     /// <summary>The gain, EQ, filter and echo tables' points.</summary>
     public const int TablePoints = 4097;
     /// <summary>Sunrise's glide back to its own tempo after the overlap, in this many steps.</summary>
@@ -63,305 +54,252 @@ public static class MixLessonRules
     public const double EchoFloor = 0.05;
     public const float EchoHighCutHz = 3400f;
     public const float MasterGain = 0.85f;
-    /// <summary>A take starts this long before bar 4 (the earliest any act plays from), so its filters and echo are settled.</summary>
+    /// <summary>A take starts this long before bar 4, so its filters and echo are settled.</summary>
     public const double PreRoll = 1.0;
-    /// <summary>The EQ's crossover slope (dB/oct): the gentler split costs half and is plenty for a bass swap and "only the lows".</summary>
+    /// <summary>The EQ's crossover slope (dB/oct).</summary>
     public const int EqSlope = 24;
-
-    /// <summary>The picture's level step (ms) and the score's own peak step (s).</summary>
-    public const int LevelStepMs = 20;
 }
 
-/// <summary>The lesson's picture (see the file header). Pure functions of a view.</summary>
+/// <summary>The mix's parts in one column (0..1): each song's lows and highs, the echo; <see cref="Clash"/>: both basses play there.</summary>
+public readonly record struct MixLessonPart(float ALow, float AHigh, float BLow, float BHigh, float Echo, bool Clash);
+
+/// <summary>The lesson's picture (see the file header). Pure functions.</summary>
 public static class MixLessonPicture
 {
-    const double Pk = MixLessonRules.LevelStepMs / 1000.0;
-    static readonly double LnLo = Math.Log(MixLesson.FilterLow), LnHi = Math.Log(MixLesson.FilterHigh);
+    /// <summary>The waveform's columns.</summary>
+    public const int Columns = 150;
+    /// <summary>A take-apart band's points.</summary>
+    public const int BandPoints = 110;
+    /// <summary>A lane curve's segments (41 points).</summary>
+    public const int CurveSegments = 40;
 
-    static double Smooth(double x) => x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x);
+    const double Span = MixLesson.Span;
 
-    /// <summary>The bass hand-over at <paramref name="t"/>: 0 (Night Drive's lows) → 1 (Sunrise's), over 120 ms around the swap.</summary>
-    public static float Swap(double t, in MixLessonView v) => (float)Smooth((t - v.Values.SwapAt + 0.06) / 0.12);
+    /// <summary>A bar's place across the view (0..1).</summary>
+    public static double U(double bar) => (bar - MixLesson.FirstBar) / Span;
+    static float X(double bar) => (float)(U(bar) * 1000);
+    static double Frac(double x) => x - Math.Floor(x);
 
-    /// <summary>Night Drive's low-pass at <paramref name="t"/> (Hz): open until bar 5, closing on a log scale to the value by bar 9.</summary>
-    public static double Cutoff(double t, in MixLessonView v)
+    /// <summary>Both songs' levels at bar <paramref name="t"/>: the fade <paramref name="wv"/> (0: a hard cut on bar 7; 1: across the whole
+    /// overlap) inside an overlap of <paramref name="bars"/>.</summary>
+    public static (float A, float B) Gains(double wv, double t, double bars)
     {
-        if (!v.Has(MixLessonLayer.Filter) || t <= MixLesson.Ov0) return MixLesson.FilterHigh;
-        double x = Math.Clamp((t - MixLesson.Ov0) / (MixLesson.Ov1 - MixLesson.Ov0), 0, 1);
-        return MixLesson.FilterHigh * Math.Pow(v.Values.Cutoff / MixLesson.FilterHigh, x);
+        double s = 7 - bars / 2 * wv, e = 7 + bars / 2 * wv;
+        double ga, gb;
+        if (e - s < 0.05) { ga = t < 7 ? 1 : 0; gb = t >= 7 ? 1 : 0; }
+        else if (t <= s) { ga = 1; gb = 0; }
+        else if (t >= e) { ga = 0; gb = 1; }
+        else { double k = (t - s) / (e - s); ga = 0.5 + 0.5 * Math.Cos(Math.PI * k); gb = 1 - ga; }
+        if (t >= 7 + bars / 2) ga = 0;
+        if (t < 7 - bars / 2) gb = 0;
+        return ((float)ga, (float)gb);
     }
 
-    /// <summary>Sunrise's speed at <paramref name="t"/>: Night Drive's tempo while both play, gliding back to its own over two bars.</summary>
-    public static double Rate(double t, in MixLessonView v)
+    /// <summary>The fade's levels at <paramref name="u"/> of the overlap (0..1): what a recipe's volume curve is fitted to.</summary>
+    public static (float A, float B) GainsAt(float wv, double u) => Gains(wv, 7 - 2 + 4 * u, 4);
+
+    /// <summary>The parts of <paramref name="m"/> in <paramref name="into"/>.Length columns.</summary>
+    public static void Parts(in MixLessonMix m, Span<MixLessonPart> into)
     {
-        if (!v.Has(MixLessonLayer.Tempo)) return 1;
-        double r = v.Values.Bpm / MixLesson.BpmB;
-        if (t <= MixLesson.Ov1) return r;
-        if (t >= MixLesson.Ov1 + MixLesson.Glide) return 1;
-        return r + (1 - r) * (t - MixLesson.Ov1) / MixLesson.Glide;
-    }
-
-    // ── the scale of each lane (0 = top) ─────────────────────────────────────────────────────────────────────────────
-
-    public static float YGain(float g) => 0.12f + (1f - g) * 0.76f;
-    public static float YFreq(double f) => (float)(0.1 + (1 - (Math.Log(f) - LnLo) / (LnHi - LnLo)) * 0.8);
-    public static double FreqAt(float y) => Math.Exp(LnLo + Math.Clamp(1 - (y - 0.1) / 0.8, 0, 1) * (LnHi - LnLo));
-    public static float YBpm(double bpm) => (float)(0.1 + (1 - (bpm - 120) / 10) * 0.8);
-    public static double BpmAt(float y) => 120 + 10 * (1 - (y - 0.1) / 0.8);
-
-    // ── the score's levels (what the concept drew before its songs were rendered) ─────────────────────────────────────
-
-    static (float[] Af, float[] Ab, float[] Bf, float[] Bb)? s_score;
-
-    static (float[] Af, float[] Ab, float[] Bf, float[] Bb) Score()
-    {
-        if (s_score is { } s) return s;
-        double beatA = MixLesson.Beat, beatB = 60.0 / MixLesson.BpmB;
-        float[] Arr(double len) => new float[(int)Math.Ceiling(len / Pk)];
-        float[] af = Arr(8 * MixLesson.Bar + 0.6), ab = Arr(8 * MixLesson.Bar + 0.6), bf = Arr(32 * beatB + 0.6), bb = Arr(32 * beatB + 0.6);
-        static void Hit(float[] arr, double t0, double amp, double dec)
+        int n = into.Length;
+        double len = m.Bars, ov0 = 7 - len / 2, ov1 = 7 + len / 2;
+        double wv = m.Eff(0), wf = m.Eff(2), wt = m.Eff(4);
+        bool bassOn = m.Has(1), echoOn = m.Has(3);
+        double sw = ov1 - len / 2 * m.Vals.V1;
+        int reps = MixLesson.Repeats(m.Vals.V3);
+        for (int c = 0; c < n; c++)
         {
-            for (int i = (int)Math.Floor(t0 / Pk); i < arr.Length; i++)
-            {
-                double dt = i * Pk - t0;
-                if (dt < 0) continue;
-                double v = amp * Math.Exp(-dt / dec);
-                if (v < 0.01) break;
-                if (v > arr[i]) arr[i] = (float)v;
-            }
-        }
-        for (int k = 0; k < 32; k++)
-        {
-            double t = k * beatA;
-            Hit(af, t, 1, 0.13); Hit(ab, t, 0.95, 0.13); Hit(af, t + beatA / 2, 0.55, 0.1); Hit(ab, t + beatA / 2, 0.42, 0.12);
-        }
-        for (int i = 0; i < af.Length; i++) af[i] = MathF.Max(af[i], 0.16f + 0.04f * MathF.Sin(i * 0.7f));
-        for (int k = 0; k < 32; k++)
-        {
-            double t = k * beatB;
-            Hit(bf, t, 0.95, 0.12); Hit(bb, t, 0.9, 0.12);
-            if (k % 2 == 1) Hit(bf, t, 0.6, 0.08);
-            Hit(bb, t + beatB / 2, 0.3, 0.1);
-            for (int q = 0; q < 4; q++) Hit(bf, t + q * beatB / 4, 0.36, 0.05);
-        }
-        s_score = (af, ab, bf, bb);
-        return s_score.Value;
-    }
-
-    static float Peak(float[] arr, double t0, double t1)
-    {
-        int i0 = Math.Max(0, (int)Math.Floor(t0 / Pk)), i1 = Math.Min(arr.Length - 1, (int)Math.Floor(t1 / Pk));
-        float m = 0f;
-        for (int i = i0; i <= i1; i++) if (arr[i] > m) m = arr[i];
-        return i1 < i0 ? 0f : m;
-    }
-
-    static int s_version;
-
-    /// <summary>What you hear in <paramref name="v"/>: every level from 0 s to the end of the view, in A's time.</summary>
-    public static MixHeardLevels Heard(in MixLessonView v)
-    {
-        var (af, ab, bf, bb) = Score();
-        double end = MixLesson.V1 + 0.1, dt = Pk;
-        int n = (int)Math.Ceiling(end / dt);
-        float[] ao = new float[n], ac = new float[n], bo = new float[n], bc = new float[n], e = new float[n];
-        double fb = Math.Pow(MixLessonRules.EchoFloor, 1.0 / Math.Max(1, v.Values.Repeats));
-        bool eq = v.Has(MixLessonLayer.Bass), filter = v.Has(MixLessonLayer.Filter), echo = v.Has(MixLessonLayer.Echo);
-        double pos = 0, tb = MixLesson.Ov0;
-        const double step = 1.0 / 200;
-        for (int i = 0; i < n; i++)
-        {
-            double t = i * dt, t1 = t + dt;
-            double hiOpen = v.LowsOnly ? 0 : filter ? Math.Pow(Math.Clamp((Math.Log(Cutoff(t, in v)) - LnLo) / (LnHi - LnLo), 0, 1), 1.6) : 1;
-            if (t < MixLesson.Ov1)
-            {
-                float lo = Peak(ab, t, t1), hi = MathF.Max(0f, Peak(af, t, t1) - lo), g = MixLessonAudio.GainA(t, in v), keep = eq ? 1f - Swap(t, in v) : 1f;
-                ao[i] = (float)((lo * keep + hi * hiOpen) * g);
-                ac[i] = lo * keep * g;
-            }
-            if (t >= MixLesson.Ov0)
-            {
-                for (; tb < t; tb += step) pos += Rate(tb, in v) * Math.Min(step, t - tb);
-                double p1 = pos + dt * Rate(t, in v);
-                float lo = Peak(bb, pos, p1), hi = MathF.Max(0f, Peak(bf, pos, p1) - lo), g = MixLessonAudio.GainB(t, in v), keep = eq ? Swap(t, in v) : 1f;
-                bo[i] = (lo * keep + (v.LowsOnly ? 0f : hi)) * g;
-                bc[i] = lo * keep * g;
-            }
-            if (echo)
-            {
-                double sum = 0, amp = 1;
-                for (int k = 1; k <= 12; k++)
+            double t = MixLesson.FirstBar + (c + 0.5) / n * Span, q = (double)c * Columns / n;
+            var (ga, gb) = Gains(wv, t, len);
+            double kA = Math.Exp(-Frac((t - 1) * 4) * 4.2);
+            double ampA = 0.28 + 0.6 * kA + 0.06 * Math.Sin(q * 1.9), coreA = 0.18 + 0.5 * kA;
+            double kB = Math.Exp(-Frac((t - ov0) * 4 * (1 + (1 - wt) * 0.09) + (1 - wt) * 0.45) * 4.2);
+            double ampB = 0.3 + 0.58 * kB + 0.07 * Math.Sin(q * 2.3 + 1), coreB = 0.2 + 0.48 * kB;
+            double keepA = 1, keepB = 1;
+            bool clash = false;
+            if (bassOn) { keepA = t < sw ? 1 : 0; keepB = t >= sw ? 1 : 0; }
+            else if (t >= ov0 && t < ov1 && ga > 0.05 && gb > 0.05) clash = true;
+            double open = t <= ov0 ? 1 : 1 - wf * 0.82 * Math.Pow(Math.Min(1, (t - ov0) / len), 1.2);
+            double e = 0;
+            if (echoOn)
+                for (int k = 1; k <= reps; k++)
                 {
-                    amp *= fb;
-                    if (amp < 0.03) break;
-                    double src = t - k * MixLesson.Delay;
-                    if (src >= MixLesson.EchoAt && src < MixLesson.EchoAt + MixLesson.Beat * 0.5) sum += amp * Peak(af, src, src + dt) * 0.9;
+                    double d = (t - (ov1 + (k - 1) * 0.1875)) / 0.035;
+                    e = Math.Max(e, 0.78 * (1 - (k - 1) / (reps + 0.6)) * Math.Exp(-d * d));
                 }
-                e[i] = (float)Math.Min(1, sum);
+            into[c] = new MixLessonPart((float)(coreA * keepA * ga), (float)((ampA - coreA) * open * ga), (float)(coreB * keepB * gb),
+                (float)((ampB - coreB) * gb), (float)e, clash);
+        }
+    }
+
+    /// <summary>The waveform of <paramref name="m"/>: each bar's height as a share of the area (0..1, centred).</summary>
+    public static MixLessonWave Wave(in MixLessonMix m)
+    {
+        Span<MixLessonPart> ps = stackalloc MixLessonPart[Columns];
+        Parts(in m, ps);
+        float[] ao = new float[Columns], ac = new float[Columns], bo = new float[Columns], bc = new float[Columns], bx = new float[Columns], e = new float[Columns];
+        for (int i = 0; i < Columns; i++)
+        {
+            var p = ps[i];
+            ao[i] = p.ALow + p.AHigh;
+            ac[i] = p.ALow;
+            bo[i] = p.BLow + p.BHigh;
+            // Sunrise's lows: in its hue, or (where both basses pile up) in the clash red: two paths of the same length, one of them 0 per column.
+            bc[i] = p.Clash ? 0f : p.BLow;
+            bx[i] = p.Clash ? p.BLow : 0f;
+            e[i] = p.Echo;
+        }
+        return new MixLessonWave(ao, ac, bo, bc, bx, e);
+    }
+
+    /// <summary>The take-apart's five bands of <paramref name="m"/>: each part's level over <see cref="BandPoints"/> points (0..1).</summary>
+    public static float[][] Bands(in MixLessonMix m)
+    {
+        Span<MixLessonPart> ps = stackalloc MixLessonPart[BandPoints];
+        Parts(in m, ps);
+        var bands = new float[5][];
+        for (int k = 0; k < 5; k++) bands[k] = new float[BandPoints];
+        for (int i = 0; i < BandPoints; i++)
+        {
+            bands[0][i] = ps[i].ALow;
+            bands[1][i] = ps[i].AHigh;
+            bands[2][i] = ps[i].BLow;
+            bands[3][i] = ps[i].BHigh;
+            bands[4][i] = ps[i].Echo;
+        }
+        return bands;
+    }
+
+    // ── a layer's lane ───────────────────────────────────────────────────────────────────────────────────────────────
+
+    static float[] Curve(double from, double to, Func<double, double> fy)
+    {
+        var pts = new float[(CurveSegments + 1) * 2];
+        for (int i = 0; i <= CurveSegments; i++)
+        {
+            double b = from + (to - from) * i / CurveSegments;
+            pts[2 * i] = X(b);
+            pts[2 * i + 1] = (float)fy(b);
+        }
+        return pts;
+    }
+
+    static float[] Line(double b0, float y0, double b1, float y1) => [X(b0), y0, X(b1), y1];
+
+    /// <summary>Layer <paramref name="j"/>'s lane at value <paramref name="v"/>: on (its picture in its hue) or off (the quiet picture of what
+    /// it would leave alone); <paramref name="focus"/>: the step's layer, with its handle, its target and the target's ghost.</summary>
+    public static MixLessonArt Art(int j, bool on, float v, bool focus, double bars)
+    {
+        var paths = ImmutableArray.CreateBuilder<MixArtPath>(4);
+        var blocks = ImmutableArray.CreateBuilder<MixArtBlock>(1);
+        var rings = ImmutableArray.CreateBuilder<MixArtRing>(6);
+        uint hue = MixLessonRules.Hue(j), ink = on ? hue : 0u;
+        float dim = on ? 1f : 0.55f;
+        float hx, hy = 50f, tx, ty = 50f;
+        bool vertical = false;
+        double ov0 = 7 - bars / 2, ov1 = 7 + bars / 2, end = MixLesson.FirstBar + Span;
+        switch (j)
+        {
+            case 0:
+            {
+                double wv = on ? v : 0;
+                paths.Add(new(Curve(MixLesson.FirstBar, ov1, b => 10 + (1 - Gains(wv, b, bars).A) * 80), on ? MixLessonRules.HueA : 0u, 3f, 0f, dim));
+                paths.Add(new(Curve(ov0, end, b => 10 + (1 - Gains(wv, b, bars).B) * 80), on ? MixLessonRules.HueB : 0u, 3f, 0f, dim));
+                if (focus) paths.Add(new(Curve(MixLesson.FirstBar, ov1, b => 10 + (1 - Gains(1, b, bars).A) * 80), MixLessonRules.HueTarget, 1.5f, 5f, 0.8f, Ghost: true));
+                hx = (float)(U(7 - bars / 2 * v) * 100); hy = 10f; tx = (float)(U(ov0) * 100); ty = 10f;
+                break;
             }
-        }
-        string noteA = v.LowsOnly ? Loc.Get(Strings.Mix.Lesson.Note.LowsOnly) : "";
-        string noteB = v.Volume == MixLessonVolume.AOnly ? Loc.Get(Strings.Mix.Lesson.Note.Muted) : "";
-        return new MixHeardLevels(ao, ac, bo, bc, e, MixLessonRules.LevelStepMs, MixLessonRules.HueA, MixLessonRules.HueB, MixLessonRules.HueEcho,
-            noteA, noteB, ++s_version);
-    }
-
-    /// <summary>The beat grids as heard (ms in A's time; downbeats flagged): Night Drive's to bar 9, Sunrise's from bar 5 placed by its tempo.</summary>
-    public static (uint[] A, bool[] DownA, uint[] B, bool[] DownB) Beats(in MixLessonView v)
-    {
-        var a = new List<uint>(40);
-        var da = new List<bool>(40);
-        for (int k = 0; k * MixLesson.Beat <= MixLesson.Ov1 + 1e-6; k++)
-        {
-            a.Add((uint)Math.Round(k * MixLesson.Beat * 1000));
-            da.Add(k % 4 == 0);
-        }
-        var b = new List<uint>(40);
-        var db = new List<bool>(40);
-        double p = 0, next = 0, beatB = 60.0 / MixLesson.BpmB;
-        int kb = 0;
-        const double step = 1.0 / 200;
-        for (double t = MixLesson.Ov0; t <= MixLesson.V1; t += step)
-        {
-            if (p >= next - 1e-9) { b.Add((uint)Math.Round(t * 1000)); db.Add(kb % 4 == 0); kb++; next += beatB; }
-            p += Rate(t, in v) * step;
-        }
-        return (a.ToArray(), da.ToArray(), b.ToArray(), db.ToArray());
-    }
-
-    // ── the layer lanes ──────────────────────────────────────────────────────────────────────────────────────────────
-
-    static float Ms(double t) => (float)(t * 1000);
-
-    static float[] Sample(Func<double, float> f, double from, double to, int points)
-    {
-        var ys = new float[points];
-        for (int i = 0; i < points; i++) ys[i] = f(from + (to - from) * i / (points - 1));
-        return ys;
-    }
-
-    /// <summary>A layer's marks in <paramref name="v"/>: its picture in its hue when it is shown as on, else the quiet picture of what it would
-    /// leave alone.</summary>
-    public static ImmutableArray<MixLayerMark> Marks(MixLessonLayer l, in MixLessonView v)
-    {
-        var view = v;
-        var vals = v.Values;
-        bool on = v.Shows(l);
-        var m = ImmutableArray.CreateBuilder<MixLayerMark>(8);
-        const double v0 = MixLesson.V0, v1 = MixLesson.V1, ov0 = MixLesson.Ov0, ov1 = MixLesson.Ov1, mid = MixLesson.Mid;
-        switch (l)
-        {
-            case MixLessonLayer.Volume:
+            case 1:
+            {
+                double sw = on ? ov1 - bars / 2 * v : ov1;
                 if (on)
                 {
-                    var fade = view with { Volume = MixLessonVolume.Fade };
-                    double s = vals.FadeStart, e = 2 * mid - s;
-                    if (e - s > 0.01) m.Add(new(MixMarkKind.Block, MixLessonRules.HueVolume, Ms(s), Ms(e), 0.06f, 0.94f, Alpha: 0.08f));
-                    m.Add(new(MixMarkKind.Line, MixLessonRules.HueA, Ms(v0), Ms(ov1), 0f, Ys: Sample(t => YGain(MixLessonAudio.GainA(t, in fade)), v0, ov1, 97)));
-                    m.Add(new(MixMarkKind.Line, MixLessonRules.HueB, Ms(ov0), Ms(v1), 0f, Ys: Sample(t => YGain(MixLessonAudio.GainB(t, in fade)), ov0, v1, 97)));
+                    paths.Add(new(Line(MixLesson.FirstBar, 35f, Math.Min(sw, ov1), 35f), MixLessonRules.HueA, 8f, 0f, 1f));
+                    paths.Add(new(Line(Math.Max(sw, ov0), 65f, end, 65f), MixLessonRules.HueB, 8f, 0f, 1f));
+                    paths.Add(new(Line(sw, 8f, sw, 92f), hue, 3f, 0f, 1f));
                 }
                 else
                 {
-                    m.Add(new(MixMarkKind.Line, 0, Ms(v0), Ms(mid), YGain(1), YGain(1)));
-                    m.Add(new(MixMarkKind.Rule, 0, Ms(mid), 0, YGain(1), YGain(0), 1.5f));
-                    m.Add(new(MixMarkKind.Line, 0, Ms(mid), Ms(ov1), YGain(0), YGain(0)));
-                    m.Add(new(MixMarkKind.Line, 0, Ms(ov0), Ms(mid), YGain(0), YGain(0)));
-                    m.Add(new(MixMarkKind.Line, 0, Ms(mid), Ms(v1), YGain(1), YGain(1)));
+                    blocks.Add(new((float)(U(ov0) * 100), 10f, (float)((U(ov1) - U(ov0)) * 100), 80f, MixLessonRules.HueClash, 0.16f));
+                    paths.Add(new(Line(MixLesson.FirstBar, 35f, ov1, 35f), 0u, 8f, 0f, dim));
+                    paths.Add(new(Line(ov0, 65f, end, 65f), 0u, 8f, 0f, dim));
+                    paths.Add(new(Line(ov1, 50f, ov1, 50f), 0u, 0f, 0f, 0f));
                 }
+                if (focus) paths.Add(new(Line(7, 4f, 7, 96f), MixLessonRules.HueTarget, 1.5f, 5f, 0.8f, Ghost: true));
+                hx = (float)(U(sw) * 100); tx = (float)(U(7) * 100);
                 break;
-            case MixLessonLayer.Bass:
-                if (on)
-                {
-                    double swap = vals.SwapAt;
-                    m.Add(new(MixMarkKind.Bar, MixLessonRules.HueA, Ms(v0), Ms(Math.Min(swap, ov1)), 0.36f, Size: 7f, Alpha: 0.85f));
-                    m.Add(new(MixMarkKind.Bar, MixLessonRules.HueB, Ms(Math.Max(swap, ov0)), Ms(v1), 0.64f, Size: 7f, Alpha: 0.85f));
-                    m.Add(new(MixMarkKind.Rule, MixLessonRules.HueBass, Ms(swap), 0, 0.08f, 0.92f, 2.5f));
-                }
-                else
-                {
-                    m.Add(new(MixMarkKind.Block, MixLessonRules.HueClash, Ms(ov0), Ms(ov1), 0.06f, 0.94f, Alpha: 0.1f));
-                    m.Add(new(MixMarkKind.Bar, 0, Ms(v0), Ms(ov1), 0.36f, Size: 7f));
-                    m.Add(new(MixMarkKind.Bar, 0, Ms(ov0), Ms(v1), 0.64f, Size: 7f));
-                }
+            }
+            case 2:
+            {
+                double wf = on ? v : 0;
+                Func<double, double> fy(double w) => b => 12 + 76 * w * Math.Pow(Math.Max(0, (b - ov0) / bars), 1.3);
+                var line = Curve(MixLesson.FirstBar, ov1, fy(wf));
+                paths.Add(new(line, ink, 0f, 0f, on ? 0.14f : 0.06f, Area: true));
+                paths.Add(new(line, ink, 3f, 0f, dim));
+                if (focus) paths.Add(new(Curve(MixLesson.FirstBar, ov1, fy(1)), MixLessonRules.HueTarget, 1.5f, 5f, 0.8f, Ghost: true));
+                hx = (float)(U(ov1) * 100); hy = (float)(12 + 76 * wf); tx = hx; ty = 88f; vertical = true;
                 break;
-            case MixLessonLayer.Filter:
-                if (on)
+            }
+            case 3:
+            {
+                int reps = on ? MixLesson.Repeats(v) : 0;
+                blocks.Add(new((float)(U(ov1 - 0.25) * 100), 22f, (float)((U(ov1) - U(ov1 - 0.25)) * 100), 56f, ink, on ? 0.55f : 0.25f));
+                for (int k = 1; k <= 6; k++)
                 {
-                    var f = view with { On = (byte)(view.On | (1 << (int)MixLessonLayer.Filter)) };
-                    var ys = Sample(t => YFreq(Cutoff(t, in f)), v0, ov1, 97);
-                    m.Add(new(MixMarkKind.Area, MixLessonRules.HueFilter, Ms(v0), Ms(ov1), 0f, Ys: ys, Alpha: 0.14f));
-                    m.Add(new(MixMarkKind.Line, MixLessonRules.HueFilter, Ms(v0), Ms(ov1), 0f, Ys: ys));
+                    float sz = MathF.Round(40f * (1f - (k - 1) / 7.5f));
+                    rings.Add(new((float)(U(ov1 + (k - 1) * 0.1875 + 0.09) * 100), sz, k <= reps ? 1f - (k - 1) * 0.13f : 0f));
                 }
-                else m.Add(new(MixMarkKind.Line, 0, Ms(v0), Ms(ov1), YFreq(MixLesson.FilterHigh), YFreq(MixLesson.FilterHigh)));
+                paths.Add(on ? new(Line(ov1, 50f, ov1, 50f), ink, 0f, 0f, 0f) : new(Line(ov1, 50f, end, 50f), 0u, 1.5f, 3f, 0.7f));
+                hx = (float)(U(ov1 + Math.Max(1, reps) * 0.1875 + 0.09) * 100); tx = (float)(U(ov1 + 6 * 0.1875 + 0.09) * 100);
                 break;
-            case MixLessonLayer.Echo:
-                if (on)
-                {
-                    m.Add(new(MixMarkKind.Block, MixLessonRules.HueEcho, Ms(MixLesson.EchoAt), Ms(MixLesson.EchoAt + MixLesson.Beat / 2), 0.14f, 0.86f, Alpha: 0.5f));
-                    double fb = Math.Pow(MixLessonRules.EchoFloor, 1.0 / Math.Max(1, vals.Repeats)), amp = 1;
-                    for (int k = 1; k <= vals.Repeats; k++)
-                    {
-                        amp *= fb;
-                        double x = MixLesson.EchoAt + k * MixLesson.Delay + MixLesson.Beat / 4;
-                        m.Add(new(MixMarkKind.Ring, MixLessonRules.HueEcho, Ms(x), 0, 0.5f, Size: (float)(0.14 + 0.72 * Math.Pow(amp, 0.6)),
-                            Alpha: (float)(0.3 + 0.7 * Math.Pow(amp, 0.5))));
-                    }
-                }
-                else m.Add(new(MixMarkKind.Line, 0, Ms(v0), Ms(v1), 0.5f, 0.5f, Alpha: 0.8f));
-                break;
+            }
             default:
-                m.Add(new(MixMarkKind.Dash, MixLessonRules.HueA, Ms(v0), Ms(ov1), YBpm(MixLesson.BpmA), YBpm(MixLesson.BpmA), Alpha: 0.75f));
-                m.Add(new(MixMarkKind.Label, 0, Ms(ov1), 0, YBpm(MixLesson.BpmA) + 0.16f, Text: "124"));
-                if (on)
+            {
+                double wt = on ? v : 0;
+                Func<double, double> by(double w) => b =>
                 {
-                    var tv = view with { On = (byte)(view.On | (1 << (int)MixLessonLayer.Tempo)) };
-                    m.Add(new(MixMarkKind.Line, MixLessonRules.HueB, Ms(ov0), Ms(v1), 0f, Ys: Sample(t => YBpm(MixLesson.BpmB * Rate(t, in tv)), ov0, v1, 97)));
-                }
-                else m.Add(new(MixMarkKind.Line, 0, Ms(ov0), Ms(v1), YBpm(MixLesson.BpmB), YBpm(MixLesson.BpmB)));
+                    double y = 20 + 60 * w;
+                    if (b <= ov1) return y;
+                    if (b >= ov1 + 2) return 20;
+                    return y + (20 - y) * (b - ov1) / 2;
+                };
+                paths.Add(new(Line(MixLesson.FirstBar, 80f, ov1, 80f), MixLessonRules.HueA, 2f, 6f, 0.9f));
+                paths.Add(new(Curve(ov0, end, by(wt)), on ? MixLessonRules.HueB : 0u, 3f, 0f, dim));
+                if (focus) paths.Add(new(Curve(ov0, end, by(1)), MixLessonRules.HueTarget, 1.5f, 5f, 0.8f, Ghost: true));
+                hx = (float)(U(7) * 100); hy = (float)(20 + 60 * wt); tx = hx; ty = 80f; vertical = true;
                 break;
+            }
         }
-        return m.ToImmutable();
+        return new MixLessonArt(paths.ToImmutable(), blocks.ToImmutable(), rings.ToImmutable(), hx, hy, tx, ty, vertical, Inverted: j is 0 or 1);
     }
 
-    /// <summary>Where a layer's handle is for <paramref name="v"/>'s values (A's ms, the lane's 0..1 height) and which way it drags.</summary>
-    public static (float Ms, float Y, MixLayerAxis Axis) HandleAt(MixLessonLayer l, in MixLessonValues v) => l switch
-    {
-        MixLessonLayer.Volume => (Ms(v.FadeStart), 0.5f, MixLayerAxis.Time),
-        MixLessonLayer.Bass => (Ms(v.SwapAt), 0.5f, MixLayerAxis.Time),
-        MixLessonLayer.Filter => (Ms(MixLesson.Ov1), YFreq(v.Cutoff), MixLayerAxis.Value),
-        MixLessonLayer.Echo => (Ms(MixLesson.EchoAt + v.Repeats * MixLesson.Delay + MixLesson.Beat / 4), 0.5f, MixLayerAxis.Time),
-        _ => (Ms(MixLesson.Mid), YBpm(v.Bpm), MixLayerAxis.Value),
-    };
+    // ── the drag ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
-    /// <summary>The values with layer <paramref name="l"/> set from a pointer at A's <paramref name="ms"/> and the lane's <paramref name="y"/>.</summary>
-    public static MixLessonValues FromPoint(MixLessonLayer l, MixLessonValues v, float ms, float y)
+    /// <summary>The value under a pointer at (<paramref name="fx"/>, <paramref name="fy"/>) of layer <paramref name="j"/>'s lane (0..1 each).</summary>
+    public static float Pick(int j, float fx, float fy)
     {
-        double t = ms / 1000.0;
-        switch (l)
+        fx = Math.Clamp(fx, 0f, 1f);
+        fy = Math.Clamp(fy, 0f, 1f);
+        double bar = MixLesson.FirstBar + fx * Span, y = fy * 100;
+        double v = j switch
         {
-            case MixLessonLayer.Volume: return v with { FadeStart = Math.Clamp(Math.Round(t / MixLesson.Beat) * MixLesson.Beat, MixLesson.Ov0, MixLesson.Mid) };
-            case MixLessonLayer.Bass: return v with { SwapAt = Math.Clamp(Math.Round(t / MixLesson.Beat) * MixLesson.Beat, MixLesson.Ov0, MixLesson.Ov1) };
-            case MixLessonLayer.Filter: return v with { Cutoff = Semitone(FreqAt(y)) };
-            case MixLessonLayer.Echo: return v with { Repeats = (int)Math.Clamp(Math.Round((t - MixLesson.EchoAt - MixLesson.Beat / 4) / MixLesson.Delay), 1, 10) };
-            default: return v with { Bpm = Math.Clamp(Math.Round(BpmAt(y) * 2) / 2, 120, 130) };
-        }
+            0 => Math.Clamp((7 - bar) / 2, 0, 1),
+            1 => Math.Clamp((9 - bar) / 2, 0, 1),
+            2 => Math.Clamp((y - 12) / 76, 0, 1),
+            3 => (Math.Clamp(Math.Round((bar - 9.09) / 0.1875), 1, 6) - 1) / 5,
+            _ => Math.Clamp((y - 20) / 60, 0, 1),
+        };
+        return Snap(j, (float)v);
     }
 
-    /// <summary>A key on a handle: a step (a beat, a semitone of cutoff, a repeat, half a BPM), or a big one (four beats, an octave, two BPM).</summary>
-    public static MixLessonValues Stepped(MixLessonLayer l, MixLessonValues v, int dir, bool big) => l switch
-    {
-        MixLessonLayer.Volume => v with { FadeStart = Math.Clamp(v.FadeStart + dir * MixLesson.Beat * (big ? 4 : 1), MixLesson.Ov0, MixLesson.Mid) },
-        MixLessonLayer.Bass => v with { SwapAt = Math.Clamp(v.SwapAt + dir * MixLesson.Beat * (big ? 4 : 1), MixLesson.Ov0, MixLesson.Ov1) },
-        MixLessonLayer.Filter => v with { Cutoff = Semitone(v.Cutoff * Math.Pow(2, dir * (big ? 1.0 : 1.0 / 12))) },
-        MixLessonLayer.Echo => v with { Repeats = Math.Clamp(v.Repeats + dir, 1, 10) },
-        _ => v with { Bpm = Math.Clamp(v.Bpm + dir * (big ? 2 : 0.5), 120, 130) },
-    };
+    /// <summary>A layer's snap step (a beat, a twentieth of the filter, a repeat, half a BPM).</summary>
+    public static float StepOf(int j) => j switch { 2 => 1f / 20, 3 => 1f / 5, _ => 1f / 8 };
 
-    /// <summary>A cutoff snapped to the semitone grid from the filter's floor, in range.</summary>
-    static double Semitone(double f)
+    /// <summary>A value snapped to its layer's step; close to the target is the target.</summary>
+    public static float Snap(int j, float v)
     {
-        f = Math.Clamp(f, MixLesson.FilterLow, MixLesson.FilterHigh);
-        double k = Math.Round(12 * Math.Log2(f / MixLesson.FilterLow));
-        return Math.Clamp(MixLesson.FilterLow * Math.Pow(2, k / 12), MixLesson.FilterLow, MixLesson.FilterHigh);
+        float step = StepOf(j);
+        v = Math.Clamp(MathF.Round(Math.Clamp(v, 0f, 1f) / step) * step, 0f, 1f);
+        return v > 0.93f ? 1f : v;
     }
 }

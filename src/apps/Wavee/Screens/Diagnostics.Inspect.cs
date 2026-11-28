@@ -1153,6 +1153,7 @@ public static partial class Diagnostics
             string? stuckId = stuck.Length == 0 ? null : stuck.StartsWith("fake:", StringComparison.Ordinal) ? stuck : "fake:out:" + stuck;
             if (stuck == "gone")
             {
+                Platform.Settings.Set(Platform.Keys.OutputDeviceId, stuckId!);
                 Platform.Settings.Set(Platform.Keys.OutputDeviceName, "Desk DAC");
                 Playback.Audio.SelectedOutputId.Value = stuckId;
             }

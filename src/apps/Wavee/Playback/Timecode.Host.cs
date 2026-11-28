@@ -147,6 +147,13 @@ public static partial class Playback
             }
         }
 
+        /// <summary>The music's endpoint may have moved (the roster, a failed or recovered open, a new choice): once the saved settings are
+        /// applied, the output is brought to them again (it closes when the music now plays on its endpoint, opens when it left). Any thread.</summary>
+        public static void Reapply()
+        {
+            if (Volatile.Read(ref s_applied) == 1) Apply();
+        }
+
         /// <summary>The first load applies the saved settings once (a later call is a no-op).</summary>
         public static void ApplyOnce()
         {

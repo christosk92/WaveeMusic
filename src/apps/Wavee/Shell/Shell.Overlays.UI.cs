@@ -110,6 +110,7 @@ public static partial class Shell
                     Feedback.Chrome(),
                     Crash.Chrome(),
                     ReleaseNotes.AfterUpdateChrome(),
+                    MixLessonDoors.Chrome(),                          // #48 Mix: opens the Learn Mix dialog on a door's request (Entities/Mix.Lesson.Host.cs)
                     // The rate & star card (rate-nudge-implementation.md §5.2): after the after-update chrome, so the session is known; LAST,
                     // because its full-bleed, pass-through lane takes what is left of the window and floats the card bottom right over the page.
                     RateNudge.Chrome(),

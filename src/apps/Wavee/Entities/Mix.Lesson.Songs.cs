@@ -1,6 +1,6 @@
 // ── Entities/Mix.Lesson.Songs.cs — #48 Mix, the lesson's demo pair, made on this PC ─────────────────────────────────────────────
 //
-// Night Drive (124 BPM, A minor, 8A) and Sunrise (128 BPM, C major, 8B): eight bars each, the concept's scores (lesson-v3) note for
+// Night Drive (124 BPM, A minor, 8A) and Sunrise (128 BPM, C major, 8B): Night Drive ten bars, Sunrise eight, the concept's scores (lesson-v3) note for
 // note, synthesised into stereo PCM at the mix rate. Each voice is an envelope (an exponential attack and decay, as the concept's Web
 // Audio ramps) over an oscillator or the noise table, through its own 12 dB/oct filter (the engine's RBJ biquad). Pure, worker thread.
 
@@ -11,16 +11,19 @@ namespace Wavee;
 internal static class MixLessonSongs
 {
     const float Out = 0.9f;
+    /// <summary>Night Drive's length in bars.</summary>
+    const int Bars = 10;
 
     /// <summary>Night Drive: kick on every beat, off-beat hats, a sawtooth bassline (A, A, C, G), a pad every two bars (Am, F), a two-note
     /// triangle hook.</summary>
     public static float[] NightDrive(int rate)
     {
         double beat = 60.0 / MixLesson.BpmA, bar = 4 * beat;
-        var k = new Kit(rate, 8 * bar + 0.6);
+        // Ten bars: the longest overlap (six bars around bar 7) keeps Night Drive playing to bar 10.
+        var k = new Kit(rate, Bars * bar + 0.6);
         double[] bass = [55, 55, 65.41, 49];
         double[][] chords = [[220, 261.63, 329.63], [174.61, 220, 261.63]];
-        for (int b = 0; b < 8; b++)
+        for (int b = 0; b < Bars; b++)
         {
             double t0 = b * bar;
             if (b % 2 == 0) k.Pad(t0, chords[b / 2 % 2], 2 * bar, 0.035f);
@@ -143,7 +146,7 @@ internal static class MixLessonSongs
             for (int i = 0; i < n && i0 + i < _bus.Length; i++)
             {
                 double dt = (double)i / _rate;
-                _bus[i0 + i] += st.Process(Osc(w, hz * dt), in c) * Env(dt, 0.006, peak, dur) * Out;
+                _bus[i0 + i] += st.Process(Osc(w, hz * dt, hz / _rate), in c) * Env(dt, 0.006, peak, dur) * Out;
             }
         }
 
@@ -161,22 +164,32 @@ internal static class MixLessonSongs
                     {
                         double dt = (double)i / _rate;
                         double g = dt < dur * 0.35 ? dt / (dur * 0.35) : Math.Max(0, 1 - (dt - dur * 0.35) / (dur * 0.65));
-                        _bus[i0 + i] += st.Process(Osc(Wave.Saw, f * dt), in c) * (float)(peak * g) * Out;
+                        _bus[i0 + i] += st.Process(Osc(Wave.Saw, f * dt, f / _rate), in c) * (float)(peak * g) * Out;
                     }
                 }
         }
 
-        /// <summary>One sample of a waveform at <paramref name="cycles"/> (phase in cycles).</summary>
-        static float Osc(Wave w, double cycles)
+        /// <summary>One sample of a waveform at <paramref name="cycles"/> (phase in cycles) advancing <paramref name="inc"/> cycles a sample. The saw's
+        /// and the square's jumps are band-limited (PolyBLEP): a naive edge folds its harmonics above the Nyquist back into the audible band
+        /// (a square at 988 Hz put its 49th harmonic at 400 Hz, at −34 dB), which the voice's low-pass after it cannot remove.</summary>
+        static float Osc(Wave w, double cycles, double inc)
         {
             double p = cycles - Math.Floor(cycles);
             return w switch
             {
-                Wave.Saw => (float)(2 * p - 1),
-                Wave.Square => p < 0.5 ? 1f : -1f,
+                Wave.Saw => (float)(2 * p - 1 - Blep(p, inc)),
+                Wave.Square => (float)((p < 0.5 ? 1 : -1) + Blep(p, inc) - Blep(p + 0.5 - Math.Floor(p + 0.5), inc)),
                 Wave.Triangle => (float)(p < 0.5 ? 4 * p - 1 : 3 - 4 * p),
                 _ => (float)Math.Sin(2 * Math.PI * p),
             };
+        }
+
+        /// <summary>The PolyBLEP residual of a unit step at phase 0 (two samples wide), for a phase <paramref name="p"/> in [0, 1).</summary>
+        static double Blep(double p, double inc)
+        {
+            if (p < inc) { double t = p / inc; return t + t - t * t - 1; }
+            if (p > 1 - inc) { double t = (p - 1) / inc; return t * t + t + t + 1; }
+            return 0;
         }
 
         public float[] Stereo()

@@ -83,7 +83,8 @@ public static partial class SettingsSpec
             // order), written through the picker's own door. Choosing it here changes the output; it does not pull playback here.
             Make("sound.outputDevice", K.Choice, Strings.Settings.Playback.OutputDevice,
                 SettingsWriter.OfChoice("audio.outputDevice", SettingsVerbs.SetOutputDevice), glyph: "Speakers",
-                captionKey: Strings.Settings.Playback.OutputDeviceSub, value: s => SettingsVerbs.OutputDeviceIndex(s.Get(Platform.Keys.OutputDeviceId)),
+                caption: static f => f.OutputStandsIn ? Strings.Settings.Playback.OutputDeviceStandIn : Strings.Settings.Playback.OutputDeviceSub,
+                value: s => SettingsVerbs.OutputDeviceIndex(s.Get(Platform.Keys.OutputDeviceId)),
                 contexts: [SettingsSurfaces.DevicePicker], liveChoices: OutputDeviceNames),
             Make("sound.connectName", K.Fact, Strings.Settings.Devices.ThisPc, SettingsWriter.ReadOnly, legacy: ["thisPc"],
                 captionKey: Strings.Settings.Devices.ThisPcSub, value: _ => Playback.DeviceName)),
@@ -140,24 +141,30 @@ public static partial class SettingsSpec
     /// <summary>The output device's words: Match Windows, then this PC's outputs in roster order (named as the picker names them) (the indexes the dial's value and writer use). Read
     /// when a body row is built: the roster is tracked, so a plugged headset re-reads the page.</summary>
     static IReadOnlyList<string> OutputDeviceNames()
+        => DeviceNames(Loc.Get(Strings.Player.DevicePicker.MatchWindows), Platform.Settings.Get(Platform.Keys.OutputDeviceId),
+            Platform.Settings.Get(Platform.Keys.OutputDeviceName), Playback.Audio.Unresponsive.Value);
+
+    /// <summary>A device dial's words: <paramref name="first"/>, this PC's outputs in roster order (the one whose last open failed says
+    /// "Not responding"), and a saved choice that left the roster last, by its saved name, saying so too: the dial shows what is saved,
+    /// never Match Windows or "Choose an output" in its place (<see cref="SettingsVerbs.OutputDeviceIndex"/> points at it).</summary>
+    static IReadOnlyList<string> DeviceNames(string first, string savedId, string savedName, string? unresponsiveId)
     {
         var devices = Playback.Audio.Devices.Value;
-        var names = new string[devices.Length + 1];
-        names[0] = Loc.Get(Strings.Player.DevicePicker.MatchWindows);
-        for (int i = 0; i < devices.Length; i++) names[i + 1] = devices[i].Name;
+        bool gone = SettingsVerbs.SavedGone(savedId);
+        var names = new string[devices.Length + 1 + (gone ? 1 : 0)];
+        string stuck = Loc.Get(Strings.Player.DevicePicker.NotResponding);
+        names[0] = first;
+        for (int i = 0; i < devices.Length; i++)
+            names[i + 1] = unresponsiveId is { Length: > 0 } && string.Equals(devices[i].Id, unresponsiveId, StringComparison.OrdinalIgnoreCase)
+                ? devices[i].Name + " · " + stuck : devices[i].Name;
+        if (gone) names[^1] = (savedName.Length > 0 ? savedName : savedId) + " · " + stuck;
         return names;
     }
 
     /// <summary>The timecode output's words: "Choose an output", then this PC's outputs in roster order (the indexes the dial's value and
     /// writer use). The music's own output is listed (the caption says to choose another) so a saved choice never vanishes from the list.</summary>
     static IReadOnlyList<string> TimecodeDeviceNames()
-    {
-        var devices = Playback.Audio.Devices.Value;
-        var names = new string[devices.Length + 1];
-        names[0] = Loc.Get(Strings.Settings.Sound.Timecode.ChooseOutput);
-        for (int i = 0; i < devices.Length; i++) names[i + 1] = devices[i].Name;
-        return names;
-    }
+        => DeviceNames(Loc.Get(Strings.Settings.Sound.Timecode.ChooseOutput), Platform.Settings.Get(Platform.Keys.TimecodeLtcDeviceId), "", null);
 
     /// <summary>The timecode dials follow the switch (greyed, no reason of their own); the output itself is always choosable.</summary>
     static SettingsEnablement TimecodeOn(ISettingsFacts f) => f.TimecodeEnabled ? SettingsEnablement.On : SettingsEnablement.Off(null);
@@ -251,9 +258,21 @@ public static partial class SettingsVerbs
     public static bool SetOutputDevice(int index)
     {
         var devices = Playback.Audio.Devices.Peek();
-        if ((uint)index > (uint)devices.Length) return false;
-        string id = index == 0 ? "" : devices[index - 1].Id;
+        string saved = Platform.Settings.Get(Platform.Keys.OutputDeviceId);
+        // The last word is a saved output that left the roster: choosing it again keeps it (a retry, as the picker's row does).
+        bool gone = SavedGone(saved);
+        if ((uint)index > (uint)(devices.Length + (gone ? 1 : 0))) return false;
+        string id = index == 0 ? "" : index <= devices.Length ? devices[index - 1].Id : saved;
         Shell.DeviceVerbs.Run(new Shell.DeviceIntent(Shell.DeviceIntentKind.SelectLocal, LocalId: id));
+        return true;
+    }
+
+    /// <summary>A saved device id the roster does not list now (unplugged, disabled, removed).</summary>
+    public static bool SavedGone(string? savedId)
+    {
+        if (string.IsNullOrEmpty(savedId)) return false;
+        foreach (var d in Playback.Audio.Devices.Peek())
+            if (string.Equals(d.Id, savedId, StringComparison.OrdinalIgnoreCase)) return false;
         return true;
     }
 
@@ -281,8 +300,10 @@ public static partial class SettingsVerbs
     public static bool SetTimecodeDevice(int index)
     {
         var devices = Playback.Audio.Devices.Peek();
-        if ((uint)index > (uint)devices.Length) return false;
-        string id = index == 0 ? "" : devices[index - 1].Id;
+        string saved = Platform.Settings.Get(Platform.Keys.TimecodeLtcDeviceId);
+        bool gone = SavedGone(saved);
+        if ((uint)index > (uint)(devices.Length + (gone ? 1 : 0))) return false;
+        string id = index == 0 ? "" : index <= devices.Length ? devices[index - 1].Id : saved;
         Platform.Settings.Set(Platform.Keys.TimecodeLtcDeviceId, id);
         if (id.Length == 0) Platform.Settings.Set(Platform.Keys.TimecodeLtcEnabled, false);
         Playback.TimecodeOutput.Apply();
@@ -331,12 +352,14 @@ public static partial class SettingsVerbs
         return true;
     }
 
+    /// <summary>A device dial's index for a saved id: 0 for none, its roster place, or (a saved output that left the roster) the last word,
+    /// which names it (<c>DeviceNames</c>).</summary>
     public static int OutputDeviceIndex(string? deviceId)
     {
         if (string.IsNullOrEmpty(deviceId)) return 0;
         var devices = Playback.Audio.Devices.Peek();
         for (int i = 0; i < devices.Length; i++)
             if (string.Equals(devices[i].Id, deviceId, StringComparison.OrdinalIgnoreCase)) return i + 1;
-        return 0;
+        return devices.Length + 1;
     }
 }

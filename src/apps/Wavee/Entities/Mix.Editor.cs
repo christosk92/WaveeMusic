@@ -473,8 +473,12 @@ public static class MixEdit
         if (pair.A.Tempo == 0 || pair.B.Tempo == 0) return false;
         var edges = Entities.Current.Edges.TrackBeats;
         if (edges.Payload(pair.A.Slot).Length < 16 || edges.Payload(pair.B.Slot).Length < 16) return false;
-        return MathF.Abs(pair.A.Tempo / (float)pair.B.Tempo - 1f) <= BeatmatchReach;
+        return WithinBeatmatchReach(pair.A.Tempo, pair.B.Tempo);
     }
+
+    /// <summary>Two tempos (×10) close enough to beatmatch: B stretched by at most <see cref="BeatmatchReach"/> (the Mix lesson asks too).</summary>
+    public static bool WithinBeatmatchReach(ushort tempoAx10, ushort tempoBx10)
+        => tempoAx10 > 0 && tempoBx10 > 0 && MathF.Abs(tempoAx10 / (float)tempoBx10 - 1f) <= BeatmatchReach;
 
     /// <summary>Why <see cref="CanBeatmatch"/> says no, as the editor words it (a tempo unknown, a beat grid missing, the tempos more than
     /// <see cref="BeatmatchReach"/> apart), or "" when it says yes.</summary>
@@ -612,7 +616,13 @@ public static class MixEdit
     public static string Sentence(in MixDraft d)
     {
         if (d.Mode == MixDraftMode.None) return Loc.Get(Strings.Mix.Sentence.None);
-        return (MixPresetId)d.Preset switch
+        return PresetSentence(d.Preset);
+    }
+
+    /// <summary>A preset's one sentence (Spotify's nine their own; an internal one by its name).</summary>
+    public static string PresetSentence(int preset)
+    {
+        return (MixPresetId)preset switch
         {
             MixPresetId.Fade => Loc.Get(Strings.Mix.Sentence.Fade),
             MixPresetId.Rise => Loc.Get(Strings.Mix.Sentence.Rise),
@@ -623,7 +633,7 @@ public static class MixEdit
             MixPresetId.Dissolve => Loc.Get(Strings.Mix.Sentence.Dissolve),
             MixPresetId.Surge => Loc.Get(Strings.Mix.Sentence.Surge),
             MixPresetId.Afterglow => Loc.Get(Strings.Mix.Sentence.Afterglow),
-            _ => Strings.Mix.Sentence.Internal(PresetName(d.Preset)),
+            _ => Strings.Mix.Sentence.Internal(PresetName(preset)),
         };
     }
 
