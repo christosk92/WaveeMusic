@@ -719,9 +719,21 @@ public static partial class Diagnostics
                         Arg("key", ArgType.Enum, "with do=set: the timecode dial", null, "enabled|device|rate|start|level|offset|clx"),
                         Arg("value", ArgType.String, "with do=set: true|false, an endpoint id (headless: any), 24|25|29.97|30, 0|1, dB, ms")],
             },
-            new(Verb.Lesson, "lesson", "#48 Mix lesson (Build a transition together, the learn-mix route): its state (the step, the values, the targets reached, the listens heard, what plays, the playhead) and its audio (each take: its view, rendered or not, its length, start and peak, how long it took, why it failed); wait= first blocks until the takes in flight are rendered (wall ms), so a headless play sounds on the next frames", "lesson wait=5000")
+            new(Verb.Lesson, "lesson", "#48 Learn Mix (the dialog): its state (the chapter, the take-apart's beat, the values and targets, the overlap, the preset, Sunrise's key and tempo, what plays, the playhead) and its takes; do= acts (open, close, go stage= step=, next, set layer= v=, compare before=, play, stop, bars dir=, preset id=, key camelot=, bpm dir=, sheet tab=, closesheet; they need a mount and settle) or exports the chapter's pair as WAV (wav out=); wait= first blocks until the takes in flight are rendered (wall ms)", "lesson do=go stage=build step=2")
             {
-                Args = [IntArg("wait", "ms to wait (wall time) for the takes in flight (0: none)", "0", 0, 60_000)],
+                Positional = ["do"],
+                Args = Join([Arg("do", ArgType.Enum, "what to do", "status", "status|open|close|go|next|set|compare|play|stop|bars|preset|key|bpm|sheet|closesheet|wav"),
+                        Arg("stage", ArgType.Enum, "with do=go: the chapter", null, "intro|songs|apart|build|overlap|presets|done"),
+                        IntArg("step", "with do=go stage=build: the layer (0..4)", "0", 0, 4),
+                        IntArg("layer", "with do=set: the layer (default: the step's)", null, 0, 4),
+                        Arg("v", ArgType.Float, "with do=set: the value 0..1 (snapped as a drag)", "1"),
+                        Arg("before", ArgType.Bool, "with do=compare: the version without the layer", "true"),
+                        IntArg("dir", "with do=bars or do=bpm: -1 or 1", "1", -1, 1),
+                        IntArg("id", "with do=preset: -1 (Auto) or a preset id", "-1", -1, 22),
+                        IntArg("camelot", "with do=key: Sunrise's key (1..24)", "16", 1, 24),
+                        IntArg("tab", "with do=sheet: 0 tempo, 1 key", "0", 0, 1),
+                        Arg("out", ArgType.String, "with do=wav: the folder", null),
+                        IntArg("wait", "ms to wait (wall time) for the takes in flight (0: none)", "0", 0, 60_000)], s_settleArgs),
             },
             new(Verb.MixStyles, "mixstyles", "#48 Mix style table: a preset's resolved style ids and every lane's out and in curve at a bar count, in the Connect metadata spelling; or check= the generators against the official client's own tables in a folder outside the repo (max deviation per lane, style and bar count over the 1025-point engine table, and a total)", "mixstyles preset=17 bars=4")
             {

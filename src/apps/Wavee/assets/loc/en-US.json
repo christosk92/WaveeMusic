@@ -3136,7 +3136,6 @@
     }
   },
   "nav": {
-    "learnMix": "Learn Mix",
     "home": "Home",
     "forward": "Forward",
     "search": "Search",
@@ -5739,39 +5738,12 @@
     "upsellBody": "Mixed playlists blend each song into the next. To play them or make your own, you need Spotify Premium.",
     "upsellCta": "See Premium",
     "lesson": {
-      "eyebrow": "Wavee · Learn Mix",
-      "title": "Let's build this transition together.",
-      "lead": "Night Drive flows into Sunrise with five layers moving at once. Listen first. Then we take it apart and build it back, one layer at a time.",
-      "listen": "Listen first",
-      "stop": "Stop",
-      "showMe": "Show me",
-      "soundNote": "**Turn your sound on.** The two songs are made on this PC for this lesson. It takes about 4 minutes.",
-      "stepsTitle": "Build it, one layer at a time",
-      "stepsCount": "{n} steps",
-      "stepOf": "Step {n} of {total}",
-      "close": "Close the lesson",
-      "setForYou": "Set for you",
-      "next": "Next: {step}",
-      "nextHint": "or finish the steps above",
-      "restart": "Start over",
+      "title": "Learn Mix",
+      "sub": "{a} → {b} · {n} bars",
+      "close": "Close Learn Mix",
+      "learn": "Learn how",
       "songA": "Night Drive",
       "songB": "Sunrise",
-      "factsA": "124 BPM · 8A",
-      "factsB": "128 BPM · 8B",
-      "heardCaption": "What you hear",
-      "layersCaption": "Layers",
-      "bar": "bar {n}",
-      "hardCut": "Hard cut",
-      "dragHere": "Drag here",
-      "done": "Done",
-      "khz": "{v} kHz",
-      "hzWord": "{v} Hz",
-      "learn": "Learn how",
-      "pair": "{a} → {b}",
-      "note": {
-        "lowsOnly": "Only the lows play",
-        "muted": "Sunrise is muted for now"
-      },
       "layer": {
         "volume": "Volume",
         "bass": "Bass",
@@ -5779,174 +5751,309 @@
         "echo": "Echo",
         "tempo": "Tempo"
       },
-      "handle": {
-        "vol": "Where the fade starts",
-        "eq": "Where the bass swaps",
-        "filter": "How far the filter closes",
-        "echo": "How many echo repeats",
-        "tempo": "Sunrise's tempo while both play"
+      "segment": {
+        "mix": "Mix",
+        "songs": "Songs",
+        "apart": "Take apart",
+        "overlap": "Overlap",
+        "presets": "Presets",
+        "done": "Done"
       },
-      "status": {
-        "finished": "The finished transition",
-        "hardCut": "Hard cut · every layer off",
-        "yours": "Your transition · 5 layers",
-        "takingApart": "Taking it apart…",
-        "layerOff": "Taking it apart… {layer} off",
-        "layer": "Layer {n} · {layer}",
-        "together": "Layers 1–{n} together",
-        "alone": "{layer} on its own"
+      "eyebrow": {
+        "intro": "Learn Mix",
+        "songs": "Meet the songs",
+        "apart": "Take it apart",
+        "layer": "Layer {n} of 5 · {name}",
+        "overlap": "Overlap",
+        "presets": "Presets",
+        "done": "Done"
+      },
+      "chapter": {
+        "intro": {
+          "title": "This is a mix",
+          "body": "Night Drive hands over to Sunrise in four bars. Five layers move at once to make it sound like one song. Take it apart, then build it back one layer at a time."
+        },
+        "songs": {
+          "title": "Two numbers tell you how well songs mix",
+          "body": "BPM is a song’s speed: beats per minute. Key is its musical home, written on the Camelot wheel. Close tempos and neighbouring keys blend; far-apart ones get a ⚠ in the editor. Try another key or tempo for Sunrise."
+        },
+        "explode": {
+          "title": "A mix is a sum of parts",
+          "body": "Turn the mix on its side and it splits into what you actually hear: each song’s lows and highs, and the echo. Added together, they make the waveform in front."
+        },
+        "peel": {
+          "title": "Turn the layers off, and the parts collide",
+          "body": "The layers are what shape those parts. Without them, both basses pile up (the red), the echo is gone and Night Drive stops dead."
+        },
+        "flat": {
+          "title": "Without its layers, a mix is a hard cut",
+          "body": "Every layer is off. Night Drive stops dead on bar 7 and Sunrise crashes in at full volume. Now build it back, starting with volume."
+        },
+        "overlap": {
+          "title": "How long both songs play together",
+          "body": "The overlap is the length of the transition: every layer happens inside it. Longer sounds smoother when the songs agree; shorter keeps a clash brief. The editor counts it in Night Drive’s beats."
+        },
+        "presets": {
+          "title": "A preset sets every layer in one tap",
+          "body": "Each preset is a recipe of the same layers you just built. Auto picks one for every pair of songs; pick another to hear the difference. The rows on the right are exactly what the editor shows."
+        },
+        "done": {
+          "title": "You built the whole mix",
+          "body": "Volume, bass, filter, echo and tempo, each doing one job. Flip between the hard cut and your mix, or open any transition in a playlist and try it for real."
+        }
+      },
+      "step": {
+        "vol": {
+          "title": "Fade between the songs",
+          "body": "Right now Night Drive stops dead and Sunrise starts at full volume. A fade lets one song leave while the other arrives.",
+          "task": "Drag the white dot back to bar 5",
+          "target": "bar 5"
+        },
+        "eq": {
+          "title": "Swap the basslines",
+          "body": "Two basslines at once turn the overlap into mud (the red). Hand the bass from one song to the other in a single moment.",
+          "task": "Drag the gold line to bar 7, the middle",
+          "target": "bar 7"
+        },
+        "filter": {
+          "title": "Push Night Drive into the distance",
+          "body": "A low-pass filter takes the brightness out of the song that is leaving, so it sounds further away while Sunrise takes over.",
+          "task": "Pull the purple dot down to 500 Hz",
+          "target": "500 Hz"
+        },
+        "echo": {
+          "title": "Let the last beat ring out",
+          "body": "An echo repeats Night Drive’s last beat after it ends, so the change has a tail instead of a gap.",
+          "task": "Drag the teal dot right to 6 repeats",
+          "target": "6 repeats"
+        },
+        "tempo": {
+          "title": "Lock the beats together",
+          "body": "Sunrise runs at 128 BPM and drifts against Night Drive’s 124. Slowing it for the overlap makes the kicks land together.",
+          "task": "Drag the coral dot down to 124 BPM",
+          "target": "124 BPM"
+        }
+      },
+      "lockedAt": "Locked in at {target}",
+      "taskValue": "{now} → {target}",
+      "dragHere": "Drag here",
+      "lockedIn": "Locked in",
+      "mix": {
+        "finished": "The finished mix",
+        "sum": "The finished mix = the sum",
+        "hardCut": "A hard cut",
+        "yours": "Your mix",
+        "rebuilt": "Your mix, rebuilt",
+        "theHardCut": "The hard cut",
+        "overlap": "Your mix · {beats} beats of overlap",
+        "layersIn": "{n} of 5 layers in",
+        "pair": "{a} → {b}"
+      },
+      "cut": "Hard cut",
+      "bar": "bar {n}",
+      "band": {
+        "lows": "{song} · lows",
+        "highs": "{song} · highs",
+        "echo": "Echo",
+        "silent": "silent without its layer"
+      },
+      "tag": {
+        "upNext": "Up next",
+        "off": "Off",
+        "offCompare": "Off, for comparison"
       },
       "readout": {
         "hardCut": "Hard cut",
-        "noFade": "No fade yet",
-        "fade": "Fade, {bars} bars",
-        "swap": "Swap on bar {bar}",
-        "bothBasses": "Both basses",
-        "closes": "Closes to {hz}",
+        "bothBasses": "Both basses at once",
         "open": "Open",
-        "repeats": "{n} repeats",
+        "noEcho": "No echo",
+        "tempoOff": "Sunrise at 128 BPM",
+        "fade": "Fade over {n} bars",
+        "swap": "Swap on bar {n}",
+        "closes": "Closes to {f}",
         "repeat": "1 repeat",
-        "off": "Off",
-        "tempo": "Sunrise at {bpm}"
+        "repeats": "{n} repeats",
+        "tempo": "Sunrise at {n} BPM"
       },
-      "value": {
-        "vol": "Fade starts on bar {bar} → 5",
-        "eq": "Swap on bar {bar} → 7",
-        "filter": "Closes to {hz} → 500 Hz",
-        "echo": "{n} repeats → 6",
-        "tempo": "Sunrise at {bpm} BPM → 124"
-      },
-      "step": {
-        "cut": {
-          "title": "Take it apart",
-          "sub": "Start from a hard cut",
-          "say": "This is where we start. Every layer is off, so Night Drive stops dead on bar 7 and Sunrise starts at full volume. That is a **hard cut**.",
-          "listen": "Hear the hard cut",
-          "listenFor": "Listen for the jolt on bar 7.",
-          "done": "That jolt is what the layers remove."
-        },
-        "vol": {
-          "title": "Volume",
-          "sub": "Fade one song into the other",
-          "say1": "**Volume** is how loud each song plays.",
-          "say2": "When mixing songs, we can fade one out while the next fades in, so that they overlap instead of crashing into each other.",
-          "task": "Drag the white handle in the **Volume** lane left, onto the [[marker]] at bar 5.",
-          "listen": "Hear the fade",
-          "listenFor": "Night Drive gets quieter while Sunrise grows.",
-          "done": "Volume is set: the songs now overlap."
-        },
-        "eq": {
-          "title": "Bass",
-          "sub": "Hand over the low end",
-          "say1": "**Bass** is the low end of a song: the kick drum and bassline you feel more than hear.",
-          "say2": "When mixing songs, we can hand the bass from one song to the other in one moment, so that the two basslines never pile up into mud.",
-          "task": "Drag the yellow line in the **Bass** lane onto the [[marker]] at bar 7, where the fades cross.",
-          "alone": "Hear just the bass",
-          "aloneFor": "Only the lows play: one bassline, then the other. Never both.",
-          "together": "Now hear it with the fade",
-          "togetherFor": "The fade from step 1, now with a clean low end.",
-          "done": "Bass is set: one bassline at a time."
-        },
-        "filter": {
-          "title": "Filter",
-          "sub": "Let Night Drive drift away",
-          "say1": "A **filter** removes part of the sound. A low-pass filter keeps the lows and cuts the highs, like music through a wall.",
-          "say2": "When mixing songs, we can close it on the song that is leaving, so that it sounds like it is moving away.",
-          "task": "Drag the purple dot in the **Filter** lane down, onto the [[marker]].",
-          "alone": "Hear just the filter",
-          "aloneFor": "Only Night Drive plays, and it gets darker and further away.",
-          "together": "Now hear it with everything",
-          "togetherFor": "Night Drive slips behind Sunrise instead of fighting it.",
-          "done": "Filter is set: Night Drive drifts away."
-        },
-        "echo": {
-          "title": "Echo",
-          "sub": "Let the last beat ring out",
-          "say1": "An **echo** repeats a sound, each repeat a little quieter than the last.",
-          "say2": "When mixing songs, we can catch the last beat of the song that is leaving, so that it rings out over the next one instead of stopping dead.",
-          "task": "Drag the green handle in the **Echo** lane right, onto the [[marker]], for six repeats.",
-          "alone": "Hear just the echo",
-          "aloneFor": "Night Drive's last beat repeats and fades away.",
-          "together": "Now hear it with everything",
-          "togetherFor": "The last beat rings on over Sunrise.",
-          "done": "Echo is set: the last beat rings out."
-        },
-        "tempo": {
-          "title": "Tempo",
-          "sub": "Lock the two beats together",
-          "say1": "**Tempo** is a song's speed in beats per minute (BPM). Night Drive runs at 124, Sunrise at 128.",
-          "say2": "When mixing songs, we can play Sunrise at 124 while the two overlap, so that their kick drums land together. That is beatmatching.",
-          "task": "Drag the handle on Sunrise's line in the **Tempo** lane down, onto the [[marker]] at 124 BPM.",
-          "alone": "Hear just the kicks",
-          "aloneFor": "Only the lows play. The two kick drums stay locked.",
-          "together": "Now hear it with everything",
-          "togetherFor": "No stumbling kicks while both songs play.",
-          "done": "Tempo is set: the kicks line up."
-        },
-        "final": {
-          "title": "All together",
-          "sub": "Your finished transition",
-          "say": "That is the transition from the start again, and you built every layer of it. Each one does one job:",
-          "play": "Play your transition",
-          "playFor": "Five layers, one smooth move.",
-          "note": "In Wavee, turn on **Mix** in a playlist, then select the chip between two songs. This editor opens, and **Auto** has already set these layers for you to change.",
-          "vol": "fades Night Drive out as Sunrise comes in.",
-          "eq": "keeps one bassline at a time.",
-          "filter": "moves Night Drive into the distance.",
-          "echo": "lets the last beat ring out.",
-          "tempo": "keeps the kick drums together."
-        }
-      },
+      "khz": "{v} kHz",
+      "hzWord": "{v} Hz",
       "compare": {
-        "title": "Hear the original",
-        "flip": "Flip between them while it plays.",
-        "original": "Original",
-        "play": "Play the comparison",
-        "stop": "Stop the comparison",
-        "vol": {
-          "with": "With the fade",
-          "without": "Original: no fade, a hard cut",
-          "seg": "With fade",
-          "hint": "Without the fade, Night Drive stops dead on bar 7."
-        },
-        "eq": {
-          "with": "With the bass swap",
-          "without": "Original: no bass swap",
-          "seg": "With bass swap",
-          "hint": "Without the swap, both basslines play at once and the lows get muddy."
-        },
-        "filter": {
-          "with": "With the filter",
-          "without": "Original: no filter",
-          "seg": "With filter",
-          "hint": "Without the filter, Night Drive stays bright until it is gone."
-        },
-        "echo": {
-          "with": "With the echo",
-          "without": "Original: no echo",
-          "seg": "With echo",
-          "hint": "Without the echo, Night Drive simply stops."
-        },
+        "without": "Without {layer}",
+        "with": "With {layer}",
+        "hardCut": "Hard cut",
+        "yours": "Your mix"
+      },
+      "play": "Play",
+      "playMix": "Play the mix",
+      "stop": "Stop",
+      "cta": {
+        "intro": "Let’s build it",
+        "songs": "Take it apart",
+        "apart": "Start with Volume",
+        "next": "Next: {layer}",
+        "toOverlap": "Next: Overlap",
+        "overlap": "Next: Presets",
+        "finish": "Finish",
+        "restart": "Start over"
+      },
+      "skipHint": "Skipping? We’ll set it for you.",
+      "songs": {
+        "tempoTitle": "Tempo · BPM",
+        "keyTitle": "Key · Camelot",
+        "tempoInfo": "What is tempo?",
+        "keyInfo": "What is a key?",
+        "bpm": "{n} BPM",
+        "slower": "Slower",
+        "faster": "Faster",
+        "keyExplain": "The number is a place on the wheel; A is minor, B is major. Keys next to each other share most of their notes. Click any key on the wheel to try it for Sunrise.",
+        "wheel": "Camelot wheel: {a} at {ka}, {b} at {kb}",
+        "inner1": "minor",
+        "inner2": "inside",
         "tempo": {
-          "with": "With beatmatching",
-          "without": "Original: no beatmatching",
-          "seg": "Beatmatched",
-          "hint": "Without it, the two kick drums drift apart while both play."
+          "matched": {
+            "title": "Close tempos",
+            "body": "Within 6% of each other: Beatmatching nudges Sunrise to 124 so the beats line up."
+          },
+          "half": {
+            "title": "Half or double time",
+            "body": "One runs at twice the other’s speed: the beats still line up."
+          },
+          "apart": {
+            "title": "⚠ Tempos far apart",
+            "body": "The editor warns: a quick cut sounds best. Beatmatching can still stretch it, but you will hear it.",
+            "unavailable": "Too far for Beatmatching: the editor shows “Beatmatch unavailable” and a quick cut sounds best."
+          }
         },
-        "final": {
-          "with": "Your transition · 5 layers",
-          "without": "Original: a hard cut, no mixing",
-          "seg": "Your transition",
-          "hint": "The original is a hard cut, with no mixing at all."
+        "key": {
+          "same": {
+            "title": "Same key",
+            "body": "They share a home: they blend perfectly."
+          },
+          "relative": {
+            "title": "Relative keys",
+            "body": "Same number, other ring: minor and major siblings. They blend."
+          },
+          "adjacent": {
+            "title": "Neighbours",
+            "body": "One step around the wheel: they blend."
+          },
+          "energy": {
+            "title": "Energy up",
+            "body": "Two steps up: a lift in energy. Works with care."
+          },
+          "clash": {
+            "title": "⚠ Keys clash",
+            "body": "Far apart on the wheel. The editor warns, and a shorter overlap sounds best."
+          }
         }
+      },
+      "keyName": {
+        "minor": "{note} minor",
+        "major": "{note} major"
+      },
+      "overlap": {
+        "shorter": "Shorter",
+        "longer": "Longer",
+        "short": "Short: almost a cut. Good when keys clash or tempos are far apart.",
+        "long": "Long: a slow blend. Lovely when keys and tempos agree, muddy when they don’t.",
+        "between": "In between: room for every layer to move without the songs fighting.",
+        "cards": {
+          "longer": {
+            "title": "Longer",
+            "body": "Smoother. Both songs play together for longer: best when their keys and tempos agree."
+          },
+          "shorter": {
+            "title": "Shorter",
+            "body": "Tighter. Less time to clash: best when the editor shows a ⚠ on the tempo or key."
+          },
+          "seconds": {
+            "title": "Seconds and beats",
+            "body": "The editor shows both. At {bpm} BPM one beat lasts {beat} s; with Beatmatching on it counts in bars of four beats."
+          }
+        }
+      },
+      "presets": {
+        "allFive": "all five",
+        "autoSentence": "{autoChose}. That is the mix you just built.",
+        "sentence": "{preset}: {sentence}",
+        "layerRow": "Layer {n} · {name}",
+        "loopRow": "Repeats a beat to stretch time",
+        "beatmatchOn": "Layer 5 · Tempo: Sunrise plays at 124 while both play",
+        "beatmatchOff": "Off: Sunrise keeps its own 128"
+      },
+      "sheet": {
+        "title": "Tempo and key",
+        "tempoTab": "Tempo (BPM)",
+        "keyTab": "Key",
+        "close": "Close",
+        "pulse": {
+          "title": "A beat is a pulse",
+          "body": "Tap your foot to a song and you are tapping its beat. Tempo is how fast that pulse goes, counted in beats per minute (BPM). Watch the two songs: they start together and slowly slide apart.",
+          "line": "{bpm} BPM · a beat every {secs} s"
+        },
+        "counts": {
+          "title": "BPM counts the beats",
+          "same": "Same tempo: the beats stay together for as long as both play.",
+          "drift": "At {a} BPM a beat lasts {sa} s; at {b} BPM it lasts {sb} s. After four seconds {song} is {x} of a beat {dir}: enough to hear two kicks flam instead of one.",
+          "ahead": "ahead",
+          "behind": "behind"
+        },
+        "seconds": "{n} s",
+        "ranges": {
+          "title": "Typical tempos",
+          "body": "Styles of music live in rough tempo ranges. Songs from neighbouring ranges are easy to mix; very different tempos are not, unless one is about twice the other."
+        },
+        "style": {
+          "hipHop": "Hip-hop",
+          "pop": "Pop",
+          "house": "House",
+          "techno": "Techno",
+          "dnb": "Drum & bass"
+        },
+        "half": {
+          "title": "Half and double time",
+          "body": "A song at 87 BPM and one at 174 BPM still line up: every other beat of the fast one lands on a beat of the slow one. Mix treats them as matched."
+        },
+        "meaning": "What this means for a mix",
+        "tempoMeaning": "Beatmatching speeds up or slows down the incoming song by a few percent while both play, so its kicks land on the outgoing song’s. Small changes are hard to hear. Beyond {tolerance}% the editor shows a ⚠ and suggests a quick cut; beyond {reach}% Beatmatching is unavailable.",
+        "home": {
+          "title": "A key is a song’s home",
+          "body": "Most songs use seven of the twelve notes in an octave, built around one home note. That set is the key. Two songs blend when their sets overlap: their chords and melodies have no notes that rub."
+        },
+        "keyLine": "{song} · {code} · {name}",
+        "share": "They share {n} of 7 notes",
+        "stepDown": "One step counter-clockwise",
+        "stepUp": "One step clockwise",
+        "flip": "Switch major / minor",
+        "majorMinor": {
+          "title": "Major and minor",
+          "body": "Major keys tend to sound bright and open; minor keys darker and moodier. Every major key has a relative minor made of exactly the same seven notes with a different home: C major and A minor are the same white keys. On the Camelot wheel, B is major and A is minor."
+        },
+        "wheel": {
+          "title": "The Camelot wheel",
+          "body": "DJs number the 24 keys like a clock. One step around the wheel swaps exactly one note, which is why neighbours blend; the same number with the other letter is the relative key."
+        },
+        "rule": {
+          "same": "Same number and letter",
+          "sameVerdict": "Same key: blends perfectly",
+          "relative": "Same number, other letter",
+          "relativeVerdict": "Relative key: blends",
+          "step": "One step around",
+          "stepVerdict": "Neighbours: blend",
+          "further": "Further around",
+          "fewer": "5 or fewer",
+          "furtherVerdict": "Clash: keep it short",
+          "notes": "{n} of 7 notes"
+        },
+        "keyMeaning": "When keys share most notes, the overlap sounds like one piece of music. When they clash, the editor shows a ⚠: keep the overlap short, or let the drums carry the change while the melodies swap quickly."
       },
       "settings": {
-        "row": "Build a transition together",
-        "caption": "A hands-on lesson in the Mix editor: five layers, about 4 minutes."
+        "row": "Learn Mix",
+        "caption": "A hands-on lesson: take a transition apart and build it back, one layer at a time."
       },
       "hint": {
         "title": "New to Mix?",
-        "text": "Build a transition together: a 4-minute lesson in the Mix editor.",
+        "text": "Learn Mix: take a transition apart and build it back, one layer at a time.",
         "action": "Start the lesson"
       }
     }

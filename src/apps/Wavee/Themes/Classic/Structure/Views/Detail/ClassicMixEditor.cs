@@ -28,8 +28,6 @@ internal static class ClassicMixEditor
     public static Element Template(MixEditorProps p, in ViewContext ctx)
     {
         var window = ctx.Tier().Window;
-        // The Mix lesson's editor: the same editor in its teaching mode (its head and the timeline's layer view; the guide holds the rest).
-        if (p.Teach is { } teach) return CommonMixTeach.Editor(p, teach, E.TeachLook(window, ctx.Tier().Content), E.Teach(ctx.Tier().Content));
         float target = E.TargetFor(window);
         bool page = p.Expanded;
         var rows = new List<Element>(12);
@@ -37,9 +35,9 @@ internal static class ClassicMixEditor
             rows.Add(Caption(p.Compat) with { Key = "mix:ed:compat", Color = Tok.TextSecondary, Wrap = TextWrap.Wrap });
         else
         {
-            rows.Add(Song(p.A, p.Compat, "mix:ed:a"));
+            rows.Add(Song(p.A, p.Compat, "mix:ed:a", p.Explain, p.ExplainTempoLabel));
             rows.Add(MixTimelineView.Create(p.Timeline, E.Look(window, page), HearIt(p, target), overview: page));
-            rows.Add(Song(p.B, p.Compat, "mix:ed:b"));
+            rows.Add(Song(p.B, p.Compat, "mix:ed:b", p.Explain, p.ExplainTempoLabel));
             rows.Add(Readouts(p, target));
             rows.Add(Divider() with { Key = "mix:ed:rule:presets" });
             rows.Add(Caption(p.PresetsLabel) with { Key = "mix:ed:section", Color = Tok.TextSecondary, MaxLines = 1 });
@@ -91,9 +89,9 @@ internal static class ClassicMixEditor
     ];
 
     /// <summary>One song: its cover, title and artists, its tempo (the caution mark when the two are far apart) and key.</summary>
-    static Element Song(MixTrackFacts t, string compat, string key)
+    static Element Song(MixTrackFacts t, string compat, string key, Action<int>? explain, string explainLabel)
     {
-        var tail = new List<Element>(3);
+        var tail = new List<Element>(4);
         if (t.TempoApart)
             tail.Add(ToolTip.Wrap(new BoxEl { Shrink = 0f, Children = [Icon(Icons.Warning, E.Glyph, Tok.SystemFillCaution)] }, compat));
         if (t.Tempo.Length > 0) tail.Add(Caption(t.Tempo) with { Color = t.TempoApart ? Tok.SystemFillCaution : Tok.TextSecondary, MaxLines = 1 });
@@ -104,6 +102,9 @@ internal static class ClassicMixEditor
                 BorderColor = Tok.StrokeCardDefault, BorderWidth = E.Stroke,
                 Children = [Caption(t.Key) with { Color = Tok.TextSecondary, MaxLines = 1 }],
             });
+        // The ⓘ beside the facts: what tempo and key are (the tempo and key sheet, over the editor).
+        if (explain is not null && (t.Tempo.Length > 0 || t.Key.Length > 0))
+            tail.Add(ToolTip.Wrap(IconButton.Create(Icons.Info, () => explain(0)) with { Key = key + ":info" }, explainLabel));
         return new BoxEl
         {
             Key = key, Direction = 0, AlignItems = FlexAlign.Center, Gap = E.RowGap, MinWidth = 0f,

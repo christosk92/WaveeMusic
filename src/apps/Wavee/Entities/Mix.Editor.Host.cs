@@ -39,6 +39,9 @@ internal sealed class MixEditorHost(int playlistSlot, int index, bool expanded) 
 
     // What the verbs act on: the render's own reads (the host re-renders on every change they depend on).
     MixEdit.Pair _pair;
+    /// <summary>The overlay the tempo and key sheet opens on (the ⓘ beside the songs' facts).</summary>
+    FluentGpu.Controls.IOverlayService? _overlay;
+    Action<int>? _explain;
     MixDraft _baseline, _current;
 
     // The waveform levels, re-read only when a song or its analysis changes (never per render).
@@ -90,6 +93,7 @@ internal sealed class MixEditorHost(int playlistSlot, int index, bool expanded) 
         }, FluentGpu.Hooks.DepKey.From(slotA, slotB));
 
         _pair = pair;
+        _overlay = UseContext(FluentGpu.Controls.Overlay.Service);
         Wire();
         if (!pair.Valid) return Slots.View(ViewKeys.MixEditor, Invalid());
         _baseline = MixEdit.DraftOf(in pair, _playlist);
@@ -190,6 +194,7 @@ internal sealed class MixEditorHost(int playlistSlot, int index, bool expanded) 
             PromptTitle = asking ? Loc.Get(Strings.Mix.CantEdit) : "", PromptBody = asking ? Loc.Get(Strings.Mix.Editor.DuplicateBody) : "",
             DuplicateLabel = Loc.Get(Strings.Mix.Duplicate), CanDuplicate = asking && !copying && Spotify.MixLists.Online, Duplicate = _duplicate,
             SaveHereLabel = Loc.Get(Strings.Mix.Editor.SaveHere), SaveHere = _saveHere,
+            Explain = _explain, ExplainTempoLabel = Loc.Get(Strings.Mix.Lesson.Songs.TempoInfo), ExplainKeyLabel = Loc.Get(Strings.Mix.Lesson.Songs.KeyInfo),
         };
         return Slots.View(ViewKeys.MixEditor, props);
     }
@@ -362,6 +367,7 @@ internal sealed class MixEditorHost(int playlistSlot, int index, bool expanded) 
     {
         if (_save is not null) return;
         _readoutRead = () => MixEditSession.LiveReadout.Value ?? _readout;
+        _explain = tab => { if (_overlay is { } o) MixTempoKey.OpenFromEditor(o, in _pair, tab); };
         _pickPreset = id => Apply(id < 0 ? MixEdit.DraftOfAuto(in _pair) : MixEdit.WithPreset(in _current, id));
         for (int i = 0; i < 5; i++)
         {

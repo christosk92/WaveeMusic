@@ -1,6 +1,6 @@
 // ── Entities/Mix.Lesson.Songs.cs — #48 Mix, the lesson's demo pair, made on this PC ─────────────────────────────────────────────
 //
-// Night Drive (124 BPM, A minor, 8A) and Sunrise (128 BPM, C major, 8B): eight bars each, the concept's scores (lesson-v3) note for
+// Night Drive (124 BPM, A minor, 8A) and Sunrise (128 BPM, C major, 8B): Night Drive ten bars, Sunrise eight, the concept's scores (lesson-v3) note for
 // note, synthesised into stereo PCM at the mix rate. Each voice is an envelope (an exponential attack and decay, as the concept's Web
 // Audio ramps) over an oscillator or the noise table, through its own 12 dB/oct filter (the engine's RBJ biquad). Pure, worker thread.
 
@@ -11,16 +11,19 @@ namespace Wavee;
 internal static class MixLessonSongs
 {
     const float Out = 0.9f;
+    /// <summary>Night Drive's length in bars.</summary>
+    const int Bars = 10;
 
     /// <summary>Night Drive: kick on every beat, off-beat hats, a sawtooth bassline (A, A, C, G), a pad every two bars (Am, F), a two-note
     /// triangle hook.</summary>
     public static float[] NightDrive(int rate)
     {
         double beat = 60.0 / MixLesson.BpmA, bar = 4 * beat;
-        var k = new Kit(rate, 8 * bar + 0.6);
+        // Ten bars: the longest overlap (six bars around bar 7) keeps Night Drive playing to bar 10.
+        var k = new Kit(rate, Bars * bar + 0.6);
         double[] bass = [55, 55, 65.41, 49];
         double[][] chords = [[220, 261.63, 329.63], [174.61, 220, 261.63]];
-        for (int b = 0; b < 8; b++)
+        for (int b = 0; b < Bars; b++)
         {
             double t0 = b * bar;
             if (b % 2 == 0) k.Pad(t0, chords[b / 2 % 2], 2 * bar, 0.035f);

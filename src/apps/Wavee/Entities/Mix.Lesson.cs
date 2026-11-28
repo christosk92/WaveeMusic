@@ -1,509 +1,510 @@
-// ── Entities/Mix.Lesson.cs — #48 Mix, "Build a transition together": the lesson's model, its steps and its verbs ────────────────
+// ── Entities/Mix.Lesson.cs — #48 Mix, "Learn Mix": the lesson's model, its chapters and its verbs ─────────────────────────────────
 //
-// An in-app lesson on the Mix editor (the owner's approved concept, 2026-11-26: lesson-v3/build-a-transition.html). It opens on a
-// finished transition with five layers moving at once ("Let's build this transition together", Listen first), takes it apart layer by
-// layer down to a hard cut, and builds it back one layer at a time; at every step the learner DOES the thing in the editor:
+// A dialog over whatever is on screen (the owner, 2026-11-28: "it should just be a dialog"; the approved concept learn-mix-v4/concept.dc.html).
+// It opens from the Edit transition's "?" (Learn how), Settings › Help and the Mix tip; the editor underneath stays as it was.
 //
-//   intro   the finished transition, Listen first                          the editor: every layer on, Auto's values
-//   cut     "Take it apart": the layers peel off, last first, to a hard cut  hear the jolt on bar 7
-//   1-5     Volume · Bass · Filter · Echo · Tempo                          drag the layer's one handle onto its target; hear it on its own,
-//                                                                          then with everything; "Hear the original" (Original | With …)
-//   final   "All together": the recap, play it, Original (a hard cut) | Your transition
+//   intro     the finished mix as one large living waveform, Play the mix, "Let's build it"
+//   songs     meet the songs: tempo (BPM, the drift, −/+ on Sunrise) and key (Camelot, the wheel), by the app's real rules
+//   apart     take it apart: the mix turns on its side and splits into its parts (each song's lows and highs, the echo), the layers
+//             peel off so the parts collide, then everything folds back into one flat hard cut
+//   build     one layer per step (Volume, Bass, Filter, Echo, Tempo): drag its one handle onto its target; Without | With
+//   overlap   how long both songs play together (1–6 bars in 2-beat steps): the band and every layer scale with it
+//   presets   a preset sets every layer in one tap; the editor's own ingredient rows beside them
+//   done      Hard cut | Your mix
 //
-// THE EDITOR IS THE APP'S. The lesson mounts the theme's own Edit transition template (ViewKeys.MixEditor) in its teaching mode
-// (`MixEditorProps.Teach`): the same head, the same timeline (Themes/Common/CommonMixTimeline.cs) with its layer lanes, one per real
-// ingredient row (Volume, EQ as Bass, Filter, Effects as Echo, Beatmatching as Tempo; Looping is left out of the lesson), each with its
-// one handle. The guide (each theme's ViewKeys.MixLesson) holds every word and every button; the editor carries none.
+// One primary action that is always enabled and can be pressed as fast as you like; skipping a layer sets it for you. The progress bar in
+// the dialog's head jumps to any chapter.
 //
-// THE AUDIO is a built-in demo pair, always (Night Drive, 124 BPM, A minor → Sunrise, 128 BPM, C major), made on this PC for the lesson
-// (Mix.Lesson.Audio.cs) and rendered through the engine's own mixer and voice chain (gain envelopes, the 3-band EQ's bass kill, the sweep
-// filter, the echo, the beatmatch rate plan: the stages the pump's MixRender feeds) into takes a ClipSwitchPlayer plays and switches at
-// the playhead. Why not the pair the learner opened: the lesson's targets, its copy and its "hear just the bass" need a pair made to show
-// each layer (a real pair may not beatmatch, may bury the echo, has its own bars), it must work offline and without a Spotify stream, and
-// it never touches the queue (the music pauses while the lesson plays and resumes when it closes).
+// THE VALUES are the concept's: each layer has one value 0..1 (0 where the lesson starts it, 1 its target), mapped onto the real numbers
+// the sound is rendered from (`Real`): the fade's start, the bass swap, the filter's floor, the echo's repeats, Sunrise's tempo.
 //
-// Every number here is the concept's: the view runs bar 4 to just past bar 11 of Night Drive's grid; both songs play from bar 5 to bar 9;
-// bar 7 is the middle.
+// THE AUDIO is a built-in demo pair (Mix.Lesson.Audio.cs, Mix.Lesson.Songs.cs): Night Drive (124 BPM, 8A) → Sunrise (128 BPM, 8B), made on
+// this PC, rendered through the engine's mixer. Every chapter has one pair of takes (what you hear "with" and "without"); the switch flips
+// between them at the playhead.
 
 using FluentGpu.Localization;
 using FluentGpu.Signals;
 
 namespace Wavee;
 
-/// <summary>The lesson's five layers, each one row of the real editor.</summary>
+/// <summary>The lesson's five layers, each one ingredient of the real editor.</summary>
 public enum MixLessonLayer : byte { Volume, Bass, Filter, Echo, Tempo }
 
-/// <summary>The lesson's steps: the intro, then the seven the guide lists.</summary>
-public enum MixLessonStep : byte { Intro, Cut, Volume, Bass, Filter, Echo, Tempo, Final }
+/// <summary>The lesson's chapters, in order.</summary>
+public enum MixLessonStage : byte { Intro, Songs, Apart, Build, Overlap, Presets, Done }
 
-/// <summary>How the volume layer plays in a view: the fade, a hard cut, both songs flat (a solo of another layer), Night Drive only.</summary>
-public enum MixLessonVolume : byte { Fade, Cut, Flat, AOnly }
+/// <summary>The take-apart's three beats: the parts separate, the layers peel off (the parts collide), the planes fold back into one hard cut.</summary>
+public enum MixLessonPhase : byte { Explode, Peel, Flat }
 
-/// <summary>The lesson's five values (the handles): where the fade starts (s), where the bass swaps (s), how far the filter closes (Hz), the
-/// echo's repeats, Sunrise's tempo while both play.</summary>
-public readonly record struct MixLessonValues(double FadeStart, double SwapAt, double Cutoff, int Repeats, double Bpm);
-
-/// <summary>What is on right now: one description that drives the sound, the picture, the editor's status and the guide.</summary>
-/// <param name="On">The layers that play (a bit per <see cref="MixLessonLayer"/>).</param>
-/// <param name="Volume">How the volume layer plays.</param>
-/// <param name="LowsOnly">Only the lows play (a solo of the bass or the beat).</param>
-/// <param name="Values">The values in play (Auto's, or the learner's).</param>
-/// <param name="Focus">The layer the step is about (−1: none).</param>
-/// <param name="Shown">The layers drawn as on (a solo still draws the layers before it).</param>
-/// <param name="Dim">The layers drawn dimmed.</param>
-public readonly record struct MixLessonView(byte On, MixLessonVolume Volume, bool LowsOnly, MixLessonValues Values, int Focus, byte Shown, byte Dim,
-    string Status)
+/// <summary>The five layer values (0..1), one per <see cref="MixLessonLayer"/>.</summary>
+public readonly record struct MixLessonFive(float V0, float V1, float V2, float V3, float V4)
 {
-    public bool Has(MixLessonLayer l) => (On & (1 << (int)l)) != 0;
-    public bool Shows(MixLessonLayer l) => (Shown & (1 << (int)l)) != 0;
-    public bool Dims(MixLessonLayer l) => (Dim & (1 << (int)l)) != 0;
-    /// <summary>The key of the take this view plays (what the audio depends on).</summary>
-    public string TakeKey => On.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|" + (int)Volume + "|" + (LowsOnly ? 1 : 0) + "|" + Values;
+    public static MixLessonFive Zero => default;
+    public static MixLessonFive One => new(1f, 1f, 1f, 1f, 1f);
+    public float this[int i] => i switch { 0 => V0, 1 => V1, 2 => V2, 3 => V3, _ => V4 };
+    public MixLessonFive With(int i, float v) => i switch
+    {
+        0 => this with { V0 = v }, 1 => this with { V1 = v }, 2 => this with { V2 = v }, 3 => this with { V3 = v }, _ => this with { V4 = v },
+    };
 }
 
-/// <summary>The lesson (see the file header): its time, its steps, its state and its verbs. UI thread.</summary>
+/// <summary>What sounds (and what the waveform draws): the layers on (a bit per <see cref="MixLessonLayer"/>), their values, the overlap (bars).</summary>
+public readonly record struct MixLessonMix(byte On, MixLessonFive Vals, float Bars)
+{
+    public bool Has(int l) => (On & (1 << l)) != 0;
+    public bool Has(MixLessonLayer l) => Has((int)l);
+    /// <summary>A layer's value as it sounds (an off layer counts as 0).</summary>
+    public float Eff(int l) => Has(l) ? Vals[l] : 0f;
+}
+
+/// <summary>The lesson's real numbers (what the audio is rendered from): where the fade starts and the bass swaps (s on Night Drive's grid),
+/// how far the filter closes (Hz), the echo's repeats, Sunrise's tempo while both play, the overlap (bars).</summary>
+public readonly record struct MixLessonValues(double FadeStart, double SwapAt, double Cutoff, int Repeats, double Bpm, double Bars);
+
+/// <summary>One take's description: the layers that play and their real values (the audio depends on nothing else).</summary>
+public readonly record struct MixLessonView(byte On, MixLessonValues Values)
+{
+    public bool Has(MixLessonLayer l) => (On & (1 << (int)l)) != 0;
+    /// <summary>The key of the take this view plays.</summary>
+    public string TakeKey => On.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|" + Values;
+}
+
+/// <summary>The lesson's state: one value, so every part of the dialog reads the same moment.</summary>
+/// <param name="Before">The comparison shows the version without the step's layer (Done: the hard cut).</param>
+/// <param name="Reached">Targets reached (a bit per layer). <paramref name="Auto"/>: set for you. <paramref name="Touched"/>: dragged once.</param>
+/// <param name="Offs">Layers a preset leaves out (overlap, presets, done).</param>
+/// <param name="Preset">The preset picked (−1: Auto, the mix the learner built; else a <see cref="MixPresetId"/>).</param>
+/// <param name="KeyB">Sunrise's key (a Camelot byte, 1..24); <paramref name="BpmB"/> its tempo (songs).</param>
+/// <param name="Run">Bumped on every chapter change (the take-apart's beats belong to one run).</param>
+/// <param name="Mine">The values the learner built (Auto's, in the presets chapter).</param>
+public readonly record struct MixLessonState(MixLessonStage Stage, MixLessonPhase Phase, int Step, MixLessonFive Vals, byte Reached, byte Auto,
+    byte Touched, byte Offs, bool Before, float Bars, sbyte Preset, byte KeyB, int BpmB, int Run, MixLessonFive Mine)
+{
+    public bool IsReached(int l) => (Reached & (1 << l)) != 0;
+    public bool IsTouched(int l) => (Touched & (1 << l)) != 0;
+    public bool IsOff(int l) => (Offs & (1 << l)) != 0;
+    /// <summary>The overlap the waveform and the sound use: the learner's from the overlap chapter on, else four bars.</summary>
+    public float CurBars => Stage is MixLessonStage.Overlap or MixLessonStage.Presets or MixLessonStage.Done ? Bars : MixLesson.DefaultBars;
+    /// <summary>The progress bar's segment of this moment (0..10).</summary>
+    public int Segment => Stage switch
+    {
+        MixLessonStage.Intro => 0, MixLessonStage.Songs => 1, MixLessonStage.Apart => 2, MixLessonStage.Build => 3 + Step,
+        MixLessonStage.Overlap => 8, MixLessonStage.Presets => 9, _ => 10,
+    };
+}
+
+/// <summary>The lesson (see the file header). UI thread.</summary>
 public static class MixLesson
 {
-    // ── musical time, on Night Drive's grid ──────────────────────────────────────────────────────────────────────────────
+    // ── musical time, on Night Drive's grid (bar 1 at 0 s) ─────────────────────────────────────────────────────────────
 
     public const double BpmA = 124, BpmB = 128;
     public const double Beat = 60.0 / BpmA, Bar = 4 * Beat;
-    /// <summary>Both songs play from bar 5 (Ov0) to bar 9 (Ov1); bar 7 is the middle; Sunrise glides back to its own tempo over 2 bars.</summary>
-    public const double Ov0 = 4 * Bar, Ov1 = 8 * Bar, Mid = 6 * Bar, Glide = 2 * Bar;
-    /// <summary>What the editor shows: bar 4 to just past bar 11.</summary>
-    public const double V0 = 3 * Bar, V1 = 10 * Bar + 0.3;
-    /// <summary>The echo: a ¾-beat delay catching Night Drive's last beat.</summary>
-    public const double Delay = 0.75 * Beat, EchoAt = Ov1 - Beat;
-    public const double FilterHigh = 16_000, FilterLow = 200;
+    /// <summary>Bar 7, the middle of the overlap.</summary>
+    public const double Mid = 6 * Bar;
+    /// <summary>What the lesson shows: bar 4 to bar 11.3 (the concept's 7.3 bars).</summary>
+    public const double FirstBar = 4, Span = 7.3;
+    public const double V0 = (FirstBar - 1) * Bar, V1 = (FirstBar + Span - 1) * Bar;
+    /// <summary>The echo: a ¾-beat delay catching Night Drive's last beat; Sunrise glides back to its own tempo over two bars.</summary>
+    public const double Delay = 0.75 * Beat, Glide = 2 * Bar;
+    public const double FilterHigh = 6_000, FilterLow = 500;
+    /// <summary>The overlap: four bars until the overlap chapter; 1–6 bars in half-bar (two-beat) steps.</summary>
+    public const float DefaultBars = 4f, MinBars = 1f, MaxBars = 6f, BarsStep = 0.5f;
+    /// <summary>Sunrise's tempo while the learner tries others in the songs chapter, and its steps.</summary>
+    public const int MinBpm = 60, MaxBpm = 260, BpmStep = 2;
+    /// <summary>The songs' keys (Camelot bytes): Night Drive 8A, Sunrise 8B.</summary>
+    public const byte KeyA = 15, KeyBStart = 16;
 
-    public static readonly MixLessonValues Auto = new(Ov0, Mid, 500, 6, 124);
-    public static readonly MixLessonValues Start = new(Mid, Ov1, 6000, 1, 128);
-
-    public const int LayerCount = 5;
+    public const int LayerCount = 5, SegmentCount = 11;
     public const byte AllLayers = 0b11111;
-    static byte Bit(MixLessonLayer l) => (byte)(1 << (int)l);
-    /// <summary>The layers up to and including <paramref name="l"/>.</summary>
-    public static byte UpTo(MixLessonLayer l) => (byte)((1 << ((int)l + 1)) - 1);
 
-    /// <summary>The bar number of a time on Night Drive's grid (bar 1 at 0 s).</summary>
+    /// <summary>Both songs play from <see cref="Ov0"/> to <see cref="Ov1"/> (s), centred on bar 7.</summary>
+    public static double Ov0(double bars) => Mid - bars / 2 * Bar;
+    public static double Ov1(double bars) => Mid + bars / 2 * Bar;
+    /// <summary>The beat the echo catches: Night Drive's last one before the overlap ends.</summary>
+    public static double EchoAt(double bars) => Ov1(bars) - Beat;
+    /// <summary>The bar number of a time on Night Drive's grid.</summary>
     public static double BarOf(double t) => t / Bar + 1;
 
-    /// <summary>Has the learner reached the layer's target?</summary>
-    public static bool Hit(MixLessonLayer l, in MixLessonValues v) => l switch
+    /// <summary>The real values of <paramref name="m"/> (see the file header).</summary>
+    public static MixLessonView ViewOf(in MixLessonMix m)
     {
-        MixLessonLayer.Volume => v.FadeStart <= Ov0 + 1e-3,
-        MixLessonLayer.Bass => Math.Abs(v.SwapAt - Mid) < 1e-3,
-        MixLessonLayer.Filter => v.Cutoff >= 400 && v.Cutoff <= 640,
-        MixLessonLayer.Echo => v.Repeats == 6,
-        _ => Math.Abs(v.Bpm - 124) < 1e-3,
-    };
+        double bars = m.Bars, half = bars / 2 * Bar;
+        var v = new MixLessonValues(
+            FadeStart: Mid - m.Eff(0) * half,
+            SwapAt: Ov1(bars) - m.Vals.V1 * half,
+            Cutoff: FilterHigh * Math.Pow(FilterLow / FilterHigh, m.Vals.V2),
+            Repeats: Repeats(m.Vals.V3),
+            Bpm: BpmB - 4 * m.Vals.V4,
+            Bars: bars);
+        return new(m.On, v);
+    }
 
-    /// <summary>The layer a step is about (−1 for the intro, the cut and the final step).</summary>
-    public static int LayerOf(MixLessonStep s) => s is >= MixLessonStep.Volume and <= MixLessonStep.Tempo ? (int)s - (int)MixLessonStep.Volume : -1;
-
-    public const int StepCount = 8;
-    /// <summary>The steps the guide lists (the intro is the hero above them).</summary>
-    public const int ListedSteps = 7;
+    public static int Repeats(float v) => 1 + (int)Math.Round(5 * v);
 
     // ── the state ────────────────────────────────────────────────────────────────────────────────────────────────────
 
-    /// <summary>A layer's listening task: on its own, then with everything.</summary>
-    public enum Phase : byte { Alone, Together }
+    static MixLessonState Initial(int run) => new(MixLessonStage.Intro, MixLessonPhase.Flat, 0, MixLessonFive.Zero, 0, 0, 0, 0, false, DefaultBars, -1,
+        KeyBStart, (int)BpmB, run, MixLessonFive.One);
 
-    /// <summary>The A/B comparison: none, the original (without the step's layer), or with it.</summary>
-    public enum Compare : byte { None, Original, With }
-
-    /// <summary>The step open now (tracked).</summary>
-    public static readonly Signal<int> Step = new(0) { DebugName = "mix.lesson.step" };
-    /// <summary>The learner's values (tracked: the editor redraws on every snapped change).</summary>
-    public static readonly Signal<MixLessonValues> Values = new(Start) { DebugName = "mix.lesson.values" };
-    /// <summary>Bumped on every change the guide shows (a target hit, a task heard, a phase, a comparison, a peel step).</summary>
-    public static readonly Signal<int> Epoch = new(0) { DebugName = "mix.lesson.epoch" };
-    /// <summary>What plays ("" when nothing): an act id ("listen-first", "cut", "eq:alone", "cmp", …).</summary>
-    public static readonly Signal<string> Playing = new("") { DebugName = "mix.lesson.playing" };
-    /// <summary>The playhead in ms on the lesson's timeline (NaN when nothing plays); written by the page's ticker while playing.</summary>
+    /// <summary>The lesson now (tracked).</summary>
+    public static readonly Signal<MixLessonState> State = new(Initial(0)) { DebugName = "mix.lesson.state" };
+    /// <summary>The lane whose handle is held (−1: none).</summary>
+    public static readonly Signal<int> Drag = new(-1) { DebugName = "mix.lesson.drag" };
+    /// <summary>The lesson's sound plays.</summary>
+    public static readonly Signal<bool> Playing = new(false) { DebugName = "mix.lesson.playing" };
+    /// <summary>The playhead in ms on Night Drive's grid (NaN when nothing plays); written by the dialog's ticker while playing.</summary>
     public static readonly FloatSignal Playhead = new(float.NaN);
+    /// <summary>The dialog is open.</summary>
+    public static readonly Signal<bool> IsOpen = new(false) { DebugName = "mix.lesson.open" };
+    /// <summary>Bumped by every door (the dialog's opener in the overlay lane opens it).</summary>
+    public static readonly Signal<int> Requested = new(0) { DebugName = "mix.lesson.requested" };
 
-    static readonly Phase[] s_phase = new Phase[LayerCount];
-    static readonly bool[] s_hit = new bool[LayerCount], s_filled = new bool[LayerCount], s_touched = new bool[LayerCount];
-    static readonly HashSet<string> s_heard = new(StringComparer.Ordinal);
-    static Compare s_cmp;
-    /// <summary>The take-apart in progress: the layers still on (−1: not peeling).</summary>
-    static int s_peel = -1;
-    /// <summary>The listen that plays now (its act and its stretch, s): it counts as heard when it plays to its end, or when it is stopped
-    /// after <see cref="MixLessonRules.HeardShare"/> of it ("" when none: nothing, "listen-first" or the comparison plays).</summary>
-    static string s_listen = "";
-    static double s_listenFrom, s_listenTo;
-
-    public static Phase PhaseOf(MixLessonLayer l) => s_phase[(int)l];
-    public static bool IsHit(MixLessonLayer l) => s_hit[(int)l];
-    public static bool IsFilled(MixLessonLayer l) => s_filled[(int)l];
-    public static bool IsTouched(MixLessonLayer l) => s_touched[(int)l];
-    public static bool Heard(string act) => s_heard.Contains(act);
-    public static Compare Comparing => s_cmp;
-    public static bool Peeling => s_peel >= 0;
-    static void Bump() => Epoch.Value = Epoch.Peek() + 1;
-
-    /// <summary>The step <paramref name="i"/> is finished: the cut heard; a layer's target hit and both its listens heard (Volume: its one).</summary>
-    public static bool StepDone(int i)
-    {
-        var s = (MixLessonStep)i;
-        if (s == MixLessonStep.Cut) return Heard("cut");
-        int l = LayerOf(s);
-        if (l < 0) return false;
-        var layer = (MixLessonLayer)l;
-        if (layer == MixLessonLayer.Volume) return s_hit[l] && Heard("vol:listen");
-        return s_hit[l] && Heard(Act(layer, "alone")) && Heard(Act(layer, "together"));
-    }
-
-    /// <summary>An act's id: "eq:alone", "filter:together", "vol:listen".</summary>
-    public static string Act(MixLessonLayer l, string part) => Id(l) + ":" + part;
-
-    /// <summary>A layer's short id (keys, acts): vol, eq, filter, echo, tempo.</summary>
-    public static string Id(MixLessonLayer l) => l switch
-    {
-        MixLessonLayer.Volume => "vol", MixLessonLayer.Bass => "eq", MixLessonLayer.Filter => "filter", MixLessonLayer.Echo => "echo", _ => "tempo",
-    };
-
-    // ── what is on ───────────────────────────────────────────────────────────────────────────────────────────────────
-
-    /// <summary>The view now (reads the step, the values and the epoch: tracked).</summary>
-    public static MixLessonView View()
-    {
-        int step = Step.Value;
-        var values = Values.Value;
-        _ = Epoch.Value;
-        return ViewOf((MixLessonStep)step, in values, s_cmp);
-    }
-
-    /// <summary>The view of <paramref name="step"/> with <paramref name="values"/> and the comparison <paramref name="cmp"/>.</summary>
-    public static MixLessonView ViewOf(MixLessonStep step, in MixLessonValues values, Compare cmp)
-    {
-        int focus = LayerOf(step);
-        if (s_peel >= 0)
-            return new((byte)s_peel, MixLessonVolume.Fade, false, Auto, -1, (byte)s_peel, 0,
-                s_peel == AllLayers ? Loc.Get(Strings.Mix.Lesson.Status.TakingApart) : Strings.Mix.Lesson.Status.LayerOff(LayerName((MixLessonLayer)PeeledLast())));
-        if (cmp != Compare.None && step == MixLessonStep.Final)
-            return cmp == Compare.With
-                ? new(AllLayers, MixLessonVolume.Fade, false, values, -1, AllLayers, 0, Loc.Get(Strings.Mix.Lesson.Compare.Final.With))
-                : new(0, MixLessonVolume.Cut, false, values, -1, AllLayers, AllLayers, Loc.Get(Strings.Mix.Lesson.Compare.Final.Without));
-        if (cmp != Compare.None && focus >= 0)
-        {
-            var l = (MixLessonLayer)focus;
-            byte upto = UpTo(l);
-            if (cmp == Compare.With) return new(upto, MixLessonVolume.Fade, false, values, focus, upto, 0, CompareWords(l, with: true));
-            return new((byte)(upto & ~Bit(l)), l == MixLessonLayer.Volume ? MixLessonVolume.Cut : MixLessonVolume.Fade, false, values, focus, upto, Bit(l),
-                CompareWords(l, with: false));
-        }
-        switch (step)
-        {
-            case MixLessonStep.Intro: return new(AllLayers, MixLessonVolume.Fade, false, Auto, -1, AllLayers, 0, Loc.Get(Strings.Mix.Lesson.Status.Finished));
-            case MixLessonStep.Cut: return new(0, MixLessonVolume.Cut, false, values, -1, 0, 0, Loc.Get(Strings.Mix.Lesson.Status.HardCut));
-            case MixLessonStep.Final: return new(AllLayers, MixLessonVolume.Fade, false, values, -1, AllLayers, 0, Loc.Get(Strings.Mix.Lesson.Status.Yours));
-        }
-        var layer = (MixLessonLayer)focus;
-        byte up = UpTo(layer);
-        if (layer == MixLessonLayer.Volume)
-            return new(up, MixLessonVolume.Fade, false, values, focus, up, 0, Strings.Mix.Lesson.Status.Layer("1", LayerName(layer)));
-        if (s_phase[focus] == Phase.Together)
-            return new(up, MixLessonVolume.Fade, false, values, focus, up, 0, Strings.Mix.Lesson.Status.Together((focus + 1).ToString(System.Globalization.CultureInfo.CurrentCulture)));
-        // On its own: the others muted, the stretch that shows it best (Alone's window), the layers before it drawn dimmed.
-        var vol = layer is MixLessonLayer.Filter or MixLessonLayer.Echo ? MixLessonVolume.AOnly : MixLessonVolume.Flat;
-        bool lows = layer is MixLessonLayer.Bass or MixLessonLayer.Tempo;
-        return new(Bit(layer), vol, lows, values, focus, up, (byte)(up & ~Bit(layer)), Strings.Mix.Lesson.Status.Alone(LayerName(layer)));
-    }
-
-    /// <summary>The layer the take-apart turned off last: it peels from the top, so the layers still on are 0..n−1 and the last off is n.</summary>
-    static int PeeledLast() => Math.Min(LayerCount - 1, System.Numerics.BitOperations.PopCount((uint)s_peel));
-
-    static string CompareWords(MixLessonLayer l, bool with) => Loc.Get(l switch
-    {
-        MixLessonLayer.Volume => with ? Strings.Mix.Lesson.Compare.Vol.With : Strings.Mix.Lesson.Compare.Vol.Without,
-        MixLessonLayer.Bass => with ? Strings.Mix.Lesson.Compare.Eq.With : Strings.Mix.Lesson.Compare.Eq.Without,
-        MixLessonLayer.Filter => with ? Strings.Mix.Lesson.Compare.Filter.With : Strings.Mix.Lesson.Compare.Filter.Without,
-        MixLessonLayer.Echo => with ? Strings.Mix.Lesson.Compare.Echo.With : Strings.Mix.Lesson.Compare.Echo.Without,
-        _ => with ? Strings.Mix.Lesson.Compare.Tempo.With : Strings.Mix.Lesson.Compare.Tempo.Without,
-    });
-
-    public static string LayerName(MixLessonLayer l) => Loc.Get(l switch
-    {
-        MixLessonLayer.Volume => Strings.Mix.Lesson.Layer.Volume,
-        MixLessonLayer.Bass => Strings.Mix.Lesson.Layer.Bass,
-        MixLessonLayer.Filter => Strings.Mix.Lesson.Layer.Filter,
-        MixLessonLayer.Echo => Strings.Mix.Lesson.Layer.Echo,
-        _ => Strings.Mix.Lesson.Layer.Tempo,
-    });
-
-    // ── the stretches each act plays ──────────────────────────────────────────────────────────────────────────────────
-
-    /// <summary>The stretch (s) an act plays: the whole view, the cut around bar 7, a solo's own window, a comparison's.</summary>
-    public static (double From, double To) WindowOf(string act, MixLessonStep step)
-    {
-        if (act == "cmp") return CompareWindow(step);
-        if (act is "listen-first" or "final" or "vol:listen" || act.EndsWith(":together", StringComparison.Ordinal)) return (V0, V1);
-        if (act == "cut") return (4.5 * Bar, 8 * Bar + 0.4);
-        return act.Split(':')[0] switch
-        {
-            "eq" => (4.25 * Bar, 8 * Bar + 0.3),
-            "filter" => (4 * Bar - 0.6, Ov1 + 0.5),
-            "echo" => (6.5 * Bar, V1),
-            _ => (4 * Bar - 0.4, 8 * Bar),
-        };
-    }
-
-    static (double, double) CompareWindow(MixLessonStep step) => step switch
-    {
-        MixLessonStep.Bass or MixLessonStep.Tempo => (4 * Bar - 0.4, 8 * Bar + 0.4),
-        MixLessonStep.Filter => (4 * Bar - 0.4, Ov1 + 0.6),
-        MixLessonStep.Echo => (6.5 * Bar, V1),
-        _ => (V0, V1),
-    };
-
-    // ── the verbs ────────────────────────────────────────────────────────────────────────────────────────────────────
-
-    /// <summary>Open the lesson (the editor's "?", Settings › Help, the Mix tip).</summary>
     /// <summary>The lesson was opened this session (the Mix tip has done its job).</summary>
     public static bool EverOpened { get; private set; }
 
+    /// <summary>What sounds now, or in the comparison's other version (<paramref name="before"/>).</summary>
+    public static MixLessonMix MixOf(in MixLessonState s, bool before)
+    {
+        float bars = s.CurBars;
+        byte notOff = (byte)(AllLayers & ~s.Offs);
+        switch (s.Stage)
+        {
+            case MixLessonStage.Intro or MixLessonStage.Songs: return new(AllLayers, MixLessonFive.One, bars);
+            case MixLessonStage.Overlap or MixLessonStage.Presets: return new(notOff, s.Vals, bars);
+            case MixLessonStage.Done: return new(before ? (byte)0 : notOff, s.Vals, bars);
+            case MixLessonStage.Apart: return s.Phase == MixLessonPhase.Explode && !before ? new(AllLayers, MixLessonFive.One, bars) : new(0, s.Vals, bars);
+        }
+        byte upTo = (byte)((1 << s.Step) - 1);
+        if (!before) upTo |= (byte)(1 << s.Step);
+        return new(upTo, s.Vals, bars);
+    }
+
+    /// <summary>The mix now (with the comparison as it is set).</summary>
+    public static MixLessonMix MixNow(in MixLessonState s) => MixOf(in s, s.Before);
+
+    /// <summary>The comparison's two versions differ in this chapter (build, done; the take-apart's beats switch it themselves).</summary>
+    public static bool HasCompare(in MixLessonState s) => s.Stage is MixLessonStage.Build or MixLessonStage.Done;
+
+    // ── the doors ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+    /// <summary>Open the lesson over whatever is on screen (the editor's "?", Settings › Help, the Mix tip).</summary>
     public static void Open()
     {
         EverOpened = true;
-        if (Shell.Current.Peek().Kind != Shell.RouteKind.LearnMix) Shell.GoTo(new Shell.Route(Shell.RouteKind.LearnMix));
         MixLessonAudio.Prepare();
+        Requested.Value = Requested.Peek() + 1;
     }
 
-    /// <summary>The lesson page is on screen (however it was reached: a door, Back, a deep link): its sound is made ready.</summary>
+    /// <summary>The dialog is on screen (its sound is made ready).</summary>
     internal static void Mounted()
     {
         EverOpened = true;
+        IsOpen.Value = true;
         MixLessonAudio.Prepare();
     }
 
-    /// <summary>The lesson page left the screen: what plays stops and the music comes back as it was.</summary>
+    /// <summary>The dialog closed: what plays stops and the music comes back as it was. The lesson keeps its place for the next opening.</summary>
     public static void Closed()
     {
-        StopSound();
+        IsOpen.Value = false;
+        Drag.Value = -1;
         MixLessonAudio.Release();
     }
 
-    /// <summary>Go to step <paramref name="n"/> (a head's click, Next). Earlier layers the learner skipped take Auto's value (the mix still
-    /// sounds right; their nodes read "Set for you"). From the intro into the cut, the finished transition is taken apart, last layer first.</summary>
-    public static void Go(int n)
+    // ── the verbs ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+    static void Set(in MixLessonState s)
     {
-        n = Math.Clamp(n, 0, StepCount - 1);
-        StopSound();
-        int from = Step.Peek();
-        s_peel = -1;
-        var s = (MixLessonStep)n;
-        int focus = LayerOf(s);
-        var v = Values.Peek();
-        int fillUpTo = s == MixLessonStep.Final ? LayerCount : focus;
-        for (int l = 0; l < fillUpTo; l++)
-            if (!s_hit[l]) { v = WithAuto(v, (MixLessonLayer)l); s_filled[l] = true; }
-        Values.Value = v;
-        Step.Value = n;
-        if (from == (int)MixLessonStep.Intro && s == MixLessonStep.Cut && !Design.Reduced) s_peel = AllLayers;
-        Bump();
-        Prefetch();
+        State.Value = s;
+        MixLessonAudio.Sync();
     }
 
-    /// <summary>Render the open step's takes ahead (its listens, its comparison), so a press plays at once.</summary>
-    internal static void Prefetch()
+    /// <summary>Go to a chapter (the primary action, a progress segment). Layers the learner skipped are set for them (they sound right; the
+    /// caption said so). The intro starts over.</summary>
+    public static void GoTo(MixLessonStage stage, int step = 0)
     {
-        var step = (MixLessonStep)Step.Peek();
-        var v = Values.Peek();
-        int l = LayerOf(step);
-        if (l >= 0)
+        var s = State.Peek();
+        step = stage == MixLessonStage.Build ? Math.Clamp(step, 0, LayerCount - 1) : 0;
+        int run = s.Run + 1;
+        if (stage == MixLessonStage.Intro)
         {
-            var keep = s_phase[l];
-            s_phase[l] = Phase.Alone;
-            MixLessonAudio.Prefetch(ViewOf(step, in v, Compare.None));
-            s_phase[l] = Phase.Together;
-            MixLessonAudio.Prefetch(ViewOf(step, in v, Compare.None));
-            s_phase[l] = keep;
+            Drag.Value = -1;
+            Set(Initial(run));
+            return;
         }
-        else MixLessonAudio.Prefetch(ViewOf(step, in v, Compare.None));
-        if (l >= 0 && s_hit[l] || step == MixLessonStep.Final)
+        var vals = s.Vals;
+        byte reached = s.Reached, auto = s.Auto, offs = s.Offs;
+        bool after = stage is MixLessonStage.Overlap or MixLessonStage.Presets or MixLessonStage.Done;
+        int upTo = after ? LayerCount : stage == MixLessonStage.Build ? step : 0;
+        for (int j = 0; j < upTo; j++)
+            if ((reached & (1 << j)) == 0) { vals = vals.With(j, 1f); reached |= (byte)(1 << j); auto |= (byte)(1 << j); }
+        if (stage is MixLessonStage.Build or MixLessonStage.Apart) offs = 0;
+        var mine = s.Mine;
+        sbyte preset = s.Preset;
+        // Into the presets from the chapters before them: Auto, which is the mix the learner built.
+        if (stage == MixLessonStage.Presets && s.Stage is not (MixLessonStage.Presets or MixLessonStage.Done))
         {
-            MixLessonAudio.Prefetch(ViewOf(step, in v, Compare.With));
-            MixLessonAudio.Prefetch(ViewOf(step, in v, Compare.Original));
+            mine = vals;
+            offs = 0;
+            preset = -1;
         }
-    }
-
-    static MixLessonValues WithAuto(MixLessonValues v, MixLessonLayer l) => l switch
-    {
-        MixLessonLayer.Volume => v with { FadeStart = Auto.FadeStart },
-        MixLessonLayer.Bass => v with { SwapAt = Auto.SwapAt },
-        MixLessonLayer.Filter => v with { Cutoff = Auto.Cutoff },
-        MixLessonLayer.Echo => v with { Repeats = Auto.Repeats },
-        _ => v with { Bpm = Auto.Bpm },
-    };
-
-    /// <summary>The take-apart's next beat (the page's ticker calls it every <see cref="MixLessonRules.PeelStepMs"/>): one more layer off,
-    /// the last one first. True while it goes on.</summary>
-    public static bool PeelStep()
-    {
-        if (s_peel < 0) return false;
-        for (int l = LayerCount - 1; l >= 0; l--)
-            if ((s_peel & (1 << l)) != 0) { s_peel &= ~(1 << l); break; }
-        if (s_peel == 0) s_peel = -1;
-        Bump();
-        return s_peel >= 0;
-    }
-
-    /// <summary>Start over: every value back to where the lesson starts, every task undone, the intro.</summary>
-    public static void Restart()
-    {
-        StopSound();
-        Array.Clear(s_phase);
-        Array.Clear(s_hit);
-        Array.Clear(s_filled);
-        Array.Clear(s_touched);
-        s_heard.Clear();
-        s_cmp = Compare.None;
-        s_peel = -1;
-        Values.Value = Start;
-        Step.Value = 0;
-        Bump();
-    }
-
-    /// <summary>A handle moved (a drag or a key): the value snapped as the editor's own handles snap; a target reached marks the layer done.</summary>
-    public static void Set(MixLessonLayer l, MixLessonValues v)
-    {
-        var now = Values.Peek();
-        s_touched[(int)l] = true;
-        if (v == now) return;
-        Values.Value = v;
-        if (!s_hit[(int)l] && LayerOf((MixLessonStep)Step.Peek()) == (int)l && Hit(l, in v))
+        Drag.Value = -1;
+        Set(s with
         {
-            s_hit[(int)l] = true;
-            Bump();
-            Prefetch();
-        }
-        MixLessonAudio.Edited();
+            Stage = stage, Step = step, Phase = stage == MixLessonStage.Apart ? MixLessonPhase.Explode : MixLessonPhase.Flat, Vals = vals,
+            Reached = reached, Auto = auto, Offs = offs, Before = false, Run = run, Mine = mine, Preset = preset,
+        });
     }
 
-    /// <summary>A guide button: play its act (again: stop it). A layer's "on its own" and "with everything" switch the view first.</summary>
-    public static void Press(string act)
+    /// <summary>The primary action: the next chapter (Done: start over). Always enabled.</summary>
+    public static void Next()
     {
-        if (Playing.Peek() == act) { StopSound(); return; }
-        EndListen(finished: false);
-        var step = (MixLessonStep)Step.Peek();
-        if (act == "listen-first" && step != MixLessonStep.Intro) Go(0);
-        int colon = act.IndexOf(':');
-        if (colon > 0)
+        var s = State.Peek();
+        switch (s.Stage)
         {
-            string part = act[(colon + 1)..];
-            int l = LayerIndex(act[..colon]);
-            if (l >= 0 && part == "alone") s_phase[l] = Phase.Alone;
-            if (l >= 0 && part == "together") s_phase[l] = Phase.Together;
+            case MixLessonStage.Intro: GoTo(MixLessonStage.Songs); break;
+            case MixLessonStage.Songs: GoTo(MixLessonStage.Apart); break;
+            case MixLessonStage.Apart: GoTo(MixLessonStage.Build, 0); break;
+            case MixLessonStage.Build: if (s.Step < LayerCount - 1) GoTo(MixLessonStage.Build, s.Step + 1); else GoTo(MixLessonStage.Overlap); break;
+            case MixLessonStage.Overlap: GoTo(MixLessonStage.Presets); break;
+            case MixLessonStage.Presets: GoTo(MixLessonStage.Done); break;
+            default: GoTo(MixLessonStage.Intro); break;
         }
-        s_cmp = Compare.None;
-        Bump();
-        var (from, to) = WindowOf(act, (MixLessonStep)Step.Peek());
-        if (act != "listen-first") (s_listen, s_listenFrom, s_listenTo) = (act, from, to);
-        MixLessonAudio.Play(act, ViewOf((MixLessonStep)Step.Peek(), Values.Peek(), Compare.None), default, from, to, loop: false);
     }
 
-    /// <summary>"Hear the original": play (or flip to) the original or the version with the layer; a flip while playing switches at the
-    /// playhead. <paramref name="which"/> None toggles play and stop.</summary>
-    public static void CompareTo(Compare which)
+    /// <summary>A progress segment (0..10).</summary>
+    public static void GoToSegment(int i)
     {
-        var step = (MixLessonStep)Step.Peek();
-        if (LayerOf(step) < 0 && step != MixLessonStep.Final) return;
-        bool playing = Playing.Peek() == "cmp";
-        if (which == Compare.None)
-        {
-            if (playing) { StopSound(); return; }
-            which = s_cmp == Compare.None ? Compare.Original : s_cmp;
-        }
-        if (playing && which == s_cmp) return;
-        EndListen(finished: false);
-        s_cmp = which;
-        Bump();
-        var values = Values.Peek();
-        var with = ViewOf(step, in values, Compare.With);
-        var orig = ViewOf(step, in values, Compare.Original);
-        if (playing) { MixLessonAudio.Flip(which == Compare.With); return; }
-        var (from, to) = CompareWindow(step);
-        MixLessonAudio.Play("cmp", which == Compare.With ? with : orig, which == Compare.With ? orig : with, from, to, loop: true);
+        if (i <= 0) GoTo(MixLessonStage.Intro);
+        else if (i == 1) GoTo(MixLessonStage.Songs);
+        else if (i == 2) GoTo(MixLessonStage.Apart);
+        else if (i <= 7) GoTo(MixLessonStage.Build, i - 3);
+        else if (i == 8) GoTo(MixLessonStage.Overlap);
+        else if (i == 9) GoTo(MixLessonStage.Presets);
+        else GoTo(MixLessonStage.Done);
     }
 
-    /// <summary>Stop what plays; a comparison ends (the editor shows the step's own view again).</summary>
-    public static void StopSound()
+    /// <summary>The take-apart's next beat (the dialog's timers, for the run they were set for).</summary>
+    public static void Advance(int run, MixLessonPhase phase)
     {
-        EndListen(finished: false);
-        MixLessonAudio.Stop();
-        if (s_cmp != Compare.None) { s_cmp = Compare.None; Bump(); }
+        var s = State.Peek();
+        if (s.Run != run || s.Stage != MixLessonStage.Apart || s.Phase >= phase) return;
+        Set(s with { Phase = phase });
     }
 
-    /// <summary>A listen ends: played to its end (<paramref name="finished"/>), or stopped, switched away from or left; stopped, it counts as
-    /// heard only after <see cref="MixLessonRules.HeardShare"/> of its stretch played. The next task becomes current only then.</summary>
-    static void EndListen(bool finished)
+    /// <summary>A handle moved (a drag or a key): the value snapped by <see cref="MixLessonPicture.Pick"/>; reaching 1 marks the target.</summary>
+    public static void SetVal(int layer, float v)
     {
-        string act = s_listen;
-        if (act.Length == 0) return;
-        s_listen = "";
-        double share = finished ? 1 : MixLessonAudio.Sounding ? (MixLessonAudio.Position - s_listenFrom) / Math.Max(1e-3, s_listenTo - s_listenFrom) : 0;
-        if (share >= MixLessonRules.HeardShare && s_heard.Add(act)) Bump();
+        var s = State.Peek();
+        if (s.Stage != MixLessonStage.Build || layer != s.Step) return;
+        v = Math.Clamp(v, 0f, 1f);
+        byte reached = v >= 0.999f ? (byte)(s.Reached | (1 << layer)) : s.Reached;
+        var next = s with { Vals = s.Vals.With(layer, v), Reached = reached, Touched = (byte)(s.Touched | (1 << layer)), Before = false };
+        if (next != s) Set(next);
     }
 
-    /// <summary>The page's ticker while something plays: the playhead (ms), the end of a stretch that played once (a listen is heard).</summary>
+    /// <summary>A key on the focused handle: one snap step (<paramref name="dir"/> ±1 toward or away from the target).</summary>
+    public static void StepVal(int layer, int dir)
+    {
+        var s = State.Peek();
+        if (s.Stage != MixLessonStage.Build || layer != s.Step) return;
+        SetVal(layer, MixLessonPicture.Snap(layer, s.Vals[layer] + dir * MixLessonPicture.StepOf(layer)));
+    }
+
+    public static void HoldHandle(int layer) => Drag.Value = layer;
+    public static void ReleaseHandle() => Drag.Value = -1;
+
+    /// <summary>Without | With (Done: Hard cut | Your mix); flips at the playhead while it plays.</summary>
+    public static void Compare(bool before)
+    {
+        var s = State.Peek();
+        if (s.Before != before) Set(s with { Before = before });
+    }
+
+    /// <summary>Play or stop the chapter's sound.</summary>
+    public static void TogglePlay()
+    {
+        if (Playing.Peek()) MixLessonAudio.Stop();
+        else MixLessonAudio.Play();
+    }
+
+    /// <summary>The songs chapter: Sunrise a step slower or faster.</summary>
+    public static void StepBpm(int dir)
+    {
+        var s = State.Peek();
+        Set(s with { BpmB = Math.Clamp(s.BpmB + dir * BpmStep, MinBpm, MaxBpm) });
+    }
+
+    /// <summary>The songs chapter: Sunrise's key (a wedge of the wheel, the sheet's steps).</summary>
+    public static void SetKey(byte camelot)
+    {
+        if (camelot is 0 or > 24) return;
+        var s = State.Peek();
+        Set(s with { KeyB = camelot });
+    }
+
+    /// <summary>The overlap chapter: one half bar (two beats) longer or shorter.</summary>
+    public static void StepBars(int dir)
+    {
+        var s = State.Peek();
+        Set(s with { Bars = Math.Clamp(s.Bars + dir * BarsStep, MinBars, MaxBars) });
+    }
+
+    /// <summary>The presets chapter: a preset sets every layer (Auto: the mix the learner built).</summary>
+    public static void PickPreset(sbyte id)
+    {
+        var s = State.Peek();
+        if (id < 0) { Set(s with { Preset = -1, Vals = s.Mine, Offs = 0, Before = false }); return; }
+        var p = MixLessonPresets.Of((MixPresetId)id);
+        Set(s with { Preset = id, Vals = p.Vals, Offs = p.Offs, Before = false });
+    }
+
+    /// <summary>The presets chapter's Beatmatching row: the tempo layer on or off.</summary>
+    public static void SetBeatmatch(bool on)
+    {
+        var s = State.Peek();
+        byte offs = on ? (byte)(s.Offs & ~(1 << (int)MixLessonLayer.Tempo)) : (byte)(s.Offs | (1 << (int)MixLessonLayer.Tempo));
+        Set(s with { Offs = offs, Vals = on && s.Vals.V4 <= 0f ? s.Vals.With(4, 1f) : s.Vals });
+    }
+
+    /// <summary>The dialog's ticker while playing: the playhead, and the end of the stretch.</summary>
     internal static void Tick()
     {
-        if (Playing.Peek().Length == 0) return;
+        if (!Playing.Peek()) return;
         if (!MixLessonAudio.Sounding)
         {
             if (MixLessonAudio.Pending) return;
-            EndListen(finished: true);
-            Playing.Value = "";
+            Playing.Value = false;
             Playhead.Value = float.NaN;
-            if (s_cmp != Compare.None) { s_cmp = Compare.None; Bump(); }
             return;
         }
         Playhead.Value = (float)(MixLessonAudio.Position * 1000);
     }
 
-    static int LayerIndex(string id) => id switch { "vol" => 0, "eq" => 1, "filter" => 2, "echo" => 3, "tempo" => 4, _ => -1 };
-
     // ── the copy ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
-    /// <summary>"Swap on bar 9 → 7": the live value of a layer's task, and its target.</summary>
-    public static string TaskValue(MixLessonLayer l, in MixLessonValues v) => l switch
+    public static string LayerName(int l) => Loc.Get(l switch
     {
-        MixLessonLayer.Volume => Strings.Mix.Lesson.Value.Vol(Bars(v.FadeStart)),
-        MixLessonLayer.Bass => Strings.Mix.Lesson.Value.Eq(Bars(v.SwapAt)),
-        MixLessonLayer.Filter => Strings.Mix.Lesson.Value.Filter(Hz(v.Cutoff)),
-        MixLessonLayer.Echo => Strings.Mix.Lesson.Value.Echo(v.Repeats.ToString(System.Globalization.CultureInfo.CurrentCulture)),
-        _ => Strings.Mix.Lesson.Value.Tempo(Num(v.Bpm)),
-    };
+        0 => Strings.Mix.Lesson.Layer.Volume, 1 => Strings.Mix.Lesson.Layer.Bass, 2 => Strings.Mix.Lesson.Layer.Filter, 3 => Strings.Mix.Lesson.Layer.Echo,
+        _ => Strings.Mix.Lesson.Layer.Tempo,
+    });
 
-    /// <summary>A layer's readout in its lane ("Fade, 4 bars", "Swap on bar 7", "Closes to 500 Hz", "6 repeats", "Sunrise at 124").</summary>
-    public static string Readout(MixLessonLayer l, in MixLessonView view)
+    /// <summary>A layer's readout ("Fade over 4 bars", "Swap on bar 7", "Closes to 500 Hz", "6 repeats", "Sunrise at 124 BPM"), on or off.</summary>
+    public static string Readout(int l, float v, bool on)
     {
-        var v = view.Values;
-        bool on = view.Shows(l);
+        if (!on)
+            return Loc.Get(l switch
+            {
+                0 => Strings.Mix.Lesson.Readout.HardCut, 1 => Strings.Mix.Lesson.Readout.BothBasses, 2 => Strings.Mix.Lesson.Readout.Open,
+                3 => Strings.Mix.Lesson.Readout.NoEcho, _ => Strings.Mix.Lesson.Readout.TempoOff,
+            });
         switch (l)
         {
-            case MixLessonLayer.Volume:
-                if (!on) return Loc.Get(Strings.Mix.Lesson.Readout.HardCut);
-                double w = (2 * Mid - 2 * v.FadeStart) / Bar;
-                return w < 0.01 ? Loc.Get(Strings.Mix.Lesson.Readout.NoFade) : Strings.Mix.Lesson.Readout.Fade(Num(w));
-            case MixLessonLayer.Bass:
-                return on ? Strings.Mix.Lesson.Readout.Swap(Bars(v.SwapAt)) : Loc.Get(Strings.Mix.Lesson.Readout.BothBasses);
-            case MixLessonLayer.Filter:
-                return on ? Strings.Mix.Lesson.Readout.Closes(Hz(v.Cutoff)) : Loc.Get(Strings.Mix.Lesson.Readout.Open);
-            case MixLessonLayer.Echo:
-                if (!on) return Loc.Get(Strings.Mix.Lesson.Readout.Off);
-                return v.Repeats == 1 ? Loc.Get(Strings.Mix.Lesson.Readout.Repeat) : Strings.Mix.Lesson.Readout.Repeats(v.Repeats.ToString(System.Globalization.CultureInfo.CurrentCulture));
-            default:
-                return Strings.Mix.Lesson.Readout.Tempo(Num(on ? v.Bpm : BpmB));
+            case 0: return v < 0.01f ? Loc.Get(Strings.Mix.Lesson.Readout.HardCut) : Strings.Mix.Lesson.Readout.Fade(Num(4 * v));
+            case 1: return Strings.Mix.Lesson.Readout.Swap(Num(9 - 2 * v));
+            case 2: return Strings.Mix.Lesson.Readout.Closes(Hz(FilterHigh * Math.Pow(FilterLow / FilterHigh, v)));
+            case 3:
+                int r = Repeats(v);
+                return r == 1 ? Loc.Get(Strings.Mix.Lesson.Readout.Repeat) : Strings.Mix.Lesson.Readout.Repeats(r.ToString(System.Globalization.CultureInfo.CurrentCulture));
+            default: return Strings.Mix.Lesson.Readout.Tempo(Num(BpmB - 4 * v));
         }
     }
 
-    static string Bars(double t) => Num(BarOf(t));
-    static string Num(double v) => (Math.Round(v * 10) / 10).ToString("0.#", System.Globalization.CultureInfo.CurrentCulture);
+    public static string Num(double v) => (Math.Round(v * 10) / 10).ToString("0.#", System.Globalization.CultureInfo.CurrentCulture);
+
     public static string Hz(double f) => f >= 1000
         ? Strings.Mix.Lesson.Khz((Math.Round(f / 100) / 10).ToString("0.#", System.Globalization.CultureInfo.CurrentCulture))
         : Strings.Mix.Lesson.HzWord((Math.Round(f / 10) * 10).ToString("0", System.Globalization.CultureInfo.CurrentCulture));
+}
+
+/// <summary>The presets chapter: each of the editor's presets mapped onto the lesson's five layers, derived from the real recipe
+/// (<see cref="MixStyles.Preset"/>): its volume curve fitted to the lesson's fade, its bass swap's place, its outgoing filter, its effect.</summary>
+public static class MixLessonPresets
+{
+    /// <summary>The chips, in the editor's order after Auto.</summary>
+    public static ReadOnlySpan<MixPresetId> Order => MixStyles.EditorOrder;
+
+    /// <summary>A preset as the lesson's layers: their values and the layers it leaves out.</summary>
+    public readonly record struct Layers(MixLessonFive Vals, byte Offs);
+
+    static readonly Dictionary<MixPresetId, Layers> s_cache = new();
+
+    public static Layers Of(MixPresetId id)
+    {
+        if (s_cache.TryGetValue(id, out var hit)) return hit;
+        var set = MixStyles.Preset((int)id);
+        byte offs = 0;
+        // Volume: the lesson's fade whose curve lies closest to the recipe's own over the overlap (a cut fits 0, a full crossfade 1).
+        float vol = FitFade(in set);
+        // Bass: where the recipe hands the lows over (its EQ's low band crossing the middle), as the lesson's swap (bar 9 → bar 7).
+        float bass = 1f;
+        if (set.Eq == MixEqStyle.None) offs |= 1 << 1;
+        else bass = SwapValue(in set);
+        // Filter: the outgoing side's cutoff at the end of the overlap (the lesson's low-pass closes the song that leaves).
+        float filter = 0f;
+        if (!FilterDepth(in set, out filter)) offs |= 1 << 2;
+        // Echo: an echo or a delay rings for its length; a reverb tail is drawn as the lesson's echo (the lesson has no reverb).
+        float echo = set.Fx switch
+        {
+            MixFxStyle.None => 0f,
+            MixFxStyle.EchoHalfOutEnd or MixFxStyle.Echo3QOutEnd or MixFxStyle.Echo1OutEnd or MixFxStyle.ReverbOutEnd => 1f,
+            MixFxStyle.ReverbOutCentre => 0.6f,
+            _ => 0.4f,
+        };
+        if (set.Fx == MixFxStyle.None) offs |= 1 << 3;
+        // Tempo: beatmatching needs an overlap to match over; a cut has none.
+        if (set.Volume == MixVolumeStyle.Cut) offs |= 1 << 4;
+        var result = new Layers(new MixLessonFive(vol, bass, filter, echo, 1f), offs);
+        s_cache[id] = result;
+        return result;
+    }
+
+    const int Points = MixStyles.TableSize;
+
+    static float FitFade(in MixStyleSet set)
+    {
+        Span<float> outT = stackalloc float[Points], inT = stackalloc float[Points];
+        if (!MixStyles.Sample(in set, MixCurveLane.Volume, false, 2, outT)) outT.Fill(1f);
+        if (!MixStyles.Sample(in set, MixCurveLane.Volume, true, 2, inT)) inT.Fill(1f);
+        float best = 0f;
+        double bestErr = double.MaxValue;
+        for (int k = 0; k <= 8; k++)
+        {
+            float v = k / 8f;
+            double err = 0;
+            for (int i = 0; i < Points; i += 8)
+            {
+                double u = (double)i / (Points - 1);
+                var (ga, gb) = MixLessonPicture.GainsAt(v, u);
+                err += (ga - outT[i]) * (ga - outT[i]) + (gb - inT[i]) * (gb - inT[i]);
+            }
+            if (err < bestErr) { bestErr = err; best = v; }
+        }
+        return best;
+    }
+
+    static float SwapValue(in MixStyleSet set)
+    {
+        Span<float> low = stackalloc float[Points];
+        if (!MixStyles.Sample(in set, MixCurveLane.EqLow, false, 2, low)) return 1f;
+        int at = Points - 1;
+        // The band runs 0..1 around 0.5 (unity); the lows have left the outgoing side once the band is below half of unity.
+        for (int i = 0; i < Points; i++) if (low[i] < 0.25f) { at = i; break; }
+        // u = 0.5 (the middle) is the lesson's target (1); u = 1 (the end) its start (0); a swap before the middle is held at the middle.
+        double u = (double)at / (Points - 1);
+        return (float)Math.Clamp((1 - u) / 0.5, 0, 1);
+    }
+
+    static bool FilterDepth(in MixStyleSet set, out float depth)
+    {
+        depth = 0f;
+        Span<float> cut = stackalloc float[Points];
+        if (!MixStyles.Sample(in set, MixCurveLane.FilterCutoff, false, 2, cut)) return false;
+        // The cutoff lane runs 0..1 around 0.5 (open); how far the outgoing side moves from open by the end is the filter's depth.
+        float m = 0f;
+        for (int i = Points / 2; i < Points; i++) m = MathF.Max(m, MathF.Abs(cut[i] - 0.5f) * 2f);
+        depth = Math.Clamp(MathF.Round(m * 20f) / 20f, 0f, 1f);
+        return depth > 0.01f;
+    }
 }

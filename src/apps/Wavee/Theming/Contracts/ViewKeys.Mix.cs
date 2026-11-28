@@ -19,7 +19,11 @@ public static partial class ViewKeys
     /// Props: <see cref="MixSeamProps"/>.</summary>
     public static readonly ViewKey<MixSeamProps> MixSeam = new("Playlist.MixSeam");
 
-    /// <summary>The Mix lesson's page, "Build a transition together": the editor in its teaching mode (placed as given) and the guide.
-    /// Mounted by `MixLessonPage` (Entities/Mix.Lesson.Host.cs). Props: <see cref="MixLessonProps"/>.</summary>
+    /// <summary>The Learn Mix dialog's body (its card, head, stage and foot), inside the core's modal popup. Mounted by `MixLessonDialog`
+    /// (Entities/Mix.Lesson.Host.cs). Props: <see cref="MixLessonProps"/>.</summary>
     public static readonly ViewKey<MixLessonProps> MixLesson = new("Mix.Lesson");
+
+    /// <summary>The tempo and key sheet (what BPM and key are, with pictures), inside the core's modal popup, over the lesson or the Edit
+    /// transition. Mounted by `MixTempoKeySheet` (Entities/Mix.Lesson.Sheet.cs). Props: <see cref="MixTempoKeyProps"/>.</summary>
+    public static readonly ViewKey<MixTempoKeyProps> MixTempoKeySheet = new("Mix.TempoKeySheet");
 }

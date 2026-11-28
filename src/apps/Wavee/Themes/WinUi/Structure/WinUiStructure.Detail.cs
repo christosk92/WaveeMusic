@@ -36,6 +36,7 @@ public sealed partial class WinUiStructure
         views.Add(ViewKeys.PlaylistTune, WinUiPlaylistTune.Template, "winui.playlist.tune");
         views.Add(ViewKeys.MixEditor, WinUiMixEditor.Template, "winui.playlist.mix-editor");
         views.Add(ViewKeys.MixLesson, WinUiMixLesson.Template, "winui.mix.lesson");
+        views.Add(ViewKeys.MixTempoKeySheet, WinUiMixLesson.Sheet, "winui.mix.tempo-key");
         views.Add(ViewKeys.MixSeam, WinUiMixEditor.Seam, "winui.playlist.mix-seam");
         CommonNothing.Register(views, ViewKeys.DetailRail);
         CommonNothing.Register(views, ViewKeys.DetailCompactRail);
