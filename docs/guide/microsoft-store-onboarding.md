@@ -92,6 +92,16 @@ App behaviour when `Channel == "store"` (or `Package.Current.SignatureKind == St
   `Wavee.exe` (stamp evidence), and uploads `symbols/<storeQuad>/win-<arch>.symmap` so Store crash reports resolve
   to method names (`docs/guide/releasing-wavee.md` §5b). A hand-made Store pack (the §3 commands) is unstamped
   unless it passes `-CrashIngestUrl`/`-CrashIngestKey` itself, and its crashes can't be reported.
+- The anonymous daily usage count (`docs/guide/usage-count.md`): `wavee-store-submit.ps1` stamps both Store packages
+  with `-UsagePingUrl https://ping.cproducts.dev`, and the app reports `ch: store` from its `store` channel stamp. A
+  hand-made Store pack without `-UsagePingUrl` never sends it, so its users are not counted.
+- **Privacy wording for Partner Center** (Properties › privacy policy, the listing's Privacy paragraph and any
+  "does your app collect data" answer): Wavee collects **no personal data**. It sends one anonymous count a day
+  (the Wavee version, the install channel, x64/arm64 and three first-this-week / month / ever flags; no
+  identifier, no account data, no IP stored), which the user accepts in the app before using it. The page at
+  `https://cproducts.dev/privacy` must say the same as `PRIVACY.md` (its "Anonymous usage count" and "What
+  changed" sections) before a build that sends the count is submitted.
+
 
 ## 4. The submission
 

@@ -93,6 +93,9 @@ param(
     # both fails preflight (Get-CrashIngestGate is hard). An empty -CrashIngestKey means "read it from 1Password"
     # (Resolve-CrashIngestKey); the key is kept in memory only, never in store-state.json.
     [string]$CrashIngestUrl = 'https://crash.cproducts.dev',
+    # The anonymous daily usage count's endpoint (docs/guide/usage-count.md); the Store package sends it like the GitHub one.
+    [string]$UsagePingUrl = 'https://ping.cproducts.dev',
+
     [string]$CrashIngestKey = '',
     [string]$OutputDir = 'artifacts/store',
     [int]$PollMinutes = 15,
@@ -783,6 +786,7 @@ function Invoke-StorePack {
             '-OutputDir', $stage,
             '-CrashIngestUrl', $CrashIngestUrl,
             '-CrashIngestKey', $crash.Key,
+            '-UsagePingUrl', $UsagePingUrl,
             '-Configuration', $Configuration)
         if (Test-Path (Join-Path $NotesDir 'whatsnew.json')) {
             $packArgs += @('-NotesDir', $NotesDir)
