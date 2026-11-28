@@ -45,8 +45,6 @@ internal static class ClassicMixEditorRules
     public const float ClearGlyph = 8f;
     /// <summary>The foot: its top and bottom padding, Save's least width (Save and Saved never move the actions).</summary>
     public const float FootPadY = 10f, SaveMin = 80f;
-    /// <summary>The hyperlink button's own text inset (its words pulled back onto the column they lead).</summary>
-    public const float LinkInset = 11f;
     /// <summary>The standard control height and Classic's touch target at Compact.</summary>
     public const float Target = 32f, CompactTarget = 40f;
 

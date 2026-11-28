@@ -1560,7 +1560,6 @@
       "duplicating": "믹스 복제 중…",
       "ingredients": "구성 요소",
       "ingredientsNote": "구성 요소 하나가 믹스의 레이어 하나입니다.",
-      "learnMix": "믹스 알아보기",
       "lead": "{state}.",
       "customBody": "구성 요소를 변경했습니다. 돌아가려면 프리셋을 고르거나 자동으로 재설정하세요.",
       "outAt": "OUT · {time}에서",

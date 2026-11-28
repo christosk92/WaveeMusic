@@ -5632,7 +5632,6 @@
       "duplicating": "Duplicating the mix…",
       "ingredients": "Ingredients",
       "ingredientsNote": "Each ingredient is one layer of the mix.",
-      "learnMix": "Learn Mix",
       "lead": "{state}.",
       "customBody": "You changed an ingredient. Pick a preset or Reset to auto to go back.",
       "outAt": "OUT · at {time}",

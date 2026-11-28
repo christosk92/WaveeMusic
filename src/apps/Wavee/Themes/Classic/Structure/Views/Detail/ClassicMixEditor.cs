@@ -9,11 +9,11 @@
 //   │ IN · from 0:00.0 title    73 BPM│
 //   │ ⚠ 104 → 73 BPM — tempos …     ⓘ │
 //   └─────────────────────────────────┘
-//   the timeline (Hear it over its bottom-right corner), then Overlap   (−) 5.0 s · 9 beats (+)
+//   the timeline (Hear it over its bottom-right corner), then Overlap   [−] 5.0 s · 9 beats [+]
 //   Presets: a grid of tiles (each preset's two curves, the outgoing song's hue and the incoming's), More last (the internal thirteen); under it
 //            one card: "Auto chose Fade." and the preset's sentence
 //   Ingredients [Custom] [use the preset's own styles]: one card of rows (the layer's dot, the name, what plays, a chevron; each opens its
-//            menu), Beatmatching a switch row with why it is unavailable; "Each ingredient is one layer of the mix." · Learn Mix
+//            menu), Beatmatching a switch row with why it is unavailable; "Each ingredient is one layer of the mix." (Learn is the head's ?)
 //   the foot (sticky, under a hairline): Save's prompt, the save line and Retry, then Undo · Redo · Reset to auto ········· Save
 //
 // THE CHIP. Between two rows of a mixed playlist, on a hairline connector from the row's artwork to the next one's: the stock toggle's off plate
@@ -241,13 +241,13 @@ internal static class ClassicMixEditor
         };
     }
 
-    /// <summary>The overlap stepper's round button on Classic's control layer (its hairline).</summary>
+    /// <summary>The overlap stepper's button: Classic's square control on its control layer (its hairline).</summary>
     static BoxEl Step(string glyph, Action onClick, bool enabled, float target)
     {
         var s = IconButton.DefaultStyle;
         return IconButton.Create(glyph, onClick, s with
         {
-            Size = target, CornerRadius = target * 0.5f, GlyphSize = E.StepGlyph,
+            Size = target, CornerRadius = Radii.Control, GlyphSize = E.StepGlyph,
             Fill = Tok.FillControlDefault, HoverFill = Tok.FillControlSecondary, PressedFill = Tok.FillControlTertiary, DisabledFill = Tok.FillControlDisabled,
         }, isEnabled: enabled) with
         {
@@ -354,7 +354,7 @@ internal static class ClassicMixEditor
     // ══ THE INGREDIENTS ══════════════════════════════════════════════════════════════════════════════════════════════
 
     /// <summary>"Ingredients" (with "Custom" and the way back to the preset's own styles while custom), one card of rows each opening its menu,
-    /// Beatmatching's switch row, and the foot line with Learn Mix.</summary>
+    /// Beatmatching's switch row, and the foot line.</summary>
     static Element Ingredients(MixEditorProps p, float target)
     {
         var card = new List<Element>(p.Ingredients.Length * 2 + 1);
@@ -365,12 +365,6 @@ internal static class ClassicMixEditor
         }
         card.Add(Beatmatch(p));
         Element[] tail = p.Custom ? [ClearCustom(p, target)] : [];
-        var foot = new List<Element>(2)
-        {
-            Caption(Loc.Get(Strings.Mix.Editor.IngredientsNote)) with { Color = Tok.TextTertiary, Wrap = TextWrap.Wrap, Grow = 1f, Shrink = 1f, Basis = 0f, MinWidth = 0f },
-        };
-        if (p.Learn is { } learn)
-            foot.Add(HyperlinkButton.Create(Loc.Get(Strings.Mix.Editor.LearnMix), learn) with { Key = "mix:ed:learn-link", MinHeight = target, Margin = new Edges4(0f, 0f, -E.LinkInset, 0f), Shrink = 0f });
         return new BoxEl
         {
             Key = "mix:ed:ingredients", Direction = 1, Gap = E.InnerGap, MinWidth = 0f,
@@ -382,7 +376,7 @@ internal static class ClassicMixEditor
                     Key = "mix:ed:rows", Direction = 1, MinWidth = 0f, Corners = Radii.CardAll, ClipToBounds = true,
                     Fill = Tok.FillCardDefault, BorderColor = Tok.StrokeCardDefault, BorderWidth = E.Stroke, Children = card.ToArray(),
                 },
-                new BoxEl { Key = "mix:ed:ingredients:foot", Direction = 0, AlignItems = FlexAlign.Center, Gap = E.RowGap, MinWidth = 0f, Children = foot.ToArray() },
+                Caption(Loc.Get(Strings.Mix.Editor.IngredientsNote)) with { Key = "mix:ed:ingredients:foot", Color = Tok.TextTertiary, Wrap = TextWrap.Wrap, MinWidth = 0f },
             ],
         };
     }
