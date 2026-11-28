@@ -83,8 +83,9 @@ public sealed record MixLessonStepModel(string Key, string Title, string Subtitl
 /// <summary>A task of the open step: a drag (its words and its live value), a listen (play / stop), or the comparison.</summary>
 public enum MixLessonTaskKind : byte { Drag, Listen, Compare }
 
-/// <summary>Where a task stands: waiting (locked until the one before is done), now, done, playing.</summary>
-public enum MixLessonTaskState : byte { Wait, Now, Done, Playing }
+/// <summary>Where a task stands: waiting (locked until the one before is done), now, done, playing, or ready (it could play, but another act
+/// plays, so it is not the current row).</summary>
+public enum MixLessonTaskState : byte { Wait, Now, Done, Playing, Ready }
 
 /// <summary>One task row of the open step.</summary>
 /// <param name="Words">The task's words: a drag's instruction (rich: <c>**bold**</c> for a term, <c>[[…]]</c> for the marker's words), a

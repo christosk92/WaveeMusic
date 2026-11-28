@@ -34,7 +34,7 @@ internal sealed class MixLessonPage : Component
         _ = MixLesson.Epoch.Value;
         string playing = MixLesson.Playing.Value;
         UseInterval(static () => MixLesson.PeelStep(), MixLessonRules.PeelStepMs, enabled: MixLesson.Peeling);
-        UseInterval(static () => MixLesson.Tick(), MixLessonRules.TickMs, enabled: playing.Length > 0 || MixLesson.JustHit >= 0);
+        UseInterval(static () => MixLesson.Tick(), MixLessonRules.TickMs, enabled: playing.Length > 0);
         _editor ??= Embed.Comp(static () => new MixLessonEditor()) with { Key = "mix:lesson:editor" };
         return Slots.View(ViewKeys.MixLesson, Props(step, playing, _editor));
     }
@@ -126,9 +126,12 @@ internal sealed class MixLessonPage : Component
         _ => (Strings.Mix.Lesson.Compare.Final.Without, Strings.Mix.Lesson.Compare.Final.Seg, Strings.Mix.Lesson.Compare.Final.Hint),
     };
 
+    /// <summary>A listen row keeps its own words while it plays (its disc shows the stop glyph); while another act plays, a row that would be
+    /// current is only ready, so one row is ever current.</summary>
     static MixLessonTask Listen(string act, string label, string hint, MixLessonTaskState state, string playing)
-        => new("mix:lesson:task:" + act, MixLessonTaskKind.Listen, playing == act ? MixLessonTaskState.Playing : state,
-            playing == act ? Loc.Get(Strings.Mix.Lesson.Stop) : Loc.Get(label), Loc.Get(hint), null, () => MixLesson.Press(act));
+        => new("mix:lesson:task:" + act, MixLessonTaskKind.Listen,
+            playing == act ? MixLessonTaskState.Playing : state == MixLessonTaskState.Now && playing.Length > 0 ? MixLessonTaskState.Ready : state,
+            Loc.Get(label), Loc.Get(hint), null, () => MixLesson.Press(act));
 
     static MixLessonCompare Compare(MixLessonLayer? l, bool enabled, string playing)
     {
@@ -215,7 +218,6 @@ internal sealed class MixLessonEditor : Component
         var view = MixLesson.View();
         int step = MixLesson.Step.Value;
         string playing = MixLesson.Playing.Value;
-        int justHit = MixLesson.JustHit;
         string key = view.TakeKey;
         if (_picture is not { } pic || pic.Key != key)
         {
@@ -238,12 +240,11 @@ internal sealed class MixLessonEditor : Component
                     (pms, py) => MixLesson.Set(l, MixLessonPicture.FromPoint(l, MixLesson.Values.Peek(), pms, py)),
                     (dir, big) => MixLesson.Set(l, MixLessonPicture.Stepped(l, MixLesson.Values.Peek(), dir, big)),
                     Nudge: !MixLesson.IsTouched(l));
-                bool hit = MixLesson.IsHit(l);
-                if (!hit || justHit == i)
-                {
-                    var (tms, ty, _) = MixLessonPicture.HandleAt(l, MixLesson.Auto);
-                    target = new MixLayerTarget(tms, ty, Loc.Get(hit ? Strings.Mix.Lesson.Done : Strings.Mix.Lesson.DragHere), hit, MixLessonRules.HueTarget);
-                }
+                // The target stays for the whole step: reached while the handle sits on it, "Drag here" again when it is dragged off (the
+                // step stays done once reached).
+                bool there = MixLesson.Hit(l, view.Values);
+                var (tms, ty, _) = MixLessonPicture.HandleAt(l, MixLesson.Auto);
+                target = new MixLayerTarget(tms, ty, Loc.Get(there ? Strings.Mix.Lesson.Done : Strings.Mix.Lesson.DragHere), there, MixLessonRules.HueTarget);
             }
             bool dim = view.Dims(l) || view.Focus >= 0 && !on;
             layers.Add(new MixLayerLane(MixLesson.Id(l), i + 1, MixLesson.LayerName(l), MixLesson.Readout(l, in view), MixLessonRules.Hue(l), on,

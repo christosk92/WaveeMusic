@@ -130,9 +130,10 @@ public static class MixLesson
     static Compare s_cmp;
     /// <summary>The take-apart in progress: the layers still on (−1: not peeling).</summary>
     static int s_peel = -1;
-    /// <summary>When the last target was hit (the marker shows "Done" for a moment): the step and the layer.</summary>
-    static int s_hitLayer = -1;
-    static long s_hitAtMs;
+    /// <summary>The listen that plays now (its act and its stretch, s): it counts as heard when it plays to its end, or when it is stopped
+    /// after <see cref="MixLessonRules.HeardShare"/> of it ("" when none: nothing, "listen-first" or the comparison plays).</summary>
+    static string s_listen = "";
+    static double s_listenFrom, s_listenTo;
 
     public static Phase PhaseOf(MixLessonLayer l) => s_phase[(int)l];
     public static bool IsHit(MixLessonLayer l) => s_hit[(int)l];
@@ -141,9 +142,6 @@ public static class MixLesson
     public static bool Heard(string act) => s_heard.Contains(act);
     public static Compare Comparing => s_cmp;
     public static bool Peeling => s_peel >= 0;
-    /// <summary>The layer whose target was hit in the last moment (its marker shows "Done"), or −1.</summary>
-    public static int JustHit => s_hitLayer >= 0 && Playback.FrameNowMs() - s_hitAtMs < MixLessonRules.DoneHoldMs ? s_hitLayer : -1;
-
     static void Bump() => Epoch.Value = Epoch.Peek() + 1;
 
     /// <summary>The step <paramref name="i"/> is finished: the cut heard; a layer's target hit and both its listens heard (Volume: its one).</summary>
@@ -379,8 +377,6 @@ public static class MixLesson
         if (!s_hit[(int)l] && LayerOf((MixLessonStep)Step.Peek()) == (int)l && Hit(l, in v))
         {
             s_hit[(int)l] = true;
-            s_hitLayer = (int)l;
-            s_hitAtMs = Playback.FrameNowMs();
             Bump();
             Prefetch();
         }
@@ -391,6 +387,7 @@ public static class MixLesson
     public static void Press(string act)
     {
         if (Playing.Peek() == act) { StopSound(); return; }
+        EndListen(finished: false);
         var step = (MixLessonStep)Step.Peek();
         if (act == "listen-first" && step != MixLessonStep.Intro) Go(0);
         int colon = act.IndexOf(':');
@@ -402,9 +399,9 @@ public static class MixLesson
             if (l >= 0 && part == "together") s_phase[l] = Phase.Together;
         }
         s_cmp = Compare.None;
-        if (act != "listen-first") s_heard.Add(act);
         Bump();
         var (from, to) = WindowOf(act, (MixLessonStep)Step.Peek());
+        if (act != "listen-first") (s_listen, s_listenFrom, s_listenTo) = (act, from, to);
         MixLessonAudio.Play(act, ViewOf((MixLessonStep)Step.Peek(), Values.Peek(), Compare.None), default, from, to, loop: false);
     }
 
@@ -421,6 +418,7 @@ public static class MixLesson
             which = s_cmp == Compare.None ? Compare.Original : s_cmp;
         }
         if (playing && which == s_cmp) return;
+        EndListen(finished: false);
         s_cmp = which;
         Bump();
         var values = Values.Peek();
@@ -434,18 +432,30 @@ public static class MixLesson
     /// <summary>Stop what plays; a comparison ends (the editor shows the step's own view again).</summary>
     public static void StopSound()
     {
+        EndListen(finished: false);
         MixLessonAudio.Stop();
         if (s_cmp != Compare.None) { s_cmp = Compare.None; Bump(); }
     }
 
-    /// <summary>The page's ticker: the playhead (ms), the end of a stretch that played once, the end of a reached target's "Done".</summary>
+    /// <summary>A listen ends: played to its end (<paramref name="finished"/>), or stopped, switched away from or left; stopped, it counts as
+    /// heard only after <see cref="MixLessonRules.HeardShare"/> of its stretch played. The next task becomes current only then.</summary>
+    static void EndListen(bool finished)
+    {
+        string act = s_listen;
+        if (act.Length == 0) return;
+        s_listen = "";
+        double share = finished ? 1 : MixLessonAudio.Sounding ? (MixLessonAudio.Position - s_listenFrom) / Math.Max(1e-3, s_listenTo - s_listenFrom) : 0;
+        if (share >= MixLessonRules.HeardShare && s_heard.Add(act)) Bump();
+    }
+
+    /// <summary>The page's ticker while something plays: the playhead (ms), the end of a stretch that played once (a listen is heard).</summary>
     internal static void Tick()
     {
-        if (s_hitLayer >= 0 && Playback.FrameNowMs() - s_hitAtMs >= MixLessonRules.DoneHoldMs) { s_hitLayer = -1; Bump(); }
         if (Playing.Peek().Length == 0) return;
         if (!MixLessonAudio.Sounding)
         {
             if (MixLessonAudio.Pending) return;
+            EndListen(finished: true);
             Playing.Value = "";
             Playhead.Value = float.NaN;
             if (s_cmp != Compare.None) { s_cmp = Compare.None; Bump(); }

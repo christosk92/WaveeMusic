@@ -45,8 +45,8 @@ public static class MixLessonRules
 
     /// <summary>The take-apart's beat (ms): one layer off per beat, after a first pause.</summary>
     public const int PeelStepMs = 430, PeelFirstMs = 520;
-    /// <summary>A reached target says "Done" this long before it goes.</summary>
-    public const int DoneHoldMs = 1600;
+    /// <summary>A listen stopped early counts as heard after this share of its stretch played.</summary>
+    public const double HeardShare = 0.6;
     /// <summary>The page's ticker while something plays or moves (ms).</summary>
     public const int TickMs = 33;
 
