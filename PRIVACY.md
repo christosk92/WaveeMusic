@@ -38,7 +38,6 @@ out yourself:
 | Local play log | under `%LOCALAPPDATA%\Wavee` | Powers the local "recently played" surfaces. |
 | Settings | Windows registry, `HKCU` | Typed keys only. |
 | Usage count state | Settings (above) | The last UTC day, week and month a usage count was sent, whether one ever was, the last body sent and when, and the date you accepted the count. See "Anonymous usage count". |
-
 | On-device AI lyrics | `ai\lyrics\` | Only when you turn on word-by-word lyrics with on-device AI: the downloaded models and runtime, their compiled NPU caches, and for each song you played its lyric lines and their word timing (so a replay needs no NPU), plus the songs where you chose AI timing over a provider's. Settings › Appearance › Lyrics removes them. |
 | Dealer WebSocket archive | off by default | A debugging capture of Spotify's push frames, enabled only in Settings › Privacy & diagnostics › Tools › Realtime capture. Local file. |
 
