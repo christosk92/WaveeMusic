@@ -279,11 +279,12 @@ public static class CommonMixLesson
     {
         bool split = p.Stage == MixLessonStage.Apart && p.Phase != MixLessonPhase.Flat;
         var layers = new List<Element>(14);
-        // Back to front: the take-apart's bands (the furthest first, projected paths), the layer planes, the mix in front.
-        for (int k = p.Bands.Length - 1; k >= 0; k--) layers.Add(Band(p.Bands[k], k, p, look, split, sw, sh));
+        // Back to front: the take-apart's bands (the furthest first, projected paths; only while the mix is taken apart), the layer
+        // planes, the mix in front.
+        if (p.Stage == MixLessonStage.Apart)
+            layers.Add(Embed.Comp(new BandsProps(p, look, split, sw, sh), static () => new MixBands()) with { Key = "mix:lesson:bands" });
         for (int j = p.Planes.Length - 1; j >= 0; j--) layers.Add(PlaneSlot(p.Planes[j], j, look, p, split, sw, sh));
         layers.Add(MixSlot(p, look, split, sw, sh));
-        for (int k = p.Bands.Length - 1; k >= 0; k--) layers.Add(BandLabel(p.Bands[k], k, p, look, split, sw, sh));
         if (p.Songs is { } songs) layers.Add(Panel("mix:lesson:panel:songs", CommonMixLessonPanels.Songs(songs, look, sw), L.PanelTopSongs * sh / L.FrameH, sh));
         if (p.Overlap is { } ov) layers.Add(Panel("mix:lesson:panel:overlap", CommonMixLessonPanels.Overlap(ov, look), L.PanelTopOverlap * sh / L.FrameH, sh));
         if (p.Presets is { } pr) layers.Add(Panel("mix:lesson:panel:presets", CommonMixLessonPanels.Presets(pr, look), L.PanelTopSongs * sh / L.FrameH, sh));
@@ -370,6 +371,19 @@ public static class CommonMixLesson
     }
 
     static BoxEl Wrap(Element e) => new() { Direction = 1, Grow = 1f, Children = [e] };
+
+    /// <summary>The take-apart's bands, far to near; a band's name rides right after its plate, so the nearer planes (and the mix) cover it
+    /// as they cover the plate.</summary>
+    internal static Element[] Bands(MixLessonProps p, MixLessonLook look, bool split, float sw, float sh)
+    {
+        var kids = new Element[p.Bands.Length * 2];
+        for (int k = p.Bands.Length - 1, i = 0; k >= 0; k--)
+        {
+            kids[i++] = Band(p.Bands[k], k, p, look, split, sw, sh);
+            kids[i++] = BandLabel(p.Bands[k], k, p, look, split, sw, sh);
+        }
+        return kids;
+    }
 
     // ── the mix's plane ──────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -458,8 +472,8 @@ public static class CommonMixLesson
             marks[i] = new BoxEl
             {
                 JustifySelf = FlexAlign.Start, AlignSelf = FlexAlign.End, Margin = new Edges4(r.At * aw, 0f, 0f, L.RulerLabelB), Height = L.RulerTick, Direction = 0,
-                AlignItems = FlexAlign.Center, Padding = new Edges4(L.RulerLabelX, 0f, 0f, 0f), BorderColor = look.PlaneStroke, BorderWidth = 1f,
-                Children = [look.Ruler(r.Label) with { MaxLines = 1 }],
+                AlignItems = FlexAlign.Center, Gap = L.RulerLabelX,
+                Children = [new BoxEl { Width = 1f, Shrink = 0f, AlignSelf = FlexAlign.Stretch, Fill = look.PlaneStroke }, look.Ruler(r.Label) with { MaxLines = 1 }],
             };
         }
         kids.Add(new BoxEl { JustifySelf = FlexAlign.Stretch, AlignSelf = FlexAlign.End, Height = L.RulerH, ZStack = true, Children = marks });
@@ -501,10 +515,12 @@ public static class CommonMixLesson
         float cw = aw / Math.Max(1, n);
         for (int i = 0; i < n; i++)
         {
-            float x = (i + 0.5f) * cw - L.BarWidth / 2f, hh = MathF.Round(levels[i] * scale) / 2f;
+            float hh = MathF.Round(levels[i] * scale) / 2f;
+            // A silent column keeps its four points (the verb stream never changes) folded onto one: nothing to draw, nothing to anti-alias.
+            float bw = hh > 0f ? L.BarWidth : 0f, x = (i + 0.5f) * cw - bw / 2f;
             b.MoveTo(x, mid - hh);
-            b.LineTo(x + L.BarWidth, mid - hh);
-            b.LineTo(x + L.BarWidth, mid + hh);
+            b.LineTo(x + bw, mid - hh);
+            b.LineTo(x + bw, mid + hh);
             b.LineTo(x, mid + hh);
             b.Close();
         }
@@ -640,12 +656,21 @@ public static class CommonMixLesson
             Children = [Beacon.Create(new Beacon.Style { Color = hint, Done = look.Success, OnDone = Tok.TextOnAccentPrimary, Size = L.Target, Corner = look.Square }, pl.Hit)],
         });
         float tipX = tx + (art.Vertical ? L.TipValueDx : L.TipTimeDx), tipY = ty + (art.Vertical ? L.TipValueDy : L.TipTimeDy);
+        // The tip: a row across the lane whose lead spacer places the pill (a layer of a stack fills it unless it hugs: the row hugs nothing).
         kids.Add(new BoxEl
         {
-            Key = pl.Key + ":tip", JustifySelf = FlexAlign.Start, AlignSelf = FlexAlign.Start, Margin = new Edges4(MathF.Min(tipX, aw - L.TipW), MathF.Max(0f, tipY), 0f, 0f),
-            Height = L.TipH, Direction = 0, AlignItems = FlexAlign.Center, Padding = new Edges4(L.TipPadX, 0f, L.TipPadX, 0f), Corners = CornerRadius4.All(look.Square ?? L.TipH / 4f),
-            Fill = look.TipPlate, BorderColor = look.PlaneStroke, BorderWidth = 1f, Shadow = Elevation.Flyout, HitTestVisible = false,
-            Children = [look.Small(pl.TipText) with { Key = pl.Key + ":tip:text", Color = pl.Hit ? look.Success : Tok.TextPrimary, MaxLines = 1, BrushTransitionMs = L.BrushMs }],
+            Key = pl.Key + ":tiprow", JustifySelf = FlexAlign.Stretch, AlignSelf = FlexAlign.Start, Margin = new Edges4(0f, tipY, 0f, 0f), Height = L.TipH,
+            Direction = 0, HitTestVisible = false,
+            Children =
+            [
+                new BoxEl { Width = MathF.Max(0f, MathF.Min(tipX, aw - L.TipW)), Shrink = 0f, Layout = new LayoutTransition(TransitionChannels.Size, TransitionDynamics.Tween(L.HandleMs, Easing.FluentDecelerate), Size: SizeMode.Reflow) },
+                new BoxEl
+                {
+                    Key = pl.Key + ":tip", Direction = 0, AlignItems = FlexAlign.Center, Shrink = 0f, Padding = new Edges4(L.TipPadX, 0f, L.TipPadX, 0f),
+                    Corners = CornerRadius4.All(look.Square ?? L.TipH / 4f), Fill = look.TipPlate, BorderColor = look.PlaneStroke, BorderWidth = 1f, Shadow = Elevation.Flyout,
+                    Children = [look.Small(pl.TipText) with { Key = pl.Key + ":tip:text", Color = pl.Hit ? look.Success : Tok.TextPrimary, MaxLines = 1, BrushTransitionMs = L.BrushMs }],
+                },
+            ],
         });
         // The handle: a slider thumb in the layer's hue; it follows the pointer at once while held and glides otherwise.
         float hx = art.Hx / 100f * aw, hy = art.Hy / 100f * ah;
@@ -653,16 +678,16 @@ public static class CommonMixLesson
         var drag = pl.Drag;
         var release = pl.Release;
         var step = pl.Step;
-        kids.Add(ToolTip.Wrap(new BoxEl
+        kids.Add(new BoxEl
         {
             Key = pl.Key + ":handle", JustifySelf = FlexAlign.Start, AlignSelf = FlexAlign.Start, Margin = new Edges4(hx - L.HandleHit / 2f, hy - L.HandleHit / 2f, 0f, 0f),
             Width = L.HandleHit, Height = L.HandleHit, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center, Role = AutomationRole.Slider, Focusable = true,
-            Cursor = art.Vertical ? CursorId.SizeNS : CursorId.SizeWE, Fill = ColorF.Transparent, HoverFill = ColorF.Transparent, PressedFill = ColorF.Transparent,
+            // The pointer passes through to the lane under it (its coordinates hold still while the handle follows the value).
+            HitTestVisible = false,
             Layout = pl.Held ? null : new LayoutTransition(TransitionChannels.Position, TransitionDynamics.Tween(L.HandleMs, Easing.FluentDecelerate)),
-            OnPointerDown = drag is null ? null : pt => drag((hx - L.HandleHit / 2f + pt.X) / aw, (hy - L.HandleHit / 2f + pt.Y) / ah),
             OnKeyDown = step is null ? null : e => Key(art, step, e),
             Children = [thumb],
-        }, pl.Name + ", " + pl.Readout));
+        });
         // The lane: the drag surface under everything (a press anywhere picks the value under it).
         return new BoxEl
         {
@@ -706,6 +731,27 @@ public static class CommonMixLesson
             b.Close();
         }
         return b.Finish(PathContentEpoch.Mint(), FillRule.NonZero);
+    }
+}
+
+internal sealed record BandsProps(MixLessonProps P, MixLessonLook Look, bool Split, float Sw, float Sh);
+
+/// <summary>The take-apart's bands, mounted only while the mix is taken apart (their projected paths are not drawn the rest of the time).
+/// Their first frame lies folded on the mix; the next splits them, so the cascade unfolds from the mix rather than appearing split.</summary>
+internal sealed class MixBands : Component
+{
+    public override Element Render()
+    {
+        var p = UseProps<BandsProps>();
+        var ready = UseSignal(false);
+        UseEffect(() => { ready.Value = true; }, DepKey.Empty);
+        bool split = p.Split && ready.Value;
+        return new BoxEl
+        {
+            Width = p.Sw, Height = p.Sh, ZStack = true, HitTestVisible = false,
+            Exit = new EnterExit(Opacity: 0f, Active: true), Transition = MotionTokenDef.Eased(CommonMixLessonRules.FadeMs, Easing.FluentDecelerate, ReducedMotionPolicy.SnapEnd),
+            Children = CommonMixLesson.Bands(p.P, p.Look, split, p.Sw, p.Sh),
+        };
     }
 }
 

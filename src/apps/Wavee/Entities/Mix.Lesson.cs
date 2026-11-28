@@ -467,6 +467,14 @@ public static class MixLessonPresets
         Span<float> outT = stackalloc float[Points], inT = stackalloc float[Points];
         if (!MixStyles.Sample(in set, MixCurveLane.Volume, false, 2, outT)) outT.Fill(1f);
         if (!MixStyles.Sample(in set, MixCurveLane.Volume, true, 2, inT)) inT.Fill(1f);
+        // A hand-over shorter than a beat of the lesson's four bars is a cut (the lesson's fade 0), whatever the curve's own quarter-beat ramp.
+        int edge0 = -1, edge1 = -1;
+        for (int i = 0; i < Points; i++)
+        {
+            if (edge0 < 0 && outT[i] < 0.95f) edge0 = i;
+            if (outT[i] > 0.05f) edge1 = i;
+        }
+        if (edge0 >= 0 && edge1 >= edge0 && (edge1 - edge0) / (double)(Points - 1) < 1.0 / 16) return 0f;
         float best = 0f;
         double bestErr = double.MaxValue;
         for (int k = 0; k <= 8; k++)
