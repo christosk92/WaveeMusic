@@ -75,7 +75,9 @@ public static class CommonMixLessonPanels
     public static Element Songs(MixLessonSongsPanel s, MixLessonLook look, float width)
     {
         // Each card's inner width (the two cards share what the wheel leaves): the ticks are placed in it.
-        float inner = MathF.Max(1f, (width - L.WheelColumn - 2f * L.CardGap) / 2f - 2f * L.CardPadX);
+        // The wheel's column keeps its share of a narrow stage (the cards' words need the room more than the wheel needs its size).
+        float wheelCol = MathF.Min(L.WheelColumn, width * L.WheelShare);
+        float inner = MathF.Max(1f, (width - wheelCol - 2f * L.CardGap) / 2f - 2f * L.CardPadX);
         Element TitleRow(string title, Action open, string name) => new BoxEl
         {
             Direction = 0, AlignItems = FlexAlign.Center, Gap = L.ChipRowGap, MinWidth = 0f,
@@ -105,16 +107,16 @@ public static class CommonMixLessonPanels
             look.Caption(s.KeyExplain) with { Color = Tok.TextSecondary, Wrap = TextWrap.Wrap, MinWidth = 0f },
             look.Strong(s.KeyVerdict) with { Key = "mix:lesson:songs:key-verdict", Color = ToneInk(s.KeyTone, look), Wrap = TextWrap.Wrap, BrushTransitionMs = L.BrushMs },
             look.Caption(s.KeyBody) with { Color = Tok.TextSecondary, Wrap = TextWrap.Wrap, MinWidth = 0f }) with { Grow = 1f, Basis = 0f };
-        var wheel = Card("mix:lesson:songs:wheel", look, CommonMixWheel.Create(s, look)) with
+        var wheel = Card("mix:lesson:songs:wheel", look, CommonMixWheel.Create(s, look, MathF.Min(L.WheelSize, wheelCol - 2f * L.WheelPad))) with
         {
-            Width = L.WheelColumn, Shrink = 0f, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center, Padding = Edges4.All(L.WheelPad),
+            Width = wheelCol, Shrink = 0f, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center, Padding = Edges4.All(L.WheelPad),
         };
         return new BoxEl { Key = "mix:lesson:songs", Direction = 0, Gap = L.CardGap, Grow = 1f, MinHeight = 0f, MinWidth = 0f, Children = [tempo, key, wheel] };
     }
 
     // ── the overlap ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-    public static Element Overlap(MixLessonOverlapPanel o, MixLessonLook look)
+    public static Element Overlap(MixLessonOverlapPanel o, MixLessonLook look, float width)
     {
         var control = Card("mix:lesson:overlap:control", look,
             new BoxEl
@@ -134,7 +136,7 @@ public static class CommonMixLessonPanels
             },
             look.Caption(o.Hint) with { Key = "mix:lesson:overlap:hint", Color = Tok.TextSecondary, Wrap = TextWrap.Wrap, MinWidth = 0f }) with
         {
-            Width = L.OverlapColumn, Shrink = 0f, Justify = FlexJustify.Center,
+            Width = MathF.Min(L.OverlapColumn, width * L.OverlapShare), Shrink = 0f, Justify = FlexJustify.Center,
         };
         var kids = new List<Element>(4) { control };
         for (int i = 0; i < o.Cards.Length; i++)
@@ -219,9 +221,9 @@ internal static class CommonMixWheel
         b.Close();
     }
 
-    public static Element Create(MixLessonSongsPanel s, MixLessonLook look)
+    public static Element Create(MixLessonSongsPanel s, MixLessonLook look, float size)
     {
-        float size = L.WheelSize, k = size / L.WheelBox, c = size / 2f;
+        float k = size / L.WheelBox, c = size / 2f;
         var kids = new List<Element>(32);
         // One path per fill (Night Drive's, Sunrise's, the blends, the careful ones, the clashes), each wedge a closed sub-path, and one
         // outline over all; Sunrise's wedge is outlined in the primary ink.

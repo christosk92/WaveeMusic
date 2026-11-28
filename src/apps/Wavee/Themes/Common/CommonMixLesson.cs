@@ -286,7 +286,7 @@ public static class CommonMixLesson
         for (int j = p.Planes.Length - 1; j >= 0; j--) layers.Add(PlaneSlot(p.Planes[j], j, look, p, split, sw, sh));
         layers.Add(MixSlot(p, look, split, sw, sh));
         if (p.Songs is { } songs) layers.Add(Panel("mix:lesson:panel:songs", CommonMixLessonPanels.Songs(songs, look, sw), L.PanelTopSongs * sh / L.FrameH, sh));
-        if (p.Overlap is { } ov) layers.Add(Panel("mix:lesson:panel:overlap", CommonMixLessonPanels.Overlap(ov, look), L.PanelTopOverlap * sh / L.FrameH, sh));
+        if (p.Overlap is { } ov) layers.Add(Panel("mix:lesson:panel:overlap", CommonMixLessonPanels.Overlap(ov, look, sw), L.PanelTopOverlap * sh / L.FrameH, sh));
         if (p.Presets is { } pr) layers.Add(Panel("mix:lesson:panel:presets", CommonMixLessonPanels.Presets(pr, look), L.PanelTopSongs * sh / L.FrameH, sh));
         return new BoxEl { Key = "mix:lesson:stage", Width = sw, Height = sh, Shrink = 0f, ZStack = true, Children = layers.ToArray() };
     }

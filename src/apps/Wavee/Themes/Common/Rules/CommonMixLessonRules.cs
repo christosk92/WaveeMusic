@@ -82,7 +82,8 @@ public static class CommonMixLessonRules
         WheelSize = 252f, WheelPad = 8f, OverlapColumn = 360f, TickHeight = 14f, TickWidth = 2f, PillPadX = 8f, PillPadY = 2f, SquareSize = 32f,
         RowHeight = 38f, LastRowHeight = 46f, RowDot = 8f, RowName = 70f, ChipRowGap = 8f, OverlapValue = 140f, PanelTopSongs = 176f, PanelTopOverlap = 266f,
         PillMin = 64f, RowPadX = 16f, RowPadY = 6f, OverlapGap = 14f, WedgeGap = 0.012f, WheelOuter = 140f, WheelMid = 98f, WheelInner = 96f,
-        WheelCore = 54f, WheelBox = 300f, WedgeStroke = 1.5f, WedgeLabel = 11f, WedgeTint = 0.28f, WedgeClash = 0.06f;
+        WheelCore = 54f, WheelBox = 300f, WedgeStroke = 1.5f, WedgeLabel = 11f, WedgeTint = 0.28f, WedgeClash = 0.06f,
+        WheelShare = 0.25f, OverlapShare = 0.32f;
 
     // ── the stage in each chapter (the concept's planeBox / mixBox, in its 1152 × 448 frame) ─────────────────────────────
 
