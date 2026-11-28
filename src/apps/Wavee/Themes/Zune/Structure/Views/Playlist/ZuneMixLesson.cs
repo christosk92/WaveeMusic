@@ -32,8 +32,9 @@ internal static class ZuneMixLesson
         float target = E.CompactTarget;
         return new MixLessonLook
         {
-            Card = Tok.FillLayerAlt, Corner = 0f, Plane = Tok.TextPrimary with { A = Z.PlaneAlpha }, PlaneFocus = Tok.TextPrimary with { A = Z.FocusAlpha },
-            PlaneStroke = Tok.TextPrimary with { A = Z.LineAlpha }, MixPlane = Tok.TextPrimary with { A = Z.MixAlpha }, PlaneCorner = 0f,
+            // The planes are solid (they stack and turn over each other); flat, square, a step off the card.
+            Card = Tok.FillLayerAlt, Corner = 0f, Plane = Tok.FillSolidSecondary, PlaneFocus = Tok.FillSolidTertiary,
+            PlaneStroke = Tok.TextPrimary with { A = Z.LineAlpha }, MixPlane = Tok.FillSolidBase, PlaneCorner = 0f,
             PanelCard = Tok.TextPrimary with { A = Z.CardAlpha }, Pill = Tok.TextPrimary with { A = Z.PillAlpha }, Well = Tok.TextPrimary with { A = Z.WellAlpha },
             Square = 0f, Accent = Tok.AccentDefault, Success = Tok.SystemFillSuccess, Critical = Tok.SystemFillCritical, Quiet = Tok.TextPrimary with { A = Z.QuietAlpha },
             Rule = Tok.TextPrimary with { A = Z.LineAlpha }, Track = Tok.TextPrimary with { A = Z.TrackAlpha }, HandlePlate = Tok.FillSolidBase,
