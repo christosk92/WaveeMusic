@@ -243,7 +243,7 @@ internal static class ZuneNotifications
     /// progress instead of words.</summary>
     static Element UpdateRow(NotificationsProps props, AppUpdateSnapshot s, ZuneOverlayLayout layout)
     {
-        var arm = Notify.UpdateRow(s.State);
+        var arm = Notify.UpdateRow(s.State, s.Failure?.Kind);
         var (glyph, tint) = arm.Glyph switch
         {
             UpdateRowGlyph.Download => (Icons.Download, R.Ink.AccentDecor),
@@ -254,7 +254,7 @@ internal static class ZuneNotifications
         };
         var kit = new ZuneKit(ZuneSettingsTiers.For(layout.Tier));
         Element trailing;
-        if (arm.ShowsProgress)
+        if (arm.ShowsProgress && s.HasDownloadProgress)
         {
             trailing = new BoxEl
             {

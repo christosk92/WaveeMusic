@@ -262,10 +262,8 @@ public static partial class Notify
             ToastNotifier.Default.Update(
                 new Dictionary<string, string>(StringComparer.Ordinal)
                 {
-                    ["progressValue"] = (percent / 100.0).ToString("0.###", CultureInfo.InvariantCulture),
-                    ["progressStatus"] = percent >= 100
-                        ? Loc.Get(Strings.Update.State.Installing)
-                        : Strings.Update.Toast.Downloading(AppUpdateToasts.ReleaseName(n.Update)),
+                    ["progressValue"] = n.Update!.HasDownloadProgress ? (percent / 100.0).ToString("0.###", CultureInfo.InvariantCulture) : "indeterminate",
+                    ["progressStatus"] = AppUpdateToasts.StateSentence(n.Update),
                 },
                 TagFor(in n), LiveGroup);
         }
@@ -313,6 +311,8 @@ public static partial class Notify
                 {
                     AppUpdateState.Downloading => (Loc.Get(Strings.Update.Os.Downloading), "", null, null, false),
                     AppUpdateState.Installing => (Loc.Get(Strings.Update.State.Installing), "", null, null, false),
+                    AppUpdateState.Failed when !s.Quiet && s.TargetQuad is not null =>
+                        (Loc.Get(Strings.Notifications.Update.FailedTitle), AppUpdateToasts.FailureText(s.Failure), null, null, false),
                     AppUpdateState.Completed => (
                         Strings.Update.Os.Updated(AppUpdateToasts.ReleaseName(s)),
                         Loc.Get(Strings.Update.Os.SeeWhatsNew),

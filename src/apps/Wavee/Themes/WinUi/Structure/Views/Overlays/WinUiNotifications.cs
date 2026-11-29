@@ -201,7 +201,7 @@ internal static class WinUiNotifications
     /// Settings ▸ About prints. While a download runs the row shows progress instead of buttons.</summary>
     static Element UpdateRow(NotificationsProps props, AppUpdateSnapshot s)
     {
-        var arm = Notify.UpdateRow(s.State);
+        var arm = Notify.UpdateRow(s.State, s.Failure?.Kind);
         var (glyph, tint) = arm.Glyph switch
         {
             UpdateRowGlyph.Download => (Icons.Download, Tok.AccentDefault),
@@ -211,7 +211,7 @@ internal static class WinUiNotifications
             _ => (Icons.StatusInfo, Tok.TextSecondary),
         };
         Element trailing;
-        if (arm.ShowsProgress)
+        if (arm.ShowsProgress && s.HasDownloadProgress)
         {
             trailing = new BoxEl
             {

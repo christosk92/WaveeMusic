@@ -317,7 +317,7 @@ public enum AppUpdateState : byte { None, Checking, Available, Snoozed, Download
 /// processes, open the release page).</summary>
 public enum AppUpdateFailureKind : byte
 {
-    Network, Metered, PackagesInUse, VersionConflict, SideloadPolicy, AppInstallerOutdated, NotAssociated, Unknown,
+    Network, Metered, PackagesInUse, VersionConflict, SideloadPolicy, AppInstallerOutdated, NotAssociated, Unknown, TargetNotRegistered,
 }
 
 /// <summary>Who asked for a feed check.</summary>
@@ -350,6 +350,8 @@ public sealed record AppUpdateSnapshot(
     long LastCheckedMs,
     bool Quiet = false)
 {
+    public bool HasDownloadProgress => State == AppUpdateState.Downloading && ProgressPercent is > 0 and < 100;
+
     /// <summary>Nothing pending, nothing known — the state every process starts in.</summary>
     public static readonly AppUpdateSnapshot Idle = new(AppUpdateState.None, null, null, null, 0, null, false, 0);
 }
@@ -733,7 +735,7 @@ public static partial class Notify
         /// raised (<paramref name="lastPushed"/> &lt; 0), and throttled to <see cref="ProgressStepPercent"/> — except
         /// at 100, which always lands.</summary>
         public static bool ShouldPushProgress(int lastPushed, int percent)
-            => lastPushed >= 0 && (percent == 100 || percent - lastPushed >= ProgressStepPercent);
+            => lastPushed >= 0 && percent != lastPushed && (percent is 0 or 100 || lastPushed == 0 || percent - lastPushed >= ProgressStepPercent);
     }
 
     // ══ 9. APP-UPDATE TOASTS (A8) ═══════════════════════════════════════════════════════════════════════════════════
@@ -756,6 +758,8 @@ public static partial class Notify
             if (next is null) return null;
             bool moved = previous is null
                 || previous.State != next.State
+                || (next.State == AppUpdateState.Downloading && (previous.HasDownloadProgress != next.HasDownloadProgress
+                    || (previous.ProgressPercent >= 100) != (next.ProgressPercent >= 100)))
                 || (next.State == AppUpdateState.Failed && previous.Failure?.Kind != next.Failure?.Kind);
             if (!moved) return null;
             // A QUIET failure (a scheduled poll that could not reach the feed) is state, not an interruption.
@@ -774,7 +778,7 @@ public static partial class Notify
                     [ToastActionKind.UpdateNow, ToastActionKind.WhatsNew, ToastActionKind.Later]),
 
                 AppUpdateState.Downloading => new ToastPlan(
-                    Strings.Update.Toast.Downloading(name), "", InfoBarSeverity.Informational, Sticky: true, []),
+                    next.HasDownloadProgress ? Strings.Update.Toast.Downloading(name) : StateSentence(next), "", InfoBarSeverity.Informational, Sticky: true, []),
 
                 AppUpdateState.Installing => new ToastPlan(
                     "", Loc.Get(Strings.Update.State.Installing), InfoBarSeverity.Informational, Sticky: true, []),
@@ -785,9 +789,12 @@ public static partial class Notify
 
                 AppUpdateState.Failed => new ToastPlan(
                     "", FailureText(next.Failure), InfoBarSeverity.Error, Sticky: true,
-                    next.Failure?.Kind == AppUpdateFailureKind.Metered
-                        ? [ToastActionKind.Retry]
-                        : [ToastActionKind.Retry, ToastActionKind.OpenReleasePage]),
+                    next.Failure?.Kind switch
+                    {
+                        AppUpdateFailureKind.TargetNotRegistered => [ToastActionKind.OpenReleasePage, ToastActionKind.Retry],
+                        AppUpdateFailureKind.Metered => [ToastActionKind.Retry],
+                        _ => [ToastActionKind.Retry, ToastActionKind.OpenReleasePage],
+                    }),
 
                 // None, Checking, Snoozed — nothing to say.
                 _ => null,
@@ -818,6 +825,7 @@ public static partial class Notify
                 AppUpdateFailureKind.Network => Loc.Get(Strings.Update.Failure.Network),
                 AppUpdateFailureKind.AppInstallerOutdated => Loc.Get(Strings.Update.Failure.AppInstallerOutdated),
                 AppUpdateFailureKind.Metered => Loc.Get(Strings.Update.Failure.Metered),
+                AppUpdateFailureKind.TargetNotRegistered => Loc.Get(Strings.Update.Failure.TargetNotRegistered),
                 AppUpdateFailureKind.NotAssociated => Loc.Get(Strings.Update.Failure.NotAssociated),
                 _ => Strings.Update.Failure.Unknown(Code(failure.HResult)),
             };
@@ -848,6 +856,8 @@ public static partial class Notify
                 AppUpdateState.Checking => Loc.Get(Strings.Update.State.Checking),
                 AppUpdateState.Available => Strings.Update.State.Available(ReleaseName(s)),
                 AppUpdateState.Snoozed => Strings.Update.State.Snoozed(s.TargetSemVer ?? s.TargetQuad ?? ""),
+                AppUpdateState.Downloading when s.ProgressPercent <= 0 => Loc.Get(Strings.Update.State.Preparing),
+                AppUpdateState.Downloading when s.ProgressPercent >= 100 => Loc.Get(Strings.Update.State.Verifying),
                 AppUpdateState.Downloading => Strings.Update.State.Downloading(ReleaseName(s)),
                 AppUpdateState.Installing => Loc.Get(Strings.Update.State.Installing),
                 AppUpdateState.Completed => Strings.Update.State.JustUpdated(ReleaseName(s)),
@@ -1174,7 +1184,9 @@ public static partial class Notify
     /// <summary>The update row is SIX rows, one per state (ch 19 W15): glyph, title key, and either the progress strip
     /// or the buttons — the FIRST action is the accent one. <c>None</c>/<c>Checking</c> never reach the panel, but the
     /// arm exists: an info glyph and an EMPTY title (no copy is invented for it).</summary>
-    public static UpdateRowArm UpdateRow(AppUpdateState state) => state switch
+    public static UpdateRowArm UpdateRow(AppUpdateState state) => UpdateRow(state, null);
+
+    public static UpdateRowArm UpdateRow(AppUpdateState state, AppUpdateFailureKind? failure) => state switch
     {
         AppUpdateState.Available => new(UpdateRowGlyph.Download, Strings.Notifications.Update.AvailableTitle, false,
             [UpdateRowAction.UpdateNow, UpdateRowAction.WhatsNew, UpdateRowAction.Later]),
@@ -1186,7 +1198,9 @@ public static partial class Notify
         AppUpdateState.Completed => new(UpdateRowGlyph.Success, Strings.Notifications.Update.CompletedTitle, false,
             [UpdateRowAction.WhatsNew, UpdateRowAction.Dismiss]),
         AppUpdateState.Failed => new(UpdateRowGlyph.Error, Strings.Notifications.Update.FailedTitle, false,
-            [UpdateRowAction.Retry, UpdateRowAction.Dismiss]),
+            failure == AppUpdateFailureKind.TargetNotRegistered
+                ? [UpdateRowAction.OpenReleasePage, UpdateRowAction.Retry, UpdateRowAction.Dismiss]
+                : [UpdateRowAction.Retry, UpdateRowAction.Dismiss]),
         _ => new(UpdateRowGlyph.Info, "", false, []),
     };
 
