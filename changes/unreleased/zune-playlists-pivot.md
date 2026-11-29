@@ -10,6 +10,6 @@ played last (or your own order), and the arrow keys flick between them with the 
 to that playlist; "edit" folds down a tray to pin playlists, change the order or switch the pivot off, and Settings ›
 Appearance › Zune options › Band has the same switch. Ctrl+P opens the command palette straight on your playlists in every
 theme: in Zune as a full-window list in large type with the A–Z letter grid, type to filter, Enter to open, Shift+Enter to
-play, Ctrl+Enter to queue. It covers the page completely, one highlight follows the pointer and the arrow keys, and a
-click on its empty space leaves it open: Esc, Ctrl+P again or opening a playlist closes it. Hover the "playlists" word to
-see its key.
+play, Ctrl+Enter to queue. It covers the page completely, one highlight follows the pointer and the arrow keys (the
+keys keep it while the pointer rests; moving the pointer takes it back), and a click on its empty space leaves it open:
+Esc, Ctrl+P again or opening a playlist closes it. Hover the "playlists" word to see its key.

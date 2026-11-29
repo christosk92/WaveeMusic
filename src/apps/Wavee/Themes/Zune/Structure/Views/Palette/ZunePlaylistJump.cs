@@ -12,6 +12,8 @@
 //             query's match in the accent; each row bleeds off its column under an edge fade (never shrunk). Virtualized: 200 playlists cost a screen.
 //             The names rise into place one after another as the layer opens. ONE highlight, the selection plate: the pointer moving over a name
 //             moves it there (no hover plate of its own), Up / Down move it, Enter opens what it is on; the empty space between moves nothing.
+//             The keys win over a resting pointer: names sliding under it (a scroll, a re-filter, any relayout) never move the highlight; the
+//             pointer takes it back with its first real move.
 //   A-Z       the WP7 letter grid: lit letters have playlists; a letter lists its names A to Z. Beside the list from Standard up; at Compact and Small
 //             the "a-z" word swaps the list for the grid (86 tiles, the touch size). Wide (Huge and up) lays the room out as columns: pinned,
 //             recent, a-z.
@@ -40,6 +42,10 @@ internal sealed class ZunePlaylistJump : Component
     readonly Ref<NodeHandle> _fieldNode = new(default);
     bool _opened;
     Func<KeyEventArgs, bool>? _preview;
+    // Where the pointer stood the last time the selection answered to the keys or to the pointer (window DIP). The engine re-delivers a row's
+    // pointer move at the SAME point whenever content moves under a still pointer (a relayout anywhere, the playing time ticking under the veil,
+    // a scroll, a re-filter), so a move only counts when the pointer has really left this point.
+    Point2? _still;
 
     public override Element Render()
     {
@@ -54,6 +60,7 @@ internal sealed class ZunePlaylistJump : Component
         float gutter = ZuneTiers.GutterOf(in facts);
         // The layer covers the window: the popup's "fill the container" placement centres what it is given, so the body takes the viewport's size (bound).
         var viewport = UseContextSignal(Viewport.Size);
+        var hooks = UseContext(InputHooks.Current);
 
         string q = query.Value;
         char l = letter.Value;
@@ -61,7 +68,15 @@ internal sealed class ZunePlaylistJump : Component
         // The one highlight. The rows bind it (a move repaints two plates, never this render); the keys and the pointer write it.
         int Selected() => count == 0 ? 0 : Math.Clamp(sel.Peek(), 0, count - 1);
         Func<int, bool> isSelected = i => count > 0 && Math.Clamp(sel.Value, 0, count - 1) == i;
-        Action<int> point = i => { if (Selected() != i) sel.Value = i; };
+        // Keys versus pointer (VS Code's quick open, the Start menu): the pointer takes the highlight only by moving. A key press pins the pointer's
+        // spot, so the rows sliding or re-rendering under a resting pointer leave the keys' selection alone; its first real move hands it back.
+        Point2? PointerAt() => hooks.GetPointerPosition?.Invoke();
+        Action<int> point = i =>
+        {
+            if (PointerAt() is not { } p || _still == p) return;
+            _still = p;
+            if (Selected() != i) sel.Value = i;
+        };
         bool wide = window >= WidthTier.Huge;
         bool beside = window >= WidthTier.Standard;
         bool compact = window == WidthTier.Compact;
@@ -70,7 +85,7 @@ internal sealed class ZunePlaylistJump : Component
         bool showGrid = !beside && gridPage.Value;
 
         // The names rise in on the first frames only: a row realized later by a scroll arrives in place.
-        UseEffect(() => { _opened = true; }, DepKey.Empty);
+        UseEffect(() => { _opened = true; _still = PointerAt(); }, DepKey.Empty);
         bool rise = !_opened && !Design.Reduced;
 
         void Close() => props.Close();
@@ -86,6 +101,7 @@ internal sealed class ZunePlaylistJump : Component
         // The field's keys run first (it would take Enter as its own commit): Enter and its two chords, Up / Down, Escape.
         _preview = e =>
         {
+            _still = PointerAt();   // typing and the arrows are the keys' turn: the resting pointer waits for its own move
             switch (e.KeyCode)
             {
                 case Keys.Enter:
@@ -140,7 +156,6 @@ internal sealed class ZunePlaylistJump : Component
 
         // The field takes the focus as the layer opens (Ctrl+P lands the caret in it): the popup focuses the first stop, and the head's words at Compact come
         // before it, so the layer asks for its own.
-        var hooks = UseContext(InputHooks.Current);
         var fieldNode = _fieldNode;
         UseLayoutEffect(() =>
         {
