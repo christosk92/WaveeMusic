@@ -111,6 +111,7 @@ public static partial class Playback
             if (s_fake is { } fake)
             {
                 byte[]? body = fake(path);
+                if (djPage == 0) s_sessionStatus = body is null || body.Length == 0 ? Entities.FakeLexiconStatus : 200;
                 if (body is null || body.Length == 0) { Log.Warn("dj", what + " refused (fake: no answer)"); return false; }
                 return Decode(body, buffer, djPage, what, out page);
             }
@@ -124,6 +125,7 @@ public static partial class Playback
                           | Spotify.HeaderSet.TimeZone | Spotify.HeaderSet.ClientId,   // the official client's pair on these routes (§1.2)
             };
             Spotify.Api.Result result = Spotify.Api.Send(Spotify.RequestKind.Custom, args, CancellationToken.None);
+            if (djPage == 0) s_sessionStatus = result.Ok ? 200 : result.Status;
             if (!result.Ok || result.Length == 0) { Log.Warn("dj", what + " refused (" + result.Status + ")"); return false; }
             return Decode(result.Bytes, buffer, djPage, what, out page);
         }
@@ -430,6 +432,7 @@ public static partial class Playback
         internal static void Jumped(ulong itemId)
         {
             Jumps++;
+            JumpCount.Value = Jumps;   // the DJ page's one big moment (Playback.Dj.Page.cs)
             Row? row = RowOf(itemId);
             Spoken? clip = row is null ? null : s_spoken.GetValueOrDefault((Slot.Jump, itemId));
             Log.Info("dj", "jump: segment " + (row?.Segment ?? "?") + " page " + (row?.Page ?? 0)
@@ -471,7 +474,7 @@ public static partial class Playback
                 }
             }
             catch (Exception ex) { Log.Warn("dj", "lexicon resolve failed", ex); }
-            ToUi(() => Resolved(seq, in load, buffer, start, count, cause, pageUrl, resolve));
+            ToUi(() => { Dj.NoteSessionAnswer(); Resolved(seq, in load, buffer, start, count, cause, pageUrl, resolve); });
         });
         if (queued) return;
         Log.Warn("dj", "lexicon resolve refused: the api queue is full");

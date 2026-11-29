@@ -937,6 +937,7 @@ public static partial class Entities
             // DJ: the answer that read the format attributes speaks for the lexicon url too (an empty one clears it).
             if ((row.FlagsMask & (uint)PlaylistFlags.YourDj) != 0)
             {
+                DjScreen.Known.Note(new EntityUri(t.Id[slot]).Text, (t.Flags[slot] & (uint)PlaylistFlags.YourDj) != 0);   // the DJ's route, at navigation
                 StringId lexicon = s.Intern(row.LexiconUrl);
                 if (lexicon != t.LexiconUrl[slot]) { t.SetText(ref t.LexiconUrl, slot, lexicon); t.Bump(slot); }
                 StringId attributes = s.Intern(row.DjAttributes);

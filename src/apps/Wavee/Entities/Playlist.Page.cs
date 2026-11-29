@@ -97,6 +97,8 @@ public readonly partial struct Playlist
     {
         if (route.Subject.IsValid && route.Subject.Text == LocalFilesUri) return LocalCollectionPage.PageFor(route);
         string routeKey = Shell.NameOf(route);
+        // The AI DJ's list is a station, not a list of rows: its own page (Entities/Dj.Page.cs). A cold row learns it later: the page below.
+        if (DjScreen.Is(route.Subject)) return DjScreen.PageFor(route.Subject, routeKey);
         return Embed.Comp(new PageProps(route.Subject, routeKey), static () => new PlaylistPage())
             with { Key = "playlist-page:" + routeKey };
     }
@@ -327,10 +329,6 @@ public readonly partial struct Playlist
         readonly Func<float> _lensExtent;
         readonly Action<IReadOnlyList<int>> _removeRows;
         readonly Func<Element?> _recs, _lensHeader;
-        /// <summary>AI DJ (plan-dj §2.8): the DJ list lists no rows of its own; its body is what the DJ plays (<see cref="DjPage"/>), and its Play
-        /// starts (or pauses) the DJ session whatever the empty list says.</summary>
-        readonly Func<Element?> _djBody;
-        readonly Action<int> _djPlay;
         readonly Func<Element> _recsAside;
         readonly Func<float, Element> _cover, _compactCover, _attribution, _description, _facts;
         readonly Func<float, float, Element> _title;
@@ -369,8 +367,6 @@ public readonly partial struct Playlist
             _lensExtent = () => User.LensExtentFor(_lens, DetailKind.Playlist);
             _removeRows = rows => Spotify.PlaylistEdits.RemoveRows(_playlist, rows);
             _recs = () => RecommendationsSection(_playlist);
-            _djBody = () => DjPage.Body(_playlist.Uri);
-            _djPlay = _ => Playback.PlayOrToggleContext(_playlist.Uri.Id, "dj.page");
             _recsAside = () => RecommendationsSection(_playlist);
             _lensHeader = () => User.LensHeader(_lens, DetailKind.Playlist);
             _cover = size => HeldCover(size, CoverSlot(_playlist, size));
@@ -475,6 +471,8 @@ public readonly partial struct Playlist
             UseEffect(_bindMix, DepKey.From(pl.Slot));
 
             if (!pl.IsValid) return Controls.Vacancy(Controls.VacancyVoice.Error);
+            // A cold row whose attributes say it is the DJ: the DJ's own page from here on (Entities/Dj.Page.cs).
+            if (pl.IsDj) return DjScreen.PageFor(pl.Uri, p.RouteKey);
 
             // Your own playlist has no heart (tuned Classic D1): following it means nothing; a followed one keeps it as Unfollow.
             var cfg = pl.IsOwner ? Detail.Config.Playlist with { Heart = HeartMode.None }
@@ -487,8 +485,7 @@ public readonly partial struct Playlist
 
             // #48 Mix: the toggle shows on a mixed playlist, or on the user's own one Spotify says may be mixed (kind 235).
             bool mixable = MixMenu.Offered(pl);
-            bool dj = pl.IsDj;
-            int profileMask = PageRules.ProfileMask(editable, recs, tune, lensExtent) ^ (mixable ? 1 << 30 : 0) ^ (dj ? 1 << 29 : 0);
+            int profileMask = PageRules.ProfileMask(editable, recs, tune, lensExtent) ^ (mixable ? 1 << 30 : 0);
             if (_profile is null || _profileMask != profileMask)
             {
                 _profileMask = profileMask;
@@ -508,9 +505,6 @@ public readonly partial struct Playlist
                     LensHeader = _lensHeader,
                     LensExtent = lensExtent,
                     Drawer = Track.DrawerSeam,
-                    EmptyBody = dj ? _djBody : null,
-                    EmptyBodyIsPage = dj,   // Classic too: no list commands (Shuffle among them) or column header over the DJ's own rows
-                    PlayFrom = dj ? _djPlay : null,
                 };
             }
 
@@ -552,7 +546,7 @@ public readonly partial struct Playlist
                 Config = cfg,
                 Source = _source,
                 Profile = _profile,
-                Actions = ActionsFor(editable ? _actions : _actionsReadOnly, tune, InviteAllowed(pl), shuffle: !dj),
+                Actions = ActionsFor(editable ? _actions : _actionsReadOnly, tune, InviteAllowed(pl)),
                 Slots = _slots,
                 RouteKey = p.RouteKey,
             });
