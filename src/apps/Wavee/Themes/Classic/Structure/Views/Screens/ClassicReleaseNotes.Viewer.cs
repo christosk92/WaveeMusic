@@ -78,13 +78,9 @@ internal static partial class ClassicReleaseNotes
                 Focusable = true, OnKeyDown = OnKeys,
                 Children =
                 [
-                    // THE light-dismiss surface (the plate paints over it in z-order). Hover/pressed pinned to the resting
-                    // fill: a dismiss surface must not tint under the cursor or flash on press like a giant button.
-                    new BoxEl
-                    {
-                        AlignSelf = FlexAlign.Stretch, JustifySelf = FlexAlign.Stretch,
-                        Fill = K.ViewerVeil, HoverFill = K.ViewerVeil, PressedFill = K.ViewerVeil, OnClick = props.Close,
-                    },
+                    // THE light-dismiss veil (a press on it, outside the plate, closes; it never tints: `Veil.Of`), and the plate over it, which owns
+                    // every press its text, poster and padding leave (`Veil.OwnsPresses`): a click inside the plate never reaches the veil.
+                    Veil.Of(K.ViewerVeil, props.Close),
                     new BoxEl
                     {
                         Direction = 1, Width = w, MaxHeight = VL.PlateMaxHeight(vpHeight),
@@ -92,7 +88,7 @@ internal static partial class ClassicReleaseNotes
                         BorderWidth = 1f, BorderColor = Tok.StrokeSurfaceDefault, ClipToBounds = true,
                         Shadow = K.ViewerPlateShadow,
                         Children = plateKids.ToArray(),
-                    },
+                    }.OwnsPresses(),
                 ],
             };
         }

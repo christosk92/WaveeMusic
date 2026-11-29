@@ -11,7 +11,7 @@
 //               "all N" (only when the row does not hold them all), "edit" (the tray) and the page's actions at the row's end.
 //   THE TRAY    "edit" folds a tray down under the band (the band slot eases its height, so the page follows): the pinned playlists, then the recent
 //               ones, each with its pin; the pivot's switch; the "lead with" pills. Rows 44 (the Compact target holds), covers 32.
-//   THE LAYER   the palette's playlists scope over the whole window: a near-black veil at 90 %, "playlists · ctrl p" at the gutter, the field in
+//   THE LAYER   the palette's playlists scope over the whole window: an opaque veil (the shell's ground), "playlists · ctrl p" at the gutter, the field in
 //               40-DIP display type, the names at 44 / 52 · 200 (the playing one in the accent, the match lit), the A-Z grid beside them (tiles
 //               56 at Standard, 86 at Compact and Wide), the keys' legend at the foot. Wide lays the room out as columns: pinned, recent, A-Z.
 
@@ -112,9 +112,6 @@ public static class ZunePlaylistsRules
     public const int TrayCoverPx = 64;
 
     // ── the jump layer ───────────────────────────────────────────────────────────────────────────────────────────────────
-
-    /// <summary>The veil's opacity over the page (C4: 86 to 90 %).</summary>
-    public const float VeilAlpha = 0.92f;
 
     /// <summary>The layer's top inset (the label sits at 44 on the board), and the gaps under the label and the field.</summary>
     public const float LayerTop = 40f, LabelGap = 8f, FieldGap = 24f;
