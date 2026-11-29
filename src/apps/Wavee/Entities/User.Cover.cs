@@ -66,6 +66,11 @@ public readonly partial struct User
 
     const float ChipArtEdge = 40f;
 
+    /// <summary>The bundled Spotify stock cover, the cover every theme draws for the Stock style and for the styles that degrade to it. Its
+    /// own folder, never <c>assets/covers</c>: that folder is the fake catalog's art, which a Release build and the package leave out
+    /// (Wavee.csproj), and a missing file draws the bare placeholder plate.</summary>
+    public static string LikedStockCoverPath { get; } = Path.Combine(AppContext.BaseDirectory, "assets", "liked", "liked-songs-300.png");
+
     /// <summary>ch 07 §0.12: the page tone keys to the NEWEST tile when the persisted style composes a treatment, else
     /// null. Reads the liked edge and the tracks — call inside a render that subscribes <c>Edges.Liked.Changed</c>.</summary>
     public static string? LikedToneAnchorUrl()
