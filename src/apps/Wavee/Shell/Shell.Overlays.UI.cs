@@ -293,6 +293,7 @@ public static partial class Shell
     /// so a card that appears mid-download starts at the right percentage.</summary>
     sealed class UpdateToastWatcher : Component
     {
+        static ToastHandle? s_card;
         public override Element Render()
         {
             UseEffect(() =>
@@ -300,20 +301,22 @@ public static partial class Shell
                 // The model remembers the previous snapshot, writes the bound progress first, plans the toast and applies the
                 // dial (a silenced one kills it outright); this only shows what it answers.
                 var next = Notify.Update.Value;
-                if (UpdateToastModel.Shared.Advance(next, static () => Notify.Prefs.Level(NotifyTopic.AppUpdates)) is not { } plan) return;
-                Show(plan, next);
+                var plan = UpdateToastModel.Shared.Advance(next, static () => Notify.Prefs.Level(NotifyTopic.AppUpdates));
+                if (plan is null && next.State is not (AppUpdateState.None or AppUpdateState.Checking or AppUpdateState.Snoozed)) return;
+                s_card?.Close();
+                s_card = plan is { } replacement ? Show(replacement, next) : null;
             });
             return new BoxEl { Width = 0f, Height = 0f, HitTestVisible = false };
         }
 
-        static void Show(ToastPlan plan, AppUpdateSnapshot snapshot)
+        static ToastHandle Show(ToastPlan plan, AppUpdateSnapshot snapshot)
         {
             bool hasAction = plan.Actions.Length > 0;
             var first = hasAction ? plan.Actions[0] : default;
-            bool downloading = snapshot.State == AppUpdateState.Downloading;
+            bool downloading = snapshot.HasDownloadProgress;
             string title = plan.Title;
             // D29: through the ONE toast door (G-212) — a direct Toast.Show bypassed Notify.Say's announce rule.
-            Notify.Say(plan.Body, plan.Severity,
+            return Notify.Say(plan.Body, plan.Severity,
                 actionLabel: hasAction ? Notify.AppUpdateToasts.Label(first) : null,
                 onAction: hasAction ? () => UpdateToastModel.RunAction(first, snapshot, OpenWhatsNew) : null,
                 dedupeKey: UpdateToastModel.ToastKey,

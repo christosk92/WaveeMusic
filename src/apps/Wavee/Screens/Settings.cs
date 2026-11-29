@@ -422,7 +422,7 @@ public static partial class Settings
                 AppUpdateState.Checking => new(Strings.Update.About.PillChecking, false, Strings.Update.State.Checking, HeroTone.Disabled, HeroVerb.None),
                 AppUpdateState.Available => new(Strings.Update.About.PillAvailable, true, Strings.Update.Action.UpdateNow, HeroTone.Accent, HeroVerb.UpdateNow),
                 AppUpdateState.Snoozed => new(Strings.Update.About.PillSnoozed, false, Strings.Update.Action.UpdateNow, HeroTone.Accent, HeroVerb.UpdateNow),
-                AppUpdateState.Downloading => new(Strings.Update.About.PillDownloading, true, Strings.Update.State.Installing, HeroTone.Disabled, HeroVerb.None),
+                AppUpdateState.Downloading => new(Strings.Update.About.PillDownloading, true, Strings.Update.Os.Downloading, HeroTone.Disabled, HeroVerb.None),
                 AppUpdateState.Installing => new(Strings.Update.About.PillInstalling, true, Strings.Update.State.Installing, HeroTone.Disabled, HeroVerb.None),
                 AppUpdateState.Completed => new(Strings.Update.About.PillUpdated, false, Strings.Update.Action.Check, HeroTone.Standard, HeroVerb.Check),
                 AppUpdateState.Failed => new(Strings.Update.About.PillFailed, false, Strings.Update.Action.Retry, HeroTone.Accent, HeroVerb.Retry),

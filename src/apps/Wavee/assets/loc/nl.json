@@ -1,6 +1,16 @@
 {
   "$culture": "nl",
   "$comment": "Nederlandse overrides. Ontbrekende sleutels vallen per sleutel terug op en-US.",
+  "update": {
+    "state": {
+      "preparing": "De update wordt voorbereid…",
+      "verifying": "De geïnstalleerde versie wordt gecontroleerd…",
+      "installing": "Update geïnstalleerd. Sluit Wavee en open de app opnieuw als deze open blijft."
+    },
+    "failure": {
+      "targetNotRegistered": "De vorige versie is nog geïnstalleerd. Probeer het opnieuw of download het installatiebestand via de releasepagina."
+    }
+  },
   "detail": {
     "play": "Afspelen",
     "moreWaysToPlay": "Meer manieren om af te spelen",
