@@ -1050,7 +1050,11 @@ dj do=seams samples=250 n=7        # the radio seams of page 1, its outro, the n
 `current.restorePoint` is what the session document would keep for the next launch (during a clip: the track it belongs to,
 from 0). `do=jump` presses "Let DJ pick" (D5): the rest of the segment goes to history, the user's queued rows wait behind the
 target, and the deck lands on the target's prefetched jump clip right before it (`first` = `jump:<segment>`, the target, ...);
-`do=starve on=true|false` makes the fake service answer no more pages. The Connect half (D4,
+`do=starve on=true|false` makes the fake service answer no more pages; `do=refuse [status=403] [on=false]` makes it refuse the session
+(403/404: the account has no DJ, the page shows Unavailable; any other status is a failed start: Unavailable with "Try again"), and
+`do=page phase=loading|unavailable|offline|idle|none` forces the DJ page's phase (none: its own); `do=names on=false` forgets the
+names of the DJ rows in the queue (a live session's rows are uris until the catalog answers: the page shimmers their lines at their size and
+asks for them, `asked` counts the asks) and `on=true` lands them as an answer does. The Connect half (D4,
 `Screens/Diagnostics.Inspect.DjConnect.cs`): `do=envelope uri=` (the play body a start sends another device), `do=cluster file=`
 (ClusterUpdates as dealer pushes, then the mirror; a foreign DJ shows "Let DJ pick", which sends the `jump` signal),
 `do=transfer file=` (a controller's transfer body; a current item `spotify:media:<id>` lands on that track from 0, the welcome's on

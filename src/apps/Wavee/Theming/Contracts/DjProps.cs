@@ -9,7 +9,8 @@
 //   Talking      the DJ's voice is the current item (the caption reveals word by word, paced to the clip's length)
 //   Playing      a song of the set is current (the caption settles to secondary text)
 //   Switching    "Let DJ pick" was pressed: the one big moment, until the jump clip takes over
-//   Unavailable  the DJ refused this account (country or plan, told apart by nothing): one calm message
+//   Unavailable  the DJ refused this account (country or plan, told apart by nothing): one calm message; or this page's start failed
+//                (no answer, no rows: IDjPageHost.StartFailed): it says so and offers the start again
 //   Offline      no connection: the DJ picks and talks live, so it waits; the sets heard earlier stay readable
 
 using System.Collections.Immutable;
@@ -22,8 +23,13 @@ namespace Wavee.Theming.Contracts;
 public enum DjPhase : byte { Idle, Loading, Talking, Playing, Switching, Unavailable, Offline }
 
 /// <summary>One song of the set: its title and artist line, its cover, the artist's page (null: none known) and a play of it (null: not
-/// playable from here).</summary>
-public sealed record DjSong(string Key, string Title, string Artist, string Art, Action? OpenArtist = null, Action? Play = null);
+/// playable from here). <see cref="Name"/>: whether its title and artist are known yet (a DJ row arrives as a uri; its name lands later):
+/// Pending while they load (the lines shimmer at their loaded size), Ready once they are; null for a placeholder. One instance per row
+/// for the page's life, so the lines reveal in place when the name lands.</summary>
+public sealed record DjSong(string Key, string Title, string Artist, string Art, Action? OpenArtist = null, Action? Play = null)
+{
+    public Loadable<bool>? Name { get; init; }
+}
 
 /// <summary>One set heard earlier today: when it started (a local clock time), its label, the DJ's first sentence for it ("" when it said
 /// nothing) and up to three of its covers.</summary>
@@ -90,6 +96,9 @@ public interface IDjPageHost
     Action Start { get; }
     /// <summary>Offline: open the downloads.</summary>
     Action GoDownloads { get; }
+    /// <summary>Unavailable because this page's start FAILED (no answer, another status, no rows), not because the account lacks the DJ:
+    /// the page says so and offers <see cref="Start"/> again.</summary>
+    bool StartFailed { get; }
     /// <summary>The DJ's name ("DJ") and its "Let DJ pick" label as the session states them.</summary>
     string Name { get; }
     string PickLabel { get; }

@@ -46,6 +46,9 @@ public static class ClassicDjRules
             {
                 Top = 16f, Orb = 88f, OrbSlot = 88f, HeroStacked = true, StateChips = false, HeroGap = 16f, CaptionHeight = 104f, CaptionChars = 90, PickWidth = 0f, LowerGap = 16f,
                 NowHeight = 72f, NowArt = 48f, NowPad = 12f, RailWidth = 160f, AuroraHeight = 260f, AuroraWidth = 400f, LampWidth = 240f, LampThrow = 64f,
+                // Compact: the actions and the heart at the 40 DIP touch floor; the song's title in the body size, so its three lines and the
+                // rail fit the 72 DIP card (WinUI's Compact card).
+                ActionsHeight = 40f, NowTitle = s => Ui.Body(s) with { Weight = 600, Wrap = TextWrap.NoWrap },
             }
             : look;
     }

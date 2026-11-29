@@ -460,24 +460,31 @@ public static partial class Playback
         Log.Info("dj", "lexicon session resolve reason=" + reason + " cause=" + cause);
         bool queued = Spotify.Api.Run(() =>
         {
-            int start = buffer.TrackCount, count = 0;
+            int start = buffer.TrackCount, count = 0, status = 0;
             string pageUrl = "";
             Dj.Resolve? resolve = null;
             try
             {
                 using Bodies.LendScope lent = Bodies.Lend();   // decoded into the cluster buffer, then dropped (Platform/Bodies.cs)
+                Dj.ClearSessionStatus();
                 resolve = FetchSession(path, url, reason, buffer, out TextRef metadata, out pageUrl);
+                status = Dj.SessionStatus;
                 if (resolve is not null)
                 {
                     load.ResolvedMetadata = metadata;
                     count = buffer.TrackCount - start;
                 }
             }
-            catch (Exception ex) { Log.Warn("dj", "lexicon resolve failed", ex); }
-            ToUi(() => { Dj.NoteSessionAnswer(); Resolved(seq, in load, buffer, start, count, cause, pageUrl, resolve); });
+            catch (Exception ex) { status = 0; Log.Warn("dj", "lexicon resolve failed", ex); }
+            ToUi(() =>
+            {
+                Dj.NoteSessionAnswer("lexicon session resolve", status, count, resolve?.Pages.Count ?? 0);
+                Resolved(seq, in load, buffer, start, count, cause, pageUrl, resolve);
+            });
         });
         if (queued) return;
         Log.Warn("dj", "lexicon resolve refused: the api queue is full");
+        Dj.NoteSessionAnswer("lexicon session resolve", 0, 0, 0);
         ClusterBuffer.Return(buffer);
         ReleaseHold(seq);
     }

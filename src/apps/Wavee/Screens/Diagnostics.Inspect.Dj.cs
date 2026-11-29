@@ -166,10 +166,33 @@ public static partial class Diagnostics
                     }
                 case "refuse":
                     {
-                        // --fake: the lexicon service refuses the session (a 403, an account without the DJ); on=false answers again.
-                        Entities.FakeLexiconRefusal = a.Str("on", "true") != "false" ? 403 : 0;
+                        // --fake: the lexicon service refuses the session (status=, 403 by default: an account without the DJ; another status is a
+                        // failure a start may try again); on=false answers again.
+                        Entities.FakeLexiconRefusal = a.Str("on", "true") != "false" ? Math.Clamp(a.Int("status", 403), 1, 599) : 0;
                         return Inspect.Reply.Ok(id, name, w => { w.WriteString("do", verb); w.WriteNumber("refusal", Entities.FakeLexiconRefusal);
-                            w.WriteBoolean("refused", Playback.Dj.Refused.Peek()); });
+                            w.WriteBoolean("refused", Playback.Dj.Refused.Peek()); w.WriteBoolean("failed", Playback.Dj.Failed.Peek()); });
+                    }
+                case "names":
+                    {
+                        // The DJ rows' names arriving late (a live session's rows are uris until the catalog answers): on=false forgets the
+                        // title and artist of every DJ row in the queue (their Identity bit; the page shimmers those lines and asks for them),
+                        // on=true lands them again as an answer does. `asked` counts the rows the DJ page asked the catalog to name.
+                        bool land = a.Str("on", "false") != "false";
+                        int n = 0;
+                        ReadOnlySpan<QueueEdge> rows = global::Wavee.Queue.Rows;
+                        var tracks = Entities.Current.Tracks;
+                        for (int i = 0; i < rows.Length; i++)
+                        {
+                            if (Playback.Dj.RowOf(rows[i].ItemId) is null || global::Wavee.Queue.RefAt(i) is not { Kind: EntityKind.Track } r) continue;
+                            if (land) tracks.Known[r.Slot] |= (uint)TrackFields.Identity;
+                            else tracks.Known[r.Slot] &= ~(uint)TrackFields.Identity;
+                            n++;
+                        }
+                        tracks.MarkDirty();
+                        Entities.Current.PublishAll();
+                        RunFrames(4);
+                        return Inspect.Reply.Ok(id, name, w => { w.WriteString("do", verb); w.WriteBoolean("named", land); w.WriteNumber("rows", n);
+                            w.WriteNumber("asked", DjScreen.NamesAsked); });
                     }
                 case "starve":
                     {
@@ -226,7 +249,7 @@ public static partial class Diagnostics
                     }
                 default:
                     return DjConnectVerb(id, name, verb, uri, a)   // the Connect half: Diagnostics.Inspect.DjConnect.cs
-                        ?? Inspect.Reply.Fail(id, name, "dj wants do=status|answers|play|jump|seams|page|refuse|starve|expire|run|telemetry|" + DjConnectVerbs + ", not '" + verb + "'");
+                        ?? Inspect.Reply.Fail(id, name, "dj wants do=status|answers|play|jump|seams|page|names|refuse|starve|expire|run|telemetry|" + DjConnectVerbs + ", not '" + verb + "'");
             }
         }
 

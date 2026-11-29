@@ -362,6 +362,14 @@ public static partial class Playback
         }
 
         Queue.SeedSource source = Queue.DecideSeed(Queue.State, s_state.HasCurrent, hasClusterTracks, hasContext, takeover);
+        // Our own deck's context seed is on its way (or waits for the session): a LOCAL cluster echo has nothing richer to seed from
+        // (its rows are ours), and the bare row would answer "what plays next" first, so the seed would land on an answered queue and be
+        // dropped. A foreign owner's rows still win (above, and the Cluster / Context branches below).
+        if (!foreign && source != Queue.SeedSource.None && (s_seedInFlight != 0 || s_seedArmed))
+        {
+            Log.Info("queue", "queue seed from the cluster held: the deck's own context seed is " + (s_seedArmed ? "waiting for the session" : "in flight"));
+            return;
+        }
         Capture.Decision(CaptureKind.QueueSeed, Capture.AmbientUiCauseId, source, reason: foreign ? "foreign" : "local");
         switch (source)
         {

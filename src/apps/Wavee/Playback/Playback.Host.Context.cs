@@ -123,11 +123,13 @@ public static partial class Playback
         load.ContextUri = buffer.AddText(text[..context.Format(text)]);
         if (!startAt.IsEmpty) load.SkipToUri = buffer.AddText(text[..startAt.Format(text)]);
         // A list served by a lexicon session (the DJ: its lexicon_context_url attribute) plays from that url, as the official client
-        // builds {uri, url} for it (plan-dj §2.1.1, §3a); ResolveContext branches on it.
-        if (context.Kind == EntityKind.Playlist && Entities.Current.Playlists.TryGetSlot(context, out int list)
-            && new Playlist(list).LexiconUrlId is { IsEmpty: false } lexicon)
+        // builds {uri, url} for it (plan-dj §2.1.1, §3a); ResolveContext branches on it. Before the list's row holds its attributes (they
+        // are not persisted), the url the session document kept for a restored DJ deck stands in (SeedDjUrl): never the bare uri.
+        string lexicon = context.Kind == EntityKind.Playlist ? Dj.ListUrl(context) : "";
+        if (!Dj.IsLexicon(lexicon) && context.Kind == EntityKind.Playlist) lexicon = SeedDjUrl(context);
+        if (lexicon.Length > 0)
         {
-            load.ContextUrl = buffer.AddText(System.Text.Encoding.UTF8.GetBytes(Entities.Strings.Resolve(lexicon)));
+            load.ContextUrl = buffer.AddText(System.Text.Encoding.UTF8.GetBytes(lexicon));
             // Its format attributes are the play's context metadata, as the official client's local start carries them into what its
             // player publishes beside the session's (plan-dj §1.9 f21; CaptureOrigin merges both).
             if (Dj.ListMetadataJson(context) is { Length: > 0 } attributes)
@@ -1089,6 +1091,26 @@ public static partial class Playback
     /// this counter.</summary>
     static long s_seedSeq;
 
+    /// <summary>The seed resolve on an api thread now (its <see cref="s_seedSeq"/>), 0 when none: while one is, the deck's own context
+    /// answers "what plays next" and a local cluster echo must not seed the bare row under it (<c>SeedQueueFromCluster</c>), which
+    /// left the queue answered and dropped the seed when it landed (a restored DJ deck resumed its old row with no session, 2026-11-29).</summary>
+    static long s_seedInFlight;
+
+    /// <summary>Is the seed <paramref name="seq"/> landing too late to seed anything? Says why in the log (a seed never vanishes
+    /// silently), and ends its flight either way. UI thread.</summary>
+    static bool SeedDropped(string what, long seq, EntityId currentId)
+    {
+        if (seq == s_seedInFlight) s_seedInFlight = 0;
+        string why = seq != s_seedSeq ? "a newer seed was asked"
+            : Entities.Current is null ? "no catalog scope"
+            : Queue.State != EdgeState.Unknown ? "the queue already answered what plays next"
+            : !s_state.CurrentId.Equals(currentId) ? "the deck moved on"
+            : "";
+        if (why.Length == 0) return false;
+        Log.Info("playback", what + " was dropped: " + why);
+        return true;
+    }
+
     // ── 5b-i. the boot-time seed's online wait ─────────────────────────────────────────────────────────────────────
     //
     // A restore's context resolve asked before the session adopts its catalog scope answers 401 (the bug: it used to
@@ -1234,6 +1256,7 @@ public static partial class Playback
             Log.Warn("playback", "queue seed resolve refused: the api queue is full");
             ClusterBuffer.Return(buffer);
         }
+        else s_seedInFlight = seq;
         return queued;
     }
 
@@ -1250,11 +1273,9 @@ public static partial class Playback
     /// changes under it.</para></summary>
     static void LandSeedContext(long seq, EntityId context, EntityId currentId, ClusterBuffer buffer, int start, int count, int status)
     {
-        if (seq != s_seedSeq || Entities.Current is null || Queue.State != EdgeState.Unknown
-            || !s_state.CurrentId.Equals(currentId))
-            return;
+        if (SeedDropped("queue seed", seq, currentId)) return;
         EntityRef current = Entities.Ref(currentId);
-        if (current.IsNone) return;
+        if (current.IsNone) { Log.Warn("playback", "queue seed was dropped: the deck's track has no row"); return; }
 
         if (count == 0 && Queue.SeedRetryOn(status) == Queue.SeedRetryDecision.RetryOnline)
         {
@@ -1672,6 +1693,7 @@ public static partial class Playback
         s_resolvedPageUrl = "";
         s_contextSeq = 0;
         s_seedSeq = 0;
+        s_seedInFlight = 0;
         CancelArmedSeedRetry();
         s_seedArmedContext = default;
         s_seedArmedCurrent = default;
