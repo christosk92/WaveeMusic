@@ -20,7 +20,7 @@ internal static partial class HostState
         EdgeState State, bool More, bool Stale);
 
     readonly record struct HostView(string Mode, bool Window, string Account, bool SignInRequired);
-    readonly record struct LocalView(int Generation, int Epoch, bool Scanning, int Tracks, int FilesRead);
+    readonly record struct LocalView(int Generation, int Restated, int Epoch, bool Scanning, int Tracks, int FilesRead);
     readonly record struct RemoteAnchor(Occurrence Occurrence, int Position, long Frame, bool Advancing, float Rate);
 
     static Control? s_control;
@@ -149,11 +149,12 @@ internal static partial class HostState
             CommitChange(Topic.Host, change);
         }
 
-        var local = new LocalView(LocalLibrary.Index.Version, LocalLibrary.Epoch.Peek(), LocalLibrary.Scanning,
-            LocalLibrary.Index.Count, LocalLibrary.FilesRead);
+        var local = new LocalView(LocalLibrary.Index.Version, LocalLibrary.Restated.Peek(), LocalLibrary.Epoch.Peek(),
+            LocalLibrary.Scanning, LocalLibrary.Index.Count, LocalLibrary.FilesRead);
         if (s_local != local)
         {
-            string change = s_local?.Generation != local.Generation ? "index_changed" : "scan_state_changed";
+            string change = s_local?.Generation != local.Generation || s_local?.Restated != local.Restated
+                ? "index_changed" : "scan_state_changed";
             s_local = local;
             CommitChange(Topic.Local, change);
         }

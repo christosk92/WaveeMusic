@@ -28,7 +28,14 @@ internal static partial class HostSearch
                 Playable: entry.State == LocalState.Present && entry.Playable);
             if (!Matches(row, query)) continue;
             EntityId id = EntityId.Parse(LocalLibrary.UriOf(entry.LocalId));
-            view.Items.Add(row with { Id = id });
+            // The scan commits before the writer publishes the playable row and its path.
+            EntityRef track = Entities.Ref(id);
+            if (track.IsNone || LocalLibrary.LocalIdOf(id) != entry.LocalId)
+            {
+                view.Partial = true;
+                continue;
+            }
+            view.Items.Add(row with { Id = id, Playable = row.Playable && new Track(track.Slot).IsPlayable });
         }
     }
 

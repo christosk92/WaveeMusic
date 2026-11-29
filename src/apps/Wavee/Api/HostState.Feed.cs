@@ -77,6 +77,7 @@ internal static partial class HostState
             _ = Spotify.Status.Value;
             _ = Spotify.SignIn.State.Value;
             _ = LocalLibrary.Epoch.Value;
+            _ = LocalLibrary.Restated.Value;
             _ = SleepTimer.Armed.Value;
             Refresh();
         });
