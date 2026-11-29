@@ -24,6 +24,7 @@ using PrivacyRules = Wavee.Settings.PrivacyRules;
 using PvDev = Wavee.Strings.Settings.Privacy.Developer;
 using PvLogs = Wavee.Strings.Settings.Privacy.Logs;
 using PvTools = Wavee.Strings.Settings.Privacy.Tools;
+using Wavee.Themes.Common;
 
 namespace Wavee.Themes.WinUi;
 
@@ -99,9 +100,8 @@ internal static partial class WinUiSettings
             [
                 new BoxEl
                 {
-                    Width = WinUiSettingsRules.HeroTile, Height = WinUiSettingsRules.HeroTile, Shrink = 0f, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center,
-                    Corners = CornerRadius4.All(WinUiSettingsRules.HeroTileRadius), Fill = Tok.AccentSubtle,
-                    Children = [Icon(Icons.MusicNote, WinUiSettingsRules.HeroGlyph, Tok.AccentTextPrimary)],
+                    Width = WinUiSettingsRules.HeroTile, Height = WinUiSettingsRules.HeroTile, Shrink = 0f,
+                    Children = [AppIconMark.Image(WinUiSettingsRules.HeroTile, CornerRadius4.All(WinUiSettingsRules.HeroTileRadius))],
                 },
                 new BoxEl
                 {

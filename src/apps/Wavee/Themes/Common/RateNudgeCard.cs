@@ -164,17 +164,8 @@ internal static class RateNudgeCard
     static BoxEl Mark(float edge) => new()
     {
         Key = Rules.IconKey, Width = edge, Height = edge, Shrink = 0f,
-        Children =
-        [
-            new ImageEl
-            {
-                Source = s_iconPath, Width = edge, Height = edge, Fit = ImageFit.Cover, DecodePx = Rules.IconDecodePx,
-                Corners = R.Shape.All(ShapeRole.Control), Placeholder = Tok.FillSubtleSecondary,
-            },
-        ],
+        Children = [AppIconMark.Image(edge, R.Shape.All(ShapeRole.Control))],
     };
-
-    static readonly string s_iconPath = Path.Combine(AppContext.BaseDirectory, Rules.IconFolder, Rules.IconFile);
 
     /// <summary>A line that wraps (never trims: every word of the ask is read).</summary>
     static TextEl Wrapping(TextEl text)

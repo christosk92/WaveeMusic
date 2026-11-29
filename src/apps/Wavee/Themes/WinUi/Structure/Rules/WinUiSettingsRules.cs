@@ -313,7 +313,7 @@ internal static class WinUiSettingsRules
     public const float ReceiptsTickMs = 5000f;
 
     /// <summary>W19's hero: the 64² tile, the 24/600 version line, the gaps, the tile's radius and glyph, the hero's padding.</summary>
-    public const float HeroTile = 64f, HeroVersionSize = 24f, HeroGap = 18f, HeroTextGap = 6f, HeroTileRadius = 16f, HeroGlyph = 30f;
+    public const float HeroTile = 64f, HeroVersionSize = 24f, HeroGap = 18f, HeroTextGap = 6f, HeroTileRadius = 16f;
     public static readonly Edges4 HeroPadding = new(24f, 22f, 24f, 22f);
 
     /// <summary>A license expander's body item: padding 16, 12, 16, 16 (a flat never-wrapping card).</summary>

@@ -24,10 +24,6 @@ internal static class RateNudgeRules
     /// <summary>The gap between the card's bottom and the player bar's top.</summary>
     public const float AboveBar = 14f;
 
-    /// <summary>The size the app's icon is decoded at. Its edge is not a number here: it spans the head's first two lines (the card reads
-    /// them off the style's roles), about 60 DIP in WinUI; 160 px covers that on a 250 % display.</summary>
-    public const float IconDecodePx = 160f;
-
     /// <summary>The gap between the head's lines, which the icon's edge includes.</summary>
     public const float LineGap = 2f;
 
@@ -37,10 +33,6 @@ internal static class RateNudgeRules
     /// <summary>The star before the GitHub count, in GitHub's gold: the premium ink WinUI's and Classic's account menus give Spotify
     /// Premium's star, per app mode (read per render, so a mode switch re-resolves it).</summary>
     public static ColorF StarInk => Theme.Dark ? ColorF.FromRgba(0xE6, 0xC2, 0x6C) : ColorF.FromRgba(0x8A, 0x63, 0x12);
-
-    /// <summary>Where the icon ships: `assets\**` is copied beside the exe (Wavee.csproj). The card's copy is the 1254-px source cut to
-    /// <see cref="IconDecodePx"/> (assets/AppIcon/generate-appicon.ps1); the source itself never ships.</summary>
-    public const string IconFolder = "assets/AppIcon", IconFile = "appicon-card.png";
 
     /// <summary>The divider between a milestone's head and its body.</summary>
     public const float Hairline = 1f;
