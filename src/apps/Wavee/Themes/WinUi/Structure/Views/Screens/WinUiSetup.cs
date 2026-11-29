@@ -148,11 +148,12 @@ internal static partial class WinUiSetup
             {
                 Stretch(row.PrimaryKind == Setup.ButtonKind.Standard
                     ? Button.Standard(primary, session.Primary, isEnabled: row.PrimaryEnabled)
-                    : Button.Accent(primary, session.Primary, isEnabled: row.PrimaryEnabled), layout.ButtonHeight),
+                    : Button.Accent(primary, session.Primary, isEnabled: row.PrimaryEnabled), layout.ButtonHeight) with { Key = "setup:footer:primary" },
             };
             // A null secondary (Verifying, Ready) lets the primary span the whole action lane.
             if (row.SecondaryKey is { } secondary)
-                buttons.Add(Stretch(Button.Standard(Loc.Get(secondary), session.Secondary, isEnabled: row.SecondaryEnabled), layout.ButtonHeight));
+                buttons.Add(Stretch(Button.Standard(Loc.Get(secondary), session.Secondary, isEnabled: row.SecondaryEnabled), layout.ButtonHeight) with { Key = "setup:footer:secondary" });
+
 
             if (layout.FooterStacked)
             {
@@ -185,7 +186,9 @@ internal static partial class WinUiSetup
             };
             // WinUI (W-Setup): the step label over its bar on the left, the buttons at their own width on the right (a lane that grows pushes them over), 8 apart.
             kids[0] = kids[0].As<BoxEl>() with { Width = float.NaN, Grow = 1f, Basis = layout.ProgressColumn, Shrink = 1f };
-            foreach (var button in buttons) kids.Add(button.Is(out BoxEl b) ? b with { Grow = 0f, Basis = float.NaN, Shrink = 0f, MinWidth = WinUiSetupGeometry.FooterButtonMinWidth } : button);
+            // A relabel (Terms' "Decline" becomes "Quit Wavee") resizes a button and shoves its neighbour: both glide (Design.Reveal.Shift), never jump.
+            foreach (var button in buttons)
+                kids.Add(button.Is(out BoxEl b) ? b with { Grow = 0f, Basis = float.NaN, Shrink = 0f, MinWidth = WinUiSetupGeometry.FooterButtonMinWidth, Layout = Design.Reveal.Shift } : button);
             return new BoxEl
             {
                 Key = "setup:footer", Height = layout.FooterHeight, Shrink = 0f, Padding = layout.FooterPadding, Fill = Tok.FillSolidBase,

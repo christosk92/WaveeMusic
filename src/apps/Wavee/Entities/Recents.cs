@@ -28,7 +28,7 @@ namespace Wavee;
 public enum RecentsReason : byte { Unknown = 0, Played = 1, Saved = 2 }
 
 /// <summary>The suffix of a <c>content_type_*</c> key: the pivots' axis. An unrecognised token stays <see cref="None"/>.</summary>
-public enum RecentsContentType : byte { None = 0, Music = 1, Podcasts = 2 }
+public enum RecentsContentType : byte { None = 0, Music = 1, Podcasts = 2, Audiobooks = 3 }
 
 /// <summary>A grouped recents ROW is either a single play or a collapsed group header.</summary>
 public enum RecentsRowKind : byte { Single = 0, Group = 1 }
@@ -316,19 +316,35 @@ public sealed record RecentsCalendarMonth(int Year, int Month, int FirstDayOffse
 {
     /// <summary>The WEEK ROWS this month occupies in the culture-rotated grid: 4 through 6, never a fixed 6.</summary>
     public int WeekCount => (FirstDayOffset + Days.Length + 6) / 7;
+
+    /// <summary>The month's most played target: the summed plays of every row naming it, its newest row kept (null: nothing played).</summary>
+    public RecentsDayTopItem? TopItem { get; init; }
+
+    /// <summary>How many of the month's days have plays.</summary>
+    public int DaysPlayed { get; init; }
 }
 
 /// <summary>The calendar overview derived solely from the filtered rows.</summary>
-public sealed record RecentsCalendar(RecentsCalendarMonth[] Months, int MaximumDayPlays);
+public sealed record RecentsCalendar(RecentsCalendarMonth[] Months, int MaximumDayPlays)
+{
+    /// <summary>The oldest day with a play (null: none). The list may reach further back with "songs added" rows only: before this day the
+    /// account's play history is not in the answer, which is not the same as nothing played.</summary>
+    public DateOnly? FirstPlayDay { get; init; }
+}
 
 /// <summary>The Recents page's PURE half — every decision that is not a rendered element (ch 16 §8).</summary>
 public static class RecentsView
 {
     /// <summary><c>kind:artist</c> is the one pivot with no wire <c>content_type_*</c> — decided from the hydration target.</summary>
-    public const string PivotMusic = "music", PivotPodcasts = "podcasts", PivotArtists = "kind:artist";
+    public const string PivotMusic = "music", PivotPodcasts = "podcasts", PivotAudiobooks = "audiobooks", PivotArtists = "kind:artist";
     /// <summary>The stored content-type token of an axis (the mapper strips <c>content_type_</c>).</summary>
-    public static string? TokenOf(RecentsContentType axis)
-        => axis == RecentsContentType.Music ? PivotMusic : axis == RecentsContentType.Podcasts ? PivotPodcasts : null;
+    public static string? TokenOf(RecentsContentType axis) => axis switch
+    {
+        RecentsContentType.Music => PivotMusic,
+        RecentsContentType.Podcasts => PivotPodcasts,
+        RecentsContentType.Audiobooks => PivotAudiobooks,
+        _ => null,
+    };
 
     // ── content-type chips ────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -509,13 +525,19 @@ public static class RecentsView
     // ── the calendar ─────────────────────────────────────────────────────────────────────────────────────────────────
 
     /// <summary>The newest-first calendar for the filtered map. Only PLAYED rows add heat (a group its count, ≥ 1; a
-    /// single 1); Saved/Unknown still extend the range. Ascending walk + <c>&gt;=</c>: a tied busiest day is the newest.</summary>
+    /// single 1); Saved/Unknown still extend the range. A group's plays land on the days its MEMBERS were played: its
+    /// header states one instant (its newest play) for a run that may cross midnight. What the member list does not carry
+    /// (the server caps it below the declared count) stays on the header's day. Ascending walk + <c>&gt;=</c>: a tied
+    /// busiest day is the newest.</summary>
     public static RecentsCalendar DayDensity(RecentsSnapshot rows, IReadOnlyList<int> display, DateTimeOffset now,
                                              CultureInfo culture)
     {
         var byDay = new Dictionary<DateOnly, DayAccumulator>();
+        var byTarget = new Dictionary<(int Month, EntityRef Target), RecentsDayTopItem>();
+        var rowDays = new Dictionary<DateOnly, int>();
         DateOnly today = DateOnly.FromDateTime(now.ToOffset(now.Offset).DateTime);
         DateOnly oldest = today;
+        DateOnly? firstPlay = null;
         bool hasDatedRow = false;
 
         for (int i = 0; i < display.Count; i++)
@@ -527,14 +549,46 @@ public static class RecentsView
             if (date == DateOnly.MinValue) continue;
             if (!hasDatedRow || date < oldest) oldest = date;
             hasDatedRow = true;
-            if (!byDay.TryGetValue(date, out var day)) byDay.Add(date, day = new DayAccumulator());
+            if (!byDay.ContainsKey(date)) byDay.Add(date, new DayAccumulator());
 
             int contribution = PlayContribution(in row);
             if (contribution <= 0) continue;
-            day.Plays += contribution;
-            if (day.Top is null || contribution > day.Top.Value.PlayCount)
-                day.Top = new RecentsDayTopItem(rowIndex, row.ItemId, contribution);
+
+            // The row's plays per day: each member on its own day, the rest of the declared count on the header's.
+            rowDays.Clear();
+            int counted = 0;
+            if (row.Shape == RecentsRowKind.Group)
+                for (int m = 0; m < row.MembersLen && counted < contribution; m++)
+                {
+                    int at = row.MembersStart + m;
+                    if ((uint)at >= (uint)rows.Members.Length) break;
+                    DateOnly played = DateOf(rows.Members[at].PlayedAtMs, now.Offset);
+                    if (played == DateOnly.MinValue) continue;
+                    rowDays[played] = rowDays.GetValueOrDefault(played) + 1;
+                    counted++;
+                }
+            if (contribution > counted) rowDays[date] = rowDays.GetValueOrDefault(date) + contribution - counted;
+
+            foreach (var (playDate, plays) in rowDays)
+            {
+                if (playDate < oldest) oldest = playDate;
+                if (!byDay.TryGetValue(playDate, out var day)) byDay.Add(playDate, day = new DayAccumulator());
+                day.Plays += plays;
+                if (day.Top is null || plays > day.Top.Value.PlayCount)
+                    day.Top = new RecentsDayTopItem(rowIndex, row.ItemId, plays);
+                if (firstPlay is null || playDate < firstPlay.Value) firstPlay = playDate;
+                // The month's top target sums every row naming it; the display walks newest first, so the row it keeps is its newest.
+                var key = (playDate.Year * 12 + playDate.Month, EntitySlotOf(rows, rowIndex));
+                byTarget[key] = byTarget.TryGetValue(key, out var sum)
+                    ? sum with { PlayCount = sum.PlayCount + plays }
+                    : new RecentsDayTopItem(rowIndex, row.ItemId, plays);
+            }
         }
+        var monthTop = new Dictionary<int, RecentsDayTopItem>();
+        foreach (var (key, sum) in byTarget)
+            if (!monthTop.TryGetValue(key.Month, out var best) || sum.PlayCount > best.PlayCount
+                || (sum.PlayCount == best.PlayCount && sum.OriginalRowIndex < best.OriginalRowIndex))
+                monthTop[key.Month] = sum;
 
         DateOnly firstMonth = new(today.Year, today.Month, 1);
         DateOnly lastMonth = hasDatedRow && oldest < firstMonth ? new DateOnly(oldest.Year, oldest.Month, 1) : firstMonth;
@@ -546,7 +600,7 @@ public static class RecentsView
         {
             int count = DateTime.DaysInMonth(month.Year, month.Month);
             var days = new RecentsCalendarDay[count];
-            int total = 0, busiestCount = 0;
+            int total = 0, busiestCount = 0, daysPlayed = 0;
             DateOnly? busiest = null;
             for (int d = 1; d <= count; d++)
             {
@@ -554,15 +608,39 @@ public static class RecentsView
                 byDay.TryGetValue(date, out var value);
                 int plays = value?.Plays ?? 0;
                 total += plays;
+                if (plays > 0) daysPlayed++;
                 if (plays > 0 && plays >= busiestCount) { busiestCount = plays; busiest = date; }
                 days[d - 1] = new RecentsCalendarDay(date, plays, DensityLevel(plays, maximum), value?.Top);
             }
             int offset = ((int)new DateTime(month.Year, month.Month, 1).DayOfWeek - (int)culture.DateTimeFormat.FirstDayOfWeek + 7) % 7;
             months.Add(new RecentsCalendarMonth(month.Year, month.Month, offset, total, busiest, busiestCount,
-                month.Year == today.Year && month.Month == today.Month, days));
+                month.Year == today.Year && month.Month == today.Month, days)
+            {
+                TopItem = monthTop.TryGetValue(month.Year * 12 + month.Month, out var top) ? top : null,
+                DaysPlayed = daysPlayed,
+            });
         }
-        return new RecentsCalendar(months.ToArray(), maximum);
+        return new RecentsCalendar(months.ToArray(), maximum) { FirstPlayDay = firstPlay };
     }
+    /// <summary>A month's line after its name: "212 plays" (" · So far" for the current month), "Nothing played", or, for a month that ends
+    /// before the account's play history starts (it holds "songs added" rows only), "Play history starts 15 Nov": what the answer kept is not
+    /// what was played.</summary>
+    public static string MonthMeta(RecentsCalendar calendar, RecentsCalendarMonth month, CultureInfo culture)
+    {
+        if (month.TotalPlays > 0)
+            return Strings.Recents.PlayCount(month.TotalPlays) + (month.IsCurrentMonth ? " · " + Loc.Get(Strings.Recents.SoFar) : "");
+        return BeforeHistory(calendar, new DateOnly(month.Year, month.Month, 1).AddMonths(1).AddDays(-1))
+            ? HistoryFrom(calendar, culture)
+            : Loc.Get(Strings.Recents.NothingPlayed);
+    }
+
+    /// <summary>Is <paramref name="date"/> before the account's play history (and so unknown, not empty)?</summary>
+    public static bool BeforeHistory(RecentsCalendar calendar, DateOnly date) => calendar.FirstPlayDay is { } first && date < first;
+
+    /// <summary>"Play history starts 15 Nov" (empty when nothing was played at all).</summary>
+    public static string HistoryFrom(RecentsCalendar calendar, CultureInfo culture)
+        => calendar.FirstPlayDay is { } first ? Strings.Recents.HistoryFrom(first.ToString("d MMM", culture)) : "";
+
     /// <summary>The tallest month in week rows — the grid estimate's seed — floored at 1 for an empty calendar.</summary>
     public static int MaxWeeks(RecentsCalendar calendar)
     {

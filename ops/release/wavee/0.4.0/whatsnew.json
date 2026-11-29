@@ -1,0 +1,79 @@
+{
+  "schema": 1,
+  "product": "wavee",
+  "version": "0.4.0",
+  "packageVersion": "",
+  "name": "Drift",
+  "tagline": "Spotify's DJ talks in Wavee, mixed playlists play their transitions, and the music on your PC sits beside Spotify's.",
+  "date": "",
+  "channel": "stable",
+  "lang": "en",
+  "minOs": "10.0.19041.0",
+  "arch": [
+    "x64",
+    "arm64"
+  ],
+  "links": {
+    "release": "",
+    "changelog": "",
+    "compare": ""
+  },
+  "highlights": [
+    {
+      "id": "dj",
+      "title": "Spotify's DJ, in Wavee",
+      "body": "Start your DJ from Home, its page or the sidebar and it plays here as it does in Spotify's own app: it greets you by name, talks over the start of each run of songs, and its words appear on the page as it speaks. Its orb breathes with the music and swells while it talks, and the page shows the set it's playing, what comes next and the sets you heard earlier today. You can also pick Wavee as the DJ's speaker from your phone. In every theme.",
+      "kind": "new",
+      "issues": [],
+      "media": {
+        "kind": "motion",
+        "src": "media/dj.webp",
+        "poster": "media/dj.jpg",
+        "alt": "Zune's DJ page: start your dj, the orb breathing, and the DJ's words appearing as it talks, \"Gonna keep going with songs from one of your top genres. Starting with Alok.\", while In My Mind plays",
+        "width": 1440,
+        "height": 810
+      }
+    },
+    {
+      "id": "mix",
+      "title": "Mixed playlists play their transitions",
+      "body": "A playlist mixed in Spotify now plays with its transitions: each edited pair at its saved timing and preset (Fade, Rise, Melt and the rest) and Spotify's Auto transition for every other pair, beatmatched where Spotify beatmatches. Turn Mix on for a playlist of your own with the Mix button: the songs make room, a line joins them, and a chip between every two says how one goes into the next. Click a chip to edit that transition: its two songs, the overlap, a preset, and each ingredient. The editor's “?” opens Learn Mix, which takes a transition apart into its layers and builds it back one at a time. While a transition plays, the player bar says what it's mixing into. In every theme.",
+      "kind": "new",
+      "issues": [
+        48
+      ],
+      "media": {
+        "kind": "motion",
+        "src": "media/mix.webp",
+        "poster": "media/mix.jpg",
+        "alt": "WinUI: Mix switched on for the playlist late november draws in an Auto chip between every two songs; a chip opens Edit transition and Rise is picked; Learn Mix turns a mix on its side into its layers, then turns them off so the two songs collide",
+        "width": 1440,
+        "height": 810
+      }
+    },
+    {
+      "id": "local-files",
+      "title": "Your music files, next to Spotify",
+      "body": "Local files is now On this PC: add your music folders and Wavee keeps them as a library, with your albums' covers and how much of it is lossless, and the local files your playlists list play from your PC. Find on Spotify links a file to its Spotify song. You review every match first (the same ISRC, track lengths that line up) and nothing changes until you accept. A linked file then shows as its own version under the song's Versions and formats, \"Your file · FLAC\", to play, or to pick as the one that plays by default. In every theme. Thanks to @0dm for the request and for testing it on a real library!",
+      "kind": "new",
+      "community": [
+        "0dm"
+      ],
+      "issues": [
+        240
+      ],
+      "media": {
+        "kind": "motion",
+        "src": "media/local-files.webp",
+        "poster": "media/local-files.jpg",
+        "alt": "Classic: Review matches on SOUR, Pick on the exact match (same ISRC on 5 of 5 songs), then Spotify's SOUR with drivers license opened to Versions and formats: This track, Music video and Your file · FLAC",
+        "width": 1440,
+        "height": 810
+      }
+    }
+  ],
+  "sections": [],
+  "notices": [],
+  "media": [],
+  "generatedAt": ""
+}

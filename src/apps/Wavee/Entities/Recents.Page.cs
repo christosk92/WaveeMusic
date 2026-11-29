@@ -343,14 +343,18 @@ public readonly partial struct Recents
 
         // ── row 2: the pivots (P5 Z7) ──────────────────────────────────────────────────────────────────────────────────
 
-        /// <summary>The band's pivots in order: a stable id (a node key, never the label), the pivot's token (null is All) and its word.</summary>
-        static readonly (string Id, string? Token, string LabelKey)[] ChromePivots =
+        /// <summary>The band's pivots in order: a stable id (a node key, never the label), the pivot's token (null is All) and its word.
+        /// An <c>Optional</c> pivot shows only while the list has a row for it (audiobooks: most accounts have none); it sits last, so its
+        /// arrival never moves a word before it.</summary>
+        static readonly (string Id, string? Token, string LabelKey, bool Optional)[] ChromePivots =
         [
-            ("all", null, Strings.Detail.Filter.All),
-            ("music", RecentsView.PivotMusic, Strings.Recents.Chip.Music),
-            ("podcasts", RecentsView.PivotPodcasts, Strings.Recents.Chip.Podcasts),
-            ("artists", RecentsView.PivotArtists, Strings.Recents.Pivot.Artists),
+            ("all", null, Strings.Detail.Filter.All, false),
+            ("music", RecentsView.PivotMusic, Strings.Recents.Chip.Music, false),
+            ("podcasts", RecentsView.PivotPodcasts, Strings.Recents.Chip.Podcasts, false),
+            ("artists", RecentsView.PivotArtists, Strings.Recents.Pivot.Artists, false),
+            ("audiobooks", RecentsView.PivotAudiobooks, Strings.Recents.Chip.Audiobooks, true),
         ];
+        bool _chromeAudiobooks;
 
         /// <summary>A band pivot was picked: a pivot with no rows to show is inert (the same rule as the strip it replaces).</summary>
         void GoPivot(string? token)
@@ -359,19 +363,23 @@ public readonly partial struct Recents
             SelectPivot(token);
         }
 
-        /// <summary>Rebuild row 2 when the selected pivot moved (the verbs are cached, so an equal row compares by reference).</summary>
+        /// <summary>Rebuild row 2 when the selected pivot moved or an optional pivot came or went (the verbs are cached, so an equal row
+        /// compares by reference).</summary>
         void UpdateChrome(string? chip)
         {
-            if (_chromeRow is not null && string.Equals(_chromeChip, chip, StringComparison.Ordinal)) return;
+            bool audiobooks = RecentsView.PivotAvailable(ShapeNow.Rows, RecentsView.PivotAudiobooks);
+            if (_chromeRow is not null && string.Equals(_chromeChip, chip, StringComparison.Ordinal) && _chromeAudiobooks == audiobooks) return;
             _chromeChip = chip;
+            _chromeAudiobooks = audiobooks;
             _chromeVersion++;
-            var views = new ChromeView[ChromePivots.Length];
-            for (int i = 0; i < views.Length; i++)
+            var views = new List<ChromeView>(ChromePivots.Length);
+            for (int i = 0; i < ChromePivots.Length; i++)
             {
                 var pivot = ChromePivots[i];
-                views[i] = new ChromeView(pivot.Id, Loc.Get(pivot.LabelKey), Current: string.Equals(pivot.Token, chip, StringComparison.OrdinalIgnoreCase), _chromeGo[i]);
+                if (pivot.Optional && !RecentsView.PivotAvailable(ShapeNow.Rows, pivot.Token!)) continue;
+                views.Add(new ChromeView(pivot.Id, Loc.Get(pivot.LabelKey), Current: string.Equals(pivot.Token, chip, StringComparison.OrdinalIgnoreCase), _chromeGo[i]));
             }
-            _chromeRow = new PageChromeRow(views, [new PageAction("overview", Loc.Get(Strings.Recents.Overview), _openOverview, PageActionKind.Word)]);
+            _chromeRow = new PageChromeRow(views.ToArray(), [new PageAction("overview", Loc.Get(Strings.Recents.Overview), _openOverview, PageActionKind.Word)]);
         }
 
         public void SelectPivot(string? token)
@@ -720,7 +728,10 @@ public readonly partial struct Recents
         {
             var day = RecentsLayout.CalendarDay(s.Calendar, date);
             int plays = day?.PlayCount ?? 0;
-            string readout = plays > 0 ? Strings.Recents.PlayCount(plays) : Loc.Get(Strings.Recents.NothingPlayed);
+            // A day before the account's play history is unknown, not empty: say where the history starts.
+            string readout = plays > 0 ? Strings.Recents.PlayCount(plays)
+                : RecentsView.BeforeHistory(s.Calendar, date) ? RecentsView.HistoryFrom(s.Calendar, Culture)
+                : Loc.Get(Strings.Recents.NothingPlayed);
             if (day?.TopItem is { } top && (uint)top.OriginalRowIndex < (uint)s.Rows.Count
                 && FactsOf(RecentsView.EntitySlotOf(s.Rows, top.OriginalRowIndex)) is { Known: true, Title.Length: > 0 } facts)
                 readout += " · " + Strings.Recents.Mostly(facts.Title);
@@ -730,6 +741,10 @@ public readonly partial struct Recents
         }
 
         public string CalendarTooltip(RecentsShape s, DateOnly date) => date.ToString("dddd d MMMM", Culture) + " · " + CalendarReadout(s, date);
+
+        public string? TopTitle(RecentsShape s, RecentsDayTopItem top)
+            => (uint)top.OriginalRowIndex < (uint)s.Rows.Count
+               && FactsOf(RecentsView.EntitySlotOf(s.Rows, top.OriginalRowIndex)) is { Known: true, Title.Length: > 0 } facts ? facts.Title : null;
 
         string MonthKey(int i)
         {

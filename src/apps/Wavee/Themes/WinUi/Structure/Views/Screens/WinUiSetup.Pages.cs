@@ -34,7 +34,8 @@ internal static partial class WinUiSetup
         {
             SetupText.Body(Loc.Get(Strings.Setup.Theme.Body)),
             props.ThemePicker(),
-            new BoxEl { Key = "setup:prefs", Direction = 1, Gap = WinUiSetupGeometry.BodySpacing, MinWidth = 0f, Children = [WinUiSettings.AppModeRow(), WinUiSettings.LanguageRow()] },
+            new BoxEl { Key = "setup:prefs", Direction = 1, Gap = WinUiSetupGeometry.BodySpacing, MinWidth = 0f, Children = [WinUiSettings.AppModeRow(),
+                WinUiSettings.ColoursRow("appearance.colours.light"), WinUiSettings.ColoursRow("appearance.colours.dark"), WinUiSettings.LanguageRow()] },
         };
         if (props.ThemeOptions() is { } options) kids.Add(options);
         return WizardFrame(Setup.WizardPage.Theme, Loc.Get(Strings.Setup.Theme.Title), SetupText.Stack(kids.ToArray()));
@@ -42,13 +43,26 @@ internal static partial class WinUiSetup
 
     // ── page 0 · Terms ──────────────────────────────────────────────────────────────────────────────────────────────
 
-    /// <summary>The registered template of <see cref="ViewKeys.SetupTerms"/>.</summary>
+    /// <summary>The registered template of <see cref="ViewKeys.SetupTerms"/>: "Before you start" — the anonymous usage count first (a condition of use, with
+    /// the exact body this build sends; an install that used Wavee before sees the dated "What changed" above it), then the licence and terms, the privacy
+    /// link and the opt-in crash card. Decline swaps the body for the "declined" answer (why Wavee cannot run without the count; the footer's second
+    /// button then quits), keyed per answer with the Local playback page's body enter and exit.</summary>
     public static Element TermsTemplate(SetupTermsProps props, in ViewContext ctx)
     {
         var session = props.Session;
         var layout = WinUiSetupTiers.Of(ctx.Tier());
-        var kids = new List<Element>(12)
+        string header = Loc.Get(Setup.WizardRules.TermsHeaderKey(session.WhatChanged));
+        if (props.Usage is { } declinedUsage && session.Declined.Value)
+            return WizardFrame(Setup.WizardPage.Terms, header, DeclinedBody(session, declinedUsage, layout), backAutoPadding: false);
+
+        var kids = new List<Element>(15);
+        if (props.Usage is { } usage)
         {
+            if (session.WhatChanged) kids.Add(WhatChanged(usage));
+            kids.Add(UsageCard(usage, layout));
+        }
+        kids.AddRange(
+        [
             SetupText.Lead(Loc.Get(Strings.Setup.Terms.Start)),
             SetupText.Body(Loc.Get(Strings.Setup.Terms.LastUpdated)),
             SetupText.Body(Loc.Get(Strings.Setup.Welcome.Lead)),
@@ -59,7 +73,7 @@ internal static partial class WinUiSetup
             SetupText.Group(
                 SetupText.Secondary(Loc.Get(Strings.Setup.Terms.Fine)),
                 CommonTouch.Link(Loc.Get(Strings.Setup.Terms.PrivacyLink), props.OpenPrivacy, layout.Target, ControlSize.Small)),
-        };
+        ]);
         // crash-diagnostics plan §D/§F: the consent card never shows on a re-auth (WizardRules.ConsentShown gates it
         // the same way the durable write does in WizardModel.Primary, so the two never disagree).
         if (Setup.WizardRules.ConsentShown(session.Entry))
@@ -68,9 +82,88 @@ internal static partial class WinUiSetup
             kids.Add(Embed.Comp(() => new CrashConsentCard(consent)) with { Key = "setup:terms:crash-consent" });
         }
 
-        Element body = SetupText.Stack(kids.ToArray());
-        return WizardFrame(Setup.WizardPage.Terms, Loc.Get(Setup.WizardRules.TermsHeaderKey(session.Entry)), body, backAutoPadding: false);
+        Element body = SetupText.Stack(kids.ToArray()) with
+        {
+            Key = "setup:terms:review", Enter = BodyEnter, Exit = BodyExit, Transition = MotionTok.StandardEnter,
+        };
+        return WizardFrame(Setup.WizardPage.Terms, header, body, backAutoPadding: false);
     }
+
+    // ── the anonymous usage count (Platform/Usage.cs): a condition of use ───────────────────────────────────────────
+
+    /// <summary>"What changed · {date}": what Wavee sent before, and what it sends now. Only for an install that used Wavee before the policy.</summary>
+    private static Element WhatChanged(SetupUsage usage) => new BoxEl
+    {
+        Key = "setup:terms:what-changed", Direction = 1, Gap = WinUiSetupGeometry.BodyInnerSpacing, MinWidth = 0f,
+        Padding = WinUiSetupRules.UsageBlockPadding, Corners = Radii.ControlAll, Fill = Tok.FillCardDefault,
+        BorderWidth = WinUiSetupRules.UsageBlockBorder, BorderColor = Tok.StrokeCardDefault,
+        Children =
+        [
+            SetupText.Lead(Strings.Setup.Terms.WhatChangedTitle(usage.PolicyDate)),
+            ChangeRow(Loc.Get(Strings.Setup.Terms.WhatChangedBefore), Loc.Get(Strings.Setup.Terms.WhatChangedBeforeBody)),
+            ChangeRow(Loc.Get(Strings.Setup.Terms.WhatChangedAfter), Loc.Get(Strings.Setup.Terms.WhatChangedAfterBody)),
+        ],
+    };
+
+    /// <summary>One side of the change: its label in a fixed lane, its sentence beside it.</summary>
+    private static Element ChangeRow(string label, string text) => new BoxEl
+    {
+        Direction = 0, Gap = WinUiSetupGeometry.BodyInnerSpacing, MinWidth = 0f, AlignItems = FlexAlign.Start,
+        Children =
+        [
+            new BoxEl { Width = WinUiSetupRules.ChangeLabelWidth, Shrink = 0f, Children = [BodyStrong(label) with { Color = Tok.TextSecondary, MaxLines = 1 }] },
+            new BoxEl { Grow = 1f, Shrink = 1f, MinWidth = 0f, Children = [SetupText.Body(text)] },
+        ],
+    };
+
+    /// <summary>The count's card: its title and the Required pill, why, the exact body this build sends, what each field means, what is never sent and
+    /// the policy link.</summary>
+    private static Element UsageCard(SetupUsage usage, WinUiSetupLayout layout) => new BoxEl
+    {
+        Key = "setup:terms:usage", Direction = 1, Gap = WinUiSetupGeometry.BodyInnerSpacing, MinWidth = 0f,
+        Children =
+        [
+            new BoxEl
+            {
+                Direction = 0, Gap = Spacing.S, AlignItems = FlexAlign.Center, Wrap = true,
+                Children = [SetupText.Lead(Loc.Get(Strings.Setup.Terms.UsageTitle)), Pill(Loc.Get(Strings.Setup.Terms.UsageRequired))],
+            },
+            SetupText.Body(Loc.Get(Strings.Setup.Terms.UsageLead)),
+            SetupText.Body(Loc.Get(Strings.Setup.Terms.UsageBody)),
+            SetupText.Secondary(Loc.Get(Strings.Setup.Terms.UsageExactly)),
+            JsonBlock(usage.Body),
+            SetupText.Secondary(Loc.Get(Strings.Setup.Terms.UsageFields)),
+            SetupText.Secondary(Loc.Get(Strings.Setup.Terms.UsageNever)),
+            CommonTouch.Link(Loc.Get(Strings.Setup.Terms.UsageLink), usage.OpenPolicy, layout.Target, ControlSize.Small),
+        ],
+    };
+
+    /// <summary>The body as it goes over the wire, in a monospaced well (it wraps inside the well on a narrow plate).</summary>
+    private static Element JsonBlock(string json) => new BoxEl
+    {
+        Key = "setup:terms:usage-json", Direction = 1, MinWidth = 0f, Padding = WinUiSetupRules.UsageJsonPadding, Corners = Radii.ControlAll,
+        Fill = Tok.FillSubtleSecondary,
+        Children =
+        [
+            new TextEl(json)
+            {
+                FontFamily = WinUiSetupRules.UsageJsonFont, Size = WinUiSetupRules.UsageJsonSize, Color = Tok.TextPrimary, Wrap = TextWrap.Wrap, MinWidth = 0f,
+            },
+        ],
+    };
+
+    /// <summary>The "declined" answer: why Wavee cannot run without the count, that nothing was sent, and the way back to the details. The footer offers
+    /// Accept and continue, and Quit Wavee.</summary>
+    private static Element DeclinedBody(Setup.WizardModel session, SetupUsage usage, WinUiSetupLayout layout) => SetupText.Stack(
+        SetupText.Lead(Loc.Get(Strings.Setup.Terms.DeclinedTitle)),
+        SetupText.Body(Loc.Get(Strings.Setup.Terms.DeclinedBody)),
+        SetupText.Body(Loc.Get(Strings.Setup.Terms.DeclinedQuit)),
+        SetupText.Group(
+            CommonTouch.Link(Loc.Get(Strings.Setup.Terms.DeclinedBack), session.Reconsider, layout.Target, ControlSize.Small),
+            CommonTouch.Link(Loc.Get(Strings.Setup.Terms.UsageLink), usage.OpenPolicy, layout.Target, ControlSize.Small))) with
+    {
+        Key = "setup:terms:declined", Enter = BodyEnter, Exit = BodyExit, Transition = MotionTok.StandardEnter,
+    };
 
     /// <summary>The Terms page's opt-in crash-reporting card (crash-diagnostics plan §D "Wizard consent"): title + an
     /// "Optional" pill, the one-line question, a radio choice (Off · Ask each time · Automatic, Settings' own words, default Off; only the first two on a build that can't send) and the scrub

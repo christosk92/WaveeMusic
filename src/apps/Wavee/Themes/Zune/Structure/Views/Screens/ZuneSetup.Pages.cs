@@ -37,7 +37,8 @@ internal static partial class ZuneSetup
         {
             SetupText.Body(Loc.Get(Strings.Setup.Theme.Body)),
             props.ThemePicker(),
-            SetupText.Group(ZuneSettings.AppModeRow(k), ZuneSettings.LanguageRow(k)) with { Key = "zsetup:prefs" },
+            SetupText.Group(ZuneSettings.AppModeRow(k), ZuneSettings.ColoursRow(k, "appearance.colours.light"),
+                ZuneSettings.ColoursRow(k, "appearance.colours.dark"), ZuneSettings.LanguageRow(k)) with { Key = "zsetup:prefs" },
         };
         if (props.ThemeOptions() is { } options) kids.Add(options);
         return WizardFrame(Setup.WizardPage.Theme, Loc.Get(Strings.Setup.Theme.Title), SetupText.Stack(kids.ToArray()));
@@ -45,14 +46,27 @@ internal static partial class ZuneSetup
 
     // ── page 0 · Terms ──────────────────────────────────────────────────────────────────────────────────────────────
 
-    /// <summary>The registered template of <see cref="ViewKeys.SetupTerms"/>.</summary>
+    /// <summary>The registered template of <see cref="ViewKeys.SetupTerms"/>: "Before you start" — the anonymous usage count first (a condition of use, with
+    /// the exact body this build sends; an install that used Wavee before sees the dated "What changed" above it), then the licence and terms, the privacy
+    /// command and the opt-in crash card. Decline swaps the body for the "declined" answer (why Wavee cannot run without the count; the footer's second
+    /// button then quits), each answer keyed with the page body's enter and exit.</summary>
     public static Element TermsTemplate(SetupTermsProps props, in ViewContext ctx)
     {
         var session = props.Session;
         var layout = ZuneSetupTiers.Of(ctx.Tier());
         var k = KitOf(layout);
-        var kids = new List<Element>(12)
+        string header = Loc.Get(Setup.WizardRules.TermsHeaderKey(session.WhatChanged));
+        if (props.Usage is { } declinedUsage && session.Declined.Value)
+            return WizardFrame(Setup.WizardPage.Terms, header, DeclinedBody(session, declinedUsage, k));
+
+        var kids = new List<Element>(15);
+        if (props.Usage is { } usage)
         {
+            if (session.WhatChanged) kids.Add(WhatChanged(usage));
+            kids.Add(UsageSection(usage, k));
+        }
+        kids.AddRange(
+        [
             SetupText.Lead(Loc.Get(Strings.Setup.Terms.Start)),
             SetupText.Secondary(Loc.Get(Strings.Setup.Terms.LastUpdated)),
             SetupText.Body(Loc.Get(Strings.Setup.Welcome.Lead)),
@@ -63,15 +77,90 @@ internal static partial class ZuneSetup
             SetupText.Group(
                 SetupText.Secondary(Loc.Get(Strings.Setup.Terms.Fine)),
                 new BoxEl { Direction = 0, AlignSelf = FlexAlign.Start, Children = [k.Cmd(Loc.Get(Strings.Setup.Terms.PrivacyLink), props.OpenPrivacy)] }),
-        };
+        ]);
         // The consent card never shows on a re-auth (`WizardRules.ConsentShown` gates it the same way the durable write does in `WizardModel.Primary`, so the two never disagree).
         if (Setup.WizardRules.ConsentShown(session.Entry))
         {
             var consent = props.Consent;
             kids.Add(Embed.Comp(() => new CrashConsentCard(consent)) with { Key = "zsetup:terms:crash-consent" });
         }
-        return WizardFrame(Setup.WizardPage.Terms, Loc.Get(Setup.WizardRules.TermsHeaderKey(session.Entry)), SetupText.Stack(kids.ToArray()));
+        Element body = SetupText.Stack(kids.ToArray()) with
+        {
+            Key = "zsetup:terms:review", Enter = BodyEnter, Exit = BodyExit, Transition = MotionTok.StandardEnter,
+        };
+        return WizardFrame(Setup.WizardPage.Terms, header, body);
     }
+
+    // ── the anonymous usage count (Platform/Usage.cs): a condition of use ───────────────────────────────────────────
+
+    /// <summary>"What changed · {date}" on the raised ground: what Wavee sent before, and what it sends now. Only for an install that used Wavee before the policy.</summary>
+    private static Element WhatChanged(SetupUsage usage) => new BoxEl
+    {
+        Key = "zsetup:terms:what-changed", Direction = 1, Gap = Z.BodyInnerGap, MinWidth = 0f, Padding = Edges4.All(Z.CardPad), Fill = Tok.FillSolidTertiary,
+        Children =
+        [
+            ZuneText.Group(Strings.Setup.Terms.WhatChangedTitle(usage.PolicyDate)),
+            ChangeRow(Loc.Get(Strings.Setup.Terms.WhatChangedBefore), Loc.Get(Strings.Setup.Terms.WhatChangedBeforeBody)),
+            ChangeRow(Loc.Get(Strings.Setup.Terms.WhatChangedAfter), Loc.Get(Strings.Setup.Terms.WhatChangedAfterBody)),
+        ],
+    };
+
+    /// <summary>One side of the change: its word over its sentence (Zune stacks, never squeezes a lane).</summary>
+    private static Element ChangeRow(string label, string text) => new BoxEl
+    {
+        Direction = 1, Gap = Z.CardWordsGap, MinWidth = 0f,
+        Children = [ZuneText.Label(label), SetupText.Body(text)],
+    };
+
+    /// <summary>The count's section: its group title with the "required" word, why, the exact body this build sends, what each field means, what is never sent
+    /// and the policy command.</summary>
+    private static Element UsageSection(SetupUsage usage, ZuneKit k) => new BoxEl
+    {
+        Key = "zsetup:terms:usage", Direction = 1, Gap = Z.BodyInnerGap, MinWidth = 0f,
+        Children =
+        [
+            new BoxEl
+            {
+                Direction = 0, Gap = Spacing.S, AlignItems = FlexAlign.Center, Wrap = true,
+                // "required" in the secondary ink, not the hint's tertiary: the word is the point of the line.
+                Children = [ZuneText.Group(Loc.Get(Strings.Setup.Terms.UsageTitle)), ZuneText.Hint(Loc.Get(Strings.Setup.Terms.UsageRequired)) with { Color = Tok.TextSecondary }],
+            },
+            SetupText.Lead(Loc.Get(Strings.Setup.Terms.UsageLead)),
+            SetupText.Body(Loc.Get(Strings.Setup.Terms.UsageBody)),
+            // What is sent and what never is are the page's substance: body copy, never the fine-print voice.
+            SetupText.Body(Loc.Get(Strings.Setup.Terms.UsageExactly)),
+            JsonBlock(usage.Body),
+            SetupText.Body(Loc.Get(Strings.Setup.Terms.UsageFields)),
+            SetupText.Body(Loc.Get(Strings.Setup.Terms.UsageNever)),
+
+            new BoxEl { Direction = 0, AlignSelf = FlexAlign.Start, Children = [k.Cmd(Loc.Get(Strings.Setup.Terms.UsageLink), usage.OpenPolicy)] },
+        ],
+    };
+
+    /// <summary>The body as it goes over the wire, monospaced on the raised ground (it wraps on a narrow window).</summary>
+    private static Element JsonBlock(string json) => new BoxEl
+    {
+        Key = "zsetup:terms:usage-json", Direction = 1, MinWidth = 0f, Padding = Edges4.All(Z.CardPad), Fill = Tok.FillSolidTertiary,
+        Children =
+        [
+            new TextEl(json) { FontFamily = Z.UsageJsonFont, Size = Z.UsageJsonSize, Color = Tok.TextPrimary, Wrap = TextWrap.Wrap, MinWidth = 0f },
+        ],
+    };
+
+    /// <summary>The "declined" answer: why Wavee cannot run without the count, that nothing was sent, and the way back to the details. The footer offers
+    /// Accept and continue, and Quit Wavee.</summary>
+    private static Element DeclinedBody(Setup.WizardModel session, SetupUsage usage, ZuneKit k) => SetupText.Stack(
+        ZuneText.Group(Loc.Get(Strings.Setup.Terms.DeclinedTitle)),
+        SetupText.Lead(Loc.Get(Strings.Setup.Terms.DeclinedBody)),
+        SetupText.Body(Loc.Get(Strings.Setup.Terms.DeclinedQuit)),
+        new BoxEl
+        {
+            Direction = 1, Gap = Z.BodyInnerGap, AlignSelf = FlexAlign.Start,
+            Children = [k.Cmd(Loc.Get(Strings.Setup.Terms.DeclinedBack), session.Reconsider), k.Cmd(Loc.Get(Strings.Setup.Terms.UsageLink), usage.OpenPolicy)],
+        }) with
+    {
+        Key = "zsetup:terms:declined", Enter = BodyEnter, Exit = BodyExit, Transition = MotionTok.StandardEnter,
+    };
 
     /// <summary>The Terms page's opt-in crash-reporting card: the title with an "optional" word, the one-line question, a radio choice (no, ask me first, always send; default off;
     /// only the first two on a build that cannot send) and the scrub summary. The choice writes the setting the instant it changes (never waits for Continue), so a crash between

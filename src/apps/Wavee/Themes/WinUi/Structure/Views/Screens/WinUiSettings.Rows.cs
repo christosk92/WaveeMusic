@@ -238,8 +238,9 @@ internal static partial class WinUiSettings
     /// <summary>An expander row opens collapsed, except where its switch is on and its items are its settings (crossfade, the equalizer).</summary>
     static bool InitiallyOpen(SettingsBodyRow row) => row.Id switch
     {
-        "playback.crossfade" or "sound.equalizer" => row.Value is true,
+        "playback.crossfade" or "sound.equalizer" or "sound.timecode" => row.Value is true,
         "appearance.theme" => true,
+        "storage.music.folders" => true,
         _ => false,
     };
 
@@ -263,12 +264,15 @@ internal static partial class WinUiSettings
             case "sound.normalization.mode": return NormalizationModeCard(x);
             case "sound.equalizer": return EqualizerCard(x);
             case "sound.outputDevice": return OutputDeviceCard(x);
+            case "sound.timecode.device": return TimecodeDeviceCard(x);
+            case "sound.timecode.level": return TimecodeLevelCard(x);
+            case "sound.timecode.offset": return TimecodeOffsetCard(x);
             // Playback
             case "playback.crossfade": return CrossfadeCard(x);
             case "playback.episodeSpeed": return EpisodeSpeedCard(x);
             case "playback.video.quality": return VideoQualityCard(x);
             case "playback.video.meteredQuality": return MeteredVideoCard(x);
-            case "playback.videoOverrides": return VideoOverridesCard(x);
+            case "playback.linkedVideos": return LinkedVideosCard(x);
             case "playback.runtime": return RuntimeCard(x);
             // Lyrics & Now playing
             case "lyrics.blur": return LyricsBlurCard(x);
@@ -285,6 +289,8 @@ internal static partial class WinUiSettings
             case "system.language": return LanguageCard(x);
             case "system.gpu": return GpuCard(x);
             // Storage
+            case "storage.music.folders": return MusicFoldersCard(x);
+            case "storage.music.options": return MusicOptionsCard(x);
             case "storage.library" or "storage.runtime" or "storage.logs" or "storage.localStore" or "storage.imageCache" or "storage.aiModels"
                 or "storage.otherData" or "storage.cache.audioBodies" or "storage.cache.licenseKeys": return StorageRowCard(x);
             case "storage.cache.budget": return BudgetCard(x);
@@ -295,6 +301,7 @@ internal static partial class WinUiSettings
             case "account.identity": return IdentityCard(x);
             case "account.plan": return PlanCard(x);
             case "account.privacy.whatLeaves": return WhatLeavesCard(x);
+            case "account.privacy.usage": return UsageCountCardOf(x);
             case "account.privacy.crashReports": return CrashReportsCard(x);
             case "account.privacy.crashService": return CrashServiceCardOf(x);
             case "account.reports.saved": return SavedReportsCard(x);
@@ -333,6 +340,11 @@ internal static partial class WinUiSettings
     /// <summary>The app mode row (System · Light · Dark), as Settings draws it and as the setup wizard's Theme step shows it: one row, one writer.</summary>
     internal static Element AppModeRow() => OutsideRow("appearance.appMode", static (row, card) => AppModeCard(row, card));
 
+    /// <summary>A colour set row (<c>appearance.colours.light</c> / <c>.dark</c>, #184), as Settings draws it and as the setup wizard's Theme step shows it:
+    /// one row shared by both surfaces.</summary>
+    internal static Element ColoursRow(string dialId)
+        => OutsideRow(dialId, static (row, _) => Common.CommonPalettePicker.Create(row));
+
     /// <summary>The language row, as Settings draws it and as the setup wizard's Theme step shows it: one row, one writer.</summary>
     internal static Element LanguageRow() => OutsideRow("system.language", static (row, card) => LanguageCard(row, card));
 
@@ -361,6 +373,7 @@ internal static partial class WinUiSettings
     static Element GenericCard(RowCtx x)
     {
         var row = x.Row;
+        if (Common.CommonPalettePicker.Matches(row)) return Common.CommonPalettePicker.Create(row);
         var dial = row.Dial;
         Element? control = row.Kind switch
         {

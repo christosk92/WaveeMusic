@@ -18,7 +18,8 @@
   and a window it starts itself, and `-Summarize <dir>` only reads files.
 
 .PARAMETER Exe
-  Wavee.exe to run (Release or a NativeAOT publish).
+  Wavee.exe to run (Release or a NativeAOT publish, built with the --fake catalogue: -p:WaveeFakeCatalog=true, or
+  publish-wavee-aot.ps1 -FakeCatalog).
 
 .PARAMETER ProfileDir
   Scratch profile directory (created if missing). Never the owner's profile.

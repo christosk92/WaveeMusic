@@ -137,8 +137,8 @@ internal static partial class ZuneLibraryPage
     }
 
     /// <summary>The list slot: the template runs ONCE per recycled slot and branches at BUILD time on the pooled content type (a header and a row never share a pool).</summary>
-    static Element NavSlot(BoundItemScope<LibraryNavItem> scope, EntityKind kind, bool compact, Func<bool>? hideSelection = null)
-        => scope.Item.Peek().Slot < Table.None ? LetterHeader(scope) : NavRow(scope, kind, compact, hideSelection);
+    static Element NavSlot(BoundItemScope<LibraryNavItem> scope, EntityKind kind, bool compact, Func<bool>? hideSelection = null, IOverlayService? overlay = null)
+        => scope.Item.Peek().Slot < Table.None ? LetterHeader(scope) : NavRow(scope, kind, compact, hideSelection, overlay);
 
     /// <summary>The inline header item (the flat projection's <c>ContentType 1</c>, extent <see cref="LibraryLetters.HeaderExtent"/>): the letter, read out of the slot.</summary>
     static Element LetterHeader(BoundItemScope<LibraryNavItem> scope) => new BoxEl
@@ -152,7 +152,7 @@ internal static partial class ZuneLibraryPage
 
     /// <summary>A navigator LIST row (plate 40 compact / 56): the 40 art (a circle for an artist) + the name + the line under it; compact drops both the art and the line,
     /// except an artist's, which stays at the end of the row as the count (the board's letter · name · count). Wears the bound plate chrome.</summary>
-    static Element NavRow(BoundItemScope<LibraryNavItem> scope, EntityKind kind, bool compact, Func<bool>? hideSelection)
+    static Element NavRow(BoundItemScope<LibraryNavItem> scope, EntityKind kind, bool compact, Func<bool>? hideSelection, IOverlayService? overlay)
     {
         bool circular = kind == EntityKind.Artist;
         Func<bool> sel = Lit(scope.Row.IsSelected, hideSelection);
@@ -178,7 +178,9 @@ internal static partial class ZuneLibraryPage
             Draggable = User.DragOf(scope), Children = kids.ToArray(),
         };
         // The PLATE height, not the row extent: the chrome's own margin is what makes the outer extent the host's seed. Setting the extent here would measure the plate plus the margin.
-        return RowChrome(scope.Row, content, compact ? User.NavRowCompactPlate : User.NavRowPlate, sel);
+        BoxEl row = RowChrome(scope.Row, content, compact ? User.NavRowCompactPlate : User.NavRowPlate, sel);
+        // A show row carries the house show menu: its Open is the way to the show's own page (the column beside is its plain episode list).
+        return kind == EntityKind.Show ? User.WithShowMenu(row, scope, overlay) : row;
     }
 
     /// <summary>A navigator GRID card: the fill-width square cover + the name (13) and its line (12); compact drops both. The selection is the accent ring outside the cover.</summary>

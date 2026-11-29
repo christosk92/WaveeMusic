@@ -93,8 +93,11 @@ public static partial class Spotify
             ListKind.Show => new Route(Verb.Get, ApiHost.Spclient, "/playlist/v2/show/" + Escaped(id), RecentsHeaders, RequestKind.PlaylistRead, "CAwQAQ==", Zstd: true),
             ListKind.Rootlist => new Route(Verb.Get, ApiHost.Spclient,
                 "/playlist/v2/user/" + Escaped(id) + "/rootlist" + ListDecorations + "&length=120", RecentsHeaders, RequestKind.RootlistRead, "CAU=", Zstd: true),
+            // #48 Mix: a list Spotify has mixed is read through the mix lens (MixData's set, kept by the commit), so its
+            // items carry the stored transitions and the per-item mixability.
             _ => new Route(Verb.Get, ApiHost.Spclient,
-                "/playlist/v2/playlist/" + Escaped(id) + ListDecorations, RecentsHeaders, RequestKind.PlaylistRead, "CAwQAQ==", Zstd: true),
+                "/playlist/v2/playlist/" + Escaped(id) + ListDecorations,
+                RecentsHeaders | (MixData.ReadsWithLens(id) ? HeaderSet.MixLens : HeaderSet.None), RequestKind.PlaylistRead, "CAwQAQ==", Zstd: true),
         };
 
         /// <summary>The revision-gated /diff read of a list. <paramref name="revision"/> is the wire spelling
@@ -190,8 +193,8 @@ public static partial class Spotify
 
             if (route.Transport == RouteTransport.Metadata)
             {
-                ReadOnlySpan<int> one = [route.Extension];
-                MetadataFor(batch, one, s, ref outcome);
+                Span<int> kinds = stackalloc int[4];
+                MetadataFor(batch, kinds[..FetchRoutes.EdgeKinds(edge, offset, kinds)], s, ref outcome);
                 return;
             }
 
@@ -258,6 +261,21 @@ public static partial class Spotify
         static ListRead ReadList(ListKind kind, string id, string? revision, ListRow[]? baseline, ref FetchOutcome outcome)
         {
             if (revision is not { Length: > 0 }) return new ListRead(FullRead(kind, id, ref outcome));
+            // #48 Mix: a signal changes a mixed list's items without moving the revision and causes no push (protocol §3.4), so
+            // its identity is (revision, mix lens etag) (MixIdentity): the /diff answer names the etag it holds now in f22, and
+            // the held list stands only when the revision is unchanged AND the etag is the one held. Anything else is the full
+            // read through the lens (no held etag, a moved etag, ops, contents, a diff that names no mix lens).
+            if (kind == ListKind.Playlist && MixData.ReadsWithLens(id))
+            {
+                string? heldEtag = MixData.HeldEtag(id);
+                if (heldEtag is null) return new ListRead(FullRead(kind, id, ref outcome));
+                Result probe = Send(WithPushReason(ListDiffRoute(kind, id, revision), kind, id), [], CancellationToken.None);
+                bool stands = MixListStands(probe.Ok, probe.Bytes, revision, baseline, heldEtag, out string? answerEtag);
+                Log.Info("library", "mix.identity etag held=" + heldEtag + " answer=" + (answerEtag ?? "-") + " status=" + probe.Status
+                                    + " verdict=" + (stands ? "stands" : "full-read"));
+                if (stands) { outcome.Note(in probe); return default; }
+                return new ListRead(FullRead(kind, id, ref outcome));
+            }
             long started = System.Diagnostics.Stopwatch.GetTimestamp();
             Result diff = Send(WithPushReason(ListDiffRoute(kind, id, revision), kind, id), [], CancellationToken.None);
             ListReplay.Outcome decided = diff.Ok || diff.NotModified
@@ -278,6 +296,8 @@ public static partial class Spotify
                         read = root.Contents is { } contents && (contents.Truncated || (root.HasLength && contents.Items.Count < root.Length))
                             ? new ListRead(FullRead(kind, id, ref outcome)) : new ListRead(diff.Body);
                     }
+                    // A recents /diff that answers with a truncated page of contents is read in full, every page (Recents below).
+                    else if (kind == ListKind.Recents && Decode.ListPageOf(diff.Bytes).Partial) read = new ListRead(FullRead(kind, id, ref outcome));
                     else read = new ListRead(diff.Body);
                     break;
                 case ListReplay.Verdict.Applied:
@@ -292,10 +312,26 @@ public static partial class Spotify
             return read;
         }
 
+        /// <summary>A mixed list's revalidation (MixIdentity): does the held list stand against this /diff answer? The revision half
+        /// is the replay arm's own verdict (Unchanged), the etag half the answer's f22 against <paramref name="heldEtag"/>. PURE: the
+        /// inspector's `mix coldstart` runs the same check on the fake server's answer.</summary>
+        public static bool MixListStands(bool ok, ReadOnlySpan<byte> diff, string revision, ListRow[]? baseline, string heldEtag,
+            out string? answerEtag)
+        {
+            answerEtag = ok ? Decode.MixLensEtag(diff) : null;
+            bool unchanged = ok && ListReplay.Decide(false, diff, revision, baseline).Verdict == ListReplay.Verdict.Unchanged;
+            return MixIdentity.Decide(unchanged, heldEtag, answerEtag) == MixIdentity.Verdict.Stands;
+        }
+
         /// <summary>The list's full read: its bytes, or null when it failed (noted) or answered nothing.</summary>
         static byte[]? FullRead(ListKind kind, string id, ref FetchOutcome outcome)
         {
-            Result full = kind == ListKind.Rootlist ? Rootlist(id, CancellationToken.None) : Send(WithPushReason(ListRoute(kind, id), kind, id), [], CancellationToken.None);
+            Result full = kind switch
+            {
+                ListKind.Rootlist => Rootlist(id, CancellationToken.None),
+                ListKind.Recents => Recents(CancellationToken.None),
+                _ => Send(WithPushReason(ListRoute(kind, id), kind, id), [], CancellationToken.None),
+            };
             outcome.Note(in full);
             if (full.Ok && full.Length > 0) return full.Body;
             if (!full.Ok) Log.Warn("library", "list read failed (" + kind + ", status " + full.Status + ")");
@@ -344,7 +380,29 @@ public static partial class Spotify
             int n = RevisionOf(body, chars);
             Span<byte> ascii = stackalloc byte[160];
             for (int i = 0; i < n; i++) ascii[i] = (byte)chars[i];
+            int rowStart = s.RecentsRows.Count;
             Decode.Recents(body, Encoding.UTF8.GetBytes(meUri), ascii[..n], s);
+            LogRecentsSpan(s, rowStart);
+        }
+
+        /// <summary>The always-on <c>recents.span rows= played= oldestPlay= oldest=</c> line: how far back the landed list reaches, its plays and
+        /// anything at all (a "songs added" row is no play). Local dates and counts only.</summary>
+        static void LogRecentsSpan(Staging s, int rowStart)
+        {
+            if (!Log.IsEnabled(WaveeLogLevel.Info)) return;
+            var rows = s.RecentsRows.Span[rowStart..];
+            long oldestPlay = long.MaxValue, oldest = long.MaxValue;
+            int played = 0;
+            foreach (ref readonly var row in rows)
+            {
+                if (row.PlayedAtMs <= 0) continue;
+                oldest = Math.Min(oldest, row.PlayedAtMs);
+                if (row.Reason != (byte)RecentsReason.Played) continue;
+                played++;
+                oldestPlay = Math.Min(oldestPlay, row.PlayedAtMs);
+            }
+            static string Day(long ms) => ms == long.MaxValue ? "-" : DateTimeOffset.FromUnixTimeMilliseconds(ms).ToLocalTime().ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+            Log.Info("library", "recents.span rows=" + rows.Length + " played=" + played + " oldestPlay=" + Day(oldestPlay) + " oldest=" + Day(oldest));
         }
 
         /// <summary>How many 300-item pages one library walk may take (60 000 items) before it stops and answers with
@@ -575,8 +633,13 @@ public static partial class Spotify
         }
 
         public static Result PlaylistSignals(string playlistId, byte[] body, CancellationToken ct)
+            => PlaylistSignals(playlistId, SignalRoute.Edit, body, ct);
+
+        /// <summary>One <c>/signals</c> POST on a <see cref="SignalRoute"/> (#48 Mix: the lens header and sync-reason the write
+        /// travels with).</summary>
+        public static Result PlaylistSignals(string playlistId, SignalRoute route, byte[] body, CancellationToken ct)
         {
-            var args = new RequestArgs { Id = playlistId, Body = body };
+            var args = new RequestArgs { Id = playlistId, Body = body, Number = (long)route };
             return Unwrapped(Send(RequestKind.PlaylistSignals, args, ct));
         }
 
@@ -617,7 +680,56 @@ public static partial class Spotify
             return Unwrapped(Send(RequestKind.RootlistChanges, args, ct));
         }
 
-        public static Result Recents(CancellationToken ct) => Send(ListRoute(ListKind.Recents, ""), [], ct);
+        /// <summary>The whole recents list. The server may answer one PAGE of it (<c>contents.truncated</c>, or fewer items than the list's
+        /// <c>length</c>): the rest is read with <c>?from=</c> until the list is whole, as the rootlist is, and merged into one answer, so the page
+        /// never stops at the first page's oldest play. A revision that moves between pages restarts the read once.</summary>
+        public static Result Recents(CancellationToken ct)
+        {
+            Route route = ListRoute(ListKind.Recents, "");
+            Result held = Result.Transport;
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                Result first = held = Send(route, [], ct);
+                if (!first.Ok || first.Length == 0) return first;
+                var shape = Decode.ListPageOf(first.Bytes);
+                LogRecentsPage(0, in shape);
+                if (!shape.Partial) return first;
+                var merged = Pl.SelectedListContent.Parser.ParseFrom(first.Bytes);
+                if (merged.Contents is not { } contents) return first;
+                bool retry = false;
+                for (int pages = 1; contents.Truncated || (merged.HasLength && contents.Items.Count < merged.Length); pages++)
+                {
+                    if (pages >= MaxRecentsPages) { Log.Warn("library", "recents.read stopped at the page cap items=" + contents.Items.Count); break; }
+                    int offset = contents.Items.Count;
+                    Result next = Send(route with { Path = route.Path + "?from=" + offset.ToString(System.Globalization.CultureInfo.InvariantCulture) }, [], ct);
+                    // A later page that fails or does not continue the list leaves the list as far as it was read: the first page alone is what
+                    // the page showed before this read learned to page, so nothing a later page does can make it show less.
+                    if (!next.Ok || next.Length == 0) { Log.Warn("library", "recents.read page from=" + offset + " status " + next.Status + "; keeping " + offset + " items"); break; }
+                    LogRecentsPage(offset, Decode.ListPageOf(next.Bytes));
+                    var page = Pl.SelectedListContent.Parser.ParseFrom(next.Bytes);
+                    if (!page.Revision.Equals(merged.Revision)) { retry = true; break; }
+                    if (page.Contents is not { } part || part.Pos != offset || part.Items.Count == 0)
+                    { Log.Warn("library", "recents.read page from=" + offset + " did not continue the list; keeping " + offset + " items"); break; }
+                    contents.Items.Add(part.Items);
+                    contents.MetaItems.Add(part.MetaItems);
+                    contents.Truncated = part.Truncated;
+                }
+                if (retry) continue;
+                contents.Pos = 0;
+                contents.Truncated = false;
+                return first.WithBody(merged.ToByteArray());
+            }
+            return held;   // the list kept moving under the read: its newest first page, as before
+        }
+
+        /// <summary>How many pages one recents read may take before it answers with what it has (a bound, never a loop on a server that keeps
+        /// saying "more").</summary>
+        const int MaxRecentsPages = 64;
+
+        /// <summary>The always-on <c>recents.page from= items= length= truncated=</c> line: how much of the list one answer carried. Counts only.</summary>
+        static void LogRecentsPage(int from, in Decode.ListPage page)
+            => Log.Info("library", "recents.page from=" + from + " items=" + page.Items + " length=" + (page.Length < 0 ? "-" : page.Length.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                                   + " truncated=" + (page.Truncated ? "1" : "0"));
 
         /// <summary>The recents revalidation against the revision the caller holds (<c>{counter},{hex}</c>).</summary>
         public static Result RecentsDiff(string revision, CancellationToken ct) => Send(ListDiffRoute(ListKind.Recents, "", revision), [], ct);

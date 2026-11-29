@@ -56,14 +56,13 @@ internal static class ZuneContextSheet
                 Padding = new Edges4(0f, ZuneOverlayRules.SheetTop, 0f, ZuneOverlayRules.SheetBottom),
                 Fill = Tok.FillSolidTertiary, Shadow = Elevation.Flyout,
                 ClipToBounds = true,
-                OnClick = static () => { },                    // the card is a hit target: a press on its inert area must not reach the scrim
-                TabStop = false,                               // ... and no tab stop: the trap's first stop is the first command
+                TabStop = false,                               // no tab stop: the trap's first stop is the first command
                 BlocksBackgroundScroll = true,                 // the page is a sibling under the overlay: the wheel on the card's inert parts stays here
                 Enter = new EnterExit(Dy: ZuneOverlayRules.SheetEnterDy, Opacity: 0f, Active: true),
                 Exit = new EnterExit(Dy: ZuneOverlayRules.SheetEnterDy, Opacity: 0f, Active: true),
                 Children = props.Content is { } content ? ContentPage(content, layout, vp)
                     : page is { } sub ? SubPage(sub.Title, sub.Rows, close, layout, vp) : MenuPage(props, close, layout, vp),
-            };
+            }.OwnsPresses();   // the card takes every press its inert parts leave, untinted: none reaches the scrim (`Veil`)
 
             return new BoxEl
             {
@@ -76,9 +75,9 @@ internal static class ZuneContextSheet
                         Grow = 1f, MinHeight = 0f, ZStack = true,
                         Children =
                         [
-                            new BoxEl
+                            Veil.Of(ZuneOverlayRules.Scrim, close) with
                             {
-                                Key = "zsheet:scrim", Fill = ZuneOverlayRules.Scrim, OnClick = close, TabStop = false, BlocksBackgroundScroll = true,
+                                Key = "zsheet:scrim", BlocksBackgroundScroll = true,
                                 Enter = new EnterExit(Opacity: 0f, Active: true), Exit = new EnterExit(Opacity: 0f, Active: true),
                             },
                             new BoxEl { Direction = 1, Justify = FlexJustify.End, HitTestPassThrough = true, Children = [card] },

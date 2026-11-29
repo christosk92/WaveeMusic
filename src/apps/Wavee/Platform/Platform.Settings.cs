@@ -34,6 +34,12 @@ public static partial class Platform
 {
     public static partial class Keys
     {
+        // ── the rate/star nudge (docs/plans/wavee/rate-nudge-implementation.md §3) ──
+        /// <summary>The rate/star nudge's ledger (RateNudge.Encode). One string: a write is atomic. Empty = never read yet.</summary>
+        public static readonly SettingKey<string> RateNudgeLedger = new("app.rateNudge.ledger", "");
+        /// <summary>The cached GitHub star count (RateNudge.EncodeStars, `count|ms`). A cache: losing it costs one request.</summary>
+        public static readonly SettingKey<string> RateNudgeStars = new("app.rateNudge.stars", "");
+
         // ── the fullscreen stage (docs/plans/wavee/fullscreen-flagship-implementation.md §2.11) — all written through Prefs.Stage ──
         /// <summary>Stage.Mode as an int (0 Lyrics · 1 Visualizer · 2 Queue · 3 Artist); unknown ⇒ Lyrics.</summary>
         public static readonly SettingKey<int> StageMode = new("stage.mode", 0);
@@ -576,6 +582,10 @@ public static partial class WaveeLogSessions
 
 // ── 8. WaveeVersionInfo (G-198) ──────────────────────────────────────────────────────────────────────────────────────
 
+/// <summary>How this install got here: the Store, a packaged GitHub build, or a source build. Feedback's install source and
+/// the rate/star nudge both read it.</summary>
+public enum InstallChannel : byte { Store, Sideload, Source }
+
 /// <summary>Everything the app knows about its own build, parsed once from the assembly metadata `Wavee.csproj` stamps.
 /// Pure: the caller hands in the already-read pairs (`Platform.Version` in Platform.Host.cs does the read). Ported from
 /// 0.2.9's `Wavee.Core.Versioning.WaveeVersionInfo`, verbatim in behaviour.</summary>
@@ -591,18 +601,33 @@ public static partial class WaveeLogSessions
 /// `dotnet run` and E2E package, which is what keeps <see cref="CrashReportingAvailable"/> (and so
 /// <c>Crash.Uploader.Configured</c>) false and uploads off entirely.</param>
 /// <param name="CrashIngestKey">The <c>X-Wavee-Ingest</c> public key sent with every crash upload; "" when unstamped.</param>
+/// <param name="MediaBaseUrl">The media origin the release-notes media and the app's runtime media are fetched from
+/// (<c>&lt;base&gt;wavee/&lt;semver&gt;/notes|app/...</c>, <see cref="MediaOrigin"/>); always ends in "/". Build-time metadata like
+/// <paramref name="UpdateBaseUrl"/>: the local release harness packs a build that reads a loopback origin.</param>
 public sealed record WaveeVersionInfo(
     string SemVer, string Core, int? Beta, string Quad, string Codename, string Channel, string Commit, string BuildDate,
     string FeedRelease = "wavee-stable", string UpdateBaseUrl = WaveeVersionInfo.DefaultUpdateBaseUrl, string StoreId = "",
-    string CrashIngestUrl = "", string CrashIngestKey = "")
+    string CrashIngestUrl = "", string CrashIngestKey = "", string MediaBaseUrl = WaveeVersionInfo.DefaultMediaBaseUrl,
+    string UsagePingUrl = "")
 {
+    /// <summary>Whether this build sends the anonymous usage count at all: the endpoint (<c>WaveeUsagePingUrl</c>, stamped only by the
+    /// release runner's pack steps) and the quad must both be stamped, and it is not a dev build. A `dotnet run`, a verify build and every
+    /// local end-to-end package leave the endpoint empty, so they never send.</summary>
+    public bool UsagePingAvailable => !string.IsNullOrWhiteSpace(UsagePingUrl) && !string.IsNullOrWhiteSpace(Quad) && !IsDev;
+
     public const string DefaultUpdateBaseUrl = "https://github.com/christosk92/WaveeMusic/releases/download/";
+
+    /// <summary>The media origin a build without the stamp reads (R2 bucket <c>wavee-media</c> behind its custom domain).</summary>
+    public const string DefaultMediaBaseUrl = "https://media.cproducts.dev/";
 
     /// <summary>A Store build: the Store owns updates, "Update now" opens the product page.</summary>
     public bool IsStore => Channel == "store";
 
     /// <summary>A build Windows never installed: no quad, or an explicit dev channel. It never sees an update prompt.</summary>
     public bool IsDev => Channel == "dev" || Quad.Length == 0;
+
+    /// <summary>Store build; a packaged non-dev build (the GitHub .msix / .appinstaller); anything else is a source build.</summary>
+    public InstallChannel ChannelFor(bool isPackaged) => IsStore ? InstallChannel.Store : isPackaged && !IsDev ? InstallChannel.Sideload : InstallChannel.Source;
 
     /// <summary>Whether this build can actually deliver a crash report (#165): the ingest URL, the ingest key AND the
     /// quad must all be stamped. Any one missing and the Worker refuses the report (no URL: nowhere to send; no key:
@@ -612,12 +637,21 @@ public sealed record WaveeVersionInfo(
         !string.IsNullOrWhiteSpace(CrashIngestUrl) && !string.IsNullOrWhiteSpace(CrashIngestKey) && !string.IsNullOrWhiteSpace(Quad);
 
     /// <summary>Trim; empty → the default; guarantee the trailing slash (every caller concatenates a tail).</summary>
-    public static string NormalizeUpdateBaseUrl(string? raw)
+    public static string NormalizeUpdateBaseUrl(string? raw) => NormalizeBase(raw, DefaultUpdateBaseUrl);
+
+    /// <summary>The media origin's root, normalized like <see cref="NormalizeUpdateBaseUrl"/>.</summary>
+    public static string NormalizeMediaBaseUrl(string? raw) => NormalizeBase(raw, DefaultMediaBaseUrl);
+
+    static string NormalizeBase(string? raw, string fallback)
     {
         string s = raw?.Trim() ?? "";
-        if (s.Length == 0) return DefaultUpdateBaseUrl;
+        if (s.Length == 0) return fallback;
         return s.EndsWith('/') ? s : s + "/";
     }
+
+    /// <summary>The version folder of this build's media on the media origin (<c>wavee/&lt;this&gt;/app/...</c>): the release's semver, the
+    /// same as its tag <c>wavee-v&lt;semver&gt;</c>; a dev build reads the release it is the next build of (its core).</summary>
+    public string MediaVersion => IsDev ? Core : SemVer;
 
     /// <summary>The culture-free product name: <c>Wavee 0.3.0 “Crest”</c>; an unstamped codename drops the quotes; a dev
     /// build shows its raw semver. Crash headers and copied diagnostics use it; the UI renders a localized form.</summary>
@@ -659,7 +693,7 @@ public sealed record WaveeVersionInfo(
         if (feed.Length == 0) feed = "wavee-stable";
         return new(semver, core, beta, Get("PackageVersion"), Get("Codename"), channel, Get("Commit"), Get("BuildDate"),
                    feed, NormalizeUpdateBaseUrl(Get("UpdateBaseUrl")), Get("StoreId"),
-                   Get("CrashIngestUrl"), Get("CrashIngestKey"));
+                   Get("CrashIngestUrl"), Get("CrashIngestKey"), NormalizeMediaBaseUrl(Get("MediaBaseUrl")), Get("UsagePingUrl"));
     }
 }
 

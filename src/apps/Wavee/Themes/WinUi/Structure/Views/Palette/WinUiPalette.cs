@@ -149,7 +149,7 @@ internal sealed class WinUiPaletteCard : Component
             [
                 TextBox.Create(query, options: new TextBox.TextBoxOptions
                 {
-                    Placeholder = Loc.Get(Strings.Palette.Placeholder),
+                    Placeholder = props.Placeholder?.Invoke() ?? Loc.Get(Strings.Palette.Placeholder),
                     Width = WinUiFrameRules.PaletteW - WinUiFrameRules.PalettePad * 2f,
                     // The field takes Enter as its commit (it never bubbles to the card's key handler): Enter runs the selected row.
                     OnCommit = _ => _enter?.Invoke(),

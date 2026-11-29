@@ -13,6 +13,7 @@ const ReportsPage = lazy(() => import("../pages/Reports"));
 const ReportDetailPage = lazy(() => import("../pages/ReportDetail"));
 const VersionsPage = lazy(() => import("../pages/Versions"));
 const SymbolsPage = lazy(() => import("../pages/Symbols"));
+const UsersPage = lazy(() => import("../pages/Users"));
 
 function NotFound() {
   return (
@@ -45,6 +46,7 @@ export function createRouter() {
         { path: "issues/:fp", element: suspended(<IssueDetailPage />) },
         { path: "reports", element: suspended(<ReportsPage />) },
         { path: "reports/:id", element: suspended(<ReportDetailPage />) },
+        { path: "users", element: suspended(<UsersPage />) },
         { path: "versions", element: suspended(<VersionsPage />) },
         { path: "symbols", element: suspended(<SymbolsPage />) },
         { path: "*", element: <NotFound /> },

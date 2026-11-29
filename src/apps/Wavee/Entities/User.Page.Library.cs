@@ -2,8 +2,8 @@
 // the albums / artists / podcasts / audiobooks MASTER-DETAIL page's CORE HOST: LibraryPageFor + LibraryPage (the two-rung browser's
 // persisted per-kind signals, the shape memo, the letter groups, the selection, the collapse state, the search mode) over the structure's
 // `Pages.Library` view. The page's PICTURE is Classic's (T10c1: `Themes\Classic\Structure\Views\Pages\ClassicLibraryPage*.cs`, props in
-// `Theming\Contracts\LibraryPageProps.cs`); the panes it mounts are `Album.Pane` (Entities/Album.Pane.cs), the show or audiobook's own page
-// (`PodcastPages.LibraryPane`, Podcasts/PodcastPages.cs) and the artists' `Artist.Reader` (Entities/Artist.Reader.cs), each a core host over its
+// `Theming\Contracts\LibraryPageProps.cs`); the panes it mounts are `Album.Pane` (Entities/Album.Pane.cs), a podcast's plain episode list or an
+// audiobook's own page (`PodcastPages.LibraryPane`, Podcasts/PodcastPages.cs) and the artists' `Artist.Reader` (Entities/Artist.Reader.cs), each a core host over its
 // own view key, and `SavedEpisodesReader`
 // (Entities/User.SavedEpisodes.cs): this file mounts them, it does not build them.
 //
@@ -156,6 +156,36 @@ public readonly partial struct User
 
     /// <summary>Is <paramref name="kind"/> one of the library's row-2 kinds?</summary>
     public static bool IsLibraryChromeKind(Shell.RouteKind kind) => Array.IndexOf(s_chromeKinds, kind) >= 0;
+
+    /// <summary>The row-2 kind the user last stood on (an index into the kinds; -1 = not read yet). Persisted
+    /// (<see cref="Platform.Keys.LibraryLastKind"/>, by the route's NAME, never the enum's number) like the kinds' own view state.</summary>
+    static int s_lastKind = -1;
+
+    /// <summary>Where the library's own word (a band's "library") lands: the kind the user last stood on, so leaving the library and coming back by
+    /// its word returns to the same kind (which brings its own state back: the parked page, or its persisted selection and scroll); Liked Songs, the
+    /// library's first view, until the user has stood on one.</summary>
+    public static Shell.Route LibraryLanding()
+    {
+        if (s_lastKind < 0)
+        {
+            string saved = Platform.Settings.Get(Platform.Keys.LibraryLastKind);
+            s_lastKind = 0;
+            for (int i = 0; i < s_chromeKinds.Length; i++)
+                if (string.Equals(Shell.NameOf(new Shell.Route(s_chromeKinds[i])), saved, StringComparison.Ordinal)) { s_lastKind = i; break; }
+        }
+        return new Shell.Route(s_chromeKinds[s_lastKind]);
+    }
+
+    /// <summary>Every route commit (a navigation, Back, Forward): a library kind on screen becomes the one the library's word lands on. Writes only on a change.</summary>
+    internal static void NoteLibraryRoute(in Shell.Route route)
+    {
+        int at = Array.IndexOf(s_chromeKinds, route.Kind);
+        if (at < 0) return;
+        if (s_lastKind < 0) _ = LibraryLanding();
+        if (at == s_lastKind) return;
+        s_lastKind = at;
+        Platform.Settings.Set(Platform.Keys.LibraryLastKind, Shell.NameOf(new Shell.Route(s_chromeKinds[at])));
+    }
 
     /// <summary>Row 2 of a library route: every kind, <paramref name="current"/> lit. The ids are the routes' names (stable, never the
     /// localised label).</summary>
@@ -990,6 +1020,9 @@ public readonly partial struct User
         {
             int row = RowOfFlat(flat);
             if (row < 0 || row >= _sortedCount) return;
+            // Your Episodes is the body and the tap is on the show still selected under it (its highlight hidden): no selection change fires for it, so the
+            // tap itself picks the show and makes it the body again.
+            if (EpisodesFirst && PodcastsMode.Peek() == 1) { Select(_sorted[row]); PodcastsMode.Value = 0; }
             if (Collapsed) { _depth.Value = 1; return; }
             if (!GroupPaneHidden) return;
             var album = new Album(_sorted[row]);
@@ -1373,7 +1406,7 @@ public readonly partial struct User
         /// reader: the navigator's slot plus the three Signal instances it steers itself with (there is no MidW and no third pane — the reader is the leaf).</summary>
         Element PaneFor(int slot) => _entity switch
         {
-            EntityKind.Show => PodcastPages.LibraryPane(new Show(slot)),   // the page the show's or book's route mounts, in the column's tiers
+            EntityKind.Show => PodcastPages.LibraryPane(new Show(slot)),   // a podcast's plain episode list, or the book's own page, in the column's tiers
             EntityKind.Artist => Embed.Comp(new Artist.ReaderProps(slot, Scope, RSort, AlbumKey), static () => new Artist.Reader()),
             _ => Embed.Comp(new Album.PaneProps(slot, ShowAlsoBy: true, OnAlsoBy: _onAlsoBy), static () => new Album.Pane()),
         };

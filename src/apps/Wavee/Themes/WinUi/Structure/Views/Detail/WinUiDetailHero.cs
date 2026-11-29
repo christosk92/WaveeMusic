@@ -3,10 +3,10 @@
 // `Detail.Hero` is item 0 of the core's vertical list: a plain box the table pins with `Sticky(0)` and collapses with `Collapse` around the view this file draws.
 // The view draws two presentations of ONE page identity and the table's scroll binds cross them:
 //
-//   · THE EXPANDED HERO (boards W-Album, -Small, -Huge, -Huge4K; -Compact stacked): the cover (r8, the card shadow) beside the words, bottom-aligned while
-//     they fit beside it, top-aligned once they outgrow it: the eyebrow,
+//   · THE EXPANDED HERO (boards W-Album, -Small, -Huge, -Huge4K; -Compact stacked): the cover (r8, the card shadow) beside the words, grown to their height
+//     (WinUiHeroBalance: the owner's "so ugly the space below the image", 2026-11-29), bottom-aligned while they fit beside it: the eyebrow,
 //     the title (Title Large 40/52), the billed artists with their avatars and the meta on one line, the action row; under it the table's own list bar (Find,
-//     the order, Filter, Select). A SHORT window (under 720 tall, W-Shell-Short) draws the short form: a 104 cover, the title 28/36, no eyebrow.
+//     the order, Filter, Select). The action row is one row: it folds into its "..." rather than wrapping. A SHORT window (under 720 tall, W-Shell-Short) draws the short form: a 104 cover, the title 28/36, no eyebrow.
 //   · THE STICKY BAR (W-Shell-Short): 48 tall, once the hero has collapsed: a 32 cover, the title over the byline and Play as an accent button, over the
 //     window's own ground (NO PLATE: the rows are cut under it, so nothing needs hiding; owner, 2026-11-18) with a hairline under it. The core's collapse distance is the hero's measured height less these 48 (`DetailTierLayout.BandHeight`); it reveals over the
 //     last 44 of the collapse and takes hits only once the table's chrome has stuck (the engaged edge, `CompactInteractive`).
@@ -64,6 +64,15 @@ internal static partial class WinUiDetailFrame
         readonly Action<RectF> _measure;
         readonly Func<bool> _headerPending;
         float _lastMeasuredH;
+        // THE BALANCE AND THE FOLD (WinUiHeroBalance): the switches' last answers (a roomier form comes back only past its hold), the title's line breaks
+        // per size (probed once per title), the labels' probed widths, and the probe's seam.
+        bool _stepped;
+        int _fold = -1;
+        bool _foldStacked;
+        InputHooks? _hooks;
+        Func<float, float, int>? _linesAt;
+        readonly TitleBreaks _large = new(), _step = new();
+        readonly Dictionary<string, float> _labelW = new(StringComparer.Ordinal);
 
         public HeroHost()
         {
@@ -100,9 +109,8 @@ internal static partial class WinUiDetailFrame
             float inset = tier.InsetX;
             bool compactCanHit = parts.CompactInteractive.Value;   // subscribe: the stuck edge moves input ownership
             float availW = parts.ColumnWidth > 0f ? parts.ColumnWidth : VerticalLayout.FallbackW;
-            float measure = MathF.Max(0f, availW - 2f * inset - (form.Stacked ? 0f : form.Cover + form.Gap));
-            bool words = !form.Stacked && availW - 2f * inset >= WinUiDetailRules.LabelledActionsMin;
-            bool wordsStacked = form.Stacked;   // Compact: glyphs alone
+            float row = MathF.Max(0f, availW - 2f * inset);
+            _hooks = UseContext(InputHooks.Current);   // the probe's seam (the host's fonts and strings)
 
             // ── the words' column, row by row (each keyed; a late row fades up, every row FLIPs) ──
             // A LIST's stacked hero (W-Playlist-Compact, W-PlaylistFollowed-Compact) keeps the cover centred and starts its words at the gutter; an album's centres both.
@@ -112,19 +120,41 @@ internal static partial class WinUiDetailFrame
             string description = HomeCards.PlainText(id.DescriptionHtml);
             // How far the cover may sink beside words taller than it: the eyebrow's row (the cover's top no lower than the title's; Compose).
             string eyebrow = form.Eyebrow ? EyebrowOf(id, form, description) : "";
-            float hang = eyebrow.Length > 0 ? (ChipRow(id, spec.Config) ? form.ChipHeight : form.EyebrowLine) + form.InfoGap : 0f;
+            float eyebrowH = eyebrow.Length > 0 ? (ChipRow(id, spec.Config) ? form.ChipHeight : form.EyebrowLine) : 0f;
+            float hang = eyebrowH > 0f ? eyebrowH + form.InfoGap : 0f;
+            bool hasDescription = form.Description && id.Kind == DetailKind.Playlist
+                && (id.EditableMetadata && spec.Slots.Description is not null || description.Length > 0);
+            var faces = FacesOf(id);
+            bool metaLine = id.MetaLoading || id.Meta is { Length: > 0 };
+            bool settled = !id.MetaSettling && !id.MetaLoading;
+            bool hasFacts = faces is { Count: > 0 } || metaLine || spec.Slots.Status is not null;
+            bool pulses = Pulses(spec);
+
+            // ── THE BALANCE (WinUiHeroBalance): the cover grows to the words' height and the title steps down the ramp where it needs a third line; THE FOLD:
+            // the action row stays one row, folding Share, then the words, then Tune into the "..." as its measure narrows ──
+            var balance = form.Stacked
+                ? new WinUiHeroBalance.Result(form.Cover, form.TitleSize, form.TitleLine, 1, 0f, false)
+                : WinUiHeroBalance.Solve(form, row, new WinUiHeroBalance.Rows(eyebrowH, hasDescription ? WinUiDetailRules.DescriptionLine : 0f,
+                    hasFacts ? WinUiDetailRules.AttributionRow(avatar) : 0f, pulses ? Controls.FlipCompactRowHeight : 0f, form.ActionTop + tier.Target),
+                    _linesAt ??= LinesAt, _stepped);
+            _stepped = balance.Stepped;
+            float measure = form.Stacked ? row : MathF.Max(0f, row - balance.Cover - form.Gap);
+            if (_foldStacked != form.Stacked) { _fold = -1; _foldStacked = form.Stacked; }
+            _fold = WinUiHeroBalance.Choose(FoldParts(spec, tier), measure, worded: !form.Stacked, _fold);
+            var fold = WinUiHeroBalance.Forms(!form.Stacked)[_fold];
+
             if (eyebrow.Length > 0)
                 rows.Add(Block("hero-eyebrow", ChipRow(id, spec.Config)
                     ? WinUiDetailKit.EyebrowWithChip(eyebrow, form, WinUiDetailKit.SaveTargetOf(id).Text, center)
                     : WinUiDetailKit.EyebrowRun(eyebrow, form) with { AlignSelf = center ? FlexAlign.Center : FlexAlign.Auto }, late: true, formPiece: true));
-            rows.Add(Block("hero-title", TitleOf(spec, form, center)));
+            rows.Add(Block("hero-title", TitleOf(spec, balance.TitleSize, balance.TitleLine, center)));
             // The description under the title (W-Playlist: the owner's own list edits it in place, "Add an optional description" while empty; W-PlaylistFollowed: the
             // list's own words). It lands with the header, as the title does.
-            if (form.Description && id.Kind == DetailKind.Playlist)
+            if (hasDescription)
             {
                 if (id.EditableMetadata && spec.Slots.Description is { } editDescription)
                     rows.Add(Block("hero-description", editDescription(measure), late: true, formPiece: true));
-                else if (description.Length > 0)
+                else
                     rows.Add(Block("hero-description", Controls.TextHandOver(description, WinUiDetailKit.DescriptionRun(description, center)), late: true, formPiece: true));
             }
             // THE RESERVED LINES (the owner's recording: the title jumped 37 up when "50 songs · 519.6K saves" arrived, the buttons rode the facts after it). A line
@@ -133,20 +163,17 @@ internal static partial class WinUiDetailFrame
             // The line FILLS ONCE (the owner's recording: "1494 songs · 49.8K saves", then the owner and "· 98 hr 18 min" a moment later, three pop-ins):
             // while a part of it is still on its way (the count held with the list, Identity.MetaLoading; the duration or the owner, Identity.MetaSettling) the box
             // stays reserved and empty, and the words fade in whole.
-            var faces = FacesOf(id);
-            bool metaLine = id.MetaLoading || id.Meta is { Length: > 0 };
-            bool settled = !id.MetaSettling && !id.MetaLoading;
-            if (faces is { Count: > 0 } || metaLine)
-                rows.Add(Block("hero-attribution", Facts(faces, id.Meta, settled, metaLine, avatar, measure, form, center)));
+            if (hasFacts)
+                rows.Add(Block("hero-attribution", FactsOrStatus(faces, id.Meta, settled, metaLine, avatar, measure, form, center, spec.Slots.Status)));
             // A daylist's strip under the facts (its countdown, or "Your next daylist is running late"): the page's pulse slot, as Classic's rail draws it.
-            if (Pulses(spec)) rows.Add(Block("hero-daylist", PulseRow(spec.Slots.Pulse!(), center)));
-            rows.Add(Block("hero-actions", Actions(id, spec.Config, spec.Actions, spec.PlayAll, tier, form, words, center)));
+            if (pulses) rows.Add(Block("hero-daylist", PulseRow(spec.Slots.Pulse!(), center)));
+            rows.Add(Block("hero-actions", Actions(id, spec.Config, spec.Actions, spec.PlayAll, tier, form, fold, center)));
 
-            Element cover = Cover(spec.Identity, spec.Slots, spec.Actions, form);
+            Element cover = Cover(spec.Identity, spec.Slots, spec.Actions, balance.Cover);
             // A head not read yet (audit B7 r2: blank reserved lines beside a live Play) shimmers its words in place: the loading band's own rows at their
             // sizes, the Play split and the verbs as bones, one cross-dissolve when the header answers; the cover and the list bar stay real.
             Element hero = Compose(form, inset, cover, rows.ToArray(), toolbar: ToolbarOf(parts, tier, form), center, hang,
-                pending: _headerPending, shimmer: () => SkeletonWords(spec, tier, form, center, avatar));
+                pending: _headerPending, shimmer: () => SkeletonWords(spec, tier, form, center, avatar, fold));
 
             Element expanded = new BoxEl { Direction = 1, Animate = HeroHeightMotion, OnBoundsChanged = _measure, Children = [hero] };
 
@@ -183,6 +210,64 @@ internal static partial class WinUiDetailFrame
                 .Fade(VerticalLayout.ExpandedFadeStart(cd), cd, 1f, 0f);
             return ZStack(presentation, compact) with { Direction = 1 };
         }
+
+        /// <summary>The title's lines at <paramref name="size"/> over <paramref name="measure"/> (<see cref="WinUiHeroBalance.Solve"/>'s probe): 0 while the page has
+        /// no title yet, -1 where no text seam can measure it. Its two breaks are probed once per title and size, so a resize reads two numbers.</summary>
+        int LinesAt(float size, float measure)
+        {
+            string title = _latest?.Spec.Identity.Title ?? "";
+            if (title.Length == 0) return 0;
+            var slot = _large.Size == size ? _large : _step.Size == size ? _step : (_large.Title is null || _large.Size == 0f ? _large : _step);
+            if (!string.Equals(slot.Title, title, StringComparison.Ordinal) || slot.Size != size)
+            {
+                slot.Title = title;
+                slot.Size = size;
+                TextEl run = TitleRun(title, size, size);
+                slot.Measured = TextProbe.TryMeasure(_hooks, run, title, float.PositiveInfinity, out _, out float one);
+                slot.Breaks = slot.Measured
+                    ? WinUiHeroBalance.BreaksOf(one, w => TextProbe.TryMeasure(_hooks, run, title, w, out int n, out _) ? n : 1)
+                    : default;
+            }
+            // A renamable title (the owner's list: the page's title slot) wraps narrower than the column by its plate's bleed and its pencil's slot.
+            float wrapAt = _latest!.Spec.Slots.Title is not null ? measure - EditableLabel.WrapInset(size) : measure;
+            return slot.Measured ? WinUiHeroBalance.LinesOf(in slot.Breaks, wrapAt) : -1;
+        }
+
+        /// <summary>The action row's parts as the fold weighs them: the labels probed in the row's type, the chrome from the rules; the Play and Save words at the
+        /// wider of their two states (Pause, Saved), so a press never needs a refold.</summary>
+        WinUiHeroBalance.Parts FoldParts(VerticalSpec spec, WinUiDetailTier tier)
+        {
+            var id = spec.Identity;
+            var acts = spec.Actions;
+            float target = tier.Target;
+            float play = WinUiDetailRules.PlayChrome(target) + MathF.Max(LabelW(Loc.Get(Strings.Detail.Play)), LabelW(Loc.Get(Strings.Home.Pause)));
+            float shuffle = acts.Shuffle is null ? 0f
+                : WinUiDetailRules.ButtonChrome + LabelW(Loc.Get(Strings.Detail.Shuffle)) + (ShuffleGlyph(tier, id.Kind) ? WinUiDetailRules.GlyphChrome : 0f);
+            float save = spec.Config.Heart == HeartMode.None ? 0f
+                : WinUiDetailRules.ToggleChrome + MathF.Max(LabelW(Loc.Get(Strings.Menu.Save)), LabelW(Loc.Get(Strings.Menu.Saved)));
+            float invite = acts.Invite is null ? 0f
+                : WinUiDetailRules.ButtonChrome + WinUiDetailRules.GlyphChrome + LabelW(Loc.Get(Strings.Detail.Edit.Invite));
+            float tune = acts.Tune is not null && TuneInHero(tier) ? WinUiDetailRules.TuneChrome + LabelW(Loc.Get(Strings.Detail.Tuning.Tune)) : 0f;
+            return new(play, shuffle, save, invite, tune, WinUiDetailKit.ShareActionFor(id) is not null, acts.More is not null, target);
+        }
+
+        /// <summary>A label's width in the action row's type, probed once.</summary>
+        float LabelW(string label)
+        {
+            if (_labelW.TryGetValue(label, out float w)) return w;
+            w = TextProbe.TryMeasure(_hooks, Body(label), label, float.PositiveInfinity, out _, out float probed) ? probed : WinUiHeroBalance.LabelFallback(label);
+            _labelW[label] = w;
+            return w;
+        }
+    }
+
+    /// <summary>One title's probed breaks at one size (<see cref="HeroHost"/> keeps two: Title Large and its step).</summary>
+    sealed class TitleBreaks
+    {
+        public string? Title;
+        public float Size;
+        public bool Measured;
+        public WinUiHeroBalance.Breaks Breaks;
     }
 
     // ══ 2. THE PARTS ════════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -194,6 +279,26 @@ internal static partial class WinUiDetailFrame
         Key = key, Direction = 1, Layout = WinUiDetailKit.Shove, Enter = late ? WinUiDetailKit.FadeUp : (EnterExit?)null,
         Exit = formPiece ? WinUiDetailRules.FormSwap : (EnterExit?)null, Children = [child],
     };
+
+    /// <summary>The facts line, or the page's status IN ITS PLACE while it has one (Local Files' first scan, #240 S4; board FirstScan: "Reading your music ·
+    /// 1,930 of 4,812" stands where "On this device · 0 songs" stands, its bar under it): ONE slot whose two layers cross-fade, its height the facts row's
+    /// reserved one in the horizontal form. The status' bar hangs below the line into the air above the actions (the slot never grows), so the words column,
+    /// the cover beside it and the rows under it never move when the status comes or goes.</summary>
+    static Element FactsOrStatus(IReadOnlyList<Controls.Face>? faces, string? meta, bool settled, bool metaLine, float avatar, float measure,
+        WinUiHeroForm form, bool center, Func<float, bool, Element>? status)
+    {
+        Element facts = Facts(faces, meta, settled, metaLine, avatar, measure, form, center);
+        Element layer = status is null
+            ? new BoxEl { Key = "hero-facts-layer", Direction = 1, MinWidth = 0f, Enter = WinUiDetailKit.FadeUp, Exit = WinUiDetailRules.FormSwap, Children = [facts] }
+            : new BoxEl { Key = "hero-status", Direction = 1, MinWidth = 0f, Enter = WinUiDetailKit.FadeUp, Exit = WinUiDetailRules.FormSwap, Children = [status(measure, true)] };
+        return new BoxEl
+        {
+            Key = "hero-facts-slot", ZStack = true, MinWidth = 0f,
+            // The horizontal form's facts row is a fixed reserved line: the slot keeps it in both states. The stacked form's lines hug their words.
+            Height = center ? float.NaN : WinUiDetailRules.AttributionRow(avatar),
+            Children = [layer],
+        };
+    }
 
     /// <summary>The facts under the title, ONE tree in every form (audit B9): the billed names and the meta are the same keyed nodes whether the horizontal hero
     /// runs them on one line after the avatars ("Artist, Artist · 15 songs · 57 min", W-Album) or the stacked hero centres them on two (W-Album-Compact), so a
@@ -228,23 +333,40 @@ internal static partial class WinUiDetailFrame
             Layout = HeroReflowMotion,
             Children = showNames ? [WinUiDetailKit.Names(faces!) with { Key = "hero-names", Enter = WinUiDetailKit.FadeUp }] : [],
         });
-        Element[] metaRun = showMeta
-            ? [new TextEl((center || !hasFaces ? "" : WinUiDetailRules.MetaLead) + meta)
-                {
-                    Key = "hero-meta-run", Enter = WinUiDetailKit.FadeUp,
-                    Size = center ? WinUiDetailRules.MetaSize : WinUiDetailRules.AttributionSize,
-                    LineHeight = center ? WinUiDetailRules.MetaLine : WinUiDetailRules.AttributionLine,
-                    Color = center ? Tok.TextTertiary : Tok.TextSecondary,
-                    MaxLines = 1, Wrap = TextWrap.NoWrap, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f, Shrink = 1f,
-                }]
-            : [];
+        // A meta that changes in place (Mix turning on: "· Mixed · 7 of 9 transitions edited") hands its words over instead of snapping.
+        // The run's words are the meta alone in every form: the " · " that joins it to the names on the horizontal form's one line is its own piece, so a
+        // tier crossing between the forms restyles the run in place instead of handing its words over (a hand-over is a rebuild, for a change of WORDS).
+        string metaText = meta ?? "";
+        var metaRun = new List<Element>(2);
+        if (showMeta && !center && hasFaces)
+            metaRun.Add(new BoxEl
+            {
+                Key = "hero-meta-lead", Shrink = 0f, Enter = WinUiDetailRules.FormSwap, Exit = WinUiDetailRules.FormSwap,
+                Children =
+                [
+                    new TextEl(WinUiDetailRules.MetaLead)
+                    {
+                        Size = WinUiDetailRules.AttributionSize, LineHeight = WinUiDetailRules.AttributionLine, Color = Tok.TextSecondary,
+                        MaxLines = 1, Wrap = TextWrap.NoWrap,
+                    },
+                ],
+            });
+        if (showMeta)
+            metaRun.Add(Controls.TextHandOver(metaText, new TextEl(metaText)
+            {
+                Key = "hero-meta-run", Enter = WinUiDetailKit.FadeUp,
+                Size = center ? WinUiDetailRules.MetaSize : WinUiDetailRules.AttributionSize,
+                LineHeight = center ? WinUiDetailRules.MetaLine : WinUiDetailRules.AttributionLine,
+                Color = center ? Tok.TextTertiary : Tok.TextSecondary,
+                MaxLines = 1, Wrap = TextWrap.NoWrap, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f, Shrink = 1f,
+            }));
         kids.Add(new BoxEl
         {
             Key = "hero-meta-line", Direction = 0, AlignItems = FlexAlign.Center, Justify = center ? FlexJustify.Center : FlexJustify.Start,
             Height = center ? (metaLine ? WinUiDetailRules.MetaLine : 0f) : float.NaN, Shrink = 1f, MinWidth = 0f, MaxWidth = measure,
             Margin = new Edges4(0f, center && metaLine && namesLine ? form.InfoGap : 0f, 0f, 0f),
             Layout = HeroReflowMotion,
-            Children = metaRun,
+            Children = metaRun.ToArray(),
         });
         return new BoxEl
         {
@@ -284,16 +406,18 @@ internal static partial class WinUiDetailFrame
     }
 
     /// <summary>The title: Title Large (40/52; 28/36 stacked and short), semibold, wrapping to at most two lines.</summary>
-    static Element TitleOf(VerticalSpec spec, WinUiHeroForm form, bool center)
+    static Element TitleOf(VerticalSpec spec, float size, float line, bool center)
         => spec.Slots.Title is { } edit
-            ? edit(form.TitleSize, form.TitleLine)
-            : R.Type.DetailHero(spec.Identity.Title) with
-            {
-                Size = form.TitleSize, LineHeight = form.TitleLine, Weight = 600, Color = Tok.TextPrimary,
-                Wrap = TextWrap.WrapWholeWords, MaxLines = WinUiDetailRules.TitleMaxLines, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f,
-                AlignSelf = center ? FlexAlign.Center : FlexAlign.Auto,
-                Key = "hero-title:text",
-            };
+            ? edit(size, line)
+            : TitleRun(spec.Identity.Title, size, line) with { AlignSelf = center ? FlexAlign.Center : FlexAlign.Auto };
+
+    /// <summary>The title's run: the one the hero draws and the one the balance probes (its lines at a measure).</summary>
+    static TextEl TitleRun(string title, float size, float line) => R.Type.DetailHero(title) with
+    {
+        Size = size, LineHeight = line, Weight = 600, Color = Tok.TextPrimary,
+        Wrap = TextWrap.WrapWholeWords, MaxLines = WinUiDetailRules.TitleMaxLines, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f,
+        Key = "hero-title:text",
+    };
 
     /// <summary>Does the hero draw a daylist strip: a list with a daylist window and the page's pulse slot (the core's presence flag, <c>HeroFlags.Pulse</c>).</summary>
     static bool Pulses(VerticalSpec spec) => spec.Identity.DaylistExpiresAtMs > 0 && spec.Slots.Pulse is not null;
@@ -307,9 +431,8 @@ internal static partial class WinUiDetailFrame
     };
 
     /// <summary>The cover: the page's own (a slot) or the artwork, r8 with the card shadow, a click where the page gives one.</summary>
-    static Element Cover(Detail.Identity id, Detail.FrameSlots slots, Detail.FrameActions acts, WinUiHeroForm form)
+    static Element Cover(Detail.Identity id, Detail.FrameSlots slots, Detail.FrameActions acts, float art)
     {
-        float art = form.Cover;
         BoxEl cover = new()
         {
             Key = "hero-cover",
@@ -329,16 +452,45 @@ internal static partial class WinUiDetailFrame
         };
     }
 
-    /// <summary>The action row: the Play split, then Shuffle, Save, Share and "...".</summary>
+    /// <summary>The action row: the Play split, then Shuffle, Save, Tune, Share and "...", in the <paramref name="fold"/>'s form (WinUiHeroBalance): a folded
+    /// Tune leads the "..." menu and a folded Share is the menu's own Share (added where the page's menu has none), so both stay one click from the row.</summary>
     static Element Actions(Detail.Identity id, Detail.Config cfg, Detail.FrameActions acts, Action? playAll, WinUiDetailTier tier,
-        WinUiHeroForm form, bool words, bool center)
+        WinUiHeroForm form, WinUiHeroBalance.Fold fold, bool center)
     {
         float target = tier.Target;
         Element primary = WinUiDetailKit.PlaySplit(id.Subject, playAll ?? DetailVerbs.PlayContext(id.Subject), target, enabled: !id.Empty);
-        IReadOnlyList<Element> fixedGroup = WinUiDetailKit.FixedActions("vhero-", id, cfg.Heart != HeartMode.None, acts, target, words,
-            shuffleGlyph: ShuffleGlyph(tier, id.Kind), invite: acts.Invite, tune: TuneInHero(tier) ? acts.Tune : null);
+        Action? tune = TuneInHero(tier) ? acts.Tune : null;
+        Action? share = WinUiDetailKit.ShareActionFor(id);
+        bool foldTune = fold.Tune && tune is not null && acts.More is not null;
+        bool foldShare = fold.Share && share is not null && acts.More is not null;
+        var shown = foldTune || foldShare ? acts with { More = FoldedMore(acts.More!, foldTune ? tune : null, foldShare ? share : null) } : acts;
+        IReadOnlyList<Element> fixedGroup = WinUiDetailKit.FixedActions("vhero-", id, cfg.Heart != HeartMode.None, shown, target, fold.Words,
+            shuffleGlyph: ShuffleGlyph(tier, id.Kind), invite: acts.Invite, tune: foldTune ? null : tune, share: !foldShare);
         return WinUiDetailKit.ActionRow("vhero-actions", primary, fixedGroup, form.ActionTop, center: center);
     }
+
+    /// <summary>The "..." menu with the folded actions in it: Tune first (the row's AI verb, one separator under it), Share at the end where the page's menu has no
+    /// Share of its own.</summary>
+    static Func<ContextMenuModel?> FoldedMore(Func<ContextMenuModel?> more, Action? tune, Action? share) => () =>
+    {
+        if (more() is not { } model) return null;
+        string shareLabel = Loc.Get(Strings.Menu.Share);
+        bool hasShare = false;
+        foreach (var r in model.Rows) hasShare |= r.Label == shareLabel;
+        var rows = new List<MenuFlyoutItem>(model.Rows.Count + 4);
+        if (tune is not null)
+        {
+            rows.Add(new MenuFlyoutItem(Loc.Get(Strings.Detail.Tuning.Tune), Icons.RefineSparkle, Invoke: tune));
+            if (model.Rows.Count > 0) rows.Add(MenuFlyoutItem.Separator);
+        }
+        rows.AddRange(model.Rows);
+        if (share is not null && !hasShare)
+        {
+            if (rows.Count > 0) rows.Add(MenuFlyoutItem.Separator);
+            rows.Add(new MenuFlyoutItem(shareLabel, ActionIcons.Resolve(ActionIcons.Share), Invoke: share));
+        }
+        return model with { Rows = rows };
+    };
 
     /// <summary>Does the worded Shuffle wear its glyph? Not on a list's Standard and Small heroes (W-Playlist, W-PlaylistFollowed, W-LikedSongs); the Huge boards,
     /// the albums and the glyph-only Compact keep it.</summary>
@@ -356,7 +508,8 @@ internal static partial class WinUiDetailFrame
             // once, it sat under the still-shrinking cover on the 720 crossing.
             Key = "hero-toolbar", Direction = 1, Margin = new Edges4(0f, form.ListGap, 0f, 0f), Animate = HeroReflowMotion,
             Padding = new Edges4(MathF.Max(0f, tier.InsetX - WinUiDetailRules.BarInset), 0f, MathF.Max(0f, tier.InsetX - WinUiDetailRules.BarInset), 0f),
-            Children = [parts.Toolbar ?? new BoxEl { Height = VerticalLayout.ToolbarRowHeight }],
+            // A list with no list bar at all (its body is the page: the DJ) reserves no row; the list gap above stays the head's air.
+            Children = parts.NoListBar ? [] : [parts.Toolbar ?? new BoxEl { Height = VerticalLayout.ToolbarRowHeight }],
         };
 
     /// <summary>The words' loading boundary: the words once the header has answered, else their shimmer (<see cref="SkeletonWords"/>), one cross-dissolve
@@ -394,7 +547,8 @@ internal static partial class WinUiDetailFrame
             AlignSelf = form.Stacked && !center ? FlexAlign.Stretch : FlexAlign.Auto,
             Children = pending is null || shimmer is null ? words : [Words(form, center, words, pending, shimmer)],
         };
-        // The horizontal row STRETCHES its two sides to the taller one. Words shorter than the cover stand on its foot (the info's End justify, W-Album).
+        // The horizontal row STRETCHES its two sides to the taller one. The balance (WinUiHeroBalance) grows the cover to the words' height, so the two sides
+        // meet; where they still differ: words shorter than the cover stand on its foot (the info's End justify, W-Album).
         // Words taller than it sink the cover to the action row's foot only while they overrun it by the eyebrow's row at most (W-Playlist's words stand a
         // hair taller than the cover); past that the spacer stops growing and the cover hangs level with the title, not a cover's height under the eyebrow
         // beside a two-line title, the description, the facts, a daylist's strip and the actions (owner screenshot 2026-10-26).
@@ -482,7 +636,7 @@ internal static partial class WinUiDetailFrame
 
     /// <summary>The words' rows while the header is unread: the eyebrow, the title, the attribution (and the stacked meta), the daylist strip and the action row,
     /// unfilled boxes at the loaded rows' sizes, shimmered in place of the words.</summary>
-    static Element[] SkeletonWords(VerticalSpec spec, WinUiDetailTier tier, WinUiHeroForm form, bool center, float avatar)
+    static Element[] SkeletonWords(VerticalSpec spec, WinUiDetailTier tier, WinUiHeroForm form, bool center, float avatar, WinUiHeroBalance.Fold fold)
     {
         var id = spec.Identity;
         var rows = new List<Element>(6);
@@ -512,7 +666,7 @@ internal static partial class WinUiDetailFrame
             Children = [Bone(WinUiDetailRules.SkelNameW, WinUiDetailRules.MetaLine, center)],
         });
         if (Pulses(spec)) rows.Add(PulseRow(Bone(WinUiDetailRules.SkelNameW, WinUiDetailRules.AttributionLine, center), center));
-        rows.Add(SkeletonActions(spec, tier, form, center));
+        rows.Add(SkeletonActions(spec, tier, form, center, fold));
         return rows.ToArray();
     }
 
@@ -521,18 +675,21 @@ internal static partial class WinUiDetailFrame
         Width = width, Height = height, Corners = CornerRadius4.All(WinUiDetailRules.BoneRadius), AlignSelf = center ? FlexAlign.Center : FlexAlign.Start,
     };
 
-    /// <summary>The action row while loading: the split's box, then exactly the buttons the loaded row will lay out.</summary>
-    static Element SkeletonActions(VerticalSpec spec, WinUiDetailTier tier, WinUiHeroForm form, bool center)
+    /// <summary>The action row while loading: the split's box, then exactly the buttons the loaded row will lay out in the same fold.</summary>
+    static Element SkeletonActions(VerticalSpec spec, WinUiDetailTier tier, WinUiHeroForm form, bool center, WinUiHeroBalance.Fold fold)
     {
         float h = tier.Target;
         var kids = new List<Element>(5)
         {
             new BoxEl { Width = WinUiDetailRules.SkelPlayW, Height = h, Shrink = 0f, Corners = Radii.ControlAll },
         };
+        bool more = spec.Actions.More is not null;
+        bool tune = spec.Actions.Tune is not null && TuneInHero(tier) && !(fold.Tune && more);
         int count = WinUiDetailKit.FixedActionCount(spec.Identity, spec.Config.Heart != HeartMode.None, spec.Actions,
-            invite: spec.Actions.Invite is not null, tune: spec.Actions.Tune is not null && TuneInHero(tier));
+            invite: spec.Actions.Invite is not null, tune: tune)
+            - (fold.Share && more && WinUiDetailKit.ShareActionFor(spec.Identity) is not null ? 1 : 0);
         for (int i = 0; i < count; i++)
-            kids.Add(new BoxEl { Width = i < 2 && !form.Stacked ? WinUiDetailRules.SkelShuffleW : h, Height = h, Shrink = 0f, Corners = Radii.ControlAll });
+            kids.Add(new BoxEl { Width = i < 2 && !form.Stacked && fold.Words ? WinUiDetailRules.SkelShuffleW : h, Height = h, Shrink = 0f, Corners = Radii.ControlAll });
         return WinUiDetailKit.ActionRow("vhero-skel-actions", kids[0], kids.GetRange(1, kids.Count - 1), form.ActionTop, center: center);
     }
 }

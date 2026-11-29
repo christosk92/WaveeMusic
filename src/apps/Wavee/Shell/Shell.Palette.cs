@@ -42,7 +42,7 @@ public static partial class Shell
 {
     // ══ 1. PURE — the command table and its keystroke filter ═════════════════════════════════════════════════════════
 
-    public enum PaletteKind : byte { Navigate, Playback, Settings, Registry, CatalogSearch, Library, ThemeOption, Dial }
+    public enum PaletteKind : byte { Navigate, Playback, Settings, Registry, CatalogSearch, Library, ThemeOption, Dial, Playlist }
     public enum PalettePlaybackVerb : byte { PlayPause, Next, Previous, Shuffle, Repeat }
     public enum PaletteSettingsVerb : byte { ZoomIn, ZoomOut, ZoomReset, NpvNextStyle, HomeFollowingOn, HomeFollowingOff, EditSidebar, CustomizeHome }
 
@@ -360,6 +360,7 @@ public static partial class Shell
                 (e.LibraryVerb == PaletteLibraryVerb.NewPlaylist ? OnNewPlaylist : OnNewFolder)?.Invoke();
                 break;
             case PaletteKind.ThemeOption:
+            case PaletteKind.Playlist:
                 e.Run?.Invoke();
                 break;
             case PaletteKind.Registry:
@@ -409,7 +410,13 @@ public static partial class Shell
             placement: FlyoutPlacement.BottomEdgeAlignedLeft,
             options: new PopupOptions(FocusTrap: true, Chrome: PopupChrome.Popup)),
         NewSession = static () => new PaletteSession(),
-        Close = static () => PaletteOpen.Value = false,
+        Close = ClosePalette,
+        // The playlists scope (the playlists pivot, 2026-11-29): the card's placeholder follows it; a structure that asks draws it as a layer over the window.
+        Scope = ScopeSignal(),
+        Placeholder = PalettePlaceholder,
+        Layer = PlaylistLayer,
+        NewJump = static () => new PlaylistList.JumpSession(),
+        JumpKey = PlaylistList.JumpKeyWords,
     };
 
     // MOUNT POINT (stage B contract)
@@ -434,7 +441,32 @@ public static partial class Shell
         readonly PaletteEntry[] _dials = [NewDialRow(), NewDialRow(), NewDialRow()];
         int _count;
 
-        public int Filter(string query) => _count = CommandTable.Filter(_index, query, _hits, _scratch, _dials.AsSpan(0, FindDials(query)));
+        /// <summary>The playlists scope's session and rows (the playlists pivot, 2026-11-29), made on its first filter.</summary>
+        PlaylistList.JumpSession? _playlists;
+        PaletteEntry[]? _playlistRows;
+
+        // The scope is read TRACKED: the card that filters in its render follows a scope switch (Ctrl+K over the playlists, Ctrl+P over the commands).
+        public int Filter(string query) => _count = PaletteScopeNow.Value == PaletteScope.Playlists
+            ? FilterPlaylists(query)
+            : CommandTable.Filter(_index, query, _hits, _scratch, _dials.AsSpan(0, FindDials(query)));
+
+        /// <summary>The playlists scope in the card: the first eight matches (the card never scrolls), each opening its playlist.</summary>
+        int FilterPlaylists(string query)
+        {
+            var jump = _playlists ??= new PlaylistList.JumpSession();
+            var rows = _playlistRows ??= new PaletteEntry[CommandTable.MaxResults];
+            int n = Math.Min(jump.Filter(query, ' '), CommandTable.MaxResults);
+            for (int i = 0; i < n; i++)
+            {
+                var row = rows[i] ??= new PaletteEntry { Glyph = Icons.MusicNote, Kind = PaletteKind.Playlist };
+                int at = i;
+                row.Id = "playlist." + i;
+                row.Label = jump.NameAt(i);
+                row.Run = () => jump.Open(at);
+                _hits[i] = row;
+            }
+            return n;
+        }
 
         /// <summary>The Settings group: the search's top dials (every query word matched; pointers and close matches are left to the
         /// Settings page) into the session's reused rows. Allocation-free: the labels are the index's own, built once per dial.</summary>

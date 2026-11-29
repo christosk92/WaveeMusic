@@ -129,6 +129,10 @@ internal static partial class ClassicSettings
     /// <summary>The app mode row (System · Light · Dark), as Settings draws it and as the setup wizard's Theme step shows it: one row, one writer.</summary>
     internal static Element AppModeRow() => OutsideRow("appearance.appMode", static row => GenericCard(row));
 
+    /// <summary>A colour set row (<c>appearance.colours.light</c> / <c>.dark</c>, #184), as Settings draws it and as the setup wizard's Theme step shows it:
+    /// one row shared by both surfaces.</summary>
+    internal static Element ColoursRow(string dialId) => OutsideRow(dialId, static row => GenericCard(row));
+
     /// <summary>The language row, as Settings draws it and as the setup wizard's Theme step shows it (one row, one writer), its combo on
     /// <paramref name="selected"/> (the wizard's own signal, seeded from the dial: <see cref="LanguageIndex"/>).</summary>
     internal static Element LanguageRow(Signal<int> selected) => OutsideRow("system.language", row => LanguageRow(row, selected));
@@ -160,6 +164,7 @@ internal static partial class ClassicSettings
         ("sound", "loudness") => Icons.Volume,
         ("sound", "equalizer") => Icons.Equalizer,
         ("sound", "output") => Icons.Speakers,
+        ("sound", "timecode") => Icons.Clock,
         ("playback", "betweenSongs") => Icons.Play,
         ("playback", "playerBar") => Icons.Pin,
         ("playback", "podcasts") => Icons.Microphone,
@@ -224,7 +229,7 @@ internal static partial class ClassicSettings
     static float ComboWidthOf(string id) => id switch
     {
         "system.tray.icon" or "system.language" => ClassicSettingsRules.GeneralComboWidth,
-        "sound.outputDevice" or "sound.quality" or "sound.meteredQuality" => ClassicSettingsRules.WideComboWidth,
+        "sound.outputDevice" or "sound.quality" or "sound.meteredQuality" or "sound.timecode.device" => ClassicSettingsRules.WideComboWidth,
         "sound.normalization.mode" or "sound.equalizer.preset" => ClassicSettingsRules.NarrowComboWidth,
         "lyrics.playerStyle" or "lyrics.playerStyle.finish" => ClassicSettingsRules.NpvComboWidth,
         "help.logs.viewerLevel" or "help.logs.fileLevel" => ClassicSettingsRules.LevelComboWidth,
@@ -236,6 +241,7 @@ internal static partial class ClassicSettings
     /// <summary>A dial's card by its kind; a SettingsExpander (its control in the header, its children as items) when it has children.</summary>
     static Element GenericCard(SettingsBodyRow row)
     {
+        if (Common.CommonPalettePicker.Matches(row)) return Common.CommonPalettePicker.Create(row);
         var (control, clickable, onClick) = GenericControl(row);
         if (row.Children.IsDefaultOrEmpty) return CardRow(row, control, isClickEnabled: clickable, onClick: onClick);
         var items = new List<Element>(row.Children.Length);
@@ -365,10 +371,7 @@ internal static partial class ClassicSettings
     static Element? Badged(string dialId, SettingsExplainInfo? explain, Element? control)
     {
         if (explain is not { } info) return control;
-        Element badge = ExplainBadge(new ExplainerProps
-        {
-            DialId = dialId, Caption = info.Caption, ClipPath = info.ClipPath, ReducedMotion = Design.Reduced, Surface = SettingsSurfaces.Settings,
-        });
+        Element badge = ExplainBadge(info.Props with { DialId = dialId, ReducedMotion = Design.Reduced, Surface = SettingsSurfaces.Settings });
         if (control is null) return badge;
         bool touch = s_layout.Touch;
         // The control's own box is remembered by dial, so an arrival gives the keyboard to the control, not to the badge in front of it.

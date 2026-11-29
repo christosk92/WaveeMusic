@@ -50,7 +50,7 @@ public static partial class Setup
     static OverlayHandle? s_signIn { get => s_signInState.Value; set => s_signInState.Value = value; }
 
     const string SpotifySignUpUrl = "https://www.spotify.com/signup";
-    const string SpotifyPremiumUrl = "https://www.spotify.com/premium/";
+    internal const string SpotifyPremiumUrl = "https://www.spotify.com/premium/";
     const string PrivacyUrl = "https://github.com/christosk92/WaveeMusic/blob/main/PRIVACY.md";
 
     sealed class SignInDoorView : Component
@@ -169,8 +169,9 @@ public static partial class Setup
             () => Embed.Comp(() => new WizardPlate(session)),
             FlyoutPlacement.BottomCenter,
             new PopupOptions(FocusTrap: true, DismissBehavior: DismissBehavior.Modal, Chrome: PopupChrome.Modal) { ScrimVisual = false });
-        handle.ClosingAction = cause =>
-            cause == OverlayCloseCause.Programmatic || WizardRules.EscapeClosesPlate(false, session.Entry, session.IsBusy);
+        // Only a programmatic close: Escape never dismisses the plate. Every page that could be left has its own button, and the Terms page
+        // asks for an acceptance that is a condition of use (the usage count), so no keystroke may skip it.
+        handle.ClosingAction = static cause => cause == OverlayCloseCause.Programmatic;
         handle.ClosedAction = () =>
         {
             // Only the mounted root's plate ends the session: a plate of a root that went away is not the session's any more.
@@ -214,6 +215,8 @@ public static partial class Setup
                 {
                     Labels = WizardModel.CrashReportingLabels(),
                 },
+                Usage = new SetupUsage(Wavee.Usage.PreviewBody(Platform.Settings, DateTime.UtcNow), Wavee.Usage.DateWords(Wavee.Usage.PolicyDate),
+                    static () => OpenExternal(Wavee.Usage.PolicyUrl)),
             },
             SignIn = new SetupSignInPageProps { Session = session, Host = SignInHost.Instance },
             Theme = ThemeProps,

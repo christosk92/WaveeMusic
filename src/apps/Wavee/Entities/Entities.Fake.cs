@@ -151,6 +151,8 @@ public static partial class Entities
         SeedHomeSurfaces(now0);       // owner P: Entities.Fake.Home.cs (home, search, browse, recents)
         SeedProfileSurfaces(now0);    // profile pages: Entities.Fake.Profile.cs (the four users' social facts + shelves)
         SeedCanvasSurfaces(now0);     // Spotify Canvas: Entities.Fake.Canvas.cs (which tracks loop a canvas, which have none)
+        SeedLocalLinkSurfaces(now0);  // "Your files and Spotify": Entities.Fake.LocalLink.cs (the Spotify songs a local "Savin' Me" matches)
+        SeedFriendSurfaces(now0);     // friend activity: Entities.Fake.Friends.cs (the two friends no other surface names)
 
         // ONE publication (ch 31 §7.5 step 5 / §1.2): every table this seed touched bumps its Changed signal exactly
         // once, here — never per row and never per relation.
@@ -194,6 +196,8 @@ public static partial class Entities
     static partial void SeedHomeSurfaces(long now0);
     static partial void SeedProfileSurfaces(long now0);
     static partial void SeedCanvasSurfaces(long now0);
+    static partial void SeedLocalLinkSurfaces(long now0);
+    static partial void SeedFriendSurfaces(long now0);
 
     static string UserUri(int i) => i switch
     {
@@ -216,17 +220,40 @@ public static partial class Entities
     }
     /// <summary>The inspector's <c>transport do=dead</c>: the catalog rules <paramref name="track"/> terminally unavailable (withdrawn,
     /// region-locked), as an extended-metadata envelope with no entity does (<c>Spotify.Decode.UnavailableTrack</c>): the
-    /// Availability fields only, so the row keeps its title and greys. <c>Track.Unplayable</c> then answers true.</summary>
-    internal static void RuleUnplayable(EntityId track)
+    /// Availability fields only, so the row keeps its title and greys. <c>Track.Unplayable</c> then answers true, with <paramref name="why"/> as
+    /// its reason (<c>why=region|premium|gone</c>: the unavailable bar's wording).</summary>
+    internal static void RuleUnplayable(EntityId track, global::Wavee.Track.UnavailableWhy why = global::Wavee.Track.UnavailableWhy.Gone)
     {
         if (track.Kind != EntityKind.Track || Current is null) return;
         var s = Staging.Rent();
         try
         {
             ref var row = ref s.Tracks.RowFor(new StagedId(s.AddText(Utf8(track.Text))), Authority.Full, (uint)TrackFields.Availability);
-            row.Flags |= (uint)TrackFlags.Unavailable;
+            row.Flags |= (uint)TrackFlags.Unavailable | why switch
+            {
+                global::Wavee.Track.UnavailableWhy.Region => (uint)TrackFlags.RegionLocked,
+                global::Wavee.Track.UnavailableWhy.Premium => (uint)TrackFlags.PremiumOnly,
+                _ => 0u,
+            };
             row.AvailableAt = 0;
             s.Tracks.Settle();
+            Commit(s);
+        }
+        finally { Staging.Return(s); }
+    }
+
+    /// <summary>The inspector's <c>transport do=metadata</c>: a CAPTURED catalog answer (the official client's, or Wavee's own) committed
+    /// through the real decoder, exactly as the wire's answer would land: an extended-metadata response body
+    /// (<see cref="Spotify.Decode.ExtendedMetadata"/>), or a Pathfinder JSON answer (<see cref="Spotify.Decode.Export"/>, e.g. a
+    /// <c>fetchPlaylist</c>). The fake catalog then holds the payload's tracks with their real verdicts.</summary>
+    internal static void CommitMetadata(ReadOnlySpan<byte> response)
+    {
+        if (Current is null) return;
+        var s = Staging.Rent();
+        try
+        {
+            if (response.Length > 0 && response[0] == (byte)'{') Spotify.Decode.Export(response, s);
+            else Spotify.Decode.ExtendedMetadata(response, s);
             Commit(s);
         }
         finally { Staging.Return(s); }
@@ -287,12 +314,16 @@ public static partial class Entities
 
     /// <summary>The demo's Spotify Connect devices (<c>Playback.UseFakeConnect</c>, the inspector's <c>mount connect=nearby</c>): a TV, a speaker
     /// and a phone on the same network, each at its own volume (0..65535, the wire scale). The phone keeps its volume to itself, as a
-    /// real iPhone does (capability 13, <c>disable_volume</c>): while it plays, every volume rail is disabled.</summary>
+    /// real iPhone does (capability 13, <c>disable_volume</c>): while it plays, every volume rail is disabled. It plays lossless to its
+    /// headphones, as the owner's iPhone stated it on 2026-11-25 (hifi, best_matching, target hifi, hi-fi on; Bluetooth "AirPods Max").</summary>
     internal static Playback.FakeConnectDevice[] FakeConnect() =>
     [
         new("fake:connect:tv", "Living room TV", Spotify.Decode.DeviceKind.Tv, 26214),
         new("fake:connect:speaker", "Kitchen speaker", Spotify.Decode.DeviceKind.Speaker, 39321),
-        new("fake:connect:phone", "Alex’s iPhone", Spotify.Decode.DeviceKind.Phone, 45875, VolumeFixed: true),
+        new("fake:connect:phone", "Alex’s iPhone", Spotify.Decode.DeviceKind.Phone, 45875, VolumeFixed: true,
+            Quality: new(Spotify.Decode.BitrateLevel.Hifi, Spotify.Decode.BitrateStrategy.BestMatching, Spotify.Decode.BitrateLevel.Hifi, true,
+                Spotify.Decode.HiFiStatus.On, Spotify.Decode.BitrateLevel.Hifi, 1),
+            OutputName: "AirPods Max", OutputType: 3),
     ];
 
     static string AlbumUri(int i) => "spotify:album:al" + Wrap(i, AlbumCount);
@@ -489,14 +520,75 @@ public static partial class Entities
         me.Replace(LibraryEdgeKind.Pins, pinTargets, pinPayload);
     }
 
-    /// <summary>The rootlist: seven playlists with a folder inside a folder (ch 31 §2 W13's shape) —
-    /// <c>pl0, pl1, [Cafe &amp; chill: pl2, [Late night: pl3], pl4], pl5, pl6</c>.</summary>
+    /// <summary>The rootlist fixtures a mount stages (`mount rootlist=`): <c>base</c> (the seed's, <see cref="SeedRootlist"/>) or <c>long</c> (the seed's,
+    /// then the forty editorial playlists and the four owned extras: 52 playlists, the playlists pivot's "many" and the jump layer's long list).</summary>
+    public static readonly string[] RootlistFixtures = ["base", "long"];
+
+    /// <summary>The rootlist fixture the account holds now.</summary>
+    public static string RootlistFixture { get; private set; } = "base";
+
+    /// <summary>Re-seed the account's rootlist from the named fixture. False for an unknown name or no account row. A no-op when it already holds it.</summary>
+    public static bool StageRootlistFixture(string name)
+    {
+        if (Array.IndexOf(RootlistFixtures, name) < 0) return false;
+        if (name == RootlistFixture) return true;
+        if (Current.MeSlot == Table.None) return false;
+        var me = new User(Current.MeSlot);
+        long now0 = Platform.Clock.SeedEpoch;
+        if (name == "long") SeedLongRootlist(me, now0);
+        else SeedRootlist(me, now0);
+        RootlistFixture = name;
+        Current.PublishAll();
+        return true;
+    }
+
+    /// <summary>The long rootlist: the seed's twelve entries, then hp0-hp39 and the owned extras plx0, plx1, plx5 and plx6, a day apart.</summary>
+    static void SeedLongRootlist(User me, long now0)
+    {
+        const int Extra = CatalogueCount + 4;
+        var targets = new int[12 + Extra];
+        var payload = new RootlistEdge[12 + Extra];
+        int n = 0;
+        void Entry(string uri, int depth, int ageDays)
+        {
+            targets[n] = ResolveSeedSlot(EntityKind.Playlist, uri);
+            payload[n] = new RootlistEdge((ushort)n, (byte)depth, (byte)RootlistKind.Item, StringId.Empty, (int)(now0 - ageDays * 86_400));
+            n++;
+        }
+        void Folder(string name, int depth, bool start)
+        {
+            StringId folderName = default;
+            if (start) RetainText(ref folderName, Intern(Utf8(name)));
+            targets[n] = Table.None;
+            payload[n] = new RootlistEdge((ushort)n, (byte)depth, (byte)(start ? RootlistKind.FolderStart : RootlistKind.FolderEnd), folderName, 0);
+            n++;
+        }
+        Entry(PlaylistUri(0), 0, 0);
+        Entry(PlaylistUri(1), 0, 1);
+        Folder(s_folderNames[0], 0, true);
+        Entry(PlaylistUri(2), 1, 2);
+        Folder(s_folderNames[1], 1, true);
+        Entry(PlaylistUri(3), 2, 3);
+        Folder("", 1, false);
+        Entry(PlaylistUri(4), 1, 4);
+        Folder("", 0, false);
+        Entry(PlaylistUri(5), 0, 5);
+        Entry(PlaylistUri(6), 0, 6);
+        Entry(LibrarySeed.DjUri, 0, 7);
+        for (int i = 0; i < CatalogueCount; i++) Entry(CatalogueUri(i), 0, 8 + i);
+        foreach (int k in (ReadOnlySpan<int>)[0, 1, 5, 6]) Entry(LibrarySeed.ExtraUri(k), 0, 48 + k);
+        me.ReplaceRootlist(targets.AsSpan(0, n), payload.AsSpan(0, n));
+    }
+
+    /// <summary>The rootlist: seven playlists with a folder inside a folder (ch 31 §2 W13's shape), then the AI DJ's list as a real
+    /// account's rootlist carries it (Spotify's, under "made for you") — <c>pl0, pl1, [Cafe &amp; chill: pl2, [Late night: pl3], pl4], pl5,
+    /// pl6, pldj</c>.</summary>
     static void SeedRootlist(User me, long now0)
     {
         // Arrays, not stackalloc spans: the local functions below capture them, and a ref local cannot be captured.
         // The seed runs once per fake boot, so the two small arrays are not on any hot path.
-        var targets = new int[11];
-        var payload = new RootlistEdge[11];
+        var targets = new int[12];
+        var payload = new RootlistEdge[12];
         int n = 0;
 
         Item(0, 0);
@@ -510,14 +602,17 @@ public static partial class Entities
         FolderEnd(0);
         Item(5, 0);
         Item(6, 0);
+        Entry(LibrarySeed.DjUri, 0, 7);
 
         me.ReplaceRootlist(targets.AsSpan(0, n), payload.AsSpan(0, n));
 
-        void Item(int playlistIndex, int depth)
+        void Item(int playlistIndex, int depth) => Entry(PlaylistUri(playlistIndex), depth, playlistIndex);
+
+        void Entry(string uri, int depth, int ageDays)
         {
-            targets[n] = ResolveSeedSlot(EntityKind.Playlist, PlaylistUri(playlistIndex));
+            targets[n] = ResolveSeedSlot(EntityKind.Playlist, uri);
             payload[n] = new RootlistEdge((ushort)n, (byte)depth, (byte)RootlistKind.Item, StringId.Empty,
-                (int)(now0 - playlistIndex * 86_400));
+                (int)(now0 - ageDays * 86_400));
             n++;
         }
 

@@ -82,6 +82,9 @@ public static partial class Shell
         // viewer; `wavee://open?route=logs`. Unlike the three diagnostics rows above it is NOT developer-only — a user
         // reading their own log (and attaching it to a report) is the point of the page.
         Logs,
+        // #48 Mix: the transition editor full-page (`transition:<playlist uri>`; the pair is the editor session's), the panel editor's
+        // expand. Appended before NotFound like the rows above it.
+        MixTransition,
         // the fall-through `PageFor` paints when nothing above claims the key
         NotFound,
     }
@@ -207,6 +210,8 @@ public static partial class Shell
         new(RouteKind.CaptureDiagnostics,  "capture-diagnostics",  false, Strings.Nav.CaptureDiagnostics, Icons.Document, true,  false, false),
         // The log viewer page (D6): a normal user route — NOT developer-only, claims no material, not keyed by arg.
         new(RouteKind.Logs,                "logs",                 false, Strings.Nav.Logs,             Icons.List,        false, false, false),
+        // The Mix transition editor full-page (#48): a playlist's pair, the session's (Entities/Mix.Editor.Session.cs); claims no material.
+        new(RouteKind.MixTransition,       "transition:",          true,  Strings.Mix.Editor.Title,     Icons.Equalizer,   false, false, false),
         new(RouteKind.NotFound,           "",                     false, Strings.Nav.PageNotFound,     Icons.MusicNote,   false, false, false),
     ];
 
@@ -218,6 +223,10 @@ public static partial class Shell
     /// <see cref="RouteRow.IsKnown"/>, <see cref="Dest"/> and <see cref="PageFor"/> are three READS of this, never
     /// three lists that must stay in step.</summary>
     public static ref readonly RouteRow Row(RouteKind k) => ref s_routes[(int)k];
+
+    /// <summary>The route's key in the table without any entity argument: "home", "album" (for <c>album:&lt;uri&gt;</c>), "pl",
+    /// "settings" …; "" for <see cref="RouteKind.NotFound"/>. The rate nudge's browse-page list is phrased in these.</summary>
+    public static string RouteKeyOf(Route r) => Row(r.Kind).Key.TrimEnd(':');
 
     /// <summary>Total kinds: the route table's length, which the route tests walk (and pin against the enum) rather than a
     /// hand-kept list.</summary>
@@ -1053,6 +1062,11 @@ public static partial class Shell
         /// with per-kind motion refreshes rather than drills (<see cref="SwapOf"/>). The core's fade-through treats it as Forward.
         /// (winui page motion)</summary>
         Top,
+        /// <summary>A pivot flick to the next page of a band's pivot (the playlists pivot's next playlist, the playlists pivot (2026-11-29)): <see cref="PageSwap.PivotFromRight"/>.
+        /// The core's fade-through treats it as Forward.</summary>
+        PivotNext,
+        /// <summary>A pivot flick to the previous page: <see cref="PageSwap.PivotFromLeft"/>. The core's fade-through treats it as Back.</summary>
+        PivotPrevious,
     }
 
     /// <summary>The IDENTITY of a keep-alive page slot: which tab, which route. The nav DIRECTION is deliberately NOT
@@ -1134,6 +1148,8 @@ public static partial class Shell
     public static PageSwap SwapOf(in Route from, in Route to, NavTransitionKind motion)
     {
         if (motion == NavTransitionKind.Neutral) return PageSwap.Neutral;
+        if (motion == NavTransitionKind.PivotNext) return PageSwap.PivotFromRight;
+        if (motion == NavTransitionKind.PivotPrevious) return PageSwap.PivotFromLeft;
         int a = SiblingOrder(from.Kind), b = SiblingOrder(to.Kind);
         if (a >= 0 && b >= 0 && a != b) return b > a ? PageSwap.SlideFromRight : PageSwap.SlideFromLeft;
         if (motion == NavTransitionKind.Back) return IsDetail(from.Kind) ? PageSwap.DrillBack : PageSwap.RefreshBack;
@@ -1159,7 +1175,7 @@ public static partial class Shell
 
     static Design.NavTransitionKind MapMotion(NavTransitionKind motion) => motion switch
     {
-        NavTransitionKind.Back => Design.NavTransitionKind.Back,
+        NavTransitionKind.Back or NavTransitionKind.PivotPrevious => Design.NavTransitionKind.Back,
         NavTransitionKind.Neutral => Design.NavTransitionKind.Neutral,
         _ => Design.NavTransitionKind.Forward,
     };
@@ -1170,8 +1186,9 @@ public static partial class Shell
     // deliberately NOT on the playback model: the model stays about playback, not chrome.
 
     /// <summary>Which panel the rail shows when open. Owner K's `Shell/Rail.cs` renders them; the vocabulary lives
-    /// here because the player bar's toggles write it and the session document persists it.</summary>
-    public enum RailMode : byte { Lyrics, Queue, NowPlaying, Friends, Video }
+    /// here because the player bar's toggles write it and the session document persists it. <see cref="Transition"/> is #48 Mix's
+    /// transition editor (Entities/Mix.Editor.Session.cs): opened from a chip in a mixed playlist, never a tab, never persisted.</summary>
+    public enum RailMode : byte { Lyrics, Queue, NowPlaying, Friends, Video, Transition }
 
     public static class Ui
     {
@@ -1455,7 +1472,7 @@ public static partial class Shell
     static string ObservedQualityWords(Playback.Audio.Opened observed)
     {
         var f = observed.Format;
-        if (f is Spotify.Audio.Format.Flac or Spotify.Audio.Format.Flac24)
+        if (f is Spotify.Audio.Format.Flac or Spotify.Audio.Format.Flac24 or Spotify.Audio.Format.Pcm)   // a local WAV or AIFF is lossless too
             return Strings.Player.QualityFormat(Loc.Get(Strings.Settings.Playback.QualityLossless), observed.Label);
         string? rung = f switch
         {

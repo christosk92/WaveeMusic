@@ -333,9 +333,27 @@ public readonly partial struct Track
         public Func<Element?>? TuneStrip { get; init; }
         /// <summary>Is Tune lit (the mix is tuned, or its strip is open)? A tracked read. Appended (contract 1.120).</summary>
         public Func<bool>? TuneLit { get; init; }
+        /// <summary>#48 Mix: the list bar's Mix toggle (turn Mix on; listen with or without it on this PC); null = no toggle. It takes the Tune
+        /// slot when there is no Tune.</summary>
+        public Action? MixToggle { get; init; }
+        /// <summary>Is Mix on for this playlist on this PC? A tracked read: the toggle follows it.</summary>
+        public Func<bool>? MixLit { get; init; }
+        /// <summary>#48 Mix: the Mix menu's items (the split's chevron); null = no menu.</summary>
+        public Func<IReadOnlyList<MenuFlyoutItem>>? MixMenu { get; init; }
         /// <summary>Expanded-row BODY (Track.Drawer.cs, M Wave 5), handed the row's track and DISPLAY index; the host pads it
         /// by <see cref="RowMetrics.DrawerIndent"/>. Null = no chevron lane.</summary>
         public Func<Track, int, Element?>? Drawer { get; init; }
+        /// <summary>The body of a list KNOWN to be empty in place of "Nothing here yet" (Local Files' onboarding, #240 S4); null from it keeps the
+        /// table's own words. A tracked read: the body follows what it reads. While it answers an element the list is the page (the theme draws no
+        /// table chrome over it, as over an empty playlist's lead). Null member = the table's own words.</summary>
+        public Func<Element?>? EmptyBody { get; init; }
+        /// <summary>The <see cref="EmptyBody"/> IS the page's content, never an empty list's stand-in (the AI DJ list, whose rows are the session's):
+        /// while it shows, no theme draws table chrome over it (no toolbar of list commands, no column header), whatever the theme's own
+        /// <c>HidesChromeOnEmptyLead</c> says.</summary>
+        public bool EmptyBodyIsPage { get; init; }
+        /// <summary>A layer over the rows (Local Files' "4 new songs" pill, #240 S5), handed the list's scroll handle and the band the list pins at its
+        /// top. It floats: nothing in the list moves for it. Null = none.</summary>
+        public Func<FluentGpu.Scroll.Runtime.ScrollHandle, float, Element>? ListOverlay { get; init; }
 
         public static TableProfile From(Detail.Config config) => new()
         {
@@ -346,7 +364,7 @@ public readonly partial struct Track
         int Seams => (Editable is null ? 0 : 1) | (ContentFilterBar is null ? 0 : 2) | (LensHeader is null ? 0 : 4)
                      | (PlayFrom is null ? 0 : 8) | (Deposit is null ? 0 : 16) | (MoveRows is null ? 0 : 32)
                      | (RemoveRows is null ? 0 : 64) | (Recommendations is null ? 0 : 128) | (Tune is null ? 0 : 256)
-                     | (Drawer is null ? 0 : 512);
+                     | (Drawer is null ? 0 : 512) | (EmptyBody is null ? 0 : 1024) | (ListOverlay is null ? 0 : 2048);
 
         public bool Equals(TableProfile? other)
             => other is not null && (ReferenceEquals(this, other)
@@ -371,6 +389,10 @@ public readonly partial struct Track
         public bool ShowToolbar { get; init; } = true;
         /// <summary>Library master-detail pane (no hero, no recs).</summary>
         public bool Embedded { get; init; }
+        /// <summary>An <see cref="Embedded"/> table that spans a whole page's width (the "On this PC" Songs pivot), not a library pane's column: its rows
+        /// take the window tier's table form, as a playlist page's do (the Compact row: no column header, the 40 "…" lane), instead of the pane's
+        /// Standard form. False: the pane's form.</summary>
+        public bool PageWide { get; init; }
         /// <summary>HasTrailing body under the rows (album trailing, M Wave 5). Non-null on an <see cref="Embedded"/>
         /// table is also the opt-IN to the trailing geometry: the host keeps the profile's <c>HasTrailing</c> instead of
         /// dropping it, so the rows and this band share ONE scroller (<c>TableHost.ConfigOf</c>).</summary>
@@ -404,7 +426,7 @@ public readonly partial struct Track
             => other is not null && (ReferenceEquals(this, other)
                || (Source.Equals(other.Source) && Profile.Equals(other.Profile) && Equals(Vertical, other.Vertical)
                    && (Accent is null) == (other.Accent is null) && ShowToolbar == other.ShowToolbar
-                   && Embedded == other.Embedded && (Trailing is null) == (other.Trailing is null)
+                   && Embedded == other.Embedded && PageWide == other.PageWide && (Trailing is null) == (other.Trailing is null)
                    && ReferenceEquals(PlayAllCell, other.PlayAllCell) && ReferenceEquals(HeroHeight, other.HeroHeight)
                    && ReferenceEquals(Insights, other.Insights) && ReferenceEquals(ListCount, other.ListCount)
                    && WidthSeed == other.WidthSeed && string.Equals(ScrollKey, other.ScrollKey, StringComparison.Ordinal)
@@ -423,6 +445,19 @@ public readonly partial struct Track
 
     /// <inheritdoc cref="TableLive"/>
     public static readonly Context<TableLive?> TableLiveSlot = new(null);
+
+    /// <summary>What a strip in the list bar's slot (Tune, Mix's Transitions and Smart reorder) may ask of the table (#48): name the part to show when
+    /// the slot opens (<see cref="Focus"/>, set when that part realizes; else the slot's top shows), and <see cref="Reveal"/> a part later (Mix's
+    /// editor moving to a pair). Either glides only when the page has scrolled past the part's top. UI thread.</summary>
+    public sealed class BarSlot
+    {
+        public NodeHandle Focus;
+        internal Action<NodeHandle>? Reveal;
+        public void Show(NodeHandle node) => Reveal?.Invoke(node);
+    }
+
+    /// <inheritdoc cref="BarSlot"/>
+    public static readonly Context<BarSlot?> SlotContext = new(null);
 
     /// <summary>Embed.Comp(args, () => new TableHost()) — TableArgs/TableProfile gate on data, delegates late-bound.</summary>
     public static Element Table(TableArgs args) => Embed.Comp(args, static () => new TableHost());
@@ -576,7 +611,7 @@ public readonly partial struct Track
         readonly Signal<bool> _recsCapable = new(false);
         /// <summary>The list is empty and shows its recommendations lead (an owned, empty playlist): a theme that sets <c>HidesChromeOnEmptyLead</c> draws no table chrome over it.</summary>
         readonly Signal<bool> _emptyLead = new(false);
-        bool EmptyLeadHides => _listStyle?.Chrome.HidesChromeOnEmptyLead == true && _emptyLead.Value;
+        bool EmptyLeadHides => (_listStyle?.Chrome.HidesChromeOnEmptyLead == true || P.EmptyBodyIsPage) && _emptyLead.Value;
 
         // ── selection · list controller · counts ───────────────────────────────────────────────────────────────────
         readonly SelectionModel _selection = new();
@@ -612,6 +647,8 @@ public readonly partial struct Track
         int _rampFirst = Design.RevealRamp.Chunk;
         /// <summary>The list column's measured height (<see cref="OnColumnBounds"/>): the cold reveal's first band and the skeleton's row count.</summary>
         float _lastH;
+        /// <summary>The list column's height, 4-DIP gated: the two-column arm's slot cap reads it (<see cref="TuneSlotCap"/>).</summary>
+        readonly Signal<float> _colH = new(0f);
         /// <summary>When the last COLD reveal released (the skeleton gave way to rows), and how many rows its band covers: a row slot that first
         /// mounts real inside <see cref="RevealWindowMs"/> of it, within the band, takes the band's staggered crossfade
         /// (<see cref="Design.RevealRamp.RowEnter"/>); a row realized later (a scroll) mounts as it always did, with no entrance.</summary>
@@ -660,15 +697,30 @@ public readonly partial struct Track
         /// <summary>A chrome slot whose height a crossing changes (the chips coming into the pinned chrome from the page bar): it eases through real layout,
         /// the rows under it riding it (audit B9). None under reduced motion.</summary>
         internal LayoutTransition? ChromeResize => Design.Reduced ? null : s_listResize;
+
+        /// <summary>The list bar's slot (Tune, Mix's Transitions and editor, Smart reorder): THE disclosure mode (Design.Reveal.Resize: layout lands once,
+        /// the presented height reveals) on the chrome's 280 ms clock, the one the header and rows under the slot ride, so its edge and what follows move
+        /// in lockstep (on the reveal spring the rows ran ahead of the edge and a gap opened between them, closing late). None under reduced motion.</summary>
+        internal LayoutTransition? SlotReveal => Design.Reduced ? null : s_slotReveal;
+        static readonly LayoutTransition s_slotReveal = Design.Reveal.Resize with { Dynamics = s_listResize.Dynamics };
         Snapshot _orderSeen;
         Track[] _curTracks = [], _prevTracks = [];
         StringId[] _curIds = [], _prevIds = [];
         int _curLen, _prevLen;
         EdgeState _curState;
+        uint _orderScope;   // the `Entities.ScopeEpoch` the order's slots belong to: a scope switch retires the table set they index
 
         // ── memos (hook-owned; assigned every render, read by the rows) ────────────────────────────────────────────
         Memo<Snapshot>? _snapshot;
         Memo<Shape>? _shape;
+        /// <summary>#48 Mix: the list shows its pairs' transitions inline (<see cref="SeamsShown"/>).</summary>
+        Memo<bool>? _seams;
+        /// <summary>#48 Mix: the lane height the shape last answered, whether it has answered, and when the lanes last arrived or left.</summary>
+        float _seamWas;
+        bool _seamShaped;
+        long _seamFlipAtMs = long.MinValue;
+        /// <summary>How long after the lanes arrive a lane that mounts still draws itself in (the rows on screen mount in the flip's own flush).</summary>
+        const long SeamRevealWindowMs = 400;
         Memo<TableView>? _viewMemo;
         Memo<int>? _selectedCount;
         Memo<bool>? _checksVisible;
@@ -748,7 +800,7 @@ public readonly partial struct Track
             _leavesLive = item => _exit.ContainsKey(item - TrackStart);
             _newIndexOf = NewItemIndexOf;
             _onMembership = OnMembership;
-            _trackOrderNow = () => { if (_snapshot is { } snap && _shape is { } shape) TrackOrder(snap.Peek(), shape.Peek().RowH); };
+            _trackOrderNow = () => { if (_snapshot is { } snap && _shape is { } shape) TrackOrder(snap.Peek(), shape.Peek().Pitch); };
             _onVisibleRange = (first, last) => { _liveFirst = first; _liveLast = last; };
             _leadInset = () => InsetsNow().Lead;
             _trailInset = () => InsetsNow().Trail;
@@ -773,13 +825,19 @@ public readonly partial struct Track
 
         /// <summary>The ACTIVE geometry: one column set, one TrackSize[] (the row's per-(set, art) cached instance — header
         /// and rows read the same array), art, row height, density. Tracks compare by VALUE so a cache miss that rebuilt an
-        /// identical array does not re-render every row.</summary>
-        internal readonly record struct Shape(ColumnSet Set, TrackSize[] Tracks, float Art, float RowH, int Density, float EpisodeRowH = 0f, bool NarrowEpisode = false)
+        /// identical array does not re-render every row.
+        /// <para><see cref="SeamH"/> (#48 Mix): the transition lane under every row while the list shows a mixed playlist's transitions inline
+        /// (Entities/Mix.Seams.cs), 0 otherwise. A row draws at <see cref="RowH"/>; the list lays its rows out at <see cref="Pitch"/>.</para></summary>
+        internal readonly record struct Shape(ColumnSet Set, TrackSize[] Tracks, float Art, float RowH, int Density, float EpisodeRowH = 0f, bool NarrowEpisode = false,
+            float SeamH = 0f)
         {
+            /// <summary>The list's row extent: the row and the transition lane under it.</summary>
+            public float Pitch => RowH + SeamH;
+
             public bool Equals(Shape other)
             {
                 if (!Set.Equals(other.Set) || Art != other.Art || RowH != other.RowH || Density != other.Density
-                    || EpisodeRowH != other.EpisodeRowH || NarrowEpisode != other.NarrowEpisode) return false;
+                    || EpisodeRowH != other.EpisodeRowH || NarrowEpisode != other.NarrowEpisode || SeamH != other.SeamH) return false;
                 var a = Tracks; var b = other.Tracks;
                 if (ReferenceEquals(a, b)) return true;
                 if (a is null || b is null || a.Length != b.Length) return false;
@@ -787,7 +845,7 @@ public readonly partial struct Track
                 return true;
             }
 
-            public override int GetHashCode() => HashCode.Combine(Set, Art, RowH, Density, Tracks?.Length ?? 0);
+            public override int GetHashCode() => HashCode.Combine(Set, Art, RowH, Density, Tracks?.Length ?? 0, SeamH);
         }
 
         Snapshot ComputeSnapshot()
@@ -840,11 +898,12 @@ public readonly partial struct Track
             // Two ladders, in order: the tier admits the lanes this WIDTH allows, then relief takes back the ones the
             // identity lanes cannot pay for. Relief only subtracts, so this can never widen the table.
             // The window tier's table form (the structure's record: the Compact row, the lanes a band never admits, the row floors). Tracked, so
-            // a crossing re-shapes on the frame it commits. An embedded table (a library pane) keeps the density's rows and every lane (Track.EmbeddedForm).
-            var form = args.Embedded
+            // a crossing re-shapes on the frame it commits. An embedded table (a library pane) keeps the density's rows and every lane (Track.EmbeddedForm);
+            // one as wide as its page (TableArgs.PageWide) takes the tier's form, as the page's own table does.
+            var form = args.Embedded && !args.PageWide
                 ? Track.EmbeddedForm()
                 : ShellPolicy.Tracked.DetailTiers.For(TiersNow()).Table;
-            var admitted = SetFor(in snap, args, TierNow(), form);
+            var admitted = SetFor(in snap, args, TierNow(), form, _seams!.Value);
             var set = TableRules.ApplyRelief(in admitted, ReliefStepFor(in admitted));
             var rows = RowMetrics.Rows();   // the style's density (M3)
             float art = form.ArtFor(set.Classic ? rows.ClassicArt : rows.ModernArt);
@@ -853,13 +912,24 @@ public readonly partial struct Track
             if (form.OneLineTrim > 0f && !set.Compact && !set.Thumb && snap.Config.Kind == DetailKind.Album) rowH = MathF.Max(0f, rowH - form.OneLineTrim);
             // A list's two-line rows may add air of their own (DetailTableTier.ListRowAir: WinUI's 2, a 50 pitch at the standard density); albums and the Classic skin keep theirs.
             if (form.ListRowAir > 0f && !set.Classic && !set.Compact && snap.Config.Kind != DetailKind.Album) rowH += form.ListRowAir;
-            return new Shape(set, Track.TracksFor(in set, art), art, rowH, rows.Rung, rows.EpisodeRow, rows.NarrowEpisode);
+            // #48 Mix: a mixed playlist in its own order shows each pair's transition inline, in a lane under the row (a sort or a filter breaks
+            // the pairs: no lane). The lane answer is its own memo, so a playlist write elsewhere re-shapes nothing.
+            bool lane = _seams!.Value && snap.Sort == SortSpec.Default && snap.Query.Length == 0 && snap.Filters.IsDefault;
+            float seam = lane ? MixSeams.LaneHeight(touch: set.Compact) : 0f;
+            // The lanes arriving (Mix turned on, a sort cleared) or leaving: the rows make room through ReRow's FLIP and the lanes mounting in
+            // the next frames draw their timeline in, staggered down the screen (SeamRevealDelay). The shape's first answer is the page's own.
+            if (_seamShaped && (seam > 0f) != (_seamWas > 0f)) _seamFlipAtMs = Environment.TickCount64;
+            _seamShaped = true;
+            _seamWas = seam;
+            return new Shape(set, Track.TracksFor(in set, art), art, rowH, rows.Rung, rows.EpisodeRow, rows.NarrowEpisode, seam);
         }
 
         /// <summary>The committed table tier (0 the widest); the widest before the hook has run.</summary>
         int TierNow() => _tierSig is { } t ? global::Wavee.Theming.DetailLadders.TierOf(t.Value) : 0;
 
-        static ColumnSet SetFor(in Snapshot s, TableArgs args, int tier, global::Wavee.Theming.DetailTableTier form)
+        /// <summary>The lanes the tier admits. <paramref name="mixed"/> (#48 Mix: the list shows its transitions inline): the BPM · Key lane stands in for
+        /// Date added, as Spotify's Mix view puts BPM where the date was.</summary>
+        static ColumnSet SetFor(in Snapshot s, TableArgs args, int tier, global::Wavee.Theming.DetailTableTier form, bool mixed)
         {
             var cfg = s.Config;
             var src = args.Source;
@@ -875,18 +945,18 @@ public readonly partial struct Track
                 Album: cfg.ShowAlbumColumn && tier < 2 && form.AlbumColumn,
                 By: src.HasAddedBy && tier < 1 && !compact,
                 // A quiet list (Liked) keeps its date wherever the width does (C-TrackList small: "Added" on Liked only).
-                Date: src.HasDateAdded && tier < 3 && (form.DateColumn || cfg.QuietRows) && !compact,
+                Date: src.HasDateAdded && tier < 3 && (form.DateColumn || cfg.QuietRows) && !compact && !(mixed && cfg.ShowTempo),
                 Plays: TableColumnsPref.PlaysVisible(cfg.ShowPlays, cfg.PlaysColumnOptIn, s.PlaysColumn) && tier < 3 && form.PlaysColumn,
                 // A quiet list (Liked, D16) states its heart in the trailing lane, before the duration (board C-TrackList, liked).
-                Heart: tier < 5 && !cfg.QuietRows && !compact && !hover && !form.HeartTrailing,
+                Heart: tier < 5 && !cfg.QuietRows && !cfg.LocalRows && !compact && !hover && !form.HeartTrailing,
                 Thumb: identity.Thumb,
                 Actions: (trailing.Actions && !hover) || compact,
                 Tier: tier,
-                Tempo: cfg.ShowTempo && s.TempoColumn && !compact,
+                Tempo: cfg.ShowTempo && (s.TempoColumn || mixed) && !compact,
                 Expand: trailing.Expand && !compact && !hover && form.VersionsLane && (form.ListVersionsLane || cfg.Kind == DetailKind.Album),
                 Artist: identity.Artist && !compact,
                 Classic: s.Classic,
-                HeartTrailing: compact || (tier < 5 && (cfg.QuietRows || form.HeartTrailing) && !hover),
+                HeartTrailing: !cfg.LocalRows && (compact || (tier < 5 && (cfg.QuietRows || form.HeartTrailing) && !hover)),
                 Quiet: cfg.QuietRows,
                 Compact: compact,
                 // A list's Modern row drops its "#" where the tier says so (C-TrackList compact); an album's track number and the Classic row keep it.
@@ -915,6 +985,7 @@ public readonly partial struct Track
             if (r.W <= 0f) return;
             _lastW = r.W;
             _lastH = r.H;
+            if (MathF.Abs(_colH.Peek() - r.H) > 4f) _colH.Value = r.H;
             if (MathF.Abs(_colW.Peek() - r.W) > 4f) _colW.Value = r.W;
             if (r.W != _tableW.Peek()) _tableW.Value = r.W;
             if (VerticalArm)
@@ -1134,6 +1205,50 @@ public readonly partial struct Track
             return orig >= 0 ? _latest.Source.At(orig) : default;
         }
 
+        /// <summary>#48 Mix: the playlist index a DISPLAY row shows (−1 past the end), for the transition chips (Entities/Mix.Seams.cs).</summary>
+        internal int OriginalAt(int display) => display < 0 ? -1 : OriginalOf(display);
+
+        /// <summary>#48 Mix: the playlist slot this table lists, or 0 (an album, Liked Songs, a queue). Read by the seam layer.</summary>
+        internal int MixPlaylistSlot()
+        {
+            var ctx = _latest.Source.Context;
+            if (ctx.Id.Kind != EntityKind.Playlist) return 0;
+            var p = Entities.Playlist(ctx);
+            return p.IsValid && p.MixOn ? p.Slot : 0;
+        }
+
+        /// <summary>#48 Mix: the transition lane's height, the connector's x (the rows' artwork centre), the chip's lead (the artwork's left edge),
+        /// how far the connector reaches into the rows around the lane, and whether the rows are the touch form (tracked: the lane re-renders when the
+        /// shape moves).</summary>
+        internal MixSeams.Geometry SeamGeometry()
+        {
+            var shape = _shape!.Value;
+            var set = shape.Set;
+            float centre = RowMetrics.ArtCentreIndent(in set, shape.Art);
+            bool art = set.Thumb && shape.Art > 0f;
+            return new MixSeams.Geometry(shape.SeamH, centre, art ? centre - shape.Art * 0.5f : centre, art ? MathF.Max(0f, (shape.RowH - shape.Art) * 0.5f) : 0f, set.Compact);
+        }
+
+        /// <summary>#48 Mix: the delay a lane mounting at <paramref name="display"/> draws its timeline in after (staggered from the first row on
+        /// screen, Design.Entrance's capped cadence), or −1 when it is born at rest (the page opened with Mix on; a lane scrolled into view). Untracked.</summary>
+        internal float SeamRevealDelay(int display)
+        {
+            if (Environment.TickCount64 - _seamFlipAtMs > SeamRevealWindowMs) return -1f;
+            float pitch = _shape!.Peek().Pitch;
+            int first = pitch > 0f ? Math.Max(0, (int)((_listCtl.ScrollOffset - _heroH.Peek()) / pitch)) : 0;
+            return Design.Entrance.DelayMs(display - first);
+        }
+
+        /// <summary>#48 Mix: does this table list a mixed playlist whose transitions this account hears (Mix on, not "Listen without Mix", Premium)?
+        /// Then its rows carry the transition lane (<see cref="Shape.SeamH"/>). Its own memo: only a flip re-shapes the table.</summary>
+        bool SeamsShown()
+        {
+            var ctx = _args.Value!.Source.Context;
+            if (ctx.Id.Kind != EntityKind.Playlist) return false;
+            _ = Entities.Current.Playlists.Changed.Value;   // the mix flags and the local opt-out (its write bumps the row)
+            return MixMenu.Lit(Entities.Playlist(ctx));
+        }
+
         internal StringId ItemIdAt(int display)
         {
             int orig = OriginalOf(display);
@@ -1241,6 +1356,7 @@ public readonly partial struct Track
             // The structure's table ladder (themes plan 3.6; Classic: Tiers.Detail.cs); it freezes at mount like every hook's inputs.
             _tierSig = UseTier(global::Wavee.Theming.DetailLadders.Of(ShellPolicy.Now.Tiers, global::Wavee.Theming.DetailLadders.Table),
                 TierSource.Measured(_listW, _listSeed));
+            _seams = UseComputed(SeamsShown);
             _shape = UseComputed(ComputeShape);
             _hotSettled = UseComputed(ComputeHotSettled);
             _rowItems = UseMemo(() => BoundItems.Project(_snapshot!,
@@ -1319,7 +1435,7 @@ public readonly partial struct Track
                 bool together = vertical && !trailing && ShellPolicy.Tracked.Lists.RowsRevealTogether;
                 // The first step covers every row on screen (the owner's recording: rows 13-15 a frame after 1-12, through a grey placeholder);
                 // only the overscan past the screen ramps on.
-                int band = Design.RevealRamp.FirstBand(_lastH, shape.RowH);
+                int band = Design.RevealRamp.FirstBand(_lastH, shape.Pitch);
                 if ((_sawUnknown || trailing) && !together) { _rampPending = true; _rampEpoch++; _rampFirst = band; }
                 // A cold reveal (the list stood on its skeleton): the rows on screen crossfade in, top-down (TableRowContent).
                 if (_sawUnknown) { _revealAtMs = Environment.TickCount64; _revealBand = band; }
@@ -1331,12 +1447,12 @@ public readonly partial struct Track
             // list mounted and is a no-op for a snapshot the observer already took.
             int resetBefore = _resetEpoch;
             int dealBefore = _dealEpoch;
-            TrackOrder(in snap, shape.RowH);
+            TrackOrder(in snap, shape.Pitch);
             if (_latest.Form != _formSeen) { _formSeen = _latest.Form; _formChangedAtMs = Environment.TickCount64; }
-            ReDeal(shape.Set.Tier, shape.RowH);
+            ReDeal(shape.Set.Tier, shape.Pitch);
             // A row-height change no deal narrates glides the rows to their new places (a deal, or a membership change, owns the rows when one ran).
-            if (_dealEpoch == dealBefore && !_dealtThisFrame) ReRow(shape.RowH, trailing);
-            else _rowHSeen = shape.RowH;
+            if (_dealEpoch == dealBefore && !_dealtThisFrame) ReRow(shape.Pitch, trailing);
+            else _rowHSeen = shape.Pitch;
             _dealtThisFrame = false;
             // The list reads the version in THIS flush, so its seeds land on the frame that lays the deal out (from a layout effect they landed a
             // frame late: the rows stood at their new places for one frame, then jumped back to glide). This render never reads the signal.
@@ -1365,15 +1481,18 @@ public readonly partial struct Track
             var listState = Playlist.RowsStateOf(snap.State is EdgeState.Partial or EdgeState.Complete, snap.Count, visible);
             bool recsLive = recsCapable && listState is PlaylistRowsState.Rows or PlaylistRowsState.Empty;
             int listTotal = visible + (recsLive ? 1 : 0);
+            // An empty list the page gives a body of its own (Local Files' onboarding) is the page as the recommendations lead is: the same lead fact.
+            bool bodyLead = listState == PlaylistRowsState.Empty && P.EmptyBody?.Invoke() is not null;
+            bool emptyLead = (recsLive || bodyLead) && listState == PlaylistRowsState.Empty;
             UseLayoutEffect(() =>
             {
                 _visible.Value = visible;
                 _listCount.Value = listTotal;
                 _recsCapable.Value = recsCapable;
-                _emptyLead.Value = recsLive && listState == PlaylistRowsState.Empty;
-            }, DepKey.From(visible, listTotal, (recsLive ? 1 : 0) | (recsCapable ? 2 : 0), listState == PlaylistRowsState.Empty ? 1 : 0));
+                _emptyLead.Value = emptyLead;
+            }, DepKey.From(visible, listTotal, (recsLive ? 1 : 0) | (recsCapable ? 2 : 0) | (emptyLead ? 4 : 0), listState == PlaylistRowsState.Empty ? 1 : 0));
             UseEffect(PublishHeroHeight);
-            var listCount = CountNow(in snap, visible) with { EmptyLead = recsLive && listState == PlaylistRowsState.Empty };
+            var listCount = CountNow(in snap, visible) with { EmptyLead = emptyLead };
             UseEffect(() => { if (_latest.ListCount is { } target) target.Value = listCount; },
                       DepKey.From(listCount.Shown, listCount.Total, (int)(listCount.ShownMs / 1000L),
                                   (listCount.Filtered ? 1 : 0) | (listCount.DurationsKnown ? 2 : 0) | (listCount.EmptyLead ? 4 : 0)));
@@ -1381,7 +1500,7 @@ public readonly partial struct Track
             // The first screen's covers decode with the track data, ahead of the rows' reveal (the owner's recording: empty squares, then pictures).
             UseEffect(_prefetchArt);
 
-            float rowH = shape.RowH;
+            float rowH = shape.Pitch;
             // An episode-capable source has rows of more than one height, so the fixed `MeasuredStackVirtualLayout`
             // (every row = `rowH`) gives way to `RepeatLayout.VariableList` (an estimate, then measured per realized
             // slot); a pure track list keeps the fixed layout untouched.
@@ -1426,6 +1545,13 @@ public readonly partial struct Track
                 ScrollScope = vertical && !trailing ? TableScope : null,
             };
 
+            // A layer over the rows (Local Files' pill, #240 S5): it floats over the list's own viewport, under the band the list pins while scrolled.
+            if (!trailing && P.ListOverlay is { } overlay)
+                listKeyed = new BoxEl
+                {
+                    ZStack = true, Grow = 1f, Shrink = 1f, MinHeight = 0f, Direction = 1,
+                    Children = [listKeyed, overlay(_listScroll, vertical ? stickyInset : 0f)],
+                };
             Element body = trailing ? TrailingBody(listKeyed, vertical, stickyInset, in shape, chips, lens) : listKeyed;
             var column = new BoxEl
             {
@@ -1506,7 +1632,7 @@ public readonly partial struct Track
             src.Subscribe();
             _ = Entities.Current.Tracks.Changed.Value;
             if (!src.Context.Equals(_prefetchFor)) { _prefetchFor = src.Context; _prefetched = 0; }
-            int n = Math.Min(src.PrefetchCount, Design.RevealRamp.FirstBand(_lastH, _shape!.Peek().RowH));
+            int n = Math.Min(src.PrefetchCount, Design.RevealRamp.FirstBand(_lastH, _shape!.Peek().Pitch));
             for (int i = _prefetched; i < n; i++)
             {
                 var t = src.At(i);
@@ -1541,7 +1667,7 @@ public readonly partial struct Track
         /// that gate crossfades in with the band when it opens (<see cref="Design.RevealRamp.RowEnter"/>), the rows on screen top-down. Untracked.</summary>
         internal LayoutTransition? GatedEntrance(int displayIndex)
         {
-            int band = Design.RevealRamp.FirstBand(_lastH, _shape!.Peek().RowH);
+            int band = Design.RevealRamp.FirstBand(_lastH, _shape!.Peek().Pitch);
             return (uint)displayIndex < (uint)band ? Design.RevealRamp.RowEnter(displayIndex) : null;
         }
 
@@ -1865,7 +1991,7 @@ public readonly partial struct Track
                 // WinUI's per-notch distance (15 % of the viewport, floored at 48 DIP) snapped to a whole number of
                 // rows at the live density, so a notch lands on a row boundary instead of slicing one in half. Dynamic
                 // on purpose — the density control changes RowH under the same viewport.
-                ScrollLineDip = shape.RowH,
+                ScrollLineDip = shape.Pitch,
                 EdgeCues = vertical ? ScrollEdgeCues.None : ScrollEdgeCues.Auto,
             };
         }
@@ -1947,7 +2073,8 @@ public readonly partial struct Track
                 OnHeroMeasured: _onHeroMeasured,
                 Form: _latest.Form,
                 Columns: _latest.Columns,
-                ViewportHeight: Cfg.HasTrailing ? _trailScroll.ViewportSignal : _listScroll.ViewportSignal);
+                ViewportHeight: Cfg.HasTrailing ? _trailScroll.ViewportSignal : _listScroll.ViewportSignal,
+                NoListBar: P.EmptyBodyIsPage && EmptyLeadHides);
         }
 
         // ── THE RULE, STATED ONCE ───────────────────────────────────────────────────────────────────────────────────
@@ -1987,6 +2114,9 @@ public readonly partial struct Track
                 float band = BandNow(), shortH = _heroShort.Value;
                 return shortH > 1f ? MathF.Min(band, shortH) : band;
             }
+            // A theme that draws no chrome over an empty lead (EmptyLeadHides) has no stuck stratum: the last measured header's height would clip the
+            // lead's top (the DJ page's first segment heading under Zune's two-column page).
+            if (EmptyLeadHides) return 0f;
             float h = _headH.Value;
             return h > 1f ? h : 0f;
         }
@@ -1999,7 +2129,19 @@ public readonly partial struct Track
             var shape = _shape!.Value;
             Element? chips = P.ContentFilterBar?.Invoke();
             Element? lens = P.LensHeader?.Invoke();
-            return InsetList(Chrome(in shape, chips, lens)).Sticky(StickLine(), TableScope, engaged: _compactInteractive);
+            Element chrome = InsetList(Chrome(in shape, chips, lens, tuneInline: false)).Sticky(StickLine(), TableScope, engaged: _compactInteractive);
+            if (P.TuneStrip is null || EmptyLeadHides) return chrome;
+            // #48: the slot under the list bar (Tune, Mix's Transitions, its editor, Smart reorder) is PAGE CONTENT here: it scrolls with the rows and
+            // is cut and feathered at the line the header pins at, so a strip taller than the window (the editor) is reached by scrolling and no row
+            // ever draws over it. Only the header pins, and it pins once the slot has gone past that line (the slot stands above it in the flow), so
+            // the slot never shows through it; at rest the slot's top is that line (the columns form's head foot), never cut.
+            Element slot = new BoxEl
+            {
+                Direction = 1, MinWidth = 0f, HitTestPassThrough = true,
+                EdgeFade = new EdgeFadeSpec(EdgeMask.Top, Detail.VerticalLayout.StickyFadeBand) { WhileStuck = true },
+                Children = [InsetList(TuneSlot(RowMetrics.PadXFor(shape.Set.Tier)))],
+            }.StickyClip(StickLine());
+            return new BoxEl { Direction = 1, MinWidth = 0f, HitTestPassThrough = true, Children = [slot, chrome] };
         }
 
         internal Element EmptyItem()
@@ -2066,6 +2208,8 @@ public readonly partial struct Track
         /// died), else the empty / no-match sentence. There is no error/offline arm inside the table (ch 04 W9).</summary>
         Element Placeholder(PlaylistRowsState state, in Shape shape)
         {
+            // The page's own body for a list known to be empty (Local Files' onboarding, #240 S4); a tracked read, so the body follows its facts.
+            if (state == PlaylistRowsState.Empty && P.EmptyBody?.Invoke() is { } body) return body;
             if (state == PlaylistRowsState.Loading)
             {
                 var geometry = shape;
@@ -2117,7 +2261,7 @@ public readonly partial struct Track
             // rows landed: "About this album", owner video 2026-10-25), else every row the screen shows: the skeleton stands wherever a row on screen
             // will land (it stopped at 12, and rows 13-15 landed below it on bare ground, owner video 2026-11-15).
             int expected = _latest.Source.ExpectedRows;
-            int band = Design.RevealRamp.FirstBand(_lastH, shape.RowH);
+            int band = Design.RevealRamp.FirstBand(_lastH, shape.Pitch);
             var rows = new Element[expected > 0 ? Math.Min(expected, band) : band];
             for (int i = 0; i < rows.Length; i++)
             {
@@ -2168,8 +2312,9 @@ public readonly partial struct Track
 
         // ══ 5. PLAYBACK ══════════════════════════════════════════════════════════════════════════════════════════════
 
-        /// <summary>The ONE activation funnel (the # transport, double-click, Enter): a not-yet-out row is refused here, so
-        /// every path agrees with the dimmed row that withholds its play button (ch 04 §0.8).
+        /// <summary>The ONE activation funnel (the # transport, double-click, Enter): a withheld row (not out yet, or ruled unplayable:
+        /// region-locked, Premium only) is refused through <see cref="Track.Invoke"/> with its reason in a toast (<see cref="Track.RefuseWithheld"/>), so every path
+        /// agrees with the dimmed row that withholds its play button (ch 04 §0.8).
         /// <para>B2 (plan §3.2): dispatches on the row's kind first — an episode row plays through
         /// <see cref="Episode.Invoke"/> (the disc's toggle-current-else-start semantics), never <see cref="Track.Invoke"/>,
         /// which reads an invalid <see cref="Track"/> for that row.</para></summary>
@@ -2184,7 +2329,7 @@ public readonly partial struct Track
                 return;
             }
             var t = DisplayTrack(display);
-            if (!t.IsValid || t.NotYetOut(Store.ToUnix(Entities.Now))) return;
+            if (!t.IsValid) return;
             Track.Invoke(t, () => StartVisible(display));
         }
 
@@ -2453,7 +2598,7 @@ public readonly partial struct Track
         void CorrectDrawerExtents(string previous, string next)
         {
             Span<DrawerExtentWrite> writes = stackalloc DrawerExtentWrite[2];
-            int n = DrawerExtentRule.For(previous, next, DisplayOfKey, ShapeValue.RowH, 0f, writes);
+            int n = DrawerExtentRule.For(previous, next, DisplayOfKey, ShapeValue.Pitch, 0f, writes);
             for (int i = 0; i < n; i++)
             {
                 int index = TrackStart + writes[i].Index;
@@ -2699,25 +2844,43 @@ public readonly partial struct Track
                 source, source is null ? null : rows.ToArray());
         }
 
-        /// <summary>An OS file drag over a row attaches a local video override. The target only ACCEPTS a drop carrying an
-        /// .mp4, so any other file falls through to the shell's play-this-file target instead of being swallowed (ch 04 §6).</summary>
-        DropTargetSpec VideoDrop(IReadSignal<int> index, int start) => new(
+        /// <summary>An OS file drag over a row links the .mp4 to the row's track as its video version (the file joins the library:
+        /// Video.LinkedVideos.Attach). The target only ACCEPTS a drop carrying an .mp4, so any other file falls through to the shell's
+        /// play-this-file target instead of being swallowed (ch 04 §6). Only a row that can take a linked video accepts it (a Spotify track,
+        /// <see cref="Video.LinkedVideos.CanLink(EntityUri)"/>): a local file's row (Local files, On this PC) lets the .mp4 fall through to the
+        /// page's and the shell's targets, which add it to the library and play it as itself. The drop panel stays up over the row
+        /// (<see cref="DropAnywhere.KeepsPanel"/>): the row lights and leaves the scrim, the chip says "Link as this track's video", and the
+        /// panel's zones are still there when the pointer moves on.</summary>
+        DropTargetSpec VideoDrop(IReadSignal<int> index, int start) => DropAnywhere.KeepsPanel(new(
             [DropKinds.Files],
-            OnEnter: _ => _videoDropRow.Value = index.Peek(),
+            OnEnter: s => { _videoDropRow.Value = index.Peek(); s.Caption = s_linkCaption ??= Loc.Get(Strings.LinkedVideo.DropOnRow); },
+            OnOver: s => s.Caption = s_linkCaption,
             OnLeave: _ => { if (_videoDropRow.Peek() == index.Peek()) _videoDropRow.Value = -1; },
             OnDrop: session =>
             {
                 _videoDropRow.Value = -1;
-                if (session.Payload is not FileDropData files || Video.OverrideUx.FirstMp4(files.Paths) is not { } mp4) return;
+                if (session.Payload is not FileDropData files || Video.LinkedVideoUx.FirstMp4(files.Paths) is not { } mp4) return;
                 var t = DisplayTrack(index.Peek() - start);
                 if (!t.IsValid) return;
-                var result = Video.Overrides.Attach(t.Uri.Text, mp4, mp4, Store.ToUnix(Entities.Now));
-                Notify.Say(Loc.Get(result is null ? Strings.VideoOverride.RejectedNotFound : Strings.VideoOverride.Attached),
+                string uri = t.Uri.Text;
+                var result = Video.LinkedVideos.Attach(uri, mp4, mp4, Store.ToUnix(Entities.Now), out var refused);
+                // The file name only (paths hold the account name).
+                Log.Event(result is null ? WaveeLogLevel.Warning : WaveeLogLevel.Info, "ui",
+                    result is null ? "linkedvideo.drop.rejected" : "linkedvideo.drop.attach",
+                    result is null ? "the dropped video was refused" : "linked a dropped video",
+                    fields: [WaveeLogField.Of("uri", uri), WaveeLogField.Of("file", Path.GetFileName(mp4)), WaveeLogField.Of("reason", refused.ToString())]);
+                Notify.Say(result is null ? Video.LinkedVideos.RefusalText(refused) : Loc.Get(Strings.LinkedVideo.Attached),
                     result is null ? InfoBarSeverity.Error : InfoBarSeverity.Success);
             })
         {
-            CanAccept = static session => session.Payload is FileDropData f && Video.OverrideUx.FirstMp4(f.Paths) is not null,
-        };
+            CanAccept = session => session.Payload is FileDropData f && Video.LinkedVideoUx.FirstMp4(f.Paths) is not null
+                                   && Video.LinkedVideos.CanLink(DisplayTrack(index.Peek() - start).Uri),
+            // The row under the pointer is cut out of the panel's scrim, so its cue reads as the target it is.
+            VisualPolicy = DropTargetVisualPolicy.Spotlight,
+            SpotlightWhen = _ => _videoDropRow.Peek() == index.Peek(),
+        });
+
+        static string? s_linkCaption;
 
         // ══ 8. THE ROW SKIN, THE DRAWER, THE PRESENTATION ═══════════════════════════════════════════════════════════
 
@@ -2739,7 +2902,7 @@ public readonly partial struct Track
             var interact = scope.OnInteraction;
             bool classic = shape.Set.Classic;
             bool plain = !classic && VerticalArm && !ColumnsForm && !rowFlow;   // the hero form's STACKED flow: plain full-bleed rows
-            var drop = Video.Overrides.Present ? VideoDrop(index, start) : null;
+            var drop = Video.LinkedVideos.Present ? VideoDrop(index, start) : null;
             Func<bool> cue = drop is null ? _false : () => _videoDropRow.Value == index.Value;
 
             var templates = RowTemplatesFor(classic);
@@ -2942,7 +3105,12 @@ public readonly partial struct Track
             _curState = snap.State;
             _orderSeen = snap;
             _orderSeeded = true;
-            if (!membershipChanged) return;
+            // The baseline's slots index the table set it was read from: after a scope switch (the login's welcome) they name other rows or none,
+            // so the first membership in the new set re-seeds the order instead of being narrated against the old one.
+            uint scopeEpoch = Entities.ScopeEpoch.Peek();
+            bool sameScope = scopeEpoch == _orderScope;
+            _orderScope = scopeEpoch;
+            if (!membershipChanged || !sameScope) { if (!sameScope) _dropped.Clear(); return; }
             // The FLIP/fade reorder animation keys rows by Track identity (`MembershipDiff.Keys`) — an episode-
             // capable source (mixed Track/Episode) skips the choreography rather than mis-keying it; its rows still
             // reflow (Track.Table's plain layout pass), just without the fancy displacement narration.
@@ -3136,6 +3304,7 @@ public readonly partial struct Track
         readonly bool _narrate = narrate;
         IReadSignal<Track>? _trackItem;
         IReadSignal<Episode.RowItem>? _episodeItem;
+        Element? _seam;
 
         public override Element Render()
         {
@@ -3189,15 +3358,24 @@ public readonly partial struct Track
                 var group = UseComputed(() => _host.GroupHeadAt(_scope.Index.Value - _start));
                 head = _host.GroupHeader(() => group.Value, in shape);
             }
-            if (!isOpen) return new BoxEl { Direction = 1, MinWidth = 0f, Children = head is null ? [row] : [head.Value, row] };
-            var t = _trackItem!.Peek();
-            int display = _scope.Index.Peek() - _start;
-            Element drawer = _host.DrawerBox(t, display, in shape, _scope.Index, _start);
-            return new BoxEl
+            // #48 Mix: a mixed playlist's rows carry the transition lane under them (Shape.SeamH; Entities/Mix.Seams.cs), outside the row's skin:
+            // the row keeps its height, plate and gestures, and the pair's chip sits in the lane on the connector to the next row.
+            Element? seam = null;
+            if (shape.SeamH > 0f)
             {
-                Direction = 1, MinWidth = 0f,
-                Children = head is null ? [row, drawer] : [head.Value, row, drawer],
-            };
+                var shost = _host;
+                var sscope = _scope;
+                int sstart = _start;
+                // Mix off: the lane fades out as the rows close over it (ReRow's FLIP); its arrival is drawn by the lane itself (MixSeamProps.Reveal).
+                seam = _seam ??= Embed.Comp(() => new MixSeamLane(() => sscope.Index.Value - sstart, shost.OriginalAt, shost.MixPlaylistSlot, shost.SeamGeometry,
+                    shost.SeamRevealDelay)) with { Key = "mix:seam:host", Layout = MixSeams.LaneExit };
+            }
+            var kids = new List<Element>(4);
+            if (head is not null) kids.Add(head.Value);
+            kids.Add(row);
+            if (isOpen) kids.Add(_host.DrawerBox(_trackItem!.Peek(), _scope.Index.Peek() - _start, in shape, _scope.Index, _start));
+            if (seam is not null) kids.Add(seam);
+            return new BoxEl { Direction = 1, MinWidth = 0f, Children = kids.ToArray() };
         }
     }
 

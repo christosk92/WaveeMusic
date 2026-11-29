@@ -156,6 +156,31 @@ public readonly partial struct User
         return Drag.Source(() => PayloadOf(item.Peek()), clickPrimary: true);
     }
 
+    /// <summary>A show row's menu in the library navigator (Library > Podcasts, Audiobooks): the house show menu a show card carries (Play, Save, Open,
+    /// Pin, Share), on a right-click or the context key. Its Open is the way to the show's own page, now that the column beside the list is the show's
+    /// plain episode list (owner, 2026-11-29). The factory reads the item the slot holds when the menu opens, so a recycled slot needs no rebuild. A
+    /// row of another kind, or no overlay host: the row as it is.</summary>
+    internal static BoxEl WithShowMenu(BoxEl row, in BoundItemScope<LibraryNavItem> scope, IOverlayService? overlay)
+    {
+        if (overlay is null || Controls.IsNullOverlay(overlay)) return row;
+        var item = scope.Item;
+        return ContextSheets.Attach(row, overlay, () => ShowMenuOf(item.Peek()));
+    }
+
+    static ContextMenuModel? ShowMenuOf(in LibraryNavItem it)
+    {
+        if (it.Kind != EntityKind.Show || it.Slot <= Table.None) return null;
+        var show = new Show(it.Slot);
+        if (!show.IsValid) return null;
+        var target = ActionTarget.ForShow(show.Uri, show.Knows(ShowFields.Title) ? show.Title : "");
+        // The Open row carries where the reader came from (the library tab), as a card's carries Home: the show page's masthead says so.
+        var origin = show.IsAudiobook
+            ? new Shell.NavOrigin(Loc.Get(Strings.Nav.Audiobooks), new Shell.Route(Shell.RouteKind.LibraryAudiobooks))
+            : new Shell.NavOrigin(Loc.Get(Strings.Nav.Podcasts), new Shell.Route(Shell.RouteKind.LibraryPodcasts));
+        return Menus.Container(in target, show.Knows(ShowFields.Image) ? Controls.ArtUrl(show.ImageId) : null, null,
+            new ContainerExtras { OpenOrigin = origin });
+    }
+
     internal static DragPayload PayloadOf(in LibraryNavItem it)
     {
         var id = LibraryRows.IdOf(it.Kind, it.Slot);
@@ -288,6 +313,7 @@ public readonly partial struct User
     {
         var scope = Entities.Current;
         if (scope is null || string.IsNullOrEmpty(uri) || EntityUri.IsLikedCollection(uri)) return;
+        if (uri.StartsWith(Spotify.DjTts.UriPrefix, StringComparison.Ordinal)) return;   // an AI DJ narration clip is no library item
         string address = SaveAddressOf(uri, scope, track: false, out bool needsLink);
         // An album the page never opened has not asked kind 138 (a card, a search hit): resolve it first, as PreSaveButton does,
         // and toggle what it answers on the UI thread; a release that is out, or no answer, toggles the album, as the page's heart

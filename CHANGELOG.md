@@ -8,6 +8,601 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 Releases are cut from the `wavee-v*` tag prefix — see `docs/guide/releasing-wavee.md`. (The FluentGpu engine/gallery
 versions separately under `v*` and is not tracked in this file.)
 
+## [0.4.0] - 2026-11-29
+
+### Added
+
+- **Choose a colour set for light mode and another for dark.** Settings › Appearance › Colours offers a colour set for
+  each mode, and App mode switches between them, following Windows when it is on System: Catppuccin Latte, Frappé,
+  Macchiato and Mocha, Nord Snow Storm and Polar Night, Gruvbox Light and Dark, Dracula, and Wavee's own Paper and Ink
+  (a true-black OLED set with a saturated blue). The accent can come from your colours (Catppuccin's fourteen accents,
+  Nord's Frost and Aurora, and so on) or stay your theme's. Every set works in Classic, WinUI and Zune; text colours are
+  adjusted where needed so they stay readable, and a mode with a colour set draws on a solid window instead of Mica.
+  While a set is on, album art no longer tints the window or leads a page's accent, so the colours stay exact; Artwork
+  colours brings that back (the full-screen player and the lyrics keep the cover's colours either way). Pick **Custom**
+  to make your own set from six colours (background, surface, text, muted text, accent and an optional second surface)
+  with a live preview, starting from any built-in set, or choose **My colour** for an accent of your own. (#184)
+- **Drop anything onto Wavee and choose what happens.** Dragging songs, a folder, a playlist file (.m3u, .m3u8, .pls) or
+  Spotify links over the window opens a drop panel with the actions that fit: Play now, Play next or Add to queue for
+  songs; Play, Add as a music folder or Add to queue for a folder; Play as a queue for a playlist file; Open or Play for
+  a link. Every song in a drop now counts, not only the first, and big folders are added in the background with a
+  progress toast and Undo. Dropping on the queue inserts at the line, the player bar plays now, a track link dropped on
+  one of your playlists is added to it, and a file Wavee can't play says why ("Wavee can't play .wma files yet"). WinUI
+  and Classic show the panel as cards; Zune as a band of large text verbs. (#240, drop anywhere.)
+- **Drop songs from your PC onto one of your playlists.** Dragging music files (or a folder of them) from File Explorer
+  onto a playlist in the sidebar now adds them to it, each as its own local-file row, the same way "Add to playlist" on
+  a local song does, and says "Added to <playlist name>". A file Wavee has not seen yet joins Local files first. WinUI
+  and Classic (Zune has no sidebar playlists). (#240)
+- **Find music on this PC.** With no music folder yet, Local files, On this PC and Settings › Storage › Music folders
+  now show your Music and Downloads folders with how many songs each holds ("1,204 songs (238 in OneDrive)", "37 songs ·
+  12 videos"), counted from the folder listing without opening a file. Music is ticked, Downloads is not; a folder with
+  no songs is greyed. "Add selected" adds the ticked folders; nothing is added until you press it. "Choose another
+  folder…" picks any other. WinUI and Classic show it as a card, Zune in its own words. (#240)
+- **Manage your folders on On this PC.** The Folders tab's folders are now real cards: they light up on hover and press,
+  show a play button and a "⋯", take keyboard focus and open with Enter, and can be listed as rows with the same grid |
+  list switch as Albums and Artists. Right-click a folder (or use its "⋯", or the "⋯" beside Play folder on an open
+  folder) to play, shuffle, play next or add it to the queue, open it, show it in File Explorer, rescan it, hide it from
+  Local Files, remove a music folder from your library, make a new folder inside it, rename it, delete it, or see its
+  folder info (where it is, songs, size, formats, when it was last scanned). Right-click the empty area or the
+  breadcrumb to add a music folder, make a new folder, rescan or switch the view. Nothing touches your files without
+  asking: renaming and new folders check the name first and say in plain words what went wrong (a name Windows refuses,
+  a folder by that name, a folder in use), a rename keeps every song as it was (its links to Spotify included), Delete
+  only ever moves a folder to the Recycle Bin after a confirmation that names it and its songs (and refuses on drives
+  that have no Recycle Bin), and hiding, removing, renaming and new folders can be undone from their notification. Empty
+  folders now show too. In all three themes. (#240) (#240)
+- **Rename your files, keep several versions of one song, and choose which one plays.** "Rename…" in a file's menu (on
+  its row, or on its row under Track details' Versions and formats) lets you call "Savin' Me" "Savin' Me (hardstyle
+  remix)". The new name shows only in Wavee on this PC: the file keeps its own tags, and Undo puts the old name back.
+  Link a second file to a Spotify song and it becomes another version of that song. "Play by default" on the song's
+  menu, or under its versions, picks which one plays everywhere that song shows up on this PC, playlists you follow
+  included. The song's Versions list marks that one "Plays by default", and its file mark says which file plays. Pick
+  "Spotify's version" to switch it back. In Settings > Playback, "Prefer my files when I have them" (off by default)
+  plays your file for every linked song where you haven't picked. Your devices and Spotify are told what really played:
+  a file plays as your file, not as the Spotify song. A file you add to a Spotify playlist goes in as its own local-file
+  row, so a playlist can hold "Savin' Me" and your remix side by side. (#240) (#240)
+- **On this PC's Albums and Artists lists show the picked item beside the list, like Library.** In the list view, on a
+  window wide enough for Library to split, the list stands in a column on the left and clicking a row shows its detail
+  on the right without leaving the page: an album's cover, name, artist and songs with Play, Shuffle and "Open album",
+  and its artist's other albums underneath; an artist's songs and albums. The arrow keys move through the list, the pick
+  is remembered, and clicking the artist under an album shows that artist. On a narrow window, and in the grid view,
+  clicking an album still opens it as before. (WinUI and Classic; Zune keeps its cover wall.) (#240) (#240)
+- **On this PC fills in the rest: Hi-Res labels, Edit home, Review that can remove and re-pair, Pause, and drops that
+  land where you aim.** Albums and songs now say how good they are: "Hi-Res 24/96" for lossless audio above CD quality,
+  "FLAC", "MP3 320". Wavee reads each file's sample rate, bit depth and channels (checked against ffprobe on real
+  files), and the Lossless shelf counts the hi-res songs. "Recently added" now means when Wavee first found a file, not
+  the file's own date, so music restored from a backup shows up as new. The collection's numbers are bold and the hero
+  says when the last scan ran ("Up to date · scanned 2 min ago"). "Edit home" shows, hides and reorders the Home shelves
+  and remembers it. The missing songs' Review dialog gains Remove, and Locate now pairs the one file you pick with the
+  song, so it keeps its place in your playlists and queue. The library activity flyout has Pause and Resume, and
+  scanning pauses on battery saver unless you turn that off; a folder Wavee cannot read says "Can't read this folder"
+  with Fix permissions (and a subfolder can be left out); Settings gains "Pause scanning on battery saver" and "Read
+  tags of cloud-only files". Drop songs on the Local Files row or the On this PC page to play them and keep them in
+  Local Files, or drop a folder there to add it as a music folder; dragging local files over a Spotify playlist now
+  shows the whole reason they can't go there yet. The library's index is rebuilt once on the first start after the
+  update. (#240.) (#240)
+- **Your own video files play as videos.** A music video you drop on Wavee or add to Local files (MP4, M4V, and MKV or
+  WebM where Windows has the codec) now plays with its picture, not as sound only: Now playing's cover turns into the
+  video at the video's own shape (16:9 for a music video), with the title and artist still under it, and full screen,
+  the mini player and Switch to audio work as they do for music videos on Spotify. The picture and sound stay together
+  through seeks. Songs after a video play as before, and a video never crossfades. Every place that shows the song's
+  cover (the rows, the player bar, Up next, the Windows media card) shows a still from the video, taken once and kept on
+  disk. A video's own title and artist tags are used when it has them. In all three themes. (#240, local videos.)
+- **Music folders: Local files plays the music on this PC.** Add folders in Settings › Storage › Music on this PC (or
+  from the empty Local files page) and every song in them appears in Local files with its title, artist, album and
+  length, offline too. Wavee keeps the list current on its own: new, retagged, moved and renamed files show up within a
+  second while it is open, a moved file keeps its place in the list and the queue, and a file that disappeared stays
+  listed as "Missing" until it comes back or 60 days pass (30, 60 or 90 days, your choice). The first scan reads the
+  music folder at thousands of songs a second and shows its progress on the page; later scans skip every folder that did
+  not change. A small status under Local files in the sidebar says when Wavee is scanning, what changed and what needs
+  attention, and opens a panel with the details. Songs added while the app is open wear "New" for the session, and a
+  change that lands while you are scrolled down shows a pill instead of moving the list. OneDrive files that are not on
+  this PC are listed without downloading them. In Classic, WinUI and Zune. (#240)
+- **Music folders on a NAS or a network share.** A folder picked on a mapped drive is kept by its network path, so it
+  keeps working when the letter changes, and Settings shows it the way you know it ("Z:\Music (\\nas\share\Music)").
+  Each network folder says what its share is doing: checked and online, waking up while its disks spin up, slow, needs
+  you to sign in (one click opens the Windows sign-in; Wavee never sees the password) or offline with its songs kept and
+  a Retry. Songs on a share are read ahead of playback, so a slow or sleeping NAS buffers instead of stalling the song,
+  and a song on a share that is offline is refused at once instead of freezing playback. In Classic, WinUI and Zune.
+  (#240)
+- **A playlist's local files play in Wavee.** A playlist made in the Spotify app can list songs from your computer;
+  Wavee showed them greyed. Now each one is looked up in your music folders (by its title, artist and length, as the
+  Spotify app names it) and, when the file is there, the row lights up and plays from it in place: from the playlist, in
+  shuffle, in the queue, offline too, and when another device asks Wavee to play that row. A row whose file is not in
+  your music folders stays greyed and says so ("A local file: not found in your music folders"), and the "can't be
+  played" bar counts only those. A row lights up or greys while the playlist is open as soon as a scan finds or loses
+  its file. Your other devices see the song the way the Spotify app reports one (the playlist's own name for it, its
+  real length), and the play is kept in your listening history. Local files saved to Liked Songs show up there too. In
+  Classic, WinUI and Zune. (#240) (#240)
+- **Your files and Spotify: covers and correct names for the music on your PC, shown in Wavee only.** On this PC offers
+  it once ("Wavee can add covers and correct names from Spotify to 42 albums"); turning matching on looks your albums up
+  on Spotify in the background, album first, using only titles, artists and ISRCs from your tags, never paths or files.
+  The library chip counts ("Matching · 12 of 48") and one toast says what was found. Review matches lists every album
+  and song with its confidence (Exact, Strong, Likely, Check) and why, in plain words ("Same ISRC on 11 of 11 songs",
+  "10 of 10 track lengths line up"): Accept, see the field-by-field Details and choose whose info wins, pick another
+  candidate, search Spotify yourself, or mark it Not on Spotify, which sticks. Nothing changes until you accept, and
+  Exact matches are accepted for you only if you tick that at the opt-in. An accepted album shows Spotify's names and
+  covers in Wavee while your files stay untouched, its songs' Versions and formats offer the Spotify version beside your
+  file, and Undo or Remove link puts your own info back at once. A song's row menu has "Spotify match…", and Settings ›
+  Storage › Music on this PC holds the switch. Untagged files named "Artist - Title" now show that title and artist.
+  WinUI and Classic draw the review as settings cards with an InfoBar; Zune in its own voice, lowercase with text verbs.
+  (#240, Your files and Spotify, phase 1.)
+- **"Add a music folder" from a playlist's greyed local files.** When a playlist lists local files that are not in your
+  music folders, the "can't be played" bar now says so ("…a local file that isn't in your music folders") and offers
+  "Add a music folder" beside "Hide it", which opens Settings › Storage › Music on this PC. The bar's buttons now slide
+  instead of jumping when its count changes ("Hide them" to "Hide it"). In Classic, WinUI and Zune. (#240) (#240)
+- **Versions in Track details can be acted on and renamed in place.** Right-click a version card under "Versions and
+  formats", press Shift+F10 or the menu key on it, or use its "⋯" on hover, to open the version's own menu: - Play, Play
+  next, Play after. - "Play by default", checked on the version the song plays. - For a file of yours: Rename…, Show in
+  folder, Find on Spotify and Remove link. - For Spotify's version: Go to album, Share and Save. - For a video of yours:
+  Watch and Play as audio. The title of a file of yours is editable where it is. A pencil shows on hover, and a click or
+  F2 turns it into a field in the same place. Enter or a click elsewhere renames it, Esc cancels, and the toast offers
+  Undo. Spotify's versions keep their titles. On a narrow window the menu opens as the bottom sheet, as a row's does. A
+  video of yours shows a frame from the video on its card, 16:9 like a music video, instead of the album cover. "Use as
+  thumbnail" in its menu switches between the album cover and the frame. "Choose frame…" lets you scrub the video and
+  pick the frame. That frame is also what the album page's video card, the queue and the player show for the video. Song
+  rows keep the album cover. (#240) (#240)
+- **WAV and AIFF files play.** Local files in WAV (including RF64 and BW64 for files over 4 GB) and AIFF/AIFC now play,
+  from 8-bit to 32-bit and 32/64-bit float, with an exact length, sample-exact seeking and gapless joins and crossfades
+  like FLAC. Surround files (5.1, 7.1) are mixed down to stereo. Their quality reads like "WAV 24/96" and they count as
+  lossless. Files Wavee had already listed as "Can't play: a WAV file" are read again once, so they turn playable
+  without a rescan. WAV files that hold ADPCM, µ-law, A-law or MP3 audio still say why they can't play. (#240)
+- **Spotify Connect sees the Mix.** While Wavee plays a mixed playlist, the state it publishes carries the mix the way
+  the official app does (the mix lens on the context, the playlist's mix settings, and the playing transition's timing
+  and curves), so the phone and the other Spotify apps show the playlist as mixed. (#48)
+- **Turn off Mix for everyone.** On a playlist of your own, or one you collaborate on, "Turn off Mix for everyone" in
+  the Mix menu now turns Mix off on Spotify, so every listener and every device plays the playlist unmixed. Your
+  transitions are kept: the note that confirms it offers "Turn on again", and turning Mix back on brings every edited
+  transition back. All three themes. **Edited transitions are saved to Spotify.** On a playlist you can edit, Save in a
+  transition's editor saves it to your Spotify account, so the official app and your other devices play the same
+  transition; "No mix" saves Spotify's "No transition", and Reset to auto puts the pair back on Auto there too. The
+  editor says "Saving to Spotify…" while it saves. When you're offline, or Spotify doesn't take the change, the
+  transition still plays your way on this PC, the editor says it isn't saved yet and offers Retry, and the pair's chip
+  in the list says "Not saved". On a playlist you can't edit, edits stay on this PC as before ("Saved on this PC only").
+  The song menu's "Don't mix into the next song" saves the same way. All three themes. **"Listen without Mix" follows
+  your account.** Choosing it in the Mix menu now tells Spotify, so your other devices play that playlist unmixed for
+  you too, and choosing it again undoes it everywhere. Playlists you set to listen without Mix on this PC before are
+  sent to your account once, the first time Wavee connects. When Spotify can't take the choice right away, it applies
+  here at once and reaches your account the next time Wavee connects. **Mixed playlists open with their transitions at
+  once.** Wavee keeps a mixed playlist's transitions with the playlist on this PC, so after a restart its seams, edited
+  transitions and Mix menu are there before Spotify answers; when the playlist page opens, Wavee asks Spotify whether
+  any transition changed elsewhere and reads the playlist again only then. (#48)
+- **The queue shows the mix.** While a mixed playlist plays, the queue says how the next song comes in ("Mixing · Rise ·
+  2.9 s") between the playing song and the next one, and the Crossfade switch says "Mix is on for this playlist" where
+  its length usually sits. A mixed playlist's cover carries a small "Mixed" badge. (#48)
+- **See and switch Mix.** A playlist Spotify has mixed shows a lit Mix button in its list bar and "Mixed · 2 of 9
+  transitions edited" on its meta line. The button turns Mix on for a playlist of your own, or lets you listen without
+  it. While a transition plays, the player bar's time reads "Mixing into <next song>". A song's menu in a mixed playlist
+  offers "Don't mix into the next song", which makes that one pair a normal track change. All three themes.
+  **Transitions in the list, as Spotify shows them.** With Mix on, a mixed playlist reads as one timeline: a thin line
+  runs from each song's cover to the next, and between every two songs sits a small chip saying what that transition
+  does: "Auto", the preset's name ("Fade", "Rise"…), "Custom" for one with its own curves or styles, or "No transition",
+  where the line breaks. An edited transition's line takes the accent, and one Spotify doesn't have yet says so on its
+  chip ("This PC", "Not saved"). A BPM · Key column takes the place of Date added. Turning Mix on draws it all in: the
+  songs make room, the line and the chips appear one after another down the list, the "Mixed" badge grows out of the
+  cover's corner and the meta line hands its words over; turning it off takes them away the same way. Click a chip, or
+  tab to it and press Enter, to edit that transition. The Mix menu also offers "Listen without Mix" and "Mix when
+  shuffling". All three themes, each in its own look. (#48)
+- **Spotify's Mix plays in Wavee.** A playlist Spotify has mixed now plays with its transitions: a pair edited in
+  Spotify plays at its saved timing with its own preset (Fade, Blend, Rise, Melt, Slam, Wave, Dissolve, Surge, Afterglow
+  and the ones Spotify keeps for itself) and the volume, bass and filter curves Spotify draws for it, at the
+  transition's length in bars and with the styles you picked in Spotify. Every other pair gets Spotify's own Auto
+  transition, placed where Spotify places it for pairs it does not beatmatch: the same start and length to the
+  millisecond. The bass hands over and the filter sweeps as the preset describes, and the song on screen changes when
+  the outgoing one is over. Every ingredient Spotify can put in a transition sounds: the bass, mid and treble EQ (a cut
+  band is really gone), the filter sweeps, the noise sweep, the echo, delay and reverb (which ring out after the
+  outgoing song has faded) and the beat loops. A beatmatched pair plays the incoming song at Spotify's saved speed, then
+  eases it back to normal speed in small steps after the transition, and the speed is shown to your other devices as it
+  changes. Shuffled pairs get Auto too. A local file, a song you queued, an episode or a video still gets your normal
+  Crossfade or gapless join. Auto now beatmatches exactly the pairs Spotify beatmatches: a 2 to 16 bar overlap on the
+  downbeats, the incoming song at the speed that lines its beats up with the outgoing one, and the preset Spotify would
+  pick. It also picks the same window Spotify picks, to the millisecond: Wavee now reads where both songs have vocals,
+  all of Spotify's cue points and the songs' genres, as Spotify does. The curves are Spotify's, the sound is Wavee's own
+  mixer, so a transition sounds close to, not identical with, the official app. **Edit a transition the way Spotify
+  does.** Click a transition's chip in the list and "Edit transition" opens in the right panel, in each theme's own
+  look: both songs with their tempo and key, then every preset by Spotify's name (Auto, Fade, Rise, Blend, Wave, Melt,
+  Slam, Dissolve, Surge, Afterglow, No transition, and under More the thirteen Spotify uses for Auto), both songs'
+  waveforms around the join with their beats and the volume curves, where you drag the outgoing song to move the mix-out
+  point, the incoming song to move where it comes in, the end of the overlap to lengthen it, and a curve's handle to
+  bend it, every point snapping to the beat; the curve, the waveforms and the numbers follow your pointer as you drag.
+  The length steps by beats, or by bars when the pair is beatmatched. Volume, EQ, Filter, Effects and Looping each pick
+  their style, and Beatmatching turns on or off. Hear it, between the two waveforms, plays the transition as you have
+  it, unsaved edits included, round and round until you stop it, then puts back what was playing. Undo, Redo and Reset
+  to Auto are there, and closing the editor drops an unsaved edit; the expand button opens the same editor across the
+  whole page, with an overview of both songs and larger waveforms, and brings it back to the panel with your edits. Save
+  writes the transition to Spotify on a playlist you can edit. On a mixed playlist you can't edit, Save asks first, as
+  Spotify does: Duplicate Mix makes your own copy with this transition in it and opens it, or Save on this PC keeps it
+  here only. A curve you drew in Wavee or in Spotify now plays as drawn. A pair set to No transition, in Spotify or with
+  Wavee's "Don't mix into the next song", goes straight into the next song without your Crossfade. **Mix previews and
+  Mix over Connect.** When Wavee is the device playing and you edit a transition in Spotify's app on another device,
+  each preview now plays on Wavee (the end of the outgoing song, the transition, then the incoming song), and closing
+  the editor puts back what was playing, where it was. Wavee offers these previews to Spotify again. Hear it in Wavee's
+  own editor puts the song, its position and its play or pause state back afterwards too, and while another device
+  plays, the preview is sent to that device instead. A phone or computer controlling Wavee now sees every upcoming
+  transition of a mixed playlist, sees the incoming song as playing from the moment it starts (with its speed when
+  beatmatched), and sees the song's end at the transition. A mixed playlist started from another device starts on the
+  song you picked and plays mixed. Controlling another device that plays a mixed playlist, the queue and the player bar
+  show its next transition. **Smart reorder, Duplicate Mix and Premium.** On a mixed playlist you own or collaborate on,
+  the Mix menu's Smart reorder asks Spotify for its order for smooth transitions and shows it in place under the list
+  bar: every song with its tempo and key and the place it comes from. Reorder moves the songs in one edit, so every
+  device sees the new order, and Undo puts the old order back. On a mixed playlist you can't edit, the Mix menu says so
+  and offers Duplicate Mix: Spotify copies the playlist with its transitions, the copy lands at the top of your library
+  with Mix on, and it opens. Mixed playlists say "Mixed" in your library and in the sidebar's two-line rows. An account
+  without Premium sees what Mix needs instead of a Mix action it can't use. (#48)
+- **Ctrl+Left and Ctrl+Right skip songs.** Ctrl+Right plays the next song and Ctrl+Left the previous one, anywhere
+  except while typing in a text field (there they still jump by word), in every theme. Settings > Help > Keyboard
+  shortcuts lists them. A community contribution from @0dm, thank you. (#273)
+- **The DJ has its own page.** Opening the DJ from the sidebar, Your Library or Home no longer shows an empty playlist
+  with "Couldn't load these songs": it opens the DJ as a station. The DJ's orb breathes and follows the music, and
+  swells while it talks; the colours of the set's covers wash softly behind it. What the DJ says appears word by word as
+  it speaks, with the artists it names as links, and stays as a quieter line while the song plays. Below it, This set
+  shows the song playing (lit while it plays) and the rest of the set, which set comes after it, and the sets you heard
+  earlier today. "Let DJ pick" switches the set with one light sweep across the page. "Start your DJ" always starts a
+  fresh set, also when the DJ was what Wavee played when it last closed, and the songs up next show their titles and
+  artists (a soft placeholder while they load). Before the DJ starts the page holds only what it shows: no empty
+  sections and no scrolling. The page also says when the DJ is getting ready, when it isn't on your account yet, when a
+  start didn't work (with "Try again"), and when you're offline. Nothing moves while the page is hidden or Windows
+  animations are off. (WinUI and Zune in their own look; Classic in its colours.)
+- **Spotify's DJ plays on Wavee.** Start DJ from its card on Home, its page or the sidebar, or pick Wavee as the speaker
+  for DJ on your phone or desktop (that used to be accepted and then ignored): Wavee asks Spotify for the DJ's session
+  and plays its songs in the DJ's order, fetching more as it goes. While DJ plays, shuffle and repeat are off and their
+  buttons say "Not available with DJ"; your own shuffle and repeat come back when you play something else. Moving DJ
+  from your phone to Wavee, or restarting Wavee while DJ was playing, keeps the song you were on and carries on with the
+  DJ's next songs; the DJ does not welcome you a second time. (All three themes.) **The DJ talks, over the music.** Its
+  voice comes as in Spotify's own app: a welcome when it starts, an intro before each run of songs, a short sign-off
+  after it, and a word after "Let DJ pick". An intro talks over the start of the song it introduces, which comes in
+  quietly under the voice and swells up as it finishes (timed to the song's own intro point when Spotify marks one); a
+  sign-off talks over the last seconds of a run with the song turned down beneath it. Between the DJ's own songs, each
+  fades out on its end point while the next fades in on its start point, instead of stopping and starting. While the
+  DJ's voice is playing the player shows "Your DJ" and "Talking · up next:" the song it leads into, with its picture, no
+  times and no heart, and seeking waits until the voice is done; repeat-one and moving playback to another device wait
+  only until the song has started under the voice. Next goes straight to the music (once the song is playing under the
+  voice, past it too), and Previous plays the song the voice belongs to from the start. The voice never shows in the
+  queue or in what you played, and a line that cannot be fetched is skipped. **You can read what the DJ says.** Its
+  words show where the lyrics would, until the voice ends: on the full-screen player's lyrics and over its visualizer,
+  in the side panel's lyrics and the Now playing card, and as the mini player's second line; "No lyrics available" no
+  longer shows during a DJ line. **"Let DJ pick", and the queue by segment.** The player bar, the full-screen player and
+  the mini player show which segment is on ("DJ · Vibes") and a "Let DJ pick" button that skips to the DJ's next
+  segment, keeping the songs you queued. The queue lists the upcoming songs under each segment's name and marks where
+  "Let DJ pick" lands; the song the DJ is leading into shows under its segment as the DJ's next song, not as one you
+  queued, also while the DJ is still talking over it. The queue's shuffle and repeat switches are greyed while DJ plays,
+  and the Classic queue no longer offers to like a DJ line. **DJ across your devices.** While Wavee plays DJ, your other
+  devices see what the official desktop app shows them: that DJ is playing, the segment, shuffle and repeat off, the DJ
+  talking, and the same fades. Starting DJ in Wavee while another device plays starts DJ there. When DJ plays on another
+  device, Wavee shows "Up next" from the DJ instead of "Loading…", the DJ's words, the segment ("DJ · Throwbacks"), and
+  "Let DJ pick" only when that device can take it (its tooltip says when the DJ is not ready yet); the times and the
+  heart stay hidden while it talks, and moving playback waits until the DJ is done, saying why. "Let DJ pick" on your
+  phone works on Wavee. Spotify hears about DJ plays as its own app reports them: each DJ line, the DJ's picks with its
+  recommendation ids, and how long the voice and the music, or two DJ songs, played together.
+- **Drop songs on Wavee and choose "Add to library".** When you drag songs or videos from Explorer onto Wavee, the drop
+  panel now offers a fourth choice beside Play now, Play next and Add to queue: Add to library keeps the files in Local
+  files without playing or queueing them, and says "Added 1 song to Local files". In Zune the four verbs keep one width
+  when a narrow window wraps the last one onto its own row. All themes.
+- **See which songs can't be played.** The bar over a list that holds songs you can't play ("1 song here can't be
+  played: it isn't available in your country") has a "Show it" / "Show them" button beside "Hide it": the list narrows
+  to just those songs, each with its reason, and the same button, now "Show all songs", puts every song back (closing
+  the bar does too). In every theme, on Liked Songs, playlists and albums.
+- **Your playlists as a pivot in Zune, and a playlist jump on Ctrl+P.** In the Zune theme, "playlists" is a fifth word
+  in the band beside home, browse, library and recents. On a playlist, row 2 lists your playlists: pinned first, then
+  the ones you played last (or your own order), and the arrow keys flick between them with the pivot slide. Drop a song
+  on a name to add it to that playlist; "edit" folds down a tray to pin playlists, change the order or switch the pivot
+  off, and Settings › Appearance › Zune options › Band has the same switch. Ctrl+P opens the command palette straight on
+  your playlists in every theme: in Zune as a full-window list in large type with the A–Z letter grid, type to filter,
+  Up and Down (Home and End for the ends) to walk the list as it scrolls along, Enter to open, Shift+Enter to play,
+  Ctrl+Enter to queue. It covers the page completely, one highlight follows the pointer and the arrow keys (the keys
+  keep it while the pointer rests; moving the pointer takes it back), and a click on its empty space leaves it open:
+  Esc, Ctrl+P again or opening a playlist closes it. Hover the "playlists" word to see its key.
+
+### Changed
+
+- **The library status under "Local files" reads as part of the sidebar.** "1 needs attention", "Scanning · 1,930 of
+  6,016" and "Updated · +133" are now a quiet second line under "Local files" in the sidebar's own caption type, instead
+  of a bordered pill that looked bolted on. Clicking it still opens the activity flyout, and nothing in the sidebar
+  moves when it appears or goes. (WinUI and Classic; Zune keeps its line in the header.) (#240) (#240)
+- **Opening a folder or an album on On this PC moves like opening a page.** A folder (Folders) or an album (Albums, and
+  Home's shelves) now opens with a header that shows its cover, name and counts, and the cover flies from the tile you
+  clicked into that header (WinUI) while the rest fades in. Back, the breadcrumb or Esc reverses it: the cover flies
+  back into its tile and the list you came from is where you left it. An album opened from Albums or Home goes back to
+  Albums or Home, not to the Folders tab. The title bar's Back button now steps out of an open folder before it leaves
+  the page. Classic and Zune open and close the same way with a quick fade. (#240) (#240)
+- **Every song on your PC can be found on Spotify from its own menu.** A song's menu in On this PC now always offers
+  **Find on Spotify…** (it was "Spotify match…", and only there once matching was switched on in Settings). With
+  matching off it first explains, right there, what is searched, what never leaves your PC and that your files stay
+  untouched, with **Turn on and find** or Cancel; then it looks that song up at once and opens its candidates, each with
+  why it was proposed, a search box and Not on Spotify. A song's Track details has a Spotify section: what it is linked
+  to and why, with Remove link, or "Not linked to Spotify" with Find on Spotify…. The offer on On this PC counts songs
+  that have no album too ("…to 1 song", "…to 3 albums and 2 songs"), so a library of loose songs sees it. In Classic,
+  WinUI and Zune. (#240) (#240)
+- **Renaming a playlist works the same way in WinUI and Classic, and the text no longer moves.** Hover the name or
+  description to see a plate and a pencil, then click it (or press Enter or F2) to edit. The text stays where it was,
+  fully selected and wrapped on the same words. Save and Cancel appear under it. An empty name keeps Save off and says
+  why, and "Saving…" and "Saved" show at the end of the line without pushing the page down. A version card's title in
+  Track details renames the same way, in every theme.
+- **"On this PC" now looks like the rest of your library.** The page opens with the same plain title as Library, the
+  collection's counts under it ("2 songs · 1 artist · 4 minutes", never "0 albums"), your music folders and the scan
+  status, and Play all, Shuffle and Add music beside the title. Albums and Artists have Library's toolbar: a "Recently
+  added ⌄" sort menu, a Filter box and the grid/list switch with its view and size menu, and they show the same cards
+  and rows as Library and Home. Music without cover art shows the usual placeholder instead of a big coloured letter.
+  The status under the title and the one in the sidebar now always agree, and the header no longer jumps when a folder
+  or the scan line appears. (WinUI and Classic; Zune keeps its own look.) (#240) (#240)
+- **A linked song shows on both sides, and a length that is off is never matched for you.** Once your file is linked to
+  a Spotify song, that song's own Versions and formats (on its album, in a playlist) lists your file, "Your file · MP3
+  320" with its length: play it, queue it, show it in its folder or remove the link from its menu. Spotify keeps playing
+  the Spotify version unless you pick your file. The Spotify song's row carries a small file mark. A candidate whose
+  length differs from your file by more than a few seconds is now always "to check", with the reason in plain words
+  ("Lengths differ: 4:12 vs 3:39"), even when other details agree; it is never accepted automatically, also with "Accept
+  exact matches automatically" on. In Classic, WinUI and Zune. (#240) (#240)
+- **Your own video for a song is now one of its versions.** Dropping an .mp4 on a track, or Video › Link a video file…
+  in its menu, adds the file to your library and links it to the track. It is no longer a separate "attachment". The
+  track shows its video mark and offers its video in the player and Now playing, as before. Its Versions and formats
+  list shows the file as "Your video · 1280×720". "Play by default" can pick the video, and the song then plays as that
+  video wherever you play it. Videos you attached in an earlier version move over by themselves on first start, missing
+  files included. Settings › Playback › Linked videos lists them, with Replace, Locate, Show in Explorer and Unlink.
+  Unlinking keeps the file in your library. Track details no longer shows a placeholder that never fills for a song
+  whose only video is yours. (#240) (#240)
+- **A dropped or opened local file shows its own title, artist, album and length.** Wavee now reads the tags of MP3
+  (ID3v2.2 to 2.4, ID3v1 and APE), FLAC, Ogg Vorbis, M4A and AAC files, so a file dropped on the window or opened with
+  Play ▸ File… appears in Local files under its real name with its artist, album and duration, instead of its file name
+  and no length; a file without tags keeps its file name as before. .m4a and .aac files can now be dropped and picked
+  too. A local file Wavee names to your other devices is spelled the way the Spotify app spells it (a title with `~` or
+  `*` in it no longer differs). In Classic, WinUI and Zune. (#240, the first part of local files.)
+- **Your other devices see what Wavee plays from Local files.** While Wavee plays its Local files list, the Spotify app
+  on your phone or another computer now shows it the way it shows its own: "Local Files" as the source, the song and the
+  ones before and after it named by their artist, album and title (never a folder or a path), the file's real length,
+  and no offer to move playback to a device that cannot have the file. A play of a local song is kept in your listening
+  history, and a local song's playback is reported the way the Spotify app reports one. When another device asks Wavee
+  to play *its* Local Files, Wavee now leaves what it is playing alone instead of claiming to play Local Files while it
+  plays something else. (#240) (#240)
+- **Local files crossfade and join like Spotify songs.** Between two local files, and between a local file and a Spotify
+  song in either direction, Wavee now uses your crossfade, or a gapless join when the crossfade is off, instead of
+  stopping, pausing briefly and starting the next song. A local MP3 without a length header (no Xing/LAME block) or a
+  raw AAC file still plays to its real end before the next song starts, so a guessed length never cuts off the end of a
+  song. A playing local file now also shows its length from the start.
+- **Local Files is now "On this PC", a page for your own collection.** The sidebar's Local Files opens a page built from
+  your music folders: a hero with a mosaic of your album covers, the collection's numbers (songs, albums, artists,
+  hours, how much is lossless), a chip per music folder with its state and the library's activity, and Play all, Shuffle
+  and Add music. Pivots switch between Home (Recently added grouped by today, this week and earlier this month; your
+  lossless albums; Shuffle by decade from your year tags), an Albums cover wall sortable by recently added, artist,
+  title or year, Artists, Songs (the familiar track list), a Folders browser that follows how the files are laid out on
+  disk, and Insights (formats and bitrates, tag health, what can't be played, per folder counts; computed on this PC
+  only). The page remembers the last pivot. Albums without art show a tile in their own colour with their initial.
+  Classic and WinUI share one layout; Zune shows "collection" in its large type, with the pivots and verbs in its band.
+  (#240.)
+- **Switching tabs on On this PC animates in place.** Moving between Home, Albums, Artists, Songs, Folders and Insights
+  now slides the new tab's content in from the side of its tab while the old one fades out, the header shrinks from
+  Home's large header to the compact one (or grows back) smoothly, and the tab bar glides with it instead of the whole
+  page being rebuilt. There is no blank frame between tabs. Home's header now stays at the top while its shelves scroll.
+  (WinUI and Classic; Zune keeps its own pivot.) (#240) (#240)
+- **Learn Mix is a dialog.** It opens over whatever is on screen, from the Edit transition's "?", Settings › Help &
+  about and the Mix tip, and the editor is still there when it closes. It starts on the finished mix as one living
+  waveform, meets the two songs (their tempo and key, with the Camelot wheel and the same rules the editor uses), turns
+  the mix on its side so it splits into its parts in 3D, peels the layers off down to a hard cut, then builds it back
+  one layer at a time: drag each layer's handle onto its target and hear it with and without that layer. Then try the
+  overlap's length and the editor's presets on the same mix. One button always moves on (skip a layer and it is set for
+  you), and the progress bar jumps to any chapter. A Tempo and key sheet explains BPM and keys with pictures; it also
+  opens from the ⓘ beside the songs in the Edit transition (WinUI and Zune). The lesson's two demo songs now play
+  without the digital edge their sawtooth and square sounds had. All three themes, each in its own voice. (#48)
+- **Classic's Edit transition panel is easier to read and to use.** Both songs now sit in one card, each with the point
+  it mixes at and its tempo and key; a far-apart tempo or a key clash shows as a caution line under them. The presets
+  are a grid of tiles, each drawing how its two songs fade, with one line under them saying what plays. Each ingredient
+  is a row you open to change it, Beatmatching is a switch that says why it is unavailable when it is, and "Custom"
+  shows (with a way back to the preset's own styles) after you change one. Undo, Redo, Reset to auto and Save stay in
+  view at the bottom; Save says "Saved" once the transition is saved. Classic only. (#48)
+- **Choose a palette by its colours.** Settings and setup show swatches for each light and dark palette in Classic,
+  WinUI and Zune. Open Custom to preview your colours across Wavee. Apply saves them, and Cancel restores the previous
+  palette.
+- **No tooltips on the Top artists names.** In a playlist's Insights (Most liked in Liked Songs), hovering an artist's
+  name no longer opens a tooltip that repeats the name and count already on the row. The artist pictures above keep
+  theirs. In every theme. A community contribution from @0dm, thank you. (#274)
+- **The playlist and album header leaves no empty space under the cover in the WinUI theme.** The cover grows to the
+  height of the words beside it (a long daylist title, its description, the countdown and the actions), up to a limit,
+  so the cover's foot meets the action row's. The action row stays on one line: as the window narrows, Share moves into
+  "…", then Shuffle, Saved and Tune show their icons alone, then Tune moves into "…" as its first item. A title that
+  would need a third line uses the next size down. Every change eases. Classic and Zune are unchanged.
+- **Library › Podcasts shows a picked show as a plain list of its episodes.** Beside the shows there is now just the
+  show's episodes, newest first, one compact row each: the title, the date and length (or the time left, or Played), a
+  thin bar while one is under way, and the play button and "…" on hover. A click opens the episode. The show's own page,
+  with its header, filters and month groups, is unchanged: right-click a show in the list and choose Open. In Zune, a
+  click on the first show while Your Episodes is open now opens that show. All three themes.
+- **A smaller download: What's new animations and settings clips now come from Wavee's media host.** Every update
+  carried the full What's new animations, the clips behind the explanation badges in Settings, and the offline demo's
+  sample data that no listener uses. The app now ships only a still of each animation and clip (the What's new poster,
+  each clip's first frame), shows it at once and offline, and fetches the animation or clip from `media.cproducts.dev`
+  the first time you open it, then keeps it on your PC; it plays over its still without a jump. The installed app is
+  about 14 MB smaller, about 7 MB less to download per update. All themes.
+- **Wavee now sends one anonymous count a day, and asks you to accept it first.** So we know how many people use Wavee
+  across the Microsoft Store, GitHub and zip downloads, it sends once a day the Wavee version, where you got it, x64 or
+  arm64, and whether it is the first count this week, month or ever: no id, no account data, nothing about your PC. The
+  setup screen (and, once, the first launch after this update) shows exactly what is sent, with a dated "What changed",
+  and Wavee continues only when you accept; declining quits. Settings › Privacy & diagnostics › Anonymous usage count
+  shows the last count sent and when. In every theme.
+
+### Fixed
+
+- **Zune's "check again" on a late daylist reads over its cover.** In a narrow window, where the daylist's words sit on
+  its cover, the link now takes the same full-strength ink as the line beside it, so it keeps 4.5 : 1 whatever the cover
+  is.
+- **"Local files" in the sidebar and "On this PC" no longer disagree about a scan.** Opening the page just as a scan
+  finished could show "Scanning · 2 of 2" under "Local files" while the page's head already said "Up to date · scanned
+  just now". Both now read the same moment of the scan, so they always say the same thing and leave "Scanning" on the
+  same frame: after the start-up scan, a rescan, a dropped file or a file arriving in a music folder. (All three
+  themes.) (#240) (#240)
+- **Folder tiles on On this PC look finished.** A folder with no pictures now shows a single folder mark instead of a
+  big folder glyph with a second small folder badge on it, and a music folder is titled by its own name ("Music")
+  instead of its whole path, which is now its tooltip; the song count and length stay underneath. Folders with a cover
+  or with album covers inside keep their picture or 2 x 2 mosaic with the small folder badge. (#240) (#240)
+- **On this PC's Home is useful with songs that have no album.** A library of loose songs (files without an album tag)
+  saw only "Every shelf on Home is hidden", though no shelf was hidden: the shelves held albums only. Now Recently added
+  shows those songs as cards, grouped by when they arrived ("1 song this month"), Lossless includes lossless songs, and
+  Shuffle by decade counts songs that carry a year; a shelf with nothing to show is simply left out. "Every shelf on
+  Home is hidden" shows only when you hid them all in Edit home. Music folders with no song Wavee can play show "No
+  songs here yet" with Add music, instead of an empty page. In Classic, WinUI and Zune. (#240) (#240)
+- **A song you linked to Spotify, and a file you dropped in, are full members of your library.** A linked song now sits
+  on its Spotify album in Albums, with Spotify's cover. Its artist card in Artists shows the artist's Spotify picture
+  instead of the music-note placeholder. Before, an untagged file linked to "Savin' Me" showed "No albums yet". A file
+  you drop into Local Files from anywhere on your PC, music video included, now stays in your library after a restart.
+  It shows on Home and in the song count, and has the same menu as a music-folder file, including "Find on Spotify…".
+  "Remove from Local Files" takes it out again, with Undo. Every local row with a file behind it offers "Find on
+  Spotify…". Video files in your music folders are now listed and counted too. (#240) (#240)
+- **On this PC lists your songs again after Wavee starts.** With a music folder already set up, the Songs tab could say
+  "Nothing here yet" while the header counted the songs: the files were listed a moment before sign-in finished, and
+  signing in replaced the app's catalog, taking the list with it. Wavee now lists the files again in the signed-in
+  catalog (nothing is rescanned and nothing is announced as new), so the Songs tab, playing a local file and the Local
+  Files playlist work from the first start. (#240) (#240)
+- **Local songs no longer show a stray "on this PC" mark.** The small round arrow before "Unknown artist" means a
+  Spotify song's audio is saved on this PC; it appeared on some local files and not others, and moved between them from
+  one start to the next. Local files (and a playlist's local songs) never show it now: they are on this PC by
+  definition. (#240) (#240)
+- **Files on this PC play here while your phone is playing.** With Spotify playing on another device (an iPhone, a
+  speaker), dropping a song or video on Wavee, double-clicking a row on "On this PC" or pressing Play all sent the play
+  to that device, which cannot open a file on this computer, so nothing played. A file on this PC now always plays on
+  this PC: playback moves here and the other device stops, as in Spotify's own app. Play all on "On this PC" also works
+  again: it played nothing once the list had loaded. (All three themes.) (#240) (#240)
+- **Local files you can't play can be dealt with.** A song in Local files that Wavee can't play now says why on its own
+  line ("Can't play: a WAV file", "Missing", "Offline") instead of a clipped "Unavailab" in the time column, which keeps
+  the song's length. Right-clicking a local song no longer offers what only a Spotify song can do (Save, Share, song
+  radio, Video); it adds Show in folder and a way to take the song out: "Hide from Local Files" for a song in a music
+  folder (the file stays on your PC and is left out of future scans) or "Remove from Local Files" for a dropped file,
+  each with Undo. Local files no longer show a heart. "See which" under "Needs attention" now opens the Review dialog,
+  which lists the files Wavee can't play next to the missing ones, each with Show in folder and Hide, so the attention
+  count can always be cleared. (#240) (#240)
+- **On this PC's tabs (Home · Albums · Artists · Songs · Folders · Insights) have room under their labels.** The
+  selected tab's indicator now sits under its label with the same spacing as Windows' own selector bar, instead of
+  pressed against the text. (WinUI and Classic.) (#240) (#240)
+- **A network share dropped on Wavee is named in its message.** Dropping a share such as \\\\nas\\music on "Add as a
+  music folder" said " is now a music folder", with the name missing; it now says "music is now a music folder", and the
+  "already a music folder" and similar messages name it too. (All three themes.) (#240) (#240)
+- **On this PC's Songs list fits a narrow window.** In a narrow window the Songs list now uses the same compact rows as
+  a playlist (no column header, the "..." beside each song) instead of the wide layout's small "#", "Title" and "Time"
+  headers, which were too small to tap. (#240) (#240)
+- **"Unavailable" is never cut off.** A song you can't play (unavailable in your country, or not released yet) now says
+  so at the start of its second line, "Unavailable · artist", and the time column keeps the song's length, as local
+  files already did. In a narrow window the time column used to show "Unavailab", and Classic showed "Unavaila..." at
+  every width. Pointing at the length still explains why.
+- **Local files with no tags no longer look broken.** A song with no artist tag now says "Unknown artist" everywhere an
+  artist line shows: the player bar, Now playing, the queue, the mini player, track lists in every theme, the Windows
+  media controls and the tray. A song with no cover shows Wavee's music-note placeholder instead of a blank square (the
+  player bar showed no thumbnail at all), and a local file's own cover (its embedded picture, or a cover image in its
+  folder) now shows in the lists, the player bar, Now playing and the media controls as soon as Wavee has read it,
+  fading in over the placeholder without moving anything. (#240) (#240)
+- **Zune: opening On this PC or Recents no longer makes the page jump.** The header's second row (the page's tabs and
+  actions) briefly disappeared on the frame the page arrived and came back a frame later, so everything under it jumped
+  up and down by a row. The header now keeps the row's place while the page brings its tabs. (#240) (#240)
+- **Friend activity shows your friends.** The friend activity panel always said "Sign in to see what your friends are
+  playing", even while signed in. It now lists what the people you follow are playing, the ones listening right now
+  first and then the most recent, each with when they started, and the list follows along as they change songs. An
+  account that follows nobody sees the empty panel, and a failed load keeps the rows it had or offers Retry. In every
+  theme. A community contribution from @0dm, thank you. (#277)
+- **The title bar's buttons no longer go missing until you resize.** In Classic, bell, friend activity, pin and full
+  screen sometimes stayed hidden after Wavee started (or a tab closed) in a window that had room for them, and came back
+  only once the window was resized. They now appear as soon as they fit; resizing still keeps them from flickering at
+  the edge. A community contribution from @0dm, thank you. (#339)
+- **A transition edited in Spotify keeps all its settings.** Wavee reads Spotify's saved transitions field by field and
+  writes them back the same way, so a pair saved as beatmatched over 2 bars, with an EQ choice or a drawn curve, keeps
+  every setting when it is edited in Wavee. A pair saved in Spotify as "No transition" now shows "No mix" and plays as a
+  plain, gapless track change, even with Crossfade on, as in Spotify; Wavee used to read it as a 1 ms fade at the start
+  of the song. **Mix's bass swap and filter sweeps sound like Spotify's.** The EQ and filter curves now use the official
+  client's own value map: the bass drops all the way out (−48 dB, was −26 dB) and can lift up to +6 dB, the low-pass
+  opens from 120 Hz to 16 kHz and the high-pass sweeps from 20 Hz to 9 kHz, and the bass swap moves in finer steps. **A
+  Mix transition stopped halfway no longer clicks.** A seek inside a transition, or a change to what plays next, used to
+  cut the incoming song off in one frame; now it fades out and the outgoing song comes back up over 30 ms. **Wavee no
+  longer claims transition previews it cannot play.** Over Spotify Connect, Wavee stopped saying it can play a Mix
+  editor's transition previews; the previews another Spotify app sent it while Wavee was playing were dropped. (#48)
+- **AAC songs (.m4a) start and seek exactly.** The silent encoder delay at the start of a local M4A file is no longer
+  played (about 23 ms before the music), so gapless playback into an M4A joins without a gap, and a seek lands on the
+  moment you picked instead of up to 70 ms earlier.
+- **Settings › About shows Wavee's own icon.** The About card in WinUI and Classic drew a generic music note in a
+  coloured tile; it now shows the Wavee "W", the same icon as the taskbar and the Store.
+- **Spotify Connect shows the real audio quality, both ways.** While Wavee plays lossless, your phone's Spotify app now
+  shows it as Lossless instead of High: Wavee tells Connect what it actually plays (Lossless, Lossless 24-bit, Very
+  high, High or Normal), and says so again when the quality changes mid-session, for example when a lossless key is
+  refused and Wavee falls back to Very high. While another device plays, the device flyout says what that device plays
+  ("Lossless · set by the phone") and where (its headphones or speaker, as it names them), and the player bar shows the
+  Lossless badge when it plays lossless. In all three themes.
+- **A crossfade lasts exactly as long as you set it.** The fade now starts at a precise moment and ends on the outgoing
+  song's last sample, so a 5 s crossfade overlaps the two songs by 5 s. Before, it started up to a fifth of a second
+  late: the songs overlapped by 4.7 to 5 s and the outgoing song stopped just before its fade-out finished.
+- **The drop panel stays up while you drag files over Wavee.** Dragging songs from File Explorer over Local files (On
+  this PC) no longer hides the panel as soon as the pointer reaches the song list: Play now, Play next, Add to queue and
+  Add to library stay reachable wherever the pointer is, and a drop anywhere else on the page does what the chip says
+  (Play now; a folder becomes a music folder, as before). The panel also stays up over the sidebar, the player bar, the
+  queue and a Spotify song you link a video to: each still takes the drop and says so on the chip ("Link as this track's
+  video" is new), the panel just no longer blinks out and back as you cross them. A playlist's cover in Classic and Zune
+  takes only image files now, so a song dragged across it no longer hides the panel either. All themes.
+- **Home no longer jumps when it finishes loading.** While Home loaded, the daylist and every Spotify section stood as a
+  thin line, then grew to full size as they arrived and pushed your shortcuts and the rest of the page down. Each one
+  now waits as a placeholder in its own shape and size (the daylist card, the shelves), so the page fills in where it
+  stands. The daylist's clock line also keeps one height whether it counts down or says the next daylist is running late
+  (with "Check again"), so the card no longer grows a little when it runs late (WinUI, Classic).
+- **Ctrl+Left / Ctrl+Right skip tracks while a list row has keyboard focus.** After tabbing into a playlist or any song
+  list, the arrow keys a list can't use (Left and Right on a list that scrolls up and down) now reach the app, so
+  Ctrl+Left and Ctrl+Right skip to the previous and next song there too. Up and Down still move through the rows, and
+  grids keep all four arrows.
+- **On this PC's Albums and Artists tabs slide in instead of growing out of a corner.** Switching to Albums or Artists
+  grew the whole list out of a dot in the middle of the page, so a cover or an artist's circle seemed to fly in from the
+  side and swell into place over the cards that were leaving. The list now comes in from its tab's side and fades in, as
+  every other tab does. With "Animation effects" off, the video poster's notices and Zune's second band row now appear
+  without a zoom too.
+- **Dropping a video on a song in Local files no longer says "That file couldn't be found."** A song row on Local files
+  (On this PC) is a file of its own, so it no longer offers to link the dropped .mp4 as its video: the drop goes to the
+  page instead, which adds the video to your library and plays it, as a drop anywhere else does. Linking a video to a
+  Spotify song is unchanged, and when a link is refused the message now says why (not an .mp4, the file is gone, or
+  Wavee couldn't add it to your library) instead of always saying the file couldn't be found. The row menu's Video ▸
+  verbs are no longer offered on a local file either. All themes.
+- **MP3s no longer skip and crackle every minute or so.** A bug in the MP3 decoder dropped a moment of audio and played
+  a short burst of noise right after it, about every 50 seconds in a typical song. Gapless MP3 playback is now exact for
+  songs encoded with FFmpeg too, and seeking in an MP3 lands on the moment you picked instead of up to a twentieth of a
+  second off.
+- **Settings says when your chosen output is missing.** When the output you picked is unplugged or stops responding,
+  Wavee plays on the Windows default. Settings › Sound › Output device now names your saved output with "· Not
+  responding" and says the Windows default plays until it is back, instead of showing "Match Windows". The timecode
+  output picks its own output again when an output comes, goes or stops responding, so it compares against the device
+  the music actually plays on, and its list keeps a saved output that is unplugged instead of showing "Choose an
+  output".
+- **The last song in your queue plays to the very end.** When a queue ran out, the final one or two milliseconds of its
+  last song could be cut off. They now play.
+- **Recents counts each play on the day it happened, has an Audiobooks filter, and the pinned day heading follows the
+  filter.** A listening session that ran past midnight used to put all of its plays on the day it ended, so the
+  calendar's days, busiest day and top items could be off by dozens of plays; every song now counts on its own day.
+  Audiobooks you played or saved get their own filter in Recents (Zune and Classic), shown only when you have some.
+  Switching filter no longer leaves the previous list's first day heading, with its item count, pinned over the new
+  list.
+- **Songs that aren't available in your country are greyed out, and say so.** A song Spotify won't play where you are
+  (no audio for your country and no replacement version) used to look playable and then fail with "This track isn't
+  available". It's now greyed out the way the Spotify app shows it, and the reason leads its second line: "Not available
+  in your country", "Premium only", the release date for a song that isn't out yet, or "Unavailable". The track details
+  say it too. The bar above the list counts these songs by reason, and "Hide them" hides them. Playing one shows a
+  notice with the reason, and the queue skips it. A song Spotify replaces with another version that plays in your
+  country still plays normally. In all three themes.
+- **Clicking inside a highlight in What's new no longer closes it, and dims no longer light up under the pointer.** A
+  click on a highlight's picture, its text or the space around them used to close the viewer as if you had clicked
+  outside it; now only a click outside the highlight, its close button or Esc closes it. The same goes for the menu
+  sheet in a narrow window: a click on the sheet's empty space keeps it open. The dim behind the sheet and the narrow
+  window's sidebar no longer turns a lighter grey when the pointer moves over it, and the sheet itself no longer
+  brightens. (All three themes.)
+- **Zune's Library remembers where you were, opens the DJ as the DJ, and picks a playlist without a flash.** Leaving the
+  Library and coming back, with Back or with the "library" word, brings back the kind you were on (playlists, albums,
+  …), the playlist you picked and how far both columns were scrolled, even after visiting several other pages or
+  restarting. Picking the DJ in the playlists list opens the DJ's own page instead of an empty playlist that said it
+  couldn't load its songs. Picking a playlist you have not opened yet starts reading its songs as soon as you press, so
+  they are usually there when the pane shows it, and while a list does load the two columns keep their height instead of
+  jumping when its songs land.
+- **Recents' calendar overview is a real calendar again, and history no longer stops at the first page.** In Zune the
+  overview shows a seven-column month grid with square days shaded by how much you played, today marked and the weekday
+  letters lined up; the legend and "jump to today" appear once, and the overview panel adds the month's days with music
+  and its most played item. Recents now reads every page of your history instead of only the first, and a month before
+  the oldest play Spotify keeps says "Play history starts …" instead of "Nothing played", in every theme.
+
+## [0.3.13] - 2026-11-20
+
+### Added
+
+- **Wavee asks, rarely, for a rating or a star.** A Microsoft Store install is asked for a Store rating and a GitHub
+  install for a star on GitHub, in a small card above the player bar at a quiet track change: if you already used Wavee,
+  once on this update, then at 25 and 100 hours of listening, never more than three times, and never while you type,
+  watch video, use full screen or the visualizer, or while Wavee is in the tray. Not now, Don't ask again, or ignoring
+  it are all fine, and Settings → About has an on/off switch. The same rating or star link sits in Settings → About, the
+  account menu and the after-update summary, in Classic, WinUI and Zune.
+
 ## [0.3.12] - 2026-11-20
 
 ### Added

@@ -17,6 +17,7 @@ using FluentGpu.Signals;
 using FluentGpu.Theming;
 using Wavee.Theming;
 using Wavee.Theming.Contracts;
+using Wavee.Themes.Common;
 using Wavee.Theming.Roles;
 
 using PL = Wavee.Themes.WinUi.WinUiPlayerLayout;
@@ -103,6 +104,36 @@ internal static partial class WinUiPlayerBar
             Children = [new TextEl(glyph) { Size = size, FontFamily = font ?? Tok.Definition.Fonts.Icon, Color = glyphInk }],
         };
     }
+
+    /// <summary>"Let DJ pick" (AI DJ): a transport button in the shuffle slot while the DJ plays (the DJ locks shuffle), the bar's own button
+    /// (transparent at rest, the subtle fill on hover) carrying the DJ's mark (<see cref="CommonDjMark"/>: the disc and ring in the session's own
+    /// colours), greyed while the next segment is still on its way. The tooltip names it, or says why it waits.</summary>
+    internal static Element DjPick(DjChrome dj, CanvasInk ink = default)
+    {
+        var button = Button(Icons.RefineSparkle, dj.Jump, dj.CanPick, false, PL.TransportW, PL.TransportH, PL.Glyph, ink: ink);
+        return ToolTip.Wrap(button with { Children = [CommonDjMark.Create(dj, PL.DjMark)] }, dj.CanPick ? dj.Pick : dj.PickTip);
+    }
+
+    /// <summary>The DJ's segment line ("DJ · Vibes"): the "playing on" line's look and place (the secondary ink under the artists), the sparkle in the
+    /// DJ's icon colour.</summary>
+    internal static BoxEl DjLine(DjChrome dj) => new()
+    {
+        Key = PL.DjLineKey, Height = PL.SubLine, Direction = 0, AlignItems = FlexAlign.Center, Gap = PL.RemoteGap, MinWidth = 0f, ClipToBounds = true,
+        Animate = PL.ItemMotion,
+        Children =
+        [
+            new TextEl(Icons.RefineSparkle)
+            {
+                Size = PL.RemoteGlyph, FontFamily = Tok.Definition.Fonts.Icon, Shrink = 0f,
+                Color = dj.PickInk != 0 ? ColorScience.ToColor(dj.PickInk) : Tok.AccentTextPrimary,
+            },
+            new TextEl(dj.Line)
+            {
+                Size = PL.SubSize, LineHeight = PL.SubLine, Color = Tok.TextSecondary, MaxLines = 1, Wrap = TextWrap.NoWrap, Trim = TextTrim.CharacterEllipsis,
+                MinWidth = 0f, Shrink = 1f,
+            },
+        ],
+    };
 
     /// <summary>A control a level brings or drops: keyed, it fades in and out in place on a crossing.</summary>
     internal static BoxEl Item(string key, Element face) => new()

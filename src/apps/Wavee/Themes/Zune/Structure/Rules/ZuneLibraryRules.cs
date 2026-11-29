@@ -81,6 +81,11 @@ public static class ZuneLibraryRules
     /// <summary>The feed cover's decode size.</summary>
     public const int FeedArtDecodePx = 112;
 
+    // ── a picked show's episode list (CommonShowEpisodes: the navigator's row, its art lane holding the play button) ──
+
+    /// <summary>The episode row's play button and "…": the feed's 32, the Compact 40 target.</summary>
+    public const float EpisodeAct = 32f, EpisodeActCompact = 40f;
+
     // ── the albums' artist groups (Z-Library-Albums*: the "all artists" column, then the picked artist's albums, then the songs) ──
 
     /// <summary>The column's node key, the rows (34 tall in a 28 letter lane), the "all artists" head, the count lane, and the picked row's weight.</summary>

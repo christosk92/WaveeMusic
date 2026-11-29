@@ -84,6 +84,7 @@ public static partial class Playback
     static void DrainConnect(long now)
     {
         FoldFakePush(now);                                 // `--fake`'s Connect stand-in answers a transfer as a push would (FakeConnect)
+        FoldInspectClusters(now);                          // the inspector's `dj do=cluster` (FakeConnect)
         StartResolved(now);
         while (true)
         {
@@ -158,7 +159,17 @@ public static partial class Playback
     /// The buffer is this call's to return, or the resolve's.</summary>
     static void RunLoad(in Spotify.Decode.RemoteCommand command, in RemoteLoad load, ClusterBuffer buffer, long now)
     {
+        // D11 (#240 §3.14): a controller's play (or transfer) of ITS Local Files names the row only by a uid that client made up for its own
+        // list (report 3.5); Wavee cannot know which file was meant, and starting another song is worse than starting none. Refused whole:
+        // no claim, no load, no origin captured, the deck untouched.
+        if (load.Kind is RemoteCmd.Play or RemoteCmd.Transfer && !load.ContextUri.IsEmpty && Spotify.Egress.NamesLocalFiles(buffer.Utf8(load.ContextUri)))
+        {
+            Log.Info("playback", "remote " + (load.Kind == RemoteCmd.Play ? "play" : "transfer") + " of spotify:local-files refused (D11): its rows are another device's files");
+            ClusterBuffer.Return(buffer);
+            return;
+        }
         if (load.Kind == RemoteCmd.Transfer) Video.WarmForClaim();   // the owner's row comes here: start the runtime now
+        MixPreview.Abandon("a controller's " + load.Kind);   // #48 M5: a new load ends a preview without a restore (the load replaces it)
         StepOne(Input.Controller(in command, now));      // the claim and its is_active announce, in THIS drain
         if (load.Kind is not (RemoteCmd.Play or RemoteCmd.Transfer)) { ClusterBuffer.Return(buffer); return; }
 
@@ -351,6 +362,14 @@ public static partial class Playback
         }
 
         Queue.SeedSource source = Queue.DecideSeed(Queue.State, s_state.HasCurrent, hasClusterTracks, hasContext, takeover);
+        // Our own deck's context seed is on its way (or waits for the session): a LOCAL cluster echo has nothing richer to seed from
+        // (its rows are ours), and the bare row would answer "what plays next" first, so the seed would land on an answered queue and be
+        // dropped. A foreign owner's rows still win (above, and the Cluster / Context branches below).
+        if (!foreign && source != Queue.SeedSource.None && (s_seedInFlight != 0 || s_seedArmed))
+        {
+            Log.Info("queue", "queue seed from the cluster held: the deck's own context seed is " + (s_seedArmed ? "waiting for the session" : "in flight"));
+            return;
+        }
         Capture.Decision(CaptureKind.QueueSeed, Capture.AmbientUiCauseId, source, reason: foreign ? "foreign" : "local");
         switch (source)
         {
@@ -454,7 +473,11 @@ public static partial class Playback
         if (!uri.IsEmpty)
         {
             EntityId id = EntityId.Parse(uri);
-            if (id.IsPlayable) target = Queue.Pack(Entities.Ref(id));
+            if (id.IsPlayable)
+            {
+                target = Queue.Pack(Entities.Ref(id));
+                LocalLibrary.RuleItem(id);   // the owner's spotify:local: row: its uri's face, lit when this PC has the file
+            }
         }
         ReadOnlySpan<byte> uid = s_foreign.Utf8Uid(next, index);
         ulong itemId = target == 0 || uid.IsEmpty ? 0UL : s_uids.ItemIdOf(uid, s_foreign.UidOccurrence(next, index));

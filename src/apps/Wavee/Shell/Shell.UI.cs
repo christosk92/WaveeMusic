@@ -17,7 +17,7 @@
 //   erase over a DComp visual beneath it), so everything drawn BEFORE it is erased where it overlaps and everything
 //   drawn AFTER it covers the picture. Those layers are pass-through, so the mini player still takes its drag.
 //
-//   column = 14 zero-size chord boxes · [chrome row] · content region · [player dock]
+//   column = 17 zero-size chord boxes · [chrome row] · content region · [player dock]
 //            └ the bracketed bands and the content region COLLAPSE (bound Visible, still mounted) under full-screen video
 //              OR the fullscreen stage (FrameModel.ChromeMounted): out of layout, paint and hit-test, subtree inactive
 //   content region = ZStack[ row(sidebar column · content card · rail gap · rail reservation) · sidebar seam ·
@@ -199,6 +199,10 @@ public static partial class Shell
         Min = panel.MinWidth, Max = panel.MaxWidth, Polarity = SplitterPolarity.Leading, ShowIndicator = true, InvertCollapsed = true,
     };
 
+    /// <summary>The window width the chrome row was last resolved at (the frame's allocation effect): a resolve at the same width is
+    /// not a resize, so the promotion reserve does not apply.</summary>
+    static float s_chromeResolvedW = float.NaN;
+
     // The shell chords. KeyPreview is modifier-blind, so every chord rides the dispatcher's accelerator seam (matched after
     // focused routing declines it). Zoom is spelled per VK: Ctrl+Shift+= types "+" on many layouts and the keypad keys are
     // distinct VKs — eight chords, three verbs.
@@ -211,6 +215,10 @@ public static partial class Shell
     static readonly KeyAccelerator SettingsChord = new(OemCommaVk, KeyModifiers.Ctrl);
     static readonly KeyAccelerator BackChord = new(Keys.Left, KeyModifiers.Alt);
     static readonly KeyAccelerator ForwardChord = new(Keys.Right, KeyModifiers.Alt);
+    // Ctrl+Left / Ctrl+Right skip tracks (Spotify's chord). A focused text editor takes them first (word jump), since
+    // accelerators only match after focused routing declines the key; the reducer folds the skip restrictions.
+    static readonly KeyAccelerator PrevTrackChord = new(Keys.Left, KeyModifiers.Ctrl);
+    static readonly KeyAccelerator NextTrackChord = new(Keys.Right, KeyModifiers.Ctrl);
     static readonly KeyAccelerator FullscreenChord = new(Keys.F11, KeyModifiers.None);
     static readonly KeyAccelerator ZoomInChord = new(Keys.OemPlus, KeyModifiers.Ctrl);
     static readonly KeyAccelerator ZoomInShiftChord = new(Keys.OemPlus, KeyModifiers.Ctrl | KeyModifiers.Shift);
@@ -224,16 +232,19 @@ public static partial class Shell
     static BoxEl Chord(KeyAccelerator chord, Action onFire)
         => new() { Width = 0f, Height = 0f, Shrink = 0f, HitTestVisible = false, Accelerator = chord, OnClick = onFire };
 
-    /// <summary>The fifteen chord boxes the frame's column mounts first, in this order. Behaviour the shell owns (what a chord
+    /// <summary>The eighteen chord boxes the frame's column mounts first, in this order. Behaviour the shell owns (what a chord
     /// DOES is <see cref="FrameVerbs"/>), built once; the structure's frame places them (<c>ShellFrameProps.Chords</c>).</summary>
     static readonly IReadOnlyList<Element> s_chords =
     [
         Chord(NewTabChord, static () => FrameVerbs.Shared.NewTab()),
         Chord(PaletteChord, static () => FrameVerbs.Shared.TogglePalette()),
+        Chord(PlaylistJumpChord, static () => FrameVerbs.Shared.TogglePlaylistJump()),
         Chord(FindChord, static () => FrameVerbs.Shared.FocusSearch()),
         Chord(SettingsChord, static () => FrameVerbs.Shared.OpenSettings()),
         Chord(BackChord, static () => FrameVerbs.Shared.GoBack()),
         Chord(ForwardChord, static () => FrameVerbs.Shared.GoForward()),
+        Chord(PrevTrackChord, static () => Playback.Previous("ctrl-left")),
+        Chord(NextTrackChord, static () => Playback.Next("ctrl-right")),
         Chord(FullscreenChord, static () => FrameVerbs.Shared.ToggleFullscreen()),
         Chord(ZoomInChord, static () => FrameVerbs.Shared.Zoom(+1)),
         Chord(ZoomInShiftChord, static () => FrameVerbs.Shared.Zoom(+1)),
@@ -250,15 +261,6 @@ public static partial class Shell
     [CoreHost]
     sealed class FrameRoot : Component
     {
-        readonly DropTargetSpec _fileDrop = new([DropKinds.Files],
-            OnEnter: static _ => FileDropOver.Value = true,
-            OnLeave: static _ => FileDropOver.Value = false,
-            OnDrop: static s =>
-            {
-                FileDropOver.Value = false;
-                if (s.Payload is FileDropData { Count: > 0 } files) OnFilesDropped?.Invoke(files.Paths);
-            });
-
         readonly Signal<float> _sidebarFade = new(1f);
         readonly Signal<float> _railFade = new(1f);
         readonly Signal<bool> _sidebarDragging = new(false);
@@ -402,7 +404,7 @@ public static partial class Shell
                 if (!Ui.RailOpen.Value && _railDragging.Peek()) FgMotion.SetLayoutTransitionsSuppressed(MotionSuppressionSource.AppResize, false);
             });
             // Session chrome, not a preference: reopening restores the rail exactly as it was.
-            UseSignalEffect(static () => Session.CaptureShell(Ui.RailOpen.Value, (int)Ui.Mode.Value, Ui.QueueBeside.Value));
+            UseSignalEffect(static () => Session.CaptureShell(Ui.RailOpen.Value, (int)MixEditSession.Persisted(Ui.Mode.Value), Ui.QueueBeside.Value));
 
             // ── large-display auto-zoom (ch 18 W24; plan 3.2, C1b): the window's base extent → the pure control loop ──
             // A SETTLED size (a maximize, restore, Snap, a drag release, a DPI or monitor change) steps HERE, synchronously: this
@@ -477,6 +479,9 @@ public static partial class Shell
             // ── the published derived facts ──
             UseSignalEffect(static () =>
                 Auth.SetIfChanged(FoldAuth(Spotify.Status.Value, Spotify.Fault.Value, Platform.Args.Fake || Platform.HasStoredCredential())));   // --fake presents its seeded account as signed in (G-065)
+            // The friends feed reloads on a push only while someone can see the panel: minimised, hidden or covered, it owes
+            // one load for when the window is seen again (#277).
+            UseSignalEffect(static () => Spotify.Friends.OnWindowHidden(s_hooks?.WindowOccluded?.Value ?? false));
             UseSignalEffect(() => _pageStageHosts.SetIfChanged(
                 Video.DockedHosting.PageStageHosts(Ui.ActiveStagePlayable.Value, Playback.CurrentId.Value.Text)));
             UseSignalEffect(() => PublishPanelTier(ShellPolicy.Tracked.Panel.For(tiers.Window), vp.Value.Width));
@@ -544,8 +549,13 @@ public static partial class Shell
                 // THE CAPABILITIES (P5 ZK): no forward button drops Forward from the budget; no tabs drops the whole tab island.
                 var caps = ShellCaps.Tracked;
                 // THE NAME is priced at what it measures (PriceName also subscribes this effect to the identity: a name landing re-allocates).
+                // The promotion reserve is for a resize drag only: at an unchanged width (sign-in settling the chip, the name landing,
+                // a tab closing) a stage that fits enters at once.
+                // The first resolve is not a resize either: the seed it would hold against was never on screen.
+                bool resized = !float.IsNaN(s_chromeResolvedW) && w != s_chromeResolvedW;
+                s_chromeResolvedW = w;
                 var next = Chrome.Resolve(w, extent, old, FrameRules.ChipFor(Auth.Value),
-                    PriceName(ShellCaps.Budget(ShellPolicy.Tracked.Chrome.BudgetFor(tiers.Window), caps)), caps.ShowsTabStrip);
+                    PriceName(ShellCaps.Budget(ShellPolicy.Tracked.Chrome.BudgetFor(tiers.Window), caps)), caps.ShowsTabStrip, resized);
                 if (FrameRules.ReissueSearchFocus(old.SearchMode, next.SearchMode, s_omnibar.SearchFocused.Peek(), s_omnibar.FlyoutOpen.Peek()))
                     s_omnibar.Focus();
                 ChromeLayout.SetIfChanged(next);
@@ -576,7 +586,7 @@ public static partial class Shell
                 var track = new Track(cur.Slot);
                 string title = track.Title;
                 if (title.Length == 0) return;
-                string artist = Entities.Strings.Resolve(track.ArtistLineId);
+                string artist = track.CreditLine;
                 Announcer.SayThrottled(artist.Length == 0 ? title : title + ", " + artist);
             });
 
@@ -627,7 +637,7 @@ public static partial class Shell
             DockedPanes = RailWiring.DockedPanes,
             Chords = s_chords,
             OnKeyDown = OnShellKey,
-            FileDrop = _fileDrop,
+            FileDrop = DropAnywhere.Window,   // drop anywhere (#240 §3.15): the catch-all under every precise target
             OnSidebarColumnRealized = static h => s_sidebarColumn = h,
             OnContentRegionRealized = static h => { s_contentRegion = h; PublishScrimClip(); },
             OnContentRegionBounds = static _ => PublishScrimClip(),
@@ -646,7 +656,7 @@ public static partial class Shell
             VideoPipLayer = static () => Video.PipLayer(),
             VideoFullscreenLayer = static () => Video.FullscreenLayer(),
             Overlays = static () => Overlays(),
-            FileDropCue = new FileDropProps { Over = FileDropOver },
+            FileDropCue = DropAnywhere.Props,
             CommandPalette = s_paletteProps,
             CoverScrim = s_coverScrimProps,
             DragChip = s_dragChipProps,
@@ -774,7 +784,7 @@ public static partial class Shell
         if (e.Mods != KeyModifiers.None) return;
         if (e.KeyCode == Keys.Escape)
         {
-            switch (FrameRules.Escape(false, PaletteOpen.Peek(), Ui.ImmersiveLyrics.Peek(),
+            switch (FrameRules.Escape(false, PaletteOpen.Peek() || PaletteLayerOpen.Peek(), Ui.ImmersiveLyrics.Peek(),
                         Video.State.IsFullscreen))
             {
                 case FrameRules.EscapeAction.CloseImmersiveLyrics:
@@ -786,6 +796,8 @@ public static partial class Shell
                     e.Handled = true;
                     break;
             }
+            // Nothing else took it: a step the page opened in place (a detail over its list) steps out (Shell.PageBack.cs).
+            if (!e.Handled && PageStepBack()) e.Handled = true;
             return;
         }
         if (e.KeyCode == Keys.Space && FrameRules.SpaceTogglesPlayback(false, FocusedIsTextEditor()))
@@ -816,16 +828,30 @@ public static partial class Shell
             Sidebar.UserCollapsed.Peek(), Sidebar.OverlayOpen.Peek(), Sidebar.Width.Peek(), Sidebar.PresentedWidth.Peek(), rendered);
     }
 
+    /// <summary>Re-read the content region's rect now (a drag arming the drop panel: layout is settled then, while the bounds event can
+    /// fire before the root has its size).</summary>
+    internal static void RefreshContentRegion() => PublishScrimClip();
+
     static void PublishScrimClip()
     {
         if (s_scene is not { } scene || s_contentRegion.IsNull || !scene.IsLive(s_contentRegion)) return;
         RectF r = scene.AbsoluteRect(s_contentRegion);
         scene.SpotlightScrimClip = r.IsEmpty ? null : r;
+        // The drop panel centres on the page, not the window (board 22): the content region less a docked sidebar on its left, as an
+        // offset from the window's centre.
+        RectF root = scene.AbsoluteRect(scene.Root);
+        float left = r.X;
+        if (!s_sidebarColumn.IsNull && scene.IsLive(s_sidebarColumn) && scene.AbsoluteRect(s_sidebarColumn) is { IsEmpty: false } side
+            && side.X <= r.X + 1f && side.X + side.W < r.X + r.W)
+            left = Math.Max(left, side.X + side.W);
+        var centre = r.IsEmpty || root.IsEmpty ? default
+            : new Point2((left + r.X + r.W) / 2f - (root.X + root.W / 2f), r.Y + r.H / 2f - (root.Y + root.H / 2f));
+        if (DropAnywhere.CentreOffset.Peek() != centre) DropAnywhere.CentreOffset.Value = centre;
     }
 
     // ── the small frame views' props (T4c) ──────────────────────────────────────────────────────────────────────────────
     //
-    // The file-drop cue (`Shell.FileDrop`, bound to `FileDropOver`), the setup wizard's cover scrim (`Shell.CoverScrim`), the drag
+    // The drop panel (`Shell.FileDrop`, its state and targets `DropAnywhere.Props`), the setup wizard's cover scrim (`Shell.CoverScrim`), the drag
     // chip layer (`Shell.DragChip`) and the frame-rate overlay (`Shell.Fps`) are the structure's pictures
     // (`Themes\Classic\Structure\Views\FrameBits\ClassicFrameBits.cs`); these are the decisions they bind to. Cached statics, so
     // an equal record skips the template.

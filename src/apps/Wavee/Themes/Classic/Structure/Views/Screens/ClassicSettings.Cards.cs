@@ -35,7 +35,7 @@ internal static partial class ClassicSettings
             case "playback.episodeSpeed": card = CardRow(row, Embed.Comp(static () => new EpisodeSpeedSlider())); return true;
             case "playback.video.quality": card = CardRow(row, VideoQualityCombo()); return true;
             case "playback.video.meteredQuality": card = CardRow(row, MeteredVideoCombo()); return true;
-            case "playback.videoOverrides": card = VideoOverridesRow(row); return true;
+            case "playback.linkedVideos": card = LinkedVideosRow(row); return true;
             case "playback.runtime": card = RuntimeCard(row); return true;
             // Lyrics & Now playing
             case "lyrics.blur": card = CardRow(row, LyricsBlurControl()); return true;
@@ -49,6 +49,7 @@ internal static partial class ClassicSettings
             case "account.identity": card = IdentityRow(row, group); return true;
             case "account.plan": return group is not null;   // the identity row's description (a result draws its own fact)
             case "account.privacy.whatLeaves": card = WhatLeavesExpander(row); return true;
+            case "account.privacy.usage": card = Embed.Comp(static () => new UsageCountCard()) with { Key = "privacy.usage" }; return true;
             case "account.privacy.crashReports": card = CrashReportsExpander(row); return true;
             case "account.privacy.crashService": card = Embed.Comp(static () => new CrashServiceCard()) with { Key = "privacy.crash-service" }; return true;
             case "account.privacy.policy": card = PrivacyPolicyCard(row); return true;
@@ -77,6 +78,8 @@ internal static partial class ClassicSettings
             "lyrics.stage.heroDim" => Item(row.Label, row.Description, Badged(row, Embed.Comp(static () => new StageDimSlider())),
                 isEnabled: row.Enabled, icon: GlyphOf(row.Dial)),
             "notifications.quiet.from" or "notifications.quiet.to" => QuietHourItem(row),
+            "sound.timecode.level" => TimecodeSliderItem(row, s_timecodeLevelOptions),
+            "sound.timecode.offset" => TimecodeSliderItem(row, s_timecodeOffsetOptions),
             _ => null,
         };
         return item is not null;

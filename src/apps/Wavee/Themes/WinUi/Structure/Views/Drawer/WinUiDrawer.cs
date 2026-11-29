@@ -25,6 +25,7 @@ using FluentGpu.Hooks;
 using FluentGpu.Scene;
 using FluentGpu.Signals;
 using FluentGpu.Theming;
+using Wavee.Theming;
 using Wavee.Theming.Contracts;
 
 namespace Wavee.Themes.WinUi;
@@ -71,12 +72,11 @@ internal sealed class WinUiDrawerScrim : Component
         UseTransition(AnimChannel.Opacity, _mounted ? WinUiDrawerMotion.From(Context, AnimChannel.Opacity, 1f - target) : target, target, ms, Easing.Linear, DepKey.From(open));
         _mounted = true;
         bool modal = open && !pinned;
-        return new BoxEl
+        // A press on the dim closes it; the dim never tints under the pointer (`Veil`).
+        return Veil.Of(pinned ? WinUiNavDrawerRules.PinnedScrim : WinUiNavDrawerRules.Scrim, pinned ? null : parts.Close) with
         {
-            Grow = 1f,
-            Fill = pinned ? WinUiNavDrawerRules.PinnedScrim : WinUiNavDrawerRules.Scrim,
             Opacity = pinned ? 1f : target,
-            HitTestVisible = modal, OnClick = pinned ? null : parts.Close, TabStop = false,
+            HitTestVisible = modal,
             // The page is a sibling under the drawer, never an ancestor: without this the wheel over the dim found it.
             BlocksBackgroundScroll = modal,
         };

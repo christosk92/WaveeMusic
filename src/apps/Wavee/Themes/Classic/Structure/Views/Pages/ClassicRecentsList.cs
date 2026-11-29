@@ -183,6 +183,8 @@ internal sealed class ClassicRecentsStickyHeader : Component
     public override Element Render()
     {
         _ = _host.Epoch.Value;
+        // A pivot re-cuts the sections under an unchanged pinned index (0 stays 0): the day it names, and its count, are the new cut's.
+        _ = _host.ShapeEpoch.Value;
         int flat = _host.StickyHeader.Value;
         var shape = _host.ShapeNow;
         int day = (uint)flat < (uint)shape.Sections.Items.Length ? shape.Sections.Items[flat].DayIndex : -1;

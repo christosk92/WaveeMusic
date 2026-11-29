@@ -26,6 +26,7 @@ using FluentGpu.Foundation;
 using FluentGpu.Hooks;
 using FluentGpu.Signals;
 using FluentGpu.Theming;
+using Wavee.Theming;
 using Wavee.Theming.Contracts;
 using static FluentGpu.Dsl.Ui;
 
@@ -74,15 +75,14 @@ internal static class WinUiContextSheet
                 Fill = Tok.FillSolidTertiary,
                 Corners = new CornerRadius4(WinUiSheetRules.Radius, WinUiSheetRules.Radius, 0f, 0f),
                 ClipToBounds = true,
-                OnClick = static () => { },                    // the card is a hit target: a press on its inert area must not reach the scrim
-                TabStop = false,                               // ... and no tab stop: the trap's first stop is the first command
+                TabStop = false,                               // no tab stop: the trap's first stop is the first command
                 BlocksBackgroundScroll = true,                 // the page is a sibling under the overlay: the wheel on the card's inert parts stays here
                 OnRealized = _cardRealized,
                 Enter = new EnterExit(Dy: WinUiSheetRules.EnterDy, Opacity: 0f, Active: true),
                 Exit = new EnterExit(Dy: WinUiSheetRules.EnterDy, Opacity: 0f, Active: true),
                 Children = props.Content is { } content ? ContentPage(content, vp)
                     : page is { } sub ? SubPage(sub.Title, sub.Rows, close, vp) : MenuPage(props, close, vp),
-            };
+            }.OwnsPresses();   // the card takes every press its inert parts leave, untinted: none reaches the scrim (`Veil`)
 
             return new BoxEl
             {
@@ -95,9 +95,9 @@ internal static class WinUiContextSheet
                         Grow = 1f, MinHeight = 0f, ZStack = true,
                         Children =
                         [
-                            new BoxEl
+                            Veil.Of(WinUiSheetRules.Scrim, close) with
                             {
-                                Fill = WinUiSheetRules.Scrim, OnClick = close, TabStop = false, BlocksBackgroundScroll = true, OnRealized = _scrimRealized,
+                                BlocksBackgroundScroll = true, OnRealized = _scrimRealized,
                                 Enter = new EnterExit(Opacity: 0f, Active: true), Exit = new EnterExit(Opacity: 0f, Active: true),
                             },
                             new BoxEl { Direction = 1, Justify = FlexJustify.End, HitTestPassThrough = true, OnRealized = _carrierRealized, Children = [card] },

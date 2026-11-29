@@ -19,6 +19,7 @@ using FluentGpu.Signals;
 using Wavee.Theming.Contracts;
 using static FluentGpu.Dsl.Ui;
 using AboutRules = Wavee.Settings.AboutRules;
+using Wavee.Themes.Common;
 
 namespace Wavee.Themes.Classic;
 
@@ -67,6 +68,12 @@ internal static partial class ClassicSettings
                 return group is not null;
             case "help.links.website" or "help.links.source" or "help.links.thirdPartyNotices" or "help.links.openDataFolder":
                 return group is not null;   // the links card draws them (a result draws its own clickable row)
+            case "help.links.rate" or "help.links.star":
+                // Owner, 2026-11-20: Classic follows WinUI's style, so the support door is WinUI's link card: its own clickable card with the
+                // caption and the open-in-new glyph (it sits in its own group, so LinksCard never sees it).
+                string door = row.Id;
+                card = CardRow(row, isClickEnabled: true, onClick: () => Dial(door).Writer.Run!(), actionIcon: Icons.OpenInNewWindow);
+                return true;
             case "help.links.licenses":
                 card = new BoxEl
                 {
@@ -145,9 +152,8 @@ internal static partial class ClassicSettings
             [
                 new BoxEl
                 {
-                    Width = ClassicSettingsRules.HeroTile, Height = ClassicSettingsRules.HeroTile, Shrink = 0f, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center,
-                    Corners = CornerRadius4.All(16f), Fill = Tok.AccentSubtle,
-                    Children = [Icon(Icons.MusicNote, 30f, Tok.AccentTextPrimary)],
+                    Width = ClassicSettingsRules.HeroTile, Height = ClassicSettingsRules.HeroTile, Shrink = 0f,
+                    Children = [AppIconMark.Image(ClassicSettingsRules.HeroTile, CornerRadius4.All(16f))],
                 },
                 new BoxEl
                 {

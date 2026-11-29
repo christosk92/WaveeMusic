@@ -8,6 +8,7 @@
 //   Playlist.Editor                   the title and the description as the editor (the hairline that rises on hover, "save" / "cancel")        ZunePlaylistEditor.cs
 //   Playlist.Owner / MembersFlyout    the owner run or the collaborator pile and the invite ring; the flyout is the album's every-artist one    ZunePlaylistOwner.cs
 //   Playlist.Access / Tune            the invite and access panel, the tune panel                                                              ZunePlaylistPanels.cs
+//   Playlist.MixEditor                the transition editor (#48 M6): a flat band, presets as words, Customize a second band     ZuneMixEditor.cs
 //   Playlist.Daylist                  the countdown in the numeral voices, or the ring                                                         ZunePlaylistExtras.cs
 //   Playlist.Recs / RecRow            "recommended songs" with its "refresh" word, the rows with an "add" pill, and the empty playlist's lead  ZunePlaylistExtras.cs
 //   Liked.Cover / CoverPicker / CoverStyleFlyout   the flat cover (stock, mosaic, tone), its strip and its three-look flyout                   Views\Liked\ZuneLikedCover.cs
@@ -28,6 +29,7 @@ public sealed partial class ZuneStructure
 {
     static partial void RegisterPlaylistLiked(ViewRegistryBuilder views)
     {
+        views.Add(ViewKeys.DjPage, ZuneDjPage.Template, "zune.dj.page");   // the AI DJ's own page (Themes/Common/CommonDjPage.cs)
         // ── the playlist ──
         views.Add(ViewKeys.PlaylistCoverArt, ZunePlaylist.CoverArtTemplate, "zune.playlist.cover-art");
         views.Add(ViewKeys.PlaylistCoverEditor, ZunePlaylist.CoverEditorTemplate, "zune.playlist.cover-editor");
@@ -36,6 +38,10 @@ public sealed partial class ZuneStructure
         views.Add(ViewKeys.PlaylistMembersFlyout, ZunePlaylist.MembersFlyoutTemplate, "zune.playlist.members-flyout");
         views.Add(ViewKeys.PlaylistAccess, ZunePlaylist.AccessTemplate, "zune.playlist.access");
         views.Add(ViewKeys.PlaylistTune, ZunePlaylist.TuneTemplate, "zune.playlist.tune");
+        views.Add(ViewKeys.MixEditor, ZuneMixEditor.Template, "zune.playlist.mix-editor");
+        views.Add(ViewKeys.MixLesson, ZuneMixLesson.Template, "zune.mix.lesson");
+        views.Add(ViewKeys.MixTempoKeySheet, ZuneMixLesson.Sheet, "zune.mix.tempo-key");
+        views.Add(ViewKeys.MixSeam, ZuneMixEditor.Seam, "zune.playlist.mix-seam");
         views.Add(ViewKeys.PlaylistDaylist, ZunePlaylist.DaylistTemplate, "zune.playlist.daylist");
         views.Add(ViewKeys.PlaylistRecs, ZunePlaylist.RecsTemplate, "zune.playlist.recs");
         views.Add(ViewKeys.PlaylistRecRow, ZunePlaylist.RecRowTemplate, "zune.playlist.rec-row");

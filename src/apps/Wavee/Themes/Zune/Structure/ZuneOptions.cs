@@ -38,6 +38,17 @@ public enum PivotOverflow
     MoreMenu = 1,
 }
 
+/// <summary>What the playlists pivot's row 2 leads with (`structure.playlistsLead`); the members are the contract's <c>BandPlaylistOrder</c>.</summary>
+public enum ZunePlaylistsLead
+{
+    /// <summary>The pinned playlists, then the recently played ones.</summary>
+    PinnedThenRecent = 0,
+    /// <summary>The recently played playlists.</summary>
+    Recent = 1,
+    /// <summary>The user's own order.</summary>
+    MyOrder = 2,
+}
+
 /// <summary>Where the play bar's elapsed and remaining times sit (structure parameter `seekTimes`).</summary>
 public enum SeekTimes
 {
@@ -88,6 +99,12 @@ public static class ZuneOptions
 
     /// <summary>The band shows its pins (the `bandPins` option; the window tier decides too: Standard and Huge show them, Small and Compact do not).</summary>
     public static bool BandPins() => ThemeHost.Options.Get(ZuneStructure.BandPins.Key);
+
+    /// <summary>The playlists pivot is on (the `playlistsPivot` option).</summary>
+    public static bool PlaylistsPivot() => ThemeHost.Options.Get(ZuneStructure.PlaylistsPivot.Key);
+
+    /// <summary>What the playlists pivot's row 2 leads with (the `playlistsLead` option).</summary>
+    public static ZunePlaylistsLead PlaylistsLead() => ThemeHost.Options.Get(ZuneStructure.PlaylistsLead.Key);
 
     /// <summary>The band collapses to row 1 on scroll (the `collapseBand` parameter).</summary>
     public static bool CollapseBand() => ThemeHost.Options.Get(ZuneStructure.CollapseBand.Key);

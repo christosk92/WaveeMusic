@@ -296,15 +296,22 @@ sealed class ShowModel
     /// <summary>The last snapshot's facts the verbs act on (a click acts on what the page showed).</summary>
     Facts _facts = Facts.None;
 
-    public ShowModel(EntityUri subject)
+    /// <param name="plain">The library's plain list (<see cref="LibraryEpisodesScreen"/>): every episode, newest first, whatever this show's page
+    /// remembers (no filter, no search, no order choice), and nothing is written back to <see cref="ShowViewPrefs"/>.</param>
+    public ShowModel(EntityUri subject, bool plain = false)
     {
         Subject = subject;
         SubjectText = subject.IsValid ? subject.Text : "";
         // ── the remembered view: an entry for this show seeds the filter, and the order only when it was chosen (else it follows the show) ──
-        PrefsId = ShowListRules.PrefsId(SubjectText);
+        PrefsId = plain ? "" : ShowListRules.PrefsId(SubjectText);
         _savedStatus = 0;
         _savedOrder = OrderFollowsShow;
-        if (ShowViewPrefs.TryRead(ShowViewPrefs.Blob(), PrefsId, out int status, out int order))
+        if (plain)
+        {
+            _orderChosen = new Signal<bool>(true);
+            _savedOrder = 0;
+        }
+        else if (ShowViewPrefs.TryRead(ShowViewPrefs.Blob(), PrefsId, out int status, out int order))
         {
             var filter = FilterOf(status);
             _filter = new Signal<PodcastFilter>(filter);

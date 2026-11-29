@@ -247,4 +247,48 @@ public sealed partial class NavModel
         }
         return list;
     }
+    // ── the pins without the playlists (the playlists pivot (2026-11-29): a band's playlists pivot leads its row 2 with them) ──────────────
+
+    IReadOnlyList<BandPin> _otherPins = [];
+    int _otherPinsVersion = -1, _otherPinsMax = -1;
+    Theming.BandPinsSource _otherPinsSource;
+    string _otherPinsAccount = "";
+
+    /// <summary>Is <paramref name="pinId"/> a playlist's pin (not Liked Songs, which is the library's)?</summary>
+    public static bool IsPlaylistPin(string pinId) => SidebarPinId.KindOf(pinId) == SidebarEntryKind.Playlist;
+
+    /// <summary>The band's pins from <paramref name="source"/> without the playlists, in order, at most <paramref name="max"/>: what a band whose
+    /// playlists pivot holds the pinned playlists shows in its pins (<c>BandPlaylists.OtherPins</c>). SUBSCRIBES the caller to the pins' version;
+    /// an equal read hands back the same instance.</summary>
+    public IReadOnlyList<BandPin> OtherBandPins(int max, Theming.BandPinsSource source)
+    {
+        bool home = source == Theming.BandPinsSource.Home;
+        int version = home ? HomeBoardStore.Instance.PinsVersion.Value : Sidebar.PinsVersion.Value;
+        string account = Sidebar.AccountKey;
+        max = Math.Max(0, max);
+        if (version == _otherPinsVersion && max == _otherPinsMax && source == _otherPinsSource
+            && string.Equals(account, _otherPinsAccount, StringComparison.Ordinal))
+            return _otherPins;
+        _otherPinsVersion = version;
+        _otherPinsMax = max;
+        _otherPinsSource = source;
+        _otherPinsAccount = account;
+        if (home)
+        {
+            var all = HomeBoardStore.Instance.PinnedSources(int.MaxValue);
+            var kept = new List<PinSource>(Math.Min(max, all.Count));
+            for (int i = 0; i < all.Count && kept.Count < max; i++)
+                if (!IsPlaylistPin(all[i].PinId)) kept.Add(all[i]);
+            _otherPins = BandPinsFromHome(kept);
+        }
+        else
+        {
+            var pins = Sidebar.Pins;
+            var kept = new List<SidebarPin>(pins.Count);
+            for (int i = 0; i < pins.Count; i++)
+                if (!IsPlaylistPin(pins[i].Id)) kept.Add(pins[i]);
+            _otherPins = BuildBandPins(kept, max);
+        }
+        return _otherPins;
+    }
 }

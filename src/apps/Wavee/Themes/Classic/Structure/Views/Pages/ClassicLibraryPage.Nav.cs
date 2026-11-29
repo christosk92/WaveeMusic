@@ -163,8 +163,8 @@ internal static partial class ClassicLibraryPage
 
     /// <summary>The list slot: the template runs ONCE per recycled slot and branches at BUILD time on the pooled content type (Recents' `ClassicRecentsRowSlot` idiom) — a header plate and a row
     /// never share a pool.</summary>
-    static Element NavSlot(BoundItemScope<LibraryNavItem> scope, EntityKind kind, bool compact, LibraryNavMetrics? nav)
-        => scope.Item.Peek().Slot < Table.None ? LetterHeader(scope, nav) : NavRow(scope, kind, compact, nav);
+    static Element NavSlot(BoundItemScope<LibraryNavItem> scope, EntityKind kind, bool compact, LibraryNavMetrics? nav, IOverlayService? overlay)
+        => scope.Item.Peek().Slot < Table.None ? LetterHeader(scope, nav) : NavRow(scope, kind, compact, nav, overlay);
 
     /// <summary>The inline header item (the flat projection's <c>ContentType 1</c>, extent <see cref="LibraryLetters.HeaderExtent"/>): the letter on a small card plate. A header row
     /// carries <c>Slot = -(letter + 1)</c>, so the plate reads its letter out of the slot and nothing else.</summary>
@@ -179,7 +179,7 @@ internal static partial class ClassicLibraryPage
 
     /// <summary>A navigator LIST row (plate 40 compact / 56, outer extent 44 / 60): 40×40 art (r 20 artist / 5 album, show) + title 14/20/600 + subtitle 12/16 — compact drops both the art
     /// and the subtitle. Wears the bound AccentPill chrome.</summary>
-    static Element NavRow(BoundItemScope<LibraryNavItem> scope, EntityKind kind, bool compact, LibraryNavMetrics? nav)
+    static Element NavRow(BoundItemScope<LibraryNavItem> scope, EntityKind kind, bool compact, LibraryNavMetrics? nav, IOverlayService? overlay)
     {
         bool circular = kind == EntityKind.Artist;
         Element text = new BoxEl
@@ -201,10 +201,12 @@ internal static partial class ClassicLibraryPage
         };
         // The PLATE height, not the row extent: the chrome's own 2+2 margin is what makes the outer extent the seed (`User.NavRowExtent`). Setting the extent here would measure 60 + 4 and
         // drift the letters by 4 DIP a row.
-        return SelectorVisualsBound.AccentPill(scope.Row, content) with
+        BoxEl row = SelectorVisualsBound.AccentPill(scope.Row, content) with
         {
             Cursor = CursorId.Hand, Height = compact ? User.NavRowCompactPlate : User.NavRowPlate,
         };
+        // A show row carries the house show menu: its Open is the way to the show's own page (the column beside is its plain episode list).
+        return kind == EntityKind.Show ? User.WithShowMenu(row, scope, overlay) : row;
     }
 
     /// <summary>A navigator GRID card: the fill-width square cover (r Full artist / 6) + title 12/16/600 (compact drops it), pad 16 artist / 8. Wears the bound Border chrome.</summary>

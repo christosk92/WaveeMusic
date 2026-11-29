@@ -204,6 +204,8 @@ internal static class ZunePanel
         },
         PanelMode.Friends => Slots.View(ViewKeys.PanelFriends, props.Friends),
         PanelMode.Video => Embed.Comp(props, static () => new ZunePanelVideoArm()),
+        // The Mix transition editor heads itself (title, save, expand, close): the frame draws no pivots over it.
+        PanelMode.Transition => props.TransitionBody?.Invoke() ?? new BoxEl { Grow = 1f },
         _ => NowPlaying(props, view, swapIn),
     };
 
@@ -479,6 +481,7 @@ internal sealed class ZunePanelFrame : Component
         Element head = ZunePanel.Head(props, view, body, _pivots, ink, sheet ? vp.Value.Width : width, sheet, new CanvasInk(over)) with { Layout = slide };
         var column = new List<Element>(3);
         if (body == PanelMode.NowPlaying) { column.Add(head); column.Add(card); }
+        else if (body == PanelMode.Transition) column.Add(card);
         else { column.Add(card); column.Add(head); }
         column.Add(bodySlot);
 
@@ -523,7 +526,7 @@ internal sealed class ZuneBleed : Component
         ColorF ground = Tok.FillSolidBase, shade = Deck.BleedShade(ground);
         var ink = new CanvasInk(true);
         var track = np.NowTrack();
-        string artist = track.IsValid && track.ArtistSlots.Length > 0 ? new Artist(track.ArtistSlots[0]).Name : "";
+        string artist = track.IsValid ? track.FirstCreditName : "";
         return Flow.Show(np.Bleeds, new BoxEl
         {
             // Shrink, no minimum and a clip: a canvas taller than the panel must not grow the panel's stack (it is cut at the panel's foot).
@@ -591,7 +594,7 @@ internal sealed class ZunePanelVideoArm : Component
         if (track.IsValid)
         {
             content.Add(R.Type.NowPlayingTitle(track.Title) with { MaxLines = 2, Wrap = TextWrap.Wrap, Trim = TextTrim.CharacterEllipsis });
-            string artists = now.ResolveString(track.ArtistLineId), album = track.Album.IsValid ? track.Album.Title : "";
+            string artists = track.CreditLine, album = track.Album.IsValid ? track.Album.Title : "";
             string meta = artists.Length == 0 ? album : album.Length == 0 ? artists : artists + " · " + album;
             if (meta.Length > 0) content.Add(R.Type.TrackMeta(meta) with { MaxLines = 1, Trim = TextTrim.CharacterEllipsis });
         }

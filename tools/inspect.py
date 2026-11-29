@@ -606,6 +606,8 @@ def main():
     ap.add_argument("--pipe", help="talk over \\\\.\\pipe\\<name> instead of stdin/stdout")
     ap.add_argument("--profile", help="scratch profile folder (default: a temp folder the server deletes)")
     ap.add_argument("--text", choices=["dwrite", "headless"], help="text metrics (default dwrite)")
+    ap.add_argument("--whatsnew", help="a release's notes folder the What's new page shows as the running build's own (the release "
+                                       "tool's output, or its package/ folder: what the package embeds)")
     ap.add_argument("-c", "--command", action="append", default=[], help="a command line; repeatable")
     ap.add_argument("-f", "--file", help="a file of command lines (JSON lines or text lines)")
     ap.add_argument("--pretty", action="store_true", help="indent the replies")
@@ -641,7 +643,8 @@ def main():
     code = 0
     try:
         # Inside the try: under --gate a server that never comes up (no exe, a boot fault, a closed stream) is a failure, exit 2.
-        server = Server(find_exe(args.exe), args.pipe, args.profile, args.text)
+        server = Server(find_exe(args.exe), args.pipe, args.profile, args.text,
+                        extra=["--whatsnew", args.whatsnew] if args.whatsnew else None)
         show(json.dumps(server.ready), args.pretty)
         lines = list(args.command)
         if args.file:

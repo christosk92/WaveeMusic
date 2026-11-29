@@ -96,7 +96,9 @@ public sealed partial class ZuneStructure : IStandInStructure
         CommonBlocks.Register(views, ZuneModulePage.Template, "zune.module.page",
             history: ZuneHistory.Template, historyTemplateId: "zune.screens.history",
             explainer: ZuneSettings.ExplainerTemplate, explainerTemplateId: "zune.screens.settings.explainer",
-            hint: ZuneHint.Template, hintTemplateId: "zune.hint");
+            hint: ZuneHint.Template, hintTemplateId: "zune.hint",
+            localFilesEmpty: ZuneLocalFiles.Empty, localFilesEmptyTemplateId: "zune.local-files.empty",
+            localFilesFind: ZuneLocalFiles.Find, localFilesFindTemplateId: "zune.local-files.find");
         // No drawer (the band is the navigation at every tier) and no masthead (a page's title and views are the band's row 2).
         CommonNothing.Register(views, ViewKeys.ShellNarrowDrawer);
         CommonNothing.Register(views, ViewKeys.ShellMasthead);
@@ -179,6 +181,26 @@ public sealed partial class ZuneStructure : IStandInStructure
         Id: "bandPins", TitleKey: Strings.Theme.Zune.Options.BandPins, DescriptionKey: Strings.Theme.Zune.Options.BandPinsSub,
         Group: Strings.Theme.Zune.Options.Group.Band, Default: true);
 
+    /// <summary>The playlists pivot (concept 1, owner-approved 2026-11-29): "playlists" is a fifth word of row 1, and lit, row 2 lists the user's
+    /// playlists (the band's view, `ZuneBandPlaylists`). Live: the word fades in or out and its slot eases open or shut. Also switched in place, in
+    /// the band's tray (row 2's "edit") and the word's own menu.</summary>
+    public static ToggleOption PlaylistsPivot { get; } = new ToggleOption(
+        Id: "playlistsPivot", TitleKey: Strings.Theme.Zune.Options.PlaylistsPivot, DescriptionKey: Strings.Theme.Zune.Options.PlaylistsPivotSub,
+        Group: Strings.Theme.Zune.Options.Group.Band, Default: true) with { Contexts = [SettingsSurfaces.BandTray] };
+
+    /// <summary>What the playlists pivot's row 2 leads with: the pinned playlists then the recent ones, the recent ones, or the user's own order.
+    /// Shown while the pivot is on. Live.</summary>
+    public static SelectOption<ZunePlaylistsLead> PlaylistsLead { get; } = new SelectOption<ZunePlaylistsLead>(
+        Id: "playlistsLead", TitleKey: Strings.Theme.Zune.Options.PlaylistsLead, DescriptionKey: Strings.Theme.Zune.Options.PlaylistsLeadSub,
+        Group: Strings.Theme.Zune.Options.Group.Band, Default: ZunePlaylistsLead.PinnedThenRecent,
+        Choices:
+        [
+            new SelectChoice<ZunePlaylistsLead>(ZunePlaylistsLead.PinnedThenRecent, Strings.Theme.Zune.Options.PlaylistsLeadPinned),
+            new SelectChoice<ZunePlaylistsLead>(ZunePlaylistsLead.Recent, Strings.Theme.Zune.Options.PlaylistsLeadRecent),
+            new SelectChoice<ZunePlaylistsLead>(ZunePlaylistsLead.MyOrder, Strings.Theme.Zune.Options.PlaylistsLeadMyOrder),
+        ],
+        Picker: PickerStyle.Radio) with { VisibleWhen = new OptionCondition("playlistsPivot", true), Contexts = [SettingsSurfaces.BandTray] };
+
     /// <summary>Structure parameter: the band collapses to row 1 on scroll (Panorama sets false).</summary>
     public static ToggleOption CollapseBand { get; } = new ToggleOption(
         Id: "collapseBand", TitleKey: Strings.Theme.Zune.Options.Parameter.CollapseBand, DescriptionKey: null,
@@ -227,9 +249,10 @@ public sealed partial class ZuneStructure : IStandInStructure
 
     /// <summary>The layer-qualified ids Settings and the palette know the user options by.</summary>
     public const string BackgroundQualifiedId = "structure.background", PanoramaFitQualifiedId = "structure.panoramaFit",
-        BandPinsQualifiedId = "structure.bandPins";
+        BandPinsQualifiedId = "structure.bandPins", PlaylistsPivotQualifiedId = "structure.playlistsPivot",
+        PlaylistsLeadQualifiedId = "structure.playlistsLead";
 
-    private static readonly ThemeOptionSchema s_options = ThemeOptionSchema.Of(Background, PanoramaFitOption, BandPins,
+    private static readonly ThemeOptionSchema s_options = ThemeOptionSchema.Of(Background, PanoramaFitOption, BandPins, PlaylistsPivot, PlaylistsLead,
         CollapseBand, PivotOverflowParameter, SeekTimesParameter, PanelModeParameter, MaxDockedPanes);
 
     /// <inheritdoc />

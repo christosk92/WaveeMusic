@@ -27,6 +27,13 @@ database_name = "wavee-crash"
 database_id = "1a00d669-661e-4fb2-b266-1db1ae1c2e32"
 migrations_dir = "migrations"
 
+# The usage count's database (ops/usage/worker owns it and writes it; README step 4c). GET /v1/usage (the dashboard's
+# Users page, src/usage.ts) only ever SELECTs from it. No migrations_dir here: ops/usage/worker applies its schema.
+[[d1_databases]]
+binding = "USAGE_DB"
+database_name = "wavee-usage"
+database_id = "1cbc7c72-913d-46c4-9cd9-8dddcf8f0f1a"
+
 # ── R2 ──────────────────────────────────────────────────────────────────────
 # Create once: `wrangler r2 bucket create wavee-crash`. The daily purge ([triggers]
 # below) deletes report objects with their rows; the 90-day lifecycle rule on

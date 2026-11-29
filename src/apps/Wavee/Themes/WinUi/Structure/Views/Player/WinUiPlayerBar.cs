@@ -136,7 +136,7 @@ internal static partial class WinUiPlayerBar
                 new BoxEl
                 {
                     Key = PL.BarKey, Direction = 1, ZStack = true, Height = WinUiPlayerTiers.HeightOf(window), Shrink = 0f, Fill = R.Layer.PlayerBar,
-                    Focusable = true, FocusVisualMargin = Edges4.All(Spacing.XXS),
+                    Focusable = true, FocusVisualMargin = Edges4.All(Spacing.XXS), DropTarget = verbs.OsDrop,
                     OnRealized = node => barNode.Value = node,
                     // A press on the bar's own ground takes its key map: the press handler makes that ground a press target, and the engine's
                     // pointer focus focuses the bar without its ring (the board's bar has only its top divider); Tab still lands on it with the
@@ -171,7 +171,7 @@ internal static partial class WinUiPlayerBar
             Animate = PL.MoveMotion,
             Children = identityKids.ToArray(),
         };
-        var leftKids = new List<Element>(2) { identity };
+        var leftKids = new List<Element>(3) { identity };
         if (v.ShowLikeSlot) leftKids.Add(heart);
         BoxEl left = new BoxEl
         {
@@ -190,10 +190,18 @@ internal static partial class WinUiPlayerBar
         var transport = new List<Element>(7);
         if (v.OwnsTransport)
         {
+            // AI DJ: "Let DJ pick" takes the shuffle slot's face while the DJ plays (the DJ locks shuffle anyway): a transport button like its
+            // neighbours, so the identity's column keeps its width for the title. The slot node stays, so nothing in the row moves when the DJ
+            // starts or ends; a level without the shuffle slot gives the DJ its own.
+            DjChrome? dj = !mini && !v.Episode ? v.Dj : null;
             if (!mini && !v.Episode && (v.Slots & RightSlot.Shuffle) != 0)
-                transport.Add(Lit(PL.ShuffleKey, (v.Lit & RightSlot.Shuffle) != 0, ToolTip.Wrap(
-                    Button(Icons.Shuffle, () => verbs.ToggleShuffle(), v.CanTransport, v.Shuffle, PL.TransportW, PL.TransportH, PL.Glyph),
-                    Loc.Get(Strings.Player.Shuffle))));
+                transport.Add(Lit(PL.ShuffleKey, dj is not null || (v.Lit & RightSlot.Shuffle) != 0, dj is not null
+                    ? DjPick(dj) with { Key = PL.DjPickKey }
+                    : ToolTip.Wrap(
+                        Button(Icons.Shuffle, () => verbs.ToggleShuffle(), v.CanTransport && v.ShuffleLock is null, v.Shuffle, PL.TransportW, PL.TransportH, PL.Glyph),
+                        v.ShuffleLock ?? Loc.Get(Strings.Player.Shuffle))));
+            else if (dj is not null)
+                transport.Add(Item(PL.DjPickKey, DjPick(dj)));
             if (!mini && v.ShowPrevNext)
                 transport.Add(Item(PL.PrevKey, ToolTip.Wrap(
                     Button(Icons.Previous, () => verbs.Previous(), v.PrevEnabled, false, PL.TransportW, PL.TransportH, PL.Glyph), Loc.Get(Strings.Player.Previous))));
@@ -206,8 +214,8 @@ internal static partial class WinUiPlayerBar
                     Loc.Get(Strings.Player.Next))));
             if (!mini && !v.Episode && (v.Slots & RightSlot.Repeat) != 0)
                 transport.Add(Lit(PL.RepeatKey, (v.Lit & RightSlot.Repeat) != 0, ToolTip.Wrap(
-                    Button(v.RepeatGlyph, () => verbs.CycleRepeat(), v.CanTransport, v.RepeatOn, PL.TransportW, PL.TransportH, PL.Glyph),
-                    Loc.Get(Strings.Player.Repeat))));
+                    Button(v.RepeatGlyph, () => verbs.CycleRepeat(), v.CanTransport && v.RepeatLock is null, v.RepeatOn, PL.TransportW, PL.TransportH, PL.Glyph),
+                    v.RepeatLock ?? Loc.Get(Strings.Player.Repeat))));
         }
         var centreKids = new List<Element>(2)
         {
@@ -493,6 +501,8 @@ internal static partial class WinUiPlayerBar
                 Key = "remote-device-line", Direction = 1, Animate = PL.ItemMotion, MinWidth = 0f,
                 Children = [Embed.Comp(new RemoteProps(props, Accent: false), static () => new WinUiRemoteLine())],
             });
+        // AI DJ: the segment line ("DJ · Vibes") in the "playing on" line's place and look.
+        else if (!mini && v.Dj is { } dj) kids.Add(DjLine(dj));
 
         // The full bar's lines are one slot of the level's width (`WinUiBarLook.MetaW`, narrower only where the window leaves less), never
         // the text's: a short title and a long one put the heart in the same place, so a skip moves nothing. The Mini bar's door takes the row.

@@ -10,6 +10,7 @@
 //   Album.*                                                  `Views\Detail\WinUiAlbum*.cs`
 //   Playlist.Editor                                          `Views\Detail\WinUiPlaylistEditor.cs` (the hero's title and description, W-Playlist)
 //   Liked.ChipBar                                            `Views\Detail\WinUiLikedChipBar.cs` (40 chips at Compact, W-LikedSongs-Compact)
+//   Playlist.MixEditor                                       `Views\Detail\WinUiMixEditor.cs` (#48 M6: the transition editor, an inset expander card)
 //   Pages.Artist, Artist.Lightbox, Pages.Discography         `Views\Artist\*`, `Views\Pages\*`
 
 using FluentGpu.Theming;
@@ -24,6 +25,7 @@ public sealed partial class WinUiStructure
     {
         // ── the frame ──
         views.Add(ViewKeys.DetailFrame, WinUiDetailFrame.Template, "winui.detail.frame");
+        views.Add(ViewKeys.DjPage, WinUiDjPage.Template, "winui.dj.page");   // the AI DJ's own page (Themes/Common/CommonDjPage.cs)
         views.Add(ViewKeys.DetailHero, WinUiDetailFrame.HeroTemplate, "winui.detail.hero");
         views.AddStyle(StyleKeys.DetailHero, WinUiDetailFrame.HeroStyle);
         views.Add(ViewKeys.DetailInsights, WinUiInsights.SheetTemplate, "winui.detail.insights");
@@ -33,6 +35,10 @@ public sealed partial class WinUiStructure
         views.Add(ViewKeys.PlaylistEditor, WinUiPlaylistEditor.Template, "winui.playlist.editor");
         views.Add(ViewKeys.LikedChipBar, WinUiLikedChipBar.Template, "winui.liked.chip-bar");
         views.Add(ViewKeys.PlaylistTune, WinUiPlaylistTune.Template, "winui.playlist.tune");
+        views.Add(ViewKeys.MixEditor, WinUiMixEditor.Template, "winui.playlist.mix-editor");
+        views.Add(ViewKeys.MixLesson, WinUiMixLesson.Template, "winui.mix.lesson");
+        views.Add(ViewKeys.MixTempoKeySheet, WinUiMixLesson.Sheet, "winui.mix.tempo-key");
+        views.Add(ViewKeys.MixSeam, WinUiMixEditor.Seam, "winui.playlist.mix-seam");
         CommonNothing.Register(views, ViewKeys.DetailRail);
         CommonNothing.Register(views, ViewKeys.DetailCompactRail);
 

@@ -425,10 +425,16 @@ public static partial class Diagnostics
                     return Views(id, name, a);
                 case Inspect.Verb.PodcastPages:
                     return PodcastPagesVerb(id, name, a);
+                case Inspect.Verb.Mix:
+                    return MixVerb(id, name, a);
+                case Inspect.Verb.Dj:
+                    return DjVerb(id, name, a);   // the list and the session need no mount; do=play settles on a mounted one
                 case Inspect.Verb.Setting:
                     return Setting(id, name, a);   // the store needs no mount; a mounted one settles after the write
                 case Inspect.Verb.Settings:
                     return SettingsSearchVerb(id, name, a);   // a query needs no mount; focus= navigates (it says so when nothing is mounted)
+                case Inspect.Verb.Drop:
+                    return Drop(id, name, a);      // the read needs no mount; the import settles on a mounted one
                 case Inspect.Verb.Hint:
                     return Hint(id, name, a);      // the table and the blob need no mount; `show` settles on a mounted one
                 case Inspect.Verb.Recent:
@@ -439,6 +445,26 @@ public static partial class Diagnostics
                     return Crossings(id, name, a);   // mounts a row at a time
                 case Inspect.Verb.Perf:
                     return Perf(id, name, a);   // on needs a mount; report and off read what was recorded
+                case Inspect.Verb.LocalScan:
+                    return LocalScanVerb(id, name, a);   // a private index; needs no mount
+                case Inspect.Verb.LocalIndex:
+                    return LocalIndexVerb(id, name, a);   // reads the app's index; needs no mount
+                case Inspect.Verb.Decode:
+                    return DecodeVerb(id, name, a);   // a file through its decoder; needs no mount
+                case Inspect.Verb.Nudge:
+                    return Nudge(id, name, a);   // fixtures need no mount; fire, tick, refresh and expectCard say so when unmounted
+                case Inspect.Verb.Friends:
+                    return FriendsVerb(id, name, a);   // reads the run without a mount; with one the reply settles
+                case Inspect.Verb.Timecode:
+                    return Timecode(id, name, a);   // the tap is read off the playback statics: no mount
+                case Inspect.Verb.MixStyles:
+                    return MixStylesVerb(id, name, a);   // the style table and the reference check: no mount
+                case Inspect.Verb.Lesson:
+                    return LessonVerb(id, name, a);   // the lesson's statics and its takes: no mount
+                case Inspect.Verb.Usage:
+                    return UsageVerb(id, name, a);    // the usage count's statics and settings: no mount, no network
+                case Inspect.Verb.DjTts:
+                    return DjTtsVerb(id, name, a);  // the TTS client's statics: no mount
             }
 
             // Everything below needs a mount (the verb table says so: NeedsMount).
@@ -636,7 +662,7 @@ public static partial class Diagnostics
                         // on every mount), report (Report a problem) through its own chrome. A developer's probe; `esc` closes it. The reply's `over` names the page
                         // underneath.
                         string kind = a.Str("kind").ToLowerInvariant();
-                        if (kind is not ("crash" or "hang" or "report" or "lightbox")) return Inspect.Reply.Fail(id, name, "dialog wants kind=crash|hang|report|lightbox, not '" + kind + "'");
+                        if (kind is not ("crash" or "hang" or "report" or "lightbox" or "rename")) return Inspect.Reply.Fail(id, name, "dialog wants kind=crash|hang|report|lightbox|rename, not '" + kind + "'");
                         if (kind == "report") Feedback.Open(Feedback.ReportKind.Bug);
                         else
                         {
@@ -644,6 +670,12 @@ public static partial class Diagnostics
                             if (Controls.IsNullOverlay(overlay)) return Inspect.Reply.Fail(id, name, "the shell's overlay host is not bound yet (run frames 30 and try again)");
                             // lightbox: the artist gallery's lightbox over the bundled photographs, the bright one first (text and chrome over a photograph)
                             if (kind == "lightbox") Artist.GalleryOpen(overlay, LightboxPhotos(), 0);
+                            // rename: "Your files and Spotify" phase 2's Rename dialog on the spotify-match versions fixture's copy (LocalLink.Fixture.cs)
+                            else if (kind == "rename")
+                            {
+                                if (LocalLink.FixtureCopy == 0) return Inspect.Reply.Fail(id, name, "dialog kind=rename wants state kind=spotify-match value=versions first");
+                                LocalLinkPage.OpenRename(LocalLink.FixtureCopy, overlay);
+                            }
                             else Crash.OpenFakePrompt(overlay, kind == "hang" ? Crash.Kind.Hang : Crash.Kind.Managed);
                         }
                         RunFrames(40);
@@ -667,6 +699,12 @@ public static partial class Diagnostics
                         if (kind == "runtime") return RuntimeState(id, name, a);
                         // The video's screen cannot (or again can) carry HDCP: the guard's verdict without a real screen (Diagnostics.Inspect.Hdcp.cs).
                         if (kind == "hdcp") return HdcpState(id, name, a);
+                        // The local library's music folders seeded in memory (#240 §5; Diagnostics.Inspect.LocalScan.cs).
+                        if (kind == "music-folders") return MusicFoldersState(id, name, a);
+                        if (kind == "local-peek") return LocalPeekState(id, name, a);
+                        // "Your files and Spotify" (#240 phase 1): the index, the fake catalogue's albums as files, and the matcher run over them.
+                        if (kind == "spotify-match") return SpotifyMatchState(id, name, a);
+                        if (kind == "linked-video") return LinkedVideoState(id, name, a);
                         // A detail page's header unknown in place (an artist's: its chart rows still in flight), then its landing (Entities.Fake.Cold.cs, audit B7 r2).
                         if (kind == "head")
                         {
@@ -770,7 +808,7 @@ public static partial class Diagnostics
         /// <summary>`state kind=loading|empty page=<p>`: a page's OWN loading or empty state, not the shared vacancy. A library tab (`library` is
         /// albums) or Liked Songs (`liked`) stages the account's relations behind it (Entities.Fake.Shelves.cs: Unknown, or Complete with no rows) and opens the tab; `show`
         /// and `episode` open a fixture in that state: the pending show and episode (`shzzqx`, `epzzqx`: the fake never answers them) and the show
-        /// with no episodes (`sh8`). The next mount puts the shelves back.</summary>
+        /// with no episodes (`sh8`); `podcast-pane` lists that show first in Library > Podcasts, for its episode list's state. The next mount puts the shelves back.</summary>
         string PageState(int id, string name, Inspect.Args a, string kind, Shell.HeadlessShell shell)
         {
             if (kind is not ("loading" or "empty")) return Inspect.Reply.Fail(id, name, "page= takes kind=loading or kind=empty, not '" + kind + "'");
@@ -788,12 +826,17 @@ public static partial class Diagnostics
                 case "show":
                     route = Wavee.Shell.For(EntityUri.Parse(loading ? "spotify:show:shzzqx" : "spotify:show:sh8"));
                     break;
+                case "podcast-pane":
+                    // Library > Podcasts with the pending show (loading) or the show with no episodes (empty) listed first: click it to see its episode list's state.
+                    if (Entities.StageShowPick(loading).Length == 0) return Inspect.Reply.Fail(id, name, "the account has no library rows to stage");
+                    route = Wavee.Shell.Parse("podcasts");
+                    break;
                 case "episode":
                     if (!loading) return Inspect.Reply.Fail(id, name, "an episode page has no empty state (kind=loading, or the shared kind=error)");
                     route = Wavee.Shell.For(EntityUri.Parse("spotify:episode:epzzqx"));
                     break;
                 default:
-                    return Inspect.Reply.Fail(id, name, "page is library|albums|artists|podcasts|audiobooks|liked|show|episode, not '" + page + "'");
+                    return Inspect.Reply.Fail(id, name, "page is library|albums|artists|podcasts|audiobooks|liked|show|episode|podcast-pane, not '" + page + "'");
             }
             Wavee.Shell.GoTo(route);
             RunFrames(30);
@@ -901,9 +944,23 @@ public static partial class Diagnostics
             ClearLeaks(a.Bool("keepRoute", false));
             if (!a.Bool("keepRoute", false)) Wavee.Shell.Headless.ResetNavigation();
             // `setup=true` mounts a first run: the pending marker is armed in the (in-memory, `--fake`) store and the wizard's boot decision is taken again, so its plate opens on the mount.
-            if (a.Bool("setup", false) || a.Str("setup") is "signin" or "theme")
+            // `setup=update` mounts an EXISTING install on the first launch after the update that brought the usage count: setup completed, the terms
+            // accepted, signed in, the count's policy not accepted yet. The wizard opens on its Terms page with "What changed" (a terms re-arm).
+            if (a.Str("setup") == "update")
+            {
+                Platform.Settings.Set(Platform.Keys.SetupCompleted, true);
+                Platform.Settings.Set(Platform.Keys.TermsAcceptedVersion, Setup.Gating.TermsVersion);
+                Platform.Settings.Set(Platform.Keys.UsageAcceptedVersion, 0);
+                Platform.Settings.Set(Platform.Keys.SetupPending, true);
+                Setup.Wizard.ResetForTests();
+                Setup.Wizard.Boot(Platform.Settings, true);
+            }
+            else if (a.Bool("setup", false) || a.Str("setup") is "signin" or "theme")
             {
                 Platform.Settings.Set(Platform.Keys.SetupPending, true);
+                Platform.Settings.Set(Platform.Keys.SetupCompleted, false);
+                Platform.Settings.Set(Platform.Keys.TermsAcceptedVersion, 0);
+                Platform.Settings.Set(Platform.Keys.UsageAcceptedVersion, 0);
                 Setup.Wizard.ResetForTests();
                 Setup.Wizard.Boot(Platform.Settings, false);
                 // `setup=signin` starts on the sign-in page (step 2) instead of the terms, `setup=theme` on the theme page (step 3: the picker and the active
@@ -914,6 +971,10 @@ public static partial class Diagnostics
             InspectKit.ActivateTheme(theme, kind ?? Tok.Theme);
             // `home=<fixture>`: the Home subjects re-seeded from that fixture; every mount names one (default mock), so a previous mount's never leaks.
             if (!Entities.StageHomeFixture(a.Str("home", "mock"))) { error = "home fixture '" + a.Str("home", "mock") + "' is not bundled"; return false; }
+            // `rootlist=<fixture>`: the account's playlists (base: the seed's seven; long: 52, the playlists pivot's "many"); every mount names one (default base).
+            if (!Entities.StageRootlistFixture(a.Str("rootlist", "base"))) { error = "rootlist fixture '" + a.Str("rootlist", "base") + "' is not staged"; return false; }
+            // `recents=<fixture>`: the account's recents (mock: the seed; history / fortnight: dated off the wall clock; empty); every mount names one (default mock).
+            if (!Entities.StageRecentsFixture(a.Str("recents", "mock"))) { error = "recents fixture '" + a.Str("recents", "mock") + "' is not staged"; return false; }
             if (!StageHome(a, out error)) return false;   // Diagnostics.Inspect.Home.cs: homedoc= (over the fixture's answer)
             string gpu = a.Str("gpu", "hardware").ToLowerInvariant();   // hardware falls back to WARP on a machine without an adapter (D3D12Device.InitDevice)
             if (gpu is not ("warp" or "hardware" or "none")) { error = "gpu is warp, hardware or none"; return false; }
@@ -1030,6 +1091,7 @@ public static partial class Diagnostics
             // `feedback=bug|feature` opens the report form over the page (the surface the settings' About links open).
             if (a.Has("feedback"))
                 Feedback.Open(string.Equals(a.Str("feedback"), "feature", StringComparison.OrdinalIgnoreCase) ? Feedback.ReportKind.Feature : Feedback.ReportKind.Bug);
+            NudgeResetForMount();   // Diagnostics.Inspect.Nudge.cs: the rate/star nudge back to the `fresh` fixture on the inspector seams
             return true;
         }
 
@@ -1100,6 +1162,7 @@ public static partial class Diagnostics
             string? stuckId = stuck.Length == 0 ? null : stuck.StartsWith("fake:", StringComparison.Ordinal) ? stuck : "fake:out:" + stuck;
             if (stuck == "gone")
             {
+                Platform.Settings.Set(Platform.Keys.OutputDeviceId, stuckId!);
                 Platform.Settings.Set(Platform.Keys.OutputDeviceName, "Desk DAC");
                 Playback.Audio.SelectedOutputId.Value = stuckId;
             }

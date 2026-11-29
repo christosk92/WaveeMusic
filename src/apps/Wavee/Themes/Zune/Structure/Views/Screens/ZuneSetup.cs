@@ -197,7 +197,7 @@ internal static partial class ZuneSetup
             if (Setup.Gating.ShowsBack(page))
                 actions.Add(k.Cmd(Loc.Get(Strings.Theme.Zune.Screens.SetupBack), session.Back) with { Key = "zsetup:footer:back" });
             if (row.SecondaryKey is { } secondary)
-                actions.Add(k.Cmd(Loc.Get(secondary), session.Secondary, row.SecondaryEnabled) with { Key = "zsetup:footer:secondary" });
+                actions.Add(k.Cmd(Loc.Get(secondary), session.Secondary, row.SecondaryEnabled) with { Key = "zsetup:footer:secondary", Layout = Design.Reveal.Shift });   // a relabel ("decline" → "quit wavee") glides
             actions.Add((row.PrimaryKind == Setup.ButtonKind.Standard
                 ? k.Cmd(primary, session.Primary, row.PrimaryEnabled, accent: true)
                 : k.Go(primary, session.Primary, row.PrimaryEnabled)) with { Key = "zsetup:footer:primary" });
