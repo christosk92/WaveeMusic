@@ -2123,6 +2123,35 @@ public static partial class Spotify
             public int MembersStart, MembersLength;
         }
 
+        /// <summary>How much of a list one <c>SelectedListContent</c> answer carries: its items, the list's <c>length</c> (f3; -1 when absent) and
+        /// <c>contents.truncated</c> (f5.f2). <see cref="Partial"/>: more of the list is to be read with <c>?from=</c>.</summary>
+        public readonly record struct ListPage(int Items, int Length, bool Truncated)
+        {
+            public bool Partial => Truncated || (Length >= 0 && Items < Length);
+        }
+
+        /// <summary>The <see cref="ListPage"/> of an answer, read without decoding an item. PURE.</summary>
+        public static ListPage ListPageOf(ReadOnlySpan<byte> selectedListContent)
+        {
+            var r = new ProtoReader(selectedListContent);
+            int items = 0, length = -1;
+            bool truncated = false, contents = false;
+            while (r.Next())
+            {
+                if (r.Field == 3 && r.Wire == 0) { length = r.Int32(); continue; }
+                if (r.Field != 5 || r.Wire != 2) { r.Skip(); continue; }
+                contents = true;
+                var c = r.Message();
+                while (c.Next())
+                {
+                    if (c.Field == 2 && c.Wire == 0) { truncated = c.Bool(); continue; }
+                    if (c.Field == 3) items++;
+                    c.Skip();
+                }
+            }
+            return contents ? new ListPage(items, length, truncated) : new ListPage(0, -1, false);
+        }
+
         /// <summary>A recents `SelectedListContent` → the ordered FLAT items (ported from `RecentsWireMapper.Map` +
         /// `ToItem`). Writes into the caller's span and returns how many it wrote; the caller owns the buffer, so a
         /// 9,446-item page costs one rented array and no per-item object.

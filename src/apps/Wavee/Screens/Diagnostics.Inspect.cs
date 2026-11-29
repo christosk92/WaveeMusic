@@ -973,6 +973,8 @@ public static partial class Diagnostics
             if (!Entities.StageHomeFixture(a.Str("home", "mock"))) { error = "home fixture '" + a.Str("home", "mock") + "' is not bundled"; return false; }
             // `rootlist=<fixture>`: the account's playlists (base: the seed's seven; long: 52, the playlists pivot's "many"); every mount names one (default base).
             if (!Entities.StageRootlistFixture(a.Str("rootlist", "base"))) { error = "rootlist fixture '" + a.Str("rootlist", "base") + "' is not staged"; return false; }
+            // `recents=<fixture>`: the account's recents (mock: the seed; history / fortnight: dated off the wall clock; empty); every mount names one (default mock).
+            if (!Entities.StageRecentsFixture(a.Str("recents", "mock"))) { error = "recents fixture '" + a.Str("recents", "mock") + "' is not staged"; return false; }
             if (!StageHome(a, out error)) return false;   // Diagnostics.Inspect.Home.cs: homedoc= (over the fixture's answer)
             string gpu = a.Str("gpu", "hardware").ToLowerInvariant();   // hardware falls back to WARP on a machine without an adapter (D3D12Device.InitDevice)
             if (gpu is not ("warp" or "hardware" or "none")) { error = "gpu is warp, hardware or none"; return false; }

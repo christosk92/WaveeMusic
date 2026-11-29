@@ -1346,6 +1346,7 @@
     "playCount": "{count, plural, one {# play} other {# plays}}",
     "mostly": "top: {title}",
     "nothingPlayed": "Nothing played",
+    "historyFrom": "Play history starts {date}",
     "soFar": "So far",
     "jumpToDay": "Jump to {date}",
     "groupedFrom": "{count, plural, one {grouped from # play} other {grouped from # plays}}",
@@ -4052,6 +4053,8 @@
         },
         "recents": {
           "busiestDay": "Busiest day",
+          "mostPlayed": "Most played",
+          "daysPlayed": "{count, plural, one {# day with music} other {# days with music}}",
           "jumpToToday": "Jump to today"
         },
         "profile": {}
