@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- MSIX manifest for Wavee — packaged Win32 FULL-TRUST (NativeAOT, no WindowsAppSDK).
      pack-wavee-msix.ps1 substitutes __PUBLISHER__ / __VERSION__ / __ARCH__ / __IDENTITY__ / __DISPLAY__ /
-     __PROTOCOL__ before makeappx. Identity/@Name, the display name and the protocol are parameterised so an
+     __PROTOCOL__ / __CLI_ALIAS__ before makeappx. Identity, display name and activation names are parameterised so an
      end-to-end test package can be built into its own namespace (-IdentityName / -DisplayName / -Protocol) without
      ever colliding with, or updating over, the real cproducts.Wavee installation. -->
 <Package
@@ -9,8 +9,10 @@
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
   xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4"
+  xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
   xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
-  IgnorableNamespaces="uap rescap desktop com">
+  IgnorableNamespaces="uap rescap desktop desktop4 uap5 com">
 
   <Identity Name="__IDENTITY__"
             Publisher="__PUBLISHER__"
@@ -36,7 +38,8 @@
   <Applications>
     <Application Id="Wavee"
                  Executable="Wavee.exe"
-                 EntryPoint="Windows.FullTrustApplication">
+                 EntryPoint="Windows.FullTrustApplication"
+                 desktop4:SupportsMultipleInstances="true">
       <uap:VisualElements
         DisplayName="__DISPLAY__"
         Description="Wavee — a Spotify desktop client on FluentGpu."
@@ -50,6 +53,14 @@
       </uap:VisualElements>
 
       <Extensions>
+        <!-- The console CLI inherits stdio and Wavee's package identity, including when an MCP host launches it. -->
+        <uap5:Extension Category="windows.appExecutionAlias" Executable="Cli\wavee.exe"
+                        EntryPoint="Windows.FullTrustApplication">
+          <uap5:AppExecutionAlias desktop4:Subsystem="console">
+            <uap5:ExecutionAlias Alias="__CLI_ALIAS__" />
+          </uap5:AppExecutionAlias>
+        </uap5:Extension>
+
         <!-- __PROTOCOL__:// deep links. Packaged identity owns the protocol registration outright: ProtocolRegistrar
              (the HKCU writer) must NOT run when packaged (E_ILLEGAL_METHOD_CALL). -->
         <uap:Extension Category="windows.protocol">

@@ -374,4 +374,3 @@ internal static class HostPlayback
 
     static JsonObject Fail(string code, string message, out JsonObject? error) => error = Error(code, message);
 }
-

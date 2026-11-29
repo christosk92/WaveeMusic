@@ -76,7 +76,7 @@ public static partial class HostPipeEndpoint
     {
         string full = Path.GetFullPath(path);
         try { return File.ResolveLinkTarget(full, returnFinalTarget: true)?.FullName ?? full; }
-        catch (IOException) { return full; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return full; }
     }
 
     /// <summary>Diagnoses a different product install without authorizing its pipe.</summary>
@@ -192,4 +192,3 @@ public static partial class HostPipeEndpoint
     [return: MarshalAs(UnmanagedType.Bool)]
     private static unsafe partial bool QueryFullProcessImageName(SafeProcessHandle process, uint flags, char* path, ref uint size);
 }
-

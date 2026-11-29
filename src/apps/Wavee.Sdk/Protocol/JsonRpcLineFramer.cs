@@ -64,4 +64,3 @@ internal sealed class JsonRpcLineFramer(Stream input)
         }
     }
 }
-

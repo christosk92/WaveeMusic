@@ -155,14 +155,14 @@ internal static class HostRuntime
         catch (Exception ex) { Log.Error("host", "could not start the other host mode", ex); }
     }
 
-    internal static int RunService(string[] args, bool uiInstalled, bool platformReady = false)
+    internal static int RunService(string[] args, bool uiInstalled, bool platformReady = false, bool instanceHeld = false)
     {
         string instance = InstanceIdRules.For(Platform.ProfileRoot);
-        using (var gate = new SingleInstanceGate())
+        using (var gate = instanceHeld ? null : new SingleInstanceGate())
         {
-            if (!gate.TryAcquire(instance, HostWindow.ClassName, ServiceRequest)) return AlreadyRunning;
-            using var lease = HostProcessLease.TryAcquire(instance);
-            if (lease is null) return AlreadyRunning;
+            if (gate is not null && !gate.TryAcquire(instance, HostWindow.ClassName, ServiceRequest)) return AlreadyRunning;
+            using var lease = instanceHeld ? null : HostProcessLease.TryAcquire(instance);
+            if (!instanceHeld && lease is null) return AlreadyRunning;
             s_service = true;
             UiInstalled = uiInstalled;
             using var writer = new HostWindow(instance, Activate, endSession =>

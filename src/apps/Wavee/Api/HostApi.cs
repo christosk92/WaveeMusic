@@ -366,6 +366,8 @@ internal sealed class HostApi : IDisposable
             ["windowShown"] = HostRuntime.WindowShown,
             ["uiInstalled"] = HostRuntime.UiInstalled,
             ["backgroundStart"] = Platform.Settings.Get(HostRuntime.AllowBackgroundStart),
+            ["playbackRuntime"] = Setup.Runtime.Status.Peek().IsReady ? "ready"
+                : Setup.Runtime.Host?.Install is null ? "unavailable" : "required",
         };
 
         private static JsonObject OpenRequest(JsonObject args)
@@ -495,5 +497,3 @@ internal sealed class HostApi : IDisposable
         }
     }
 }
-
-

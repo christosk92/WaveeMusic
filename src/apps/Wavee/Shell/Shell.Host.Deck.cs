@@ -82,7 +82,7 @@ public static partial class Shell
         bool waitingForSpotify = new EntityUri(track).Provider == EntityProvider.Spotify && !Spotify.Current.IsOnline;
         if (!waitingForSpotify)
         {
-            Playback.Resume("host handoff");
+            Playback.ToUi(ResumeIfCurrent);
             return;
         }
 
@@ -96,12 +96,17 @@ public static partial class Shell
             Playback.ToUi(() =>
             {
                 effect?.Dispose();
-                var current = Playback.Snap();
-                if (current.CurrentId.Equals(track) && current.Owner != Playback.Owner.Foreign
-                    && current.Phase == Playback.Phase.Paused)
-                    Playback.Resume("host handoff");
+                ResumeIfCurrent();
             });
         });
+
+        void ResumeIfCurrent()
+        {
+            var current = Playback.Snap();
+            if (current.CurrentId.Equals(track) && current.Owner != Playback.Owner.Foreign
+                && current.Phase == Playback.Phase.Paused)
+                Playback.Resume("host handoff");
+        }
     }
 
     /// <summary><c>Playback.PersistDeck</c>: UI thread, on every snapshot-worthy transition. The ONE equality gate is

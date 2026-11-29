@@ -429,4 +429,3 @@ internal static partial class HostState
             && uri.Scheme == Uri.UriSchemeHttps && uri.UserInfo.Length == 0 && uri.Query.Length == 0 ? url : null;
     }
 }
-

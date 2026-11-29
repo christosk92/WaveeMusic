@@ -143,5 +143,3 @@ public sealed class HostApiClient : IAsyncDisposable
         await _read.ConfigureAwait(false);
     }
 }
-
-

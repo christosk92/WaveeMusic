@@ -42,6 +42,10 @@ public static partial class Diagnostics
 {
     public static partial class Probe
     {
+        internal static bool IsCommandLineArm(string[] args) => Array.Exists(args, static arg => arg is
+            "--relaunch-after" or "--qr-dump" or "--log-sessions" or "--local-scan" or "--stress-audio"
+            or "--mix-bench" or "--mix-bench-fx" or "--mix-bench-rate");
+
         /// <summary>The arm table. First match runs; the rest of Main never does. Every arm attaches the parent console
         /// first (a WinExe has none) — 0.2.9's Program.cs:28-40, in spirit.</summary>
         public static bool TryRun(string[] args, out int code)

@@ -152,7 +152,7 @@ public static partial class Shell
     /// doing anything else: it must never run without the composition root having made the gate decision first, or a
     /// launch that skipped it could open the store — and, on a schema change, delete/recreate it — out from under a
     /// running instance (the 2026-09-18 corruption).</summary>
-    static bool s_instanceAcquired;
+    static bool s_instanceAcquired, s_gateSkipped;
     static Mutex? s_processLease;
 
     /// <summary>THE SINGLE-INSTANCE GATE (D1). Called ONCE by the composition root (<c>App.Main</c>), immediately
@@ -172,10 +172,11 @@ public static partial class Shell
 
     public static bool AcquireInstance()
     {
+        if (s_instanceAcquired) return s_gate is not null || s_gateSkipped;
         var args = Platform.Args.Argv;
         ParseArgs(args, out int frames, out string? screenshot, out _, out _);
         s_instanceAcquired = true;
-        if (screenshot is not null || frames >= 0) return true;   // the harness arms: no gate, same as always
+        if (screenshot is not null || frames >= 0) return s_gateSkipped = true;
 
         s_gate = new SingleInstanceGate();
         s_activation = ActivationArgs.FromCurrentProcess("wavee", ValueOptions);
@@ -197,6 +198,8 @@ public static partial class Shell
         Log.Event(WaveeLogLevel.Info, "app", "boot.handoff", "a running instance took the launch", null, Log.SinceStartMs);
         return false;
     }
+
+    internal static bool HasInstance => s_gate?.IsPrimary == true && s_processLease is not null;
 
     internal static void ReleaseInstance()
     {

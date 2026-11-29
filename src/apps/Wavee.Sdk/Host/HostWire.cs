@@ -70,4 +70,3 @@ public static class HostWire
 
 [JsonSerializable(typeof(JsonObject))]
 internal sealed partial class HostJsonContext : JsonSerializerContext;
-

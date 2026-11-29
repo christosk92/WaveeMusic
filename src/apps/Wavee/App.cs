@@ -317,6 +317,22 @@ public static class App
             return RunService(args, uiInstalled: true, startupMarked: true);
         if (args.Contains(HostRuntime.ProbeArgument, StringComparer.Ordinal))
             return RunProbe(args);
+
+        // Acquire before Platform opens settings, loads credentials or applies a queued reset.
+        if (!Diagnostics.Probe.IsCommandLineArm(args))
+        {
+            Platform.Args.Use(Environment.GetCommandLineArgs());
+            if (!Shell.AcquireInstance()) return 0;
+        }
+        int result;
+        try { result = RunDesktopStartup(args); }
+        finally { Shell.ReleaseInstance(); }
+        HostRuntime.StartSuccessor();
+        return result;
+    }
+
+    static int RunDesktopStartup(string[] args)
+    {
         bool bootThrew = false;
         try
         {
@@ -379,19 +395,13 @@ public static class App
 
         if (!bootThrew && HostRuntime.IsStartup(args) && HostRuntime.StartupSelection() == "headless")
         {
-            int result = HostRuntime.RunService(Environment.GetCommandLineArgs(), uiInstalled: true, platformReady: true);
-            HostRuntime.StartSuccessor();
-            return result;
+            return HostRuntime.RunService(Environment.GetCommandLineArgs(), uiInstalled: true, platformReady: true,
+                instanceHeld: Shell.HasInstance);
         }
 
         if (!BootCore(BootProfile.Gui)) { Platform.Shutdown(); return 0; }
-        try
-        {
-            Shell.Run();
-            ShutdownCore(BootProfile.Gui);
-        }
-        finally { Shell.ReleaseInstance(); }
-        HostRuntime.StartSuccessor();
+        Shell.Run();
+        ShutdownCore(BootProfile.Gui);
         return 0;
     }
 

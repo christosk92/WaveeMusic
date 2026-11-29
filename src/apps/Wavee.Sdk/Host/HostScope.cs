@@ -1,4 +1,4 @@
-using System.Text.Json.Nodes;
+﻿using System.Text.Json.Nodes;
 
 namespace Wavee.Sdk.Host;
 
@@ -14,7 +14,6 @@ public enum HostScope
     Queue = 1 << 4,
     Approve = 1 << 5,
     ManageClients = 1 << 6,
-
 }
 
 public static class HostScopes
@@ -28,7 +27,6 @@ public static class HostScopes
         ("read_state", HostScope.ReadState),
         ("song_details", HostScope.SongDetails),
         ("local_search", HostScope.LocalSearch),
-
         ("playback", HostScope.Playback),
         ("queue", HostScope.Queue),
         ("approve", HostScope.Approve),
@@ -39,7 +37,7 @@ public static class HostScopes
     {
         var array = new JsonArray();
         foreach (var (name, scope) in All)
-            if (scopes.HasFlag(scope)) array.Add(JsonValue.Create(name));
+            if (scopes.HasFlag(scope)) array.Add((JsonNode?)JsonValue.Create(name));
         return array;
     }
 
@@ -59,5 +57,3 @@ public static class HostScopes
         return true;
     }
 }
-
-

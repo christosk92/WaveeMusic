@@ -26,6 +26,7 @@ param(
   [Parameter(Mandatory = $true)][string]$OutDir,
   [Parameter(Mandatory = $true)][ValidatePattern('^win-(arm64|x64)$')][string]$Rid,
   [string]$Configuration = 'Release',
+  [string]$ArtifactsPath = '',
   # Publish self-contained JIT instead of NativeAOT (mirrors pack-wavee-msix.ps1 -NoAot).
   [switch]$NoAot
 )
@@ -61,6 +62,7 @@ foreach ($m in $modules) {
   $dest = Join-Path $OutDir "modules\$($m.Id)"
   Step "Publishing module $($m.Id) ($Rid, $Configuration, $(if ($NoAot) { 'self-contained JIT' } else { 'NativeAOT' }))"
   $pubArgs = @($csproj, '-c', $Configuration, '-r', $Rid, '-o', $dest, '--nologo', '-v', 'm', '/p:NuGetAudit=false')
+  if ($ArtifactsPath) { $pubArgs += @('--artifacts-path', $ArtifactsPath) }
   if ($NoAot) { $pubArgs += @('-p:PublishAot=false', '--self-contained', 'true') }
   else { $pubArgs += '/p:IlcUseEnvironmentalTools=true' }
   & dotnet publish @pubArgs

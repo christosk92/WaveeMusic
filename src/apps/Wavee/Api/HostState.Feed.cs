@@ -336,4 +336,3 @@ internal static partial class HostState
         }
     }
 }
-

@@ -160,5 +160,3 @@ internal static class HostGrants
         RequestEpoch.Value = unchecked(RequestEpoch.Peek() + 1);
     }
 }
-
-

@@ -1,4 +1,4 @@
-using System.Security.Cryptography;
+﻿using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 
@@ -224,10 +224,7 @@ public static class HostOperations
     public static JsonArray StringsArray(IEnumerable<string> input)
     {
         var array = new JsonArray();
-        foreach (string text in input) array.Add(JsonValue.Create(text));
+        foreach (string text in input) array.Add((JsonNode?)JsonValue.Create(text));
         return array;
     }
 }
-
-
-
