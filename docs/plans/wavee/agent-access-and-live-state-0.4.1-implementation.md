@@ -872,17 +872,27 @@ A burst of 2,052 shuffle changes over MCP in 1,812 ms overflowed retained histor
 1 ms p50, 2 ms p95 and 9 ms maximum from the committed timestamp to the CLI listener's change record.
 Large-library timings remain open.
 
-The ARM64 NativeAOT CLI download played a local file with a 67,457,024-byte working set, 29,728,768 private bytes,
-zero D3D or DXGI modules and no GPU allocation rows. The separate Debug service video check played the audio from
-an indexed MP4 at 238 ms, with zero D3D or DXGI modules. Headless playback selects audio before starting a player
-and artwork extraction defers uncached video stills until desktop mode.
+Both final public-only Debug NativeAOT ZIPs started with captured output, indexed a scratch music folder, played
+local audio and answered MCP 2026-07-28 discovery with a complete, private result. WinGet validation passed and the
+manifest hashes matched the archives. The x64 run used emulation on ARM64 Windows.
+
+| Architecture | ZIP (bytes) | `wavee.exe` (bytes) | `wavee-host.exe` (bytes) | CLI start (ms) | Playing working/private bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| ARM64 | 61,912,105 | 16,707,072 | 104,161,792 | 968 | 68,243,456 / 29,614,080 |
+| x64 | 67,685,937 | 17,848,832 | 110,631,936 | 1,484 | 120,365,056 / 88,944,640 |
+
+Both playing processes reported zero D3D or DXGI modules. The separate Debug service video check played the audio
+from an indexed MP4 at 238 ms with the same graphics-module result. Headless playback selects audio before
+starting a player and artwork extraction defers uncached video stills until desktop mode.
 
 Claude Code 2.1.332 connected to the production adapter from an isolated configuration. MCP Inspector 2.17.0
 read the playback resource with song details off. The 2026-07-28 exchange acknowledged the accepted output URI,
 sent an update with the listen request's ID, then accepted cancellation and a fresh read on the same connection.
 Clients and agents and Startup & System passed the inspector's error gate in Classic, WinUI and Zune at
-1,440 × 960 and 420 × 840. The configuration and pairing dialogs passed the same gate. Wavee, Wavee.Host and
-Wavee.Cli built in Debug. The app build reported the existing Korean and Dutch satellite-coverage warnings.
+1,440 × 960 and 420 × 840. The configuration and pairing dialogs passed the same gate. A scratch launch
+with `--host-startup` selected headless mode, showed no window and exited cleanly when the CLI stopped it.
+Wavee, Wavee.Host and Wavee.Cli built in Debug. The app build reported the existing Korean and Dutch
+satellite-coverage warnings.
 
 The authorized scratch profile resumed its Spotify sign-in, resolved Daylist, read five Liked Songs and returned
 three catalog results. Playing a Spotify track reported `RuntimeMissing`. The verified vendor runtime then
@@ -891,7 +901,8 @@ skip or hand-off remain open. The disposable library and descriptor cases above 
 
 The developer-registered ARM64 and x64 lab MSIX packages resolved their console aliases and launched the
 service with the matching package identity on the ARM64 workstation. Claude Code connected to both aliases
-from an isolated configuration. WinGet validated the generated local manifest. Installation requires the
+from an isolated configuration. A WinGet-style executable link to the portable layout also started its host and
+connected from Claude Code. WinGet validated the generated local manifest. Installation requires the
 administrator-enabled `LocalManifestFiles` setting on this machine. The Claude Desktop and VS Code spawn
 matrix, a second Windows user and a signed upgrade from 0.4.0 remain open.
 
