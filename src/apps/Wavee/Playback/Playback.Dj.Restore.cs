@@ -70,23 +70,26 @@ public static partial class Playback
         ClusterBuffer buffer = ClusterBuffer.Rent();
         bool queued = Spotify.Api.Run(() =>
         {
-            int start = buffer.TrackCount, count = 0;
+            int start = buffer.TrackCount, count = 0, status = 0;
             string next = "";
             Dj.Resolve? resolve = null;
             try
             {
                 using Bodies.LendScope lent = Bodies.Lend();
+                Dj.ClearSessionStatus();
                 resolve = FetchSession(path, url, reason, buffer, out _, out next);
+                status = Dj.SessionStatus;
                 if (resolve is not null) count = buffer.TrackCount - start;
             }
-            catch (Exception ex) { Log.Warn("dj", "launch restore: the lexicon resolve failed", ex); }
+            catch (Exception ex) { status = 0; Log.Warn("dj", "launch restore: the lexicon resolve failed", ex); }
             ToUi(() =>
             {
+                Dj.NoteSessionAnswer("launch restore: lexicon session resolve", status, count, resolve?.Pages.Count ?? 0);
                 try { LandDjSeed(seq, context, currentId, buffer, start, count, next, resolve); }
                 finally { ClusterBuffer.Return(buffer); }
             });
         });
-        if (queued) return true;
+        if (queued) { s_seedInFlight = seq; return true; }
         Log.Warn("dj", "launch restore: the lexicon resolve was refused: the api queue is full");
         ClusterBuffer.Return(buffer);
         return false;
@@ -97,9 +100,9 @@ public static partial class Playback
     static void LandDjSeed(long seq, EntityId context, EntityId currentId, ClusterBuffer buffer, int start, int count, string next,
         Dj.Resolve? resolve)
     {
-        if (seq != s_seedSeq || Entities.Current is null || Queue.State != EdgeState.Unknown || !s_state.CurrentId.Equals(currentId)) return;
+        if (SeedDropped("launch restore: the DJ seed", seq, currentId)) return;
         EntityRef current = Entities.Ref(currentId);
-        if (current.IsNone) return;
+        if (current.IsNone) { Log.Warn("dj", "launch restore: the DJ seed was dropped: the saved track has no row"); return; }
         if (resolve is null || count == 0)
         {
             SeedCurrentRow(current);

@@ -7,7 +7,8 @@
 //                    this set"); nothing is persisted, so a restart begins the day's list again.
 //   a pick           JumpCount moves when "Let DJ pick" moved the deck (wherever it was pressed: the page, a bar, Connect, the inspector)
 //   a refusal        the status of the last session answer: a 403 or 404 is the service refusing the DJ to this account (country or
-//                    plan; nothing tells the two apart), so the page says it once and calmly
+//                    plan; nothing tells the two apart), so the page says it once and calmly; any other failure (no answer, another
+//                    status, no rows) is `Failed`, which a start may try again. Every answer logs one outcome line.
 //   the caption      the SSML as runs: words, and the artists the DJ names (`<entity type="artist" uri="…">`) as links
 //
 // Role: SHELL (UI thread; CaptionRuns is PURE)
@@ -34,11 +35,34 @@ public static partial class Playback
         /// <summary>The last session answer was refused as a DJ the account does not have (403 / 404). UI thread.</summary>
         public static readonly Signal<bool> Refused = new(false) { DebugName = "dj.refused" };
 
-        /// <summary>A session answer settled (UI thread, after the api thread's fetch): its status decides <see cref="Refused"/>.</summary>
-        internal static void NoteSessionAnswer()
+        /// <summary>The last session answer FAILED another way: no answer (the network, the api queue), another status, or a session that
+        /// listed no rows. Not the account's: a start may simply be tried again. UI thread.</summary>
+        public static readonly Signal<bool> Failed = new(false) { DebugName = "dj.failed" };
+
+        /// <summary>Moves on every session answer, whatever it said (a start's page waits for the one after its press).</summary>
+        public static readonly Signal<int> Answers = new(0) { DebugName = "dj.answers" };
+
+        /// <summary>The status of the session answer the api thread just fetched (0: no answer); read on the api thread right after the
+        /// fetch, before the landing posts to the UI thread.</summary>
+        internal static int SessionStatus => s_sessionStatus;
+
+        /// <summary>The api thread is about to ask for a session: no status yet (an exception before any answer reads as 0, never as the
+        /// last start's status).</summary>
+        internal static void ClearSessionStatus() => s_sessionStatus = 0;
+
+        /// <summary>A session answer settled (UI thread, after the api thread's fetch): <paramref name="status"/> (0 = none came) and the rows
+        /// it listed decide <see cref="Refused"/> and <see cref="Failed"/>; <paramref name="what"/> names the resolve in the one line every
+        /// answer logs.</summary>
+        internal static void NoteSessionAnswer(string what, int status, int rows, int pages)
         {
-            int status = s_sessionStatus;
-            Refused.Value = status is 403 or 404;
+            bool refused = status is 403 or 404, ok = status == 200 && rows > 0;
+            if (ok) Log.Info("dj", what + " ok rows=" + rows + " pages=" + pages);
+            else if (status == 200) Log.Warn("dj", what + " answered with no rows (pages=" + pages + ")");
+            else if (status > 0) Log.Warn("dj", what + " refused (" + status + ")" + (refused ? ": the DJ is not on this account" : ""));
+            else Log.Warn("dj", what + " failed: no answer");
+            Refused.Value = refused;
+            Failed.Value = !ok && !refused;
+            Answers.Value++;
         }
 
         // ── the sets heard today ───────────────────────────────────────────────────────────────────────────────────

@@ -43,11 +43,15 @@ public static class DjScreen
     /// <summary>How long the page's switch lasts after a pick (the concept's sweep is 1.6 s; the parts resolve by 2.1 s).</summary>
     public const int SwitchMs = 2100;
 
-    /// <summary>How long a start may stay unresolved before the page gives up waiting for it (the resolve's own budget is shorter).</summary>
+    /// <summary>How long a start may stay unresolved before the page gives up waiting for it (the resolve's own budget is shorter): a
+    /// start with no answer by then shows as failed (Unavailable, "Try again"), never as a silent return to Idle.</summary>
     const int StartBudgetMs = 15_000;
 
     /// <summary>A narration's words per second, when its clip's length is not known yet (a streamed clip): the DJ's measured pace.</summary>
     const float WordsPerSecond = 2.6f;
+
+    /// <summary>How many song rows the DJ page asked the catalog to name (the inspector's `dj do=names` evidence).</summary>
+    internal static int NamesAsked;
 
     /// <summary>`--inspect dj do=page phase=…`: the phase the page shows instead of its own ("" = its own). A developer's probe.</summary>
     internal static readonly Signal<string> InspectPhase = new("");
@@ -104,7 +108,9 @@ public static class DjScreen
     {
         readonly Signal<DjPhase> _phase = new(DjPhase.Idle);
         readonly Signal<DjStation> _station = new(DjStation.Empty);
-        readonly Signal<bool> _moving = new(true), _canPick = new(false), _switching = new(false), _starting = new(false);
+        readonly Signal<bool> _moving = new(true), _canPick = new(false), _switching = new(false), _budgetOver = new(false);
+        /// <summary>How many times this page's Start was pressed (0: never): the start budget restarts on each press.</summary>
+        readonly Signal<int> _starts = new(0);
         readonly Action _fold, _decide, _endSwitch, _endStart, _publishChrome, _noView;
         readonly Func<Action?> _lease;
         readonly Func<float> _levelRead, _progress;
@@ -119,6 +125,15 @@ public static class DjScreen
         IReadSignal<bool>? _active;
         Contracts.PageChromeSink _sink = Contracts.PageChromeSink.None;
         int _seenJumps = -1;
+        // The last press of Start: the session answers counted at the press (only a later one is its answer), whether the DJ has played
+        // here since (the start is over: a later context's play is no "getting ready"), and whether it failed (Decide's verdict).
+        int _startAnswers;
+        bool _startReached, _startFailed;
+        // The songs the station names (now, up next), each with its name's loadable (kept per row, so its lines reveal in place when the
+        // name lands), and the tracks whose names this fold found missing: asked for after it (a DJ row arrives as a uri only).
+        readonly Dictionary<string, Loadable<bool>> _names = new(StringComparer.Ordinal);
+        readonly HashSet<string> _namesSeen = new(StringComparer.Ordinal);
+        readonly List<Track> _unnamed = new(8);
         float _level;
         long _levelAt;
         string _nowUri = "", _nowTitle = "";
@@ -130,7 +145,7 @@ public static class DjScreen
             _fold = Fold;
             _decide = Decide;
             _endSwitch = () => _switching.Value = false;
-            _endStart = () => _starting.Value = false;
+            _endStart = () => _budgetOver.Value = true;
             _publishChrome = PublishChrome;
             _noView = static () => { };
             _lease = Lease;
@@ -160,6 +175,7 @@ public static class DjScreen
         public Action Pick => _pick;
         public Action Start => _start;
         public Action GoDownloads => _goLocal;
+        public bool StartFailed => _startFailed;
         public string Name => _name;
         public string PickLabel => _pickLabel;
         public string CardWords => _cardWords;
@@ -192,7 +208,7 @@ public static class DjScreen
                 _seenJumps = jumps;
             }, DepKey.From(jumps));
             UseTimeout(_endSwitch, SwitchMs, DepKey.From(jumps));
-            UseTimeout(_endStart, StartBudgetMs, DepKey.From(_starting.Value ? 1 : 0));
+            UseTimeout(_endStart, StartBudgetMs, DepKey.From(_starts.Value));
             _sink = UseContext(Contracts.PageChromeSink.Context);
             UseEffect(_publishChrome, DepKey.From(_name.GetHashCode()));
             UseEffect(() => () => _sink.Publish(null), DepKey.Empty);
@@ -211,7 +227,12 @@ public static class DjScreen
             bool here = dj.Active && Playback.ContextUri.Value.Equals(_list.Id);
             bool canPick = here && dj.CanJump;
             if (_canPick.Peek() != canPick) _canPick.Value = canPick;
-            bool starting = _starting.Value && !here;
+            // The last start: pending until the DJ plays here, its answer fails, or its budget runs out with no answer at all.
+            bool pressed = _starts.Value > 0, over = _budgetOver.Value;
+            bool answered = Playback.Dj.Answers.Value != _startAnswers, failedAnswer = Playback.Dj.Failed.Value;
+            if (pressed && here) _startReached = true;
+            _startFailed = pressed && !_startReached && !here && !Playback.Dj.Refused.Value && ((answered && failedAnswer) || (over && !answered));
+            bool starting = pressed && !_startReached && !here && !over && !_startFailed;
             DjPhase phase = forced switch
             {
                 "loading" => DjPhase.Loading,
@@ -222,18 +243,32 @@ public static class DjScreen
                    : _switching.Value && here ? DjPhase.Switching
                    : here && Playback.Dj.VoiceCurrent() ? DjPhase.Talking
                    : here ? DjPhase.Playing
-                   : Playback.Dj.Refused.Value ? DjPhase.Unavailable
+                   : Playback.Dj.Refused.Value || _startFailed ? DjPhase.Unavailable
                    : starting ? DjPhase.Loading
                    : DjPhase.Idle,
             };
             if (_phase.Peek() != phase) _phase.Value = phase;
         }
 
+        /// <summary>Start: the DJ playing here pauses or resumes; anything else (another context, or this list on the deck with no lexicon
+        /// session: a restored deck's old row) starts a FRESH session, never a resume of the row on the deck.</summary>
         void StartDj()
         {
             Playback.Dj.Facts dj = Playback.DjNow.Peek();
-            if (!(dj.Active && Playback.ContextUri.Peek().Equals(_list.Id))) _starting.Value = true;
-            Playback.PlayOrToggleContext(_list.Id, "dj.page");
+            EntityId context = Playback.ContextUri.Peek();
+            if (dj.Active && context.Equals(_list.Id) && Playback.Error.Peek() == Playback.Fault.None)
+            {
+                Playback.TogglePlay("dj.page");
+                return;
+            }
+            _startAnswers = Playback.Dj.Answers.Peek();
+            _startReached = false;
+            _startFailed = false;
+            _budgetOver.Value = false;
+            _starts.Value++;
+            Log.Info("dj", "page start: " + (context.Equals(_list.Id) ? "the deck is this list with no DJ session" : "the DJ is not what plays")
+                + " -> a fresh lexicon session for " + _list.Id.Text);
+            Playback.PlayContext(_list.Id);
         }
 
         // ── the station ────────────────────────────────────────────────────────────────────────────────────────
@@ -249,7 +284,23 @@ public static class DjScreen
             _ = Playback.Dj.SetsChanged.Value;
             _ = Palette.Changed.Value;
             bool here = dj.Active && Playback.ContextUri.Value.Equals(_list.Id);
-            var next = Reactive.Untrack(() => StationOf(here));
+            var next = Reactive.Untrack(() =>
+            {
+                _unnamed.Clear();
+                _namesSeen.Clear();
+                DjStation station = StationOf(here);
+                // The rows the station shows but the catalog has not named yet: nothing else asks for them (the queue panel only for the
+                // rows it shows), so the up-next tiles drew covers with no title and no artist. Their answer moves Tracks.Changed: a refold.
+                NamesAsked += _unnamed.Count;
+                if (_unnamed.Count > 0) Entities.Ensure(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_unnamed), TrackFields.Identity, FetchPriority.Visible);
+                if (_names.Count > _namesSeen.Count)
+                {
+                    var gone = new List<string>();
+                    foreach (string key in _names.Keys) if (!_namesSeen.Contains(key)) gone.Add(key);
+                    foreach (string key in gone) _names.Remove(key);
+                }
+                return station;
+            });
             if (!Same(_station.Peek(), next)) _station.Value = next;
         }
 
@@ -316,7 +367,10 @@ public static class DjScreen
         {
             EntityRef r = Queue.RefAt(at);
             if (r.Kind != EntityKind.Track || r.Slot <= Table.None) return null;
-            var t = new Track(r.Slot).ForDisplay;
+            var track = new Track(r.Slot);
+            bool named = track.Knows(TrackFields.Identity);
+            if (!named) _unnamed.Add(track);
+            var t = track.ForDisplay;
             Playback.Dj.Row? row = Playback.Dj.RowOf(rows[at].ItemId);
             string art = Controls.ArtUrl(t.ImageId) ?? row?.ImageSmall ?? "";
             Action? artist = null;
@@ -331,7 +385,12 @@ public static class DjScreen
                 Entities.Publish();
                 Playback.PlayNow(Queue.RefAt(cursor), list.Id, cursor);
             };
-            return new DjSong("s" + rows[at].ItemId.ToString(CultureInfo.InvariantCulture), t.Title, t.CreditLine, art, artist, play);
+            string key = "s" + rows[at].ItemId.ToString(CultureInfo.InvariantCulture);
+            _namesSeen.Add(key);
+            if (!_names.TryGetValue(key, out Loadable<bool>? name)) _names[key] = name = named ? Loadable<bool>.Ready(true) : Loadable<bool>.Pending(false);
+            else if (named && name.IsLoading) name.SetReady(true);
+            else if (!named && name.IsReady) name.SetPending(false);   // a row the catalog forgot (a scope switch): its lines load again
+            return new DjSong(key, t.Title, t.CreditLine, art, artist, play) { Name = name };
         }
 
         static ImmutableArray<DjWord> WordsOf(string ssml)
@@ -407,7 +466,7 @@ public static class DjScreen
                && a.SetColors.AsSpan().SequenceEqual(b.SetColors.AsSpan());
 
         static bool SongSame(DjSong? a, DjSong? b)
-            => a is null ? b is null : b is not null && a.Key == b.Key && a.Title == b.Title && a.Artist == b.Artist && a.Art == b.Art;
+            => a is null ? b is null : b is not null && a.Key == b.Key && a.Title == b.Title && a.Artist == b.Artist && a.Art == b.Art && ReferenceEquals(a.Name, b.Name);
 
         static bool SongsSame(ImmutableArray<DjSong> a, ImmutableArray<DjSong> b)
         {

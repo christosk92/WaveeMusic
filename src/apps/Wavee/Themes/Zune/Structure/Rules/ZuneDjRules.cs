@@ -64,7 +64,7 @@ public static class ZuneDjRules
     {
         Top = 0f, Bottom = 32f, TitleRow = 0f, TitleBelow = 0f, Orb = 100f, OrbSlot = 100f, OrbTop = 8f, OrbEnd = 0f, TextMaxWidth = 0f,
         StateHeight = 20f, CaptionGap = 4f, CaptionHeight = 112f, CaptionChars = 90, ActionsGap = 12f, Columns = DjColumns.One, LowerGap = 20f, BlockGap = 20f,
-        HeadingHeight = 32f, NowHeight = 112f, NowArt = 88f, RailWidth = 160f, NextItemWidth = 0f, NextItemHeight = 36f, NextArt = 24f, AuroraHeight = 360f,
+        HeadingHeight = 32f, NowHeight = 112f, NowArt = 88f, RailWidth = 160f, NextItemWidth = 0f, NextItemHeight = 40f, NextArt = 24f, AuroraHeight = 360f,
         Title = s => R.Type.PageHero(s) with { Size = 72f, LineHeight = 80f, Weight = 200 },
         Caption = s => R.Type.PageHero(s) with { Size = 20f, LineHeight = 28f, Weight = 300 },
         Heading = s => R.Type.PageHero(s) with { Size = 22f, LineHeight = 30f, Weight = 300 },

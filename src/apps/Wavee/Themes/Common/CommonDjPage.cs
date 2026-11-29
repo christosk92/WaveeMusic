@@ -15,8 +15,10 @@
 //   Up next in this set  [▪ I Like Me Better] [▪ …] [▪ …] [▪ …]        ● Now  Vibes
 //   After this set › From the past
 //
-// Every height the states share is reserved (the state line, the title, the caption, the actions, the lower half's minimum), so getting
-// ready, talking, playing, switching, not available and offline swap their contents in place, cross-fading, and nothing reflows.
+// The heights the live states share are reserved (the state line, the title, the caption's three lines, Now playing, Up next), so
+// talking, playing and switching swap their contents in place, cross-fading, and nothing reflows while the DJ is on air. Before it is (Idle,
+// Unavailable, Offline) the page holds only what it shows: the caption, the set card and the actions hug their contents, and the parts
+// with nothing in them yet (Up next, Earlier in this set) are not drawn; going on air eases every part to its place (TierMove), never a snap.
 
 using System.Collections.Immutable;
 using FluentGpu.Animation;
@@ -71,7 +73,9 @@ internal static class CommonDjPage
                 [
                     Aurora(st, look, phase, moving),
                     Sweep(look, phase, epoch.Value),
-                    floating ? FloatingOrb(host, look, phase, moving) : new BoxEl { Key = "dj.orb.none" },
+                    // No floating orb: an empty slot of no size (a stretched one would only follow the page's height about).
+                    floating ? FloatingOrb(host, look, phase, moving)
+                        : new BoxEl { Key = "dj.orb.none", Width = 0f, Height = 0f, AlignSelf = FlexAlign.Start, JustifySelf = FlexAlign.Start, HitTestVisible = false },
                     new BoxEl
                     {
                         Direction = 1, MinWidth = 0f, Padding = new Edges4(look.Gutter, look.Top, look.Gutter, look.Bottom),
@@ -390,6 +394,9 @@ internal static class CommonDjPage
             case DjPhase.Loading:
                 body = Message(look, Loc.Get(Strings.Player.DjPage.ReadyTitle), Loc.Get(Strings.Player.DjPage.ReadyBody), "dj.cap.ready");
                 break;
+            case DjPhase.Unavailable when host.StartFailed:
+                body = Message(look, Loc.Get(Strings.Player.DjPage.FailedTitle), Loc.Get(Strings.Player.DjPage.FailedBody), "dj.cap.failed");
+                break;
             case DjPhase.Unavailable:
                 body = Message(look, Loc.Get(Strings.Player.DjPage.UnavailableTitle), Loc.Get(Strings.Player.DjPage.UnavailableBody), "dj.cap.unavailable");
                 break;
@@ -422,9 +429,13 @@ internal static class CommonDjPage
                 break;
             }
         }
+        // On air the block keeps its three lines whatever the DJ says (a new narration never moves the actions); before that it hugs
+        // the state's own words, and going on air eases it open (TierMove).
+        bool onAir = phase is DjPhase.Talking or DjPhase.Playing or DjPhase.Switching;
         return new BoxEl
         {
-            Key = D.CaptionKey, Direction = 1, Height = look.CaptionHeight, MinWidth = 0f, Layout = D.TierMove,   // unclipped: the budget keeps the words inside, and the pivot slide may leave it Margin = new Edges4(0f, look.CaptionGap, 0f, 0f),
+            Key = D.CaptionKey, Direction = 1, Height = onAir ? look.CaptionHeight : float.NaN, MinWidth = 0f, Layout = D.TierMove,
+            Margin = new Edges4(0f, look.CaptionGap, 0f, 0f),   // unclipped: the budget keeps the words inside, and the pivot slide may leave it
             Role = AutomationRole.Text,
             // One keyed child per kind of content, so a state change cross-fades in place.
             Children = [new BoxEl { Key = "dj.cap.slot", ZStack = true, MinWidth = 0f, Children = [body with { Enter = s_fade, Exit = s_fade }] }],
@@ -499,6 +510,7 @@ internal static class CommonDjPage
         {
             DjPhase.Idle => PrimaryButton(host.Start, Icons.Play, Loc.Get(Strings.Player.DjPage.Start), look, true, moving, beam: false),
             DjPhase.Offline => SecondaryButton(host.GoDownloads, Loc.Get(Strings.Player.DjPage.GoLocal), look),
+            DjPhase.Unavailable when host.StartFailed => PrimaryButton(host.Start, Icons.Play, Loc.Get(Strings.Player.DjPage.TryAgain), look, true, moving, beam: false),
             DjPhase.Unavailable => new BoxEl { Key = "dj.pick.none" },
             _ => PrimaryButton(host.Pick, null, phase == DjPhase.Switching ? Loc.Get(Strings.Player.DjPage.Switching) : host.PickLabel, look,
                 canPick && phase is DjPhase.Talking or DjPhase.Playing, moving && phase is DjPhase.Talking or DjPhase.Playing, beam: true),
@@ -531,7 +543,7 @@ internal static class CommonDjPage
                         AlignSelf = FlexAlign.Center, JustifySelf = FlexAlign.Center,
                         Children = [Mark(glyph, enabled ? Tok.TextOnAccentPrimary : Tok.TextDisabled)],
                     },
-                    beam ? Beam(h, h, h / 2f, beamRuns && enabled, Tok.TextPrimary) : new BoxEl(),
+                    beam ? Beam(h, h, h / 2f, 0f, beamRuns && enabled, Tok.TextPrimary) : new BoxEl(),
                 ],
             };
             return new BoxEl
@@ -561,7 +573,7 @@ internal static class CommonDjPage
         return new BoxEl
         {
             Key = D.PickKey, ZStack = true, Width = w, Height = h, Shrink = 0f,
-            Children = [button, Beam(w + D.BeamInset * 2f, h + D.BeamInset * 2f, look.PickCorner + D.BeamInset, beamRuns && enabled, D.Green())],
+            Children = [button, Beam(w + D.BeamInset * 2f, h + D.BeamInset * 2f, look.PickCorner + D.BeamInset, D.BeamInset, beamRuns && enabled, D.Green())],
         };
     }
 
@@ -609,8 +621,10 @@ internal static class CommonDjPage
     }
 
     /// <summary>The border beam: a short light travelling round a <paramref name="w"/> × <paramref name="h"/> outline (the path traced twice and
-    /// trimmed to a window that laps it), one lap per <see cref="D.BeamMs"/>; it rests (unlit) while it may not run.</summary>
-    static Element Beam(float w, float h, float r, bool run, ColorF ink)
+    /// trimmed to a window that laps it), one lap per <see cref="D.BeamMs"/>; it rests (unlit) while it may not run. The outline stands
+    /// <paramref name="inset"/> outside the button on every side: laid at the stack's top-left and drawn back by the inset (a layer larger
+    /// than its stack is laid from the stack's start, never centred over it: a centred one sat the inset twice over to the right and below).</summary>
+    static Element Beam(float w, float h, float r, float inset, bool run, ColorF ink)
     {
         // The path itself is the looping node: its two trim channels carry the light round the outline (a wrapper box has no trim).
         var path = new PathEl
@@ -620,7 +634,8 @@ internal static class CommonDjPage
         };
         return new BoxEl
         {
-            Key = "dj.beam", Width = w, Height = h, AlignSelf = FlexAlign.Center, JustifySelf = FlexAlign.Center, HitTestVisible = false,
+            Key = "dj.beam", Width = w, Height = h, AlignSelf = FlexAlign.Start, JustifySelf = FlexAlign.Start, OffsetX = -inset, OffsetY = -inset,
+            HitTestVisible = false,
             Opacity = run ? D.BeamAlpha : 0f,
             Children = [CommonDjFx.Loop(path, AnimChannel.StrokeTrimStart, CommonDjFx.BeamStart, D.BeamMs, run, 0f, AnimChannel.StrokeTrimEnd, CommonDjFx.BeamEnd)],
         };
@@ -633,7 +648,7 @@ internal static class CommonDjPage
         Element body = phase switch
         {
             DjPhase.Unavailable => new BoxEl { Key = "dj.lower.none" },
-            DjPhase.Offline => Earlier(st, look, phase, moving, withNow: false) with { Key = "dj.lower.offline" },
+            DjPhase.Offline => (Earlier(st, look, phase, moving, withNow: false) ?? new BoxEl()) with { Key = "dj.lower.offline" },
             DjPhase.Loading => Ready(host, look),
             _ => Live(host, st, look, phase, moving),
         };
@@ -671,23 +686,40 @@ internal static class CommonDjPage
     {
         bool hidden = phase == DjPhase.Switching;
         Element now = NowBlock(host, st, look, phase, moving, hidden);
-        Element next = NextBlock(st, look, hidden);
-        Element earlier = Earlier(st, look, phase, moving, withNow: true);
+        // Up next keeps its place while the DJ is on (or getting ready): its songs land in it without moving anything. Before, nothing
+        // is lined up and it is not drawn (it held a heading's and four rows' worth of air under the set card).
+        Element? next = phase == DjPhase.Idle && st.Next.Length == 0 && st.NextSegment.Length == 0 ? null : NextBlock(st, look, hidden);
+        Element? earlier = Earlier(st, look, phase, moving, withNow: true);
         // ONE tree per voice at every tier (a crossing only re-flows it, never rebuilds it): Fluent [This set (Now playing, Up next) · Earlier],
-        // Metro [Now playing · Up next · Earlier]; the record says whether they stand side by side and how wide.
+        // Metro [Now playing · Up next · Earlier]; the record says whether they stand side by side and how wide. Side by side, a column
+        // with nothing in it yet keeps its width (the set card never re-flows when Earlier fills); in one column it is left out.
         bool row = look.Columns != DjColumns.One;
-        BoxEl Col(string key, float width, bool grow, params Element[] kids) => new()
+        BoxEl Col(string key, float width, bool grow, params Element?[] kids)
         {
-            Key = key, Direction = 1, MinWidth = 0f, Gap = look.BlockGap, Layout = D.TierMove,
-            Width = row && width > 0f ? width : float.NaN, Grow = row && grow ? 1f : 0f, Shrink = row ? (grow ? 1f : 0f) : 1f, Children = kids,
-        };
-        Element[] cols = look.Voice == DjVoice.Fluent
-            ? [Col("dj.col.set", 0f, true, now, next), Col("dj.col.earlier", look.SideWidth, false, earlier)]
-            : [Col("dj.col.now", look.NowWidth, false, now), Col("dj.col.next", look.NextWidth, false, next), Col("dj.col.earlier", 0f, true, earlier)];
+            var list = new List<Element>(kids.Length);
+            foreach (Element? k in kids) if (k is not null) list.Add(k);
+            return new()
+            {
+                Key = key, Direction = 1, MinWidth = 0f, Gap = look.BlockGap, Layout = D.TierMove, Enter = s_fade, Exit = s_fade,
+                Width = row && width > 0f ? width : float.NaN, Grow = row && grow ? 1f : 0f, Shrink = row ? (grow ? 1f : 0f) : 1f, Children = [.. list],
+            };
+        }
+        var cols = new List<Element>(3);
+        if (look.Voice == DjVoice.Fluent)
+        {
+            cols.Add(Col("dj.col.set", 0f, true, now, next));
+            if (row || earlier is not null) cols.Add(Col("dj.col.earlier", look.SideWidth, false, earlier));
+        }
+        else
+        {
+            cols.Add(Col("dj.col.now", look.NowWidth, false, now));
+            if (row || next is not null) cols.Add(Col("dj.col.next", look.NextWidth, false, next));
+            if (row || earlier is not null) cols.Add(Col("dj.col.earlier", 0f, true, earlier));
+        }
         return new BoxEl
         {
             Key = "dj.lower.live", Direction = (byte)(row ? 0 : 1), Gap = row ? look.ColumnGap : look.BlockGap,
-            AlignItems = row ? FlexAlign.Start : FlexAlign.Stretch, MinWidth = 0f, Layout = D.TierMove, Children = cols,
+            AlignItems = row ? FlexAlign.Start : FlexAlign.Stretch, MinWidth = 0f, Layout = D.TierMove, Children = [.. cols],
         };
     }
 
@@ -737,11 +769,11 @@ internal static class CommonDjPage
         var lines = new List<Element>(5)
         {
             look.Small(place) with { Color = Tok.TextSecondary, MaxLines = 1, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f, Shrink = 1f },
-            look.NowTitle(song?.Title ?? " ") with { MaxLines = 1, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f, Shrink = 1f },
+            Named(look.NowTitle(Line(song?.Title ?? "", 16)) with { MaxLines = 1, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f, Shrink = 1f }, song?.Name),
         };
-        if (song is not null && song.Artist.Length > 0)
+        if (song is not null && (song.Artist.Length > 0 || song.Name is { IsLoading: true }))
         {
-            var artist = look.Body(song.Artist) with { Color = Tok.TextSecondary, MaxLines = 1, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f, Shrink = 1f };
+            var artist = Named(look.Body(Line(song.Artist, 18)) with { Color = Tok.TextSecondary, MaxLines = 1, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f, Shrink = 1f }, song.Name);
             lines.Add(song.OpenArtist is { } open
                 ? new BoxEl { Direction = 0, MinWidth = 0f, OnClick = open, Cursor = CursorId.Hand, Role = AutomationRole.Hyperlink, Children = [artist] }
                 : artist);
@@ -772,15 +804,33 @@ internal static class CommonDjPage
                 Children = [look.Body(place) with { Color = Tok.TextSecondary, MaxLines = 3, Wrap = TextWrap.Wrap, MinWidth = 0f, Shrink = 1f }],
             };
         Element dissolving = Dissolve(content, "dj.now.body", hidden, look);
+        // The card keeps Now playing's height while the DJ is on (or getting ready); before, it holds one line of words and hugs them.
+        bool reserve = song is not null || phase is DjPhase.Talking or DjPhase.Playing or DjPhase.Switching or DjPhase.Loading;
         var card = new BoxEl
         {
-            Key = D.NowKey, Direction = 0, Height = look.NowHeight, MinWidth = 0f, ClipToBounds = true,
+            Key = D.NowKey, Direction = 0, Height = reserve ? look.NowHeight : float.NaN, MinWidth = 0f, ClipToBounds = true, Layout = D.TierMove,
             Corners = fluent ? CornerRadius4.All(look.CardCorner) : default, Fill = fluent ? Tok.FillCardDefault : ColorF.Transparent,
             BorderWidth = fluent ? 1f : 0f, BorderColor = fluent ? Tok.StrokeCardDefault : ColorF.Transparent,
             Children = [dissolving],
         };
         ImmutableArray<ColorF> dj = host.Colors;
-        Element block = look.Lamp ? new BoxEl { ZStack = true, MinWidth = 0f, Children = [card, Lamp(look, phase, dj.Length > 1 ? dj[1] : Tok.AccentDefault)] } : card;
+        // The lamp hangs from the card's top edge in a slot of no height: it lights the card and never sizes it (a hugging card stays one
+        // line tall; the cone reaches past it only at its resting light).
+        Element block = look.Lamp
+            ? new BoxEl
+            {
+                ZStack = true, MinWidth = 0f,
+                Children =
+                [
+                    card,
+                    new BoxEl
+                    {
+                        Key = "dj.lamp.slot", Height = 0f, MinWidth = 0f, AlignSelf = FlexAlign.Start, Direction = 0, Justify = FlexJustify.Center,
+                        AlignItems = FlexAlign.Start, HitTestVisible = false, Children = [Lamp(look, phase, dj.Length > 1 ? dj[1] : Tok.AccentDefault)],
+                    },
+                ],
+            }
+            : card;
         return new BoxEl
         {
             Key = D.SetKey, Direction = 1, Gap = look.HeadingGap, MinWidth = 0f,
@@ -851,7 +901,7 @@ internal static class CommonDjPage
         int count = Math.Min(st.Next.Length, look.NextCount);
         var items = new Element[look.NextCount];
         for (int i = 0; i < look.NextCount; i++)
-            items[i] = i < count ? NextItem(st.Next[i], i, st.NowIndex, look) : new BoxEl { Key = "dj.next.gap" + i, Width = look.NextTiles ? look.NextItemWidth : float.NaN, Height = look.NextItemHeight, Shrink = 0f };
+            items[i] = i < count ? NextItem(st.Next[i], i, st.NowIndex, look) : NextSlot(new BoxEl { Key = "dj.next.gap" + i, Height = look.NextItemHeight, MinWidth = 0f }, look);
         var list = new BoxEl
         {
             Direction = (byte)(look.NextTiles ? 0 : 1), Gap = look.NextGap, MinWidth = 0f,
@@ -882,8 +932,8 @@ internal static class CommonDjPage
     static Element NextItem(DjSong song, int i, int nowIndex, CommonDjLook look)
     {
         bool metro = look.Voice == DjVoice.Metro;
-        var title = look.SongTitle(song.Title) with { MaxLines = 1, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f, Shrink = 1f };
-        var artist = look.Small(song.Artist) with { Color = Tok.TextSecondary, MaxLines = 1, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f, Shrink = 1f };
+        var title = Named(look.SongTitle(Line(song.Title)) with { MaxLines = 1, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f, Shrink = 1f }, song.Name);
+        var artist = Named(look.Small(Line(song.Artist, 10)) with { Color = Tok.TextSecondary, MaxLines = 1, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f, Shrink = 1f }, song.Name);
         Element lead = metro
             ? look.Numeral((nowIndex + i + 1).ToString(System.Globalization.CultureInfo.CurrentCulture)) with { Color = Tok.TextTertiary, MaxLines = 1, Width = look.NextArt, Shrink = 0f }
             : new BoxEl
@@ -892,30 +942,50 @@ internal static class CommonDjPage
                 Children = song.Art.Length > 0 ? [Image(song.Art, look.NextArt, look.NextArt, look.ArtCorner, Tok.FillSubtleSecondary)] : [],
             };
         Element words = metro
-            ? new BoxEl { Direction = 0, AlignItems = FlexAlign.Center, Gap = Spacing.S, Grow = 1f, Shrink = 1f, MinWidth = 0f, Children = [title with { Shrink = 0f, MaxWidth = look.NextItemWidth * 0.6f }, artist] }
+            ? new BoxEl
+            {
+                Direction = 0, AlignItems = FlexAlign.Center, Gap = Spacing.S, Grow = 1f, Shrink = 1f, MinWidth = 0f,
+                Children = [new BoxEl { Shrink = 0f, MinWidth = 0f, MaxWidth = look.NextItemWidth * 0.6f, Children = [title] }, new BoxEl { Grow = 1f, Shrink = 1f, MinWidth = 0f, Children = [artist] }],
+            }
             : new BoxEl { Direction = 1, Grow = 1f, Shrink = 1f, MinWidth = 0f, Children = [title, artist] };
-        return new BoxEl
+        return NextSlot(new BoxEl
         {
             Key = "dj.next." + song.Key, Direction = 0, AlignItems = FlexAlign.Center, Gap = Spacing.M, Height = look.NextItemHeight, MinWidth = 0f,
-            Width = look.NextTiles ? look.NextItemWidth : float.NaN, Shrink = look.NextTiles ? 1f : 0f, OnClick = song.Play, Cursor = song.Play is null ? CursorId.Arrow : CursorId.Hand,
+            OnClick = song.Play, Cursor = song.Play is null ? CursorId.Arrow : CursorId.Hand,
             Role = AutomationRole.Button, Corners = CornerRadius4.All(look.ArtCorner),
             Layout = LayoutTransition.Slide, Enter = s_fade, Exit = s_fade,
             Children = [lead, words],
-        }.Interactive(Interaction.Subtle);
+        }.Interactive(Interaction.Subtle), look);
     }
+
+    /// <summary>An Up next tile's share of its row (tiles: the row's width in equal parts, never a fixed width that leaves the rest of the
+    /// row empty; rows: the full width).</summary>
+    static BoxEl NextSlot(BoxEl item, CommonDjLook look)
+        => look.NextTiles ? item with { Width = 0f, Grow = 1f, Shrink = 1f, MaxWidth = look.NextItemWidth * 2f } : item with { Shrink = 0f };
+
+    /// <summary>A song's name line: while its name is loading (<paramref name="name"/> Pending) a shimmer of the line at its loaded size,
+    /// revealed in place when the name lands.</summary>
+    static Element Named(TextEl line, Loadable<bool>? name)
+        => name is null ? line : new BoxEl { Direction = 1, MinWidth = 0f, Shrink = 1f, ClipToBounds = true, Children = [line.Pending(name)] };   // the bar stays in its tile
+
+    /// <summary>A name line's words: while there are none yet, figure spaces about a name's length, so the line keeps its height and its
+    /// shimmer bar a name's width (then the name).</summary>
+    static string Line(string text, int placeholder = 14) => text.Length > 0 ? text : new string(' ', placeholder);
 
     // ── Earlier in this set ──
 
-    static BoxEl Earlier(DjStation st, CommonDjLook look, DjPhase phase, bool moving, bool withNow)
+    /// <summary>Earlier in this set: the sets heard today and the one on air. Null when there is none yet (an empty heading is no section).</summary>
+    static BoxEl? Earlier(DjStation st, CommonDjLook look, DjPhase phase, bool moving, bool withNow)
     {
         bool fluent = look.Voice == DjVoice.Fluent;
-        var kids = new List<Element>(st.Earlier.Length + 2)
-        {
-            Heading(look, Loc.Get(fluent ? Strings.Player.DjPage.Earlier : Strings.Player.DjPage.EarlierHead), fluent ? Loc.Get(Strings.Player.DjPage.Today) : "", "dj.earlier.head"),
-        };
         var rows = new List<Element>(st.Earlier.Length + 1);
         foreach (DjEarlier e in st.Earlier) rows.Add(EarlierRow(e, look));
         if (withNow && st.Segment.Length > 0) rows.Add(NowRow(st, look, moving && phase is DjPhase.Playing or DjPhase.Talking));
+        if (rows.Count == 0) return null;
+        var kids = new List<Element>(2)
+        {
+            Heading(look, Loc.Get(fluent ? Strings.Player.DjPage.Earlier : Strings.Player.DjPage.EarlierHead), fluent ? Loc.Get(Strings.Player.DjPage.Today) : "", "dj.earlier.head"),
+        };
         kids.Add(new BoxEl
         {
             Key = "dj.earlier.rows", Direction = 1, MinWidth = 0f, Animate = Design.Reveal.Resize,
