@@ -37,8 +37,6 @@ namespace Wavee.Themes.Zune;
 /// <summary>Zune's Liked Songs cover views.</summary>
 internal static class ZuneLikedCover
 {
-    static readonly string s_stockCoverPath = Path.Combine(AppContext.BaseDirectory, "assets", "covers", "liked-songs-300.png");
-
     // ══ 1. THE COVER ══════════════════════════════════════════════════════════════════════════════════════════════════════
 
     /// <summary>The registered template of <see cref="ViewKeys.LikedCover"/>.</summary>
@@ -61,7 +59,7 @@ internal static class ZuneLikedCover
             case LikedCoverStyle.Mosaic when tiles.Length >= Z.MosaicFloor:
                 return Controls.Mosaic(tiles, size, size, radius) with { MorphId = morphKey };
             default:
-                return Image(s_stockCoverPath, size, size, radius, R.Layer.ArtPlaceholder, transition: ImageTransition.None) with { MorphId = morphKey };
+                return Image(User.LikedStockCoverPath, size, size, radius, R.Layer.ArtPlaceholder, transition: ImageTransition.None) with { MorphId = morphKey };
         }
     }
 

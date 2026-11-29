@@ -240,10 +240,10 @@ internal sealed class TrackUnavailableBarArgs
     public string DismissLabel { get; init; } = "";
 
     /// <summary>A second verb's word, drawn before <see cref="ActionLabel"/> in the action lane ("Review" while the list holds missing local files,
-    /// #240 S6), or "" for none. Appended (#240 P2).</summary>
+    /// #240 S6; otherwise "Show them", which narrows the rows to the songs the bar counts, then "Show all songs"), or "" for none. Appended (#240 P2).</summary>
     public string SecondaryLabel { get; init; } = "";
 
-    /// <summary>The second verb (opens the missing songs' review), or null: none. Appended (#240 P2).</summary>
+    /// <summary>The second verb (opens the missing songs' review, or shows the songs the bar counts and back), or null: none. Appended (#240 P2).</summary>
     public Action? Secondary { get; init; }
 
     /// <summary>The bar's horizontal edges in the chrome: the rows' gutter in the hero arm, the row plates' inset in the two-column arm.</summary>

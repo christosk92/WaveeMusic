@@ -27,11 +27,8 @@ internal static class ClassicLikedLeaves
     /// <summary>The bundled Spotify stock cover: correct offline, never a render-time request. No reveal transition: a
     /// fade on the DEGRADE target is what reads as a flash (G8, M-23).</summary>
     public static Element StockCover(float size, float radius, string? morphKey)
-        => Image(s_stockCoverPath, size, size, radius, R.Layer.ArtPlaceholder, transition: ImageTransition.None)
+        => Image(User.LikedStockCoverPath, size, size, radius, R.Layer.ArtPlaceholder, transition: ImageTransition.None)
             with { MorphId = morphKey };
-
-    static readonly string s_stockCoverPath = Path.Combine(AppContext.BaseDirectory, "assets", "covers", "liked-songs-300.png");
-
 
     internal static Element PaletteGround(string? urlA, string? urlB, string? urlBase, ClassicLikedGroundKind kind)
         => Embed.Comp(new GroundProps(urlA, urlB, urlBase, kind), static () => new LikedPaletteGround()) with { Key = "liked-ground:" + kind };

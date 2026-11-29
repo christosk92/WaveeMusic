@@ -220,15 +220,21 @@ public static partial class Entities
     }
     /// <summary>The inspector's <c>transport do=dead</c>: the catalog rules <paramref name="track"/> terminally unavailable (withdrawn,
     /// region-locked), as an extended-metadata envelope with no entity does (<c>Spotify.Decode.UnavailableTrack</c>): the
-    /// Availability fields only, so the row keeps its title and greys. <c>Track.Unplayable</c> then answers true.</summary>
-    internal static void RuleUnplayable(EntityId track)
+    /// Availability fields only, so the row keeps its title and greys. <c>Track.Unplayable</c> then answers true, with <paramref name="why"/> as
+    /// its reason (<c>why=region|premium|gone</c>: the unavailable bar's wording).</summary>
+    internal static void RuleUnplayable(EntityId track, global::Wavee.Track.UnavailableWhy why = global::Wavee.Track.UnavailableWhy.Gone)
     {
         if (track.Kind != EntityKind.Track || Current is null) return;
         var s = Staging.Rent();
         try
         {
             ref var row = ref s.Tracks.RowFor(new StagedId(s.AddText(Utf8(track.Text))), Authority.Full, (uint)TrackFields.Availability);
-            row.Flags |= (uint)TrackFlags.Unavailable;
+            row.Flags |= (uint)TrackFlags.Unavailable | why switch
+            {
+                global::Wavee.Track.UnavailableWhy.Region => (uint)TrackFlags.RegionLocked,
+                global::Wavee.Track.UnavailableWhy.Premium => (uint)TrackFlags.PremiumOnly,
+                _ => 0u,
+            };
             row.AvailableAt = 0;
             s.Tracks.Settle();
             Commit(s);
