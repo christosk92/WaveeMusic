@@ -52,6 +52,7 @@ internal static partial class ZuneLibraryPage
         // A pane that steps in fades in only once the page has drawn (the page's own entrance brings the first one).
         cache.Rendered = ZuneMotion.Rendered(ctx.Hooks);
         cache.Props = props;
+        cache.Overlay = ctx.Hooks.UseContext(Overlay.Service);   // a show row's menu (User.WithShowMenu)
         // The layout tier's record: the structure's ladder (the host's tier signal, `props.Collapsed`) decides the one-column drill-in, the content tier the split's numbers.
         cache.Layout = ZuneLibraryTiers.Of(ctx.Tier(), props.Collapsed);
         cache.Prepare();
@@ -122,6 +123,8 @@ internal static partial class ZuneLibraryPage
         public LibraryPageProps Props = null!;
         public ZuneLibraryLayout Layout = null!;
         public bool Rendered;
+        /// <summary>The page's overlay host: a show row's menu opens through it.</summary>
+        public IOverlayService? Overlay;
         public Element? Sticky, Strip;
         public Action<RectF>? OnBounds;
         public Func<int, Element>? NavContent;
@@ -158,10 +161,10 @@ internal static partial class ZuneLibraryPage
             var entity = Props.Entity;
             return template switch
             {
-                LibraryNavTemplate.RowCompact => _slotCompactT ??= scope => NavSlot(scope, entity, compact: true, HideSel),
+                LibraryNavTemplate.RowCompact => _slotCompactT ??= scope => NavSlot(scope, entity, compact: true, HideSel, Overlay),
                 LibraryNavTemplate.Card => _cardT ??= scope => NavCard(scope, entity, compact: false),
                 LibraryNavTemplate.CardCompact => _cardCompactT ??= scope => NavCard(scope, entity, compact: true),
-                _ => _slotT ??= scope => NavSlot(scope, entity, compact: false, HideSel),
+                _ => _slotT ??= scope => NavSlot(scope, entity, compact: false, HideSel, Overlay),
             };
         }
     }

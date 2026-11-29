@@ -30,6 +30,7 @@ public sealed partial class ZuneStructure
         views.Add(ViewKeys.LibraryAlbumPane, ZuneLibraryAlbumPane.Template, "zune.library.album-pane");
         views.Add(ViewKeys.LibraryArtistReader, ZuneLibraryArtistReader.Template, "zune.library.artist-reader");
         views.Add(ViewKeys.LibrarySavedEpisodes, ZuneLibrarySavedEpisodes.Template, "zune.library.saved-episodes");
+        views.Add(ViewKeys.LibraryShowEpisodes, ZuneLibraryShowEpisodes.Template, "zune.library.show-episodes");
 
         // #240 P2: "On this PC", the collection page (board 21; the band draws its pivots and verbs).
         views.Add(ViewKeys.LocalCollectionPage, ZuneLocalCollection.Template, "zune.collection.local");

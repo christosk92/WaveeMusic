@@ -56,6 +56,33 @@ public static partial class Entities
         return true;
     }
 
+    /// <summary>Stage a picked show's two vacancies in Library > Podcasts (`state kind=loading|empty page=podcast-pane`): the saved shows gain, newest
+    /// added, the pending show the fake never answers (<c>shzzqx</c>, <paramref name="loading"/>) or the show with no episodes (<c>sh8</c>), so the
+    /// library lists it first and a click picks it. Returns the staged show's uri, or "" with no account row. The next mount puts the shelf back.</summary>
+    public static string StageShowPick(bool loading)
+    {
+        int me = Current.MeSlot;
+        if (me <= Table.None) return "";
+        string uri = loading ? "spotify:show:shzzqx" : "spotify:show:sh8";
+        int show = Show(EntityUri.Parse(uri)).Slot;
+        if (show <= Table.None) return "";
+        EdgeTable<LibraryEdge> t = Current.Edges.SavedShows;
+        bool remembered = false;
+        foreach (StagedShelf s in s_stagedShelves) remembered |= ReferenceEquals(s.Table, t) && s.Parent == me;
+        if (!remembered) s_stagedShelves.Add(new StagedShelf(t, me, t.Targets(me).ToArray(), t.Payload(me).ToArray(), t.State(me), t.Total(me)));
+        var targets = new List<int>(t.Targets(me).ToArray());
+        var payload = new List<LibraryEdge>(t.Payload(me).ToArray());
+        int newest = 0;
+        foreach (LibraryEdge e in payload) newest = Math.Max(newest, e.AddedAt);
+        int at = targets.IndexOf(show);
+        if (at >= 0) { targets.RemoveAt(at); payload.RemoveAt(at); }
+        targets.Insert(0, show);
+        payload.Insert(0, new LibraryEdge(newest + 1, 0));
+        t.Replace(me, targets.ToArray(), payload.ToArray(), EdgeState.Complete, targets.Count);
+        Current.PublishAll();
+        return uri;
+    }
+
     /// <summary>Every staged shelf back as the boot left it (the next mount). Nothing when none was staged.</summary>
     public static void RestoreStagedShelves()
     {
