@@ -596,7 +596,7 @@ function Get-RunnerFacts {
     $f.EngineLocalTagCommit = $null
     if ($f.EngineDir) {
         try {
-            $er = Get-RemoteRefMap -Dir $f.EngineDir -Patterns @("refs/tags/$($f.Tag)")
+            $er = Get-RemoteRefMap -Dir $f.EngineDir -Patterns @("refs/tags/$($f.Tag)", "refs/tags/$($f.Tag)^{}")
             $f.EngineOriginTagCommit = $er["refs/tags/$($f.Tag)"]
         }
         catch { $f.Notes += "could not read the engine's origin tags: $($_.Exception.Message)" }
