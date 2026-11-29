@@ -240,6 +240,11 @@ internal static class ClassicRecents
             string? selected = host.Chip.Value;
             _ = host.ShapeEpoch.Value;
             var rows = host.ShapeNow.Rows;
+            // Audiobooks is a tab only while the list has one (most accounts have none); it sits last, so its arrival never moves a tab.
+            Element[] audiobooks = RecentsView.PivotAvailable(rows, RecentsView.PivotAudiobooks)
+                ? [Tab(RecentsView.PivotAudiobooks, Loc.Get(Strings.Recents.Chip.Audiobooks), true,
+                       string.Equals(selected, RecentsView.PivotAudiobooks, StringComparison.OrdinalIgnoreCase))]
+                : [];
             Element strip = new BoxEl
             {
                 Direction = 0, Gap = _layout.PivotGap, AlignItems = FlexAlign.Center, Shrink = 0f,
@@ -252,6 +257,7 @@ internal static class ClassicRecents
                         string.Equals(selected, RecentsView.PivotPodcasts, StringComparison.OrdinalIgnoreCase)),
                     Tab(RecentsView.PivotArtists, Loc.Get(Strings.Recents.Pivot.Artists), RecentsView.PivotAvailable(rows, RecentsView.PivotArtists),
                         string.Equals(selected, RecentsView.PivotArtists, StringComparison.OrdinalIgnoreCase)),
+                    .. audiobooks,
                 ],
             };
             // ONE tree at every tier, so a crossing keeps the tabs (and the selected one's underline): the strip always rides a horizontal scroller. At

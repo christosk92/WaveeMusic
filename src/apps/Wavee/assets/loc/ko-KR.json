@@ -389,7 +389,8 @@
     "groupedFrom": "{count, plural, other {재생 #회를 그룹화함}}",
     "chip": {
       "music": "음악",
-      "podcasts": "팟캐스트"
+      "podcasts": "팟캐스트",
+      "audiobooks": "오디오북"
     },
     "pivot": {
       "artists": "아티스트"

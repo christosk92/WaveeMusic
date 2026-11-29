@@ -1419,7 +1419,8 @@ public static partial class Entities
     }
 
     /// <summary>A recents row of the wall-clock fixtures: what it points at, when (unix ms), why, the plays it stands for and its members.</summary>
-    readonly record struct RecentsFixtureRow(string Uri, long PlayedAtMs, RecentsReason Reason, int ChildCount, string[] Members);
+    readonly record struct RecentsFixtureRow(string Uri, long PlayedAtMs, RecentsReason Reason, int ChildCount, string[] Members,
+        RecentsContentType Axis = RecentsContentType.Music);
 
     /// <summary>The wall-clock history, newest first. Deterministic per day (a hash of the date), so two mounts on one day render alike.</summary>
     static List<RecentsFixtureRow> HistoryRows(bool fortnight, DateTimeOffset now)
@@ -1466,6 +1467,16 @@ public static partial class Entities
             rows.Add(new(PlaylistUri(5), Back(58, 18), RecentsReason.Saved, 3, [TrackUri(60), TrackUri(61), TrackUri(62)]));
             rows.Add(new(PlaylistUri(1), Back(75, 12), RecentsReason.Saved, 1, [TrackUri(88)]));
         }
+        else
+        {
+            // An audiobook listened to two evenings ago, the run crossing midnight (its chapters land on both days), and one saved last week: the
+            // audiobooks pivot shows only while the list has one.
+            long At(int d, int hour, int minute) => new DateTimeOffset(today.AddDays(-d).AddHours(hour).AddMinutes(minute), now.Offset).ToUnixTimeMilliseconds();
+            string Chapter(int c) => "spotify:episode:sh2e" + c.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            rows.Add(new(ShowUri(2), At(1, 0, 5), RecentsReason.Played, 3, [Chapter(3), Chapter(2), Chapter(1)], RecentsContentType.Audiobooks));
+            rows.Add(new(ShowUri(4), At(6, 13, 0), RecentsReason.Saved, 0, [], RecentsContentType.Audiobooks));
+            rows.Sort(static (a, b) => b.PlayedAtMs.CompareTo(a.PlayedAtMs));
+        }
         return rows;
 
         static string[] Members(uint k) => [TrackUri((int)(k % TrackCount)), TrackUri((int)((k >> 3) % TrackCount)), TrackUri((int)((k >> 6) % TrackCount))];
@@ -1497,7 +1508,7 @@ public static partial class Entities
                 row.MembersStart = seed.Members.Length > 0 ? membersAt : 0;
                 row.MembersLen = seed.Members.Length;
                 row.Reason = (byte)seed.Reason;
-                row.ContentType = (byte)RecentsContentType.Music;
+                row.ContentType = (byte)seed.Axis;
                 row.Kind = (byte)(seed.Members.Length > 0 ? RecentsRowKind.Group : RecentsRowKind.Single);
             }
             ref var page = ref s.RecentsPages.Add();
