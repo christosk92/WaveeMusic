@@ -801,6 +801,55 @@ arrives first, ship slices 1–3 and move 4–6 to the next release with an expl
 resource only once its handler, permission and recovery path ship. Do not announce continuous organization before it
 passes the recovery scenarios.
 
+### Slice 1 feasibility evidence
+
+ARM64 Windows 11 build 26340, .NET 11.0.100, Debug. The disposable service-profile spike ran on an STA writer with a
+Win32 pump and a hidden top-level window. It reported `visible=0 smtc=True`. A second launch on the same scratch
+profile returned 73 and the primary received the activation on its writer. Local FLAC playback reached `Playing` at
+7,974 ms. Windows' media session accepted a pause targeted at the scratch host, which then reported `Paused` at
+29,044 ms. An owner-authorized Spotify device-code sign-in made the scratch host report `online=True`.
+
+Memory from separate process starts. The tray profiles used `tray.startHidden=true` and logged
+`startHidden=True`. Playing samples used the same local FLAC and WASAPI output.
+
+| Process | Phase | Working set (bytes) | Private bytes | GPU committed (bytes) |
+| --- | --- | ---: | ---: | ---: |
+| Service, JIT | Idle | 89,980,928 | 19,431,424 | 0 |
+| Service, JIT | Playing | 106,835,968 | 28,246,016 | 0 |
+| Tray, JIT | Idle | 184,410,112 | 121,479,168 | 61,853,696 |
+| Tray, JIT | Playing | 203,169,792 | 126,255,104 | 61,853,696 |
+| Service, NativeAOT | Idle | 53,510,144 | 21,143,552 | 0 |
+| Service, NativeAOT | Playing | 69,701,632 | 29,306,880 | 0 |
+
+The service had no D3D or DXGI modules and no per-process GPU allocation rows in either run. The tray process loaded
+D3D12, DXGI and the driver runtime. These observations cover idle and audio, and the production service still needs a
+video-path review. The separate full-trim `wavee-host.exe` was **105,030,656 bytes**. Its Debug publish reported two
+existing `FLLOC004` satellite-coverage warnings and zero AOT/trim warnings. The spike branch is for evidence only.
+
+**Adapter decision.** Use `ModelContextProtocol.Core` 2.4.0 with explicit handlers. The ARM64 Debug NativeAOT stub
+was **14,608,384 bytes** with no trim or AOT warnings. Claude Code 2.1.332 negotiated 2026-07-28 and listed tools.
+MCP Inspector 2.17.0 negotiated the same revision, listed tools and returned synthetic `playing`, revision `p:1`
+from `wavee_read`. The captured stdio exchange acknowledged the accepted playback URI before its update, used the
+listen request's string ID on both notifications, observed cancellation in the handler, then successfully read the
+resource on that connection. An unknown URI returned ?32602. Discovery and cacheable lists included result type,
+private cache scope and a zero TTL.
+
+**Spawn.** ARM64 MakeAppx packed the isolated lab package after setting `desktop4:SupportsMultipleInstances=true`
+on its Application, which is required for a console execution alias. Claude Code connected using the loose
+executable, the bare MSIX alias and the fully qualified alias. WinGet validated the archived portable manifest.
+Actual WinGet installation requires the administrator-enabled `LocalManifestFiles` setting on this workstation.
+Claude Desktop, VS Code and both-architecture spawning still need the production matrix.
+
+**Remaining provider evidence.** Phone handoff, playlist privacy at creation, item IDs after add, conflict filing,
+shrink recovery, Liked Songs descriptor coverage and `subjective=false` remain open. Spotify sign-in was verified
+on an isolated scratch profile using the owner's authorized active account. No library mutations were run in that
+account during this spike.
+
+**Working assumptions.** Song details default off. Use `--host` and `--probe`. Slices 1?3 are the 0.4.1 scope.
+Opening the UI uses a saved-session hand-off. Build the zip and WinGet manifest locally. The agent can present the
+Spotify authorization link and code. Browser placement is decided by the agent host. Browser UIs and a loopback
+WebSocket are outside this delivery.
+
 ## 11. Release acceptance
 
 Verification follows the repo’s rules: no test projects or harnesses. The scripted library transport is app code in the
