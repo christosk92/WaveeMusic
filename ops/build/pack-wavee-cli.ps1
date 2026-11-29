@@ -65,9 +65,10 @@ function Restore-BuildEnvironment {
 try {
     foreach ($architecture in $archList) {
         $rid = "win-$architecture"
-        $layout = (New-Item -ItemType Directory -Path (Join-Path $work $rid)).FullName
-        $publish = (New-Item -ItemType Directory -Path (Join-Path $work "publish-$rid")).FullName
-        $artifacts = Join-Path $work "dotnet-$rid"
+        $architectureWork = (New-Item -ItemType Directory -Path (Join-Path $work $rid)).FullName
+        $layout = (New-Item -ItemType Directory -Path (Join-Path $architectureWork 'layout')).FullName
+        $publish = (New-Item -ItemType Directory -Path (Join-Path $architectureWork 'publish')).FullName
+        $artifacts = Join-Path $architectureWork 'dotnet'
         Write-Host "==> Publishing Wavee CLI and host ($rid, $Configuration, NativeAOT)"
         Restore-BuildEnvironment
         Import-MsvcEnvironment -Arch $architecture
@@ -120,6 +121,12 @@ try {
         Write-Host "$name $((Get-Item -LiteralPath $archive).Length) bytes SHA-256 $sha"
         Write-Host "  wavee.exe $((Get-Item -LiteralPath (Join-Path $layout 'wavee.exe')).Length) bytes"
         Write-Host "  wavee-host.exe $((Get-Item -LiteralPath (Join-Path $layout 'wavee-host.exe')).Length) bytes"
+
+        $actual = (Resolve-Path -LiteralPath $architectureWork).Path
+        if ((Split-Path -Parent $actual) -ne $work -or (Split-Path -Leaf $actual) -ne $rid) {
+            throw "Unexpected architecture staging folder $actual."
+        }
+        Remove-Item -LiteralPath $actual -Recurse -Force
     }
 
     function Write-Manifest([string]$Name, [string]$Type, [string[]]$Lines) {
