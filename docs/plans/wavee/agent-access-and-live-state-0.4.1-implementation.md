@@ -34,7 +34,7 @@ grouping without a tool or command per sentence.
 | “While I’m listening on this PC, keep 30 minutes of local music queued. Top it up when I’m under ten.” | Preview a `maintain_queue` rule bound to this device and listening session. | A session-limited rule, visible in Automations and `wavee rules list` |
 | “File these three playlists under Road Trips” | Resolve the playlists and folder, preview one move against the rootlist head, apply once approved. | One library edit |
 | “Split my liked songs into playlists by decade” | Preview `group_tracks` with `groupBy = release_decade`, `mode = once`. | One job |
-| “Group all my liked songs by genre under Liked Songs. Keep it that way.” | Preview `groupBy = genre_family`, `mode = continuous`. Approval creates a durable rule. | One rule, its destination IDs and its reconciliation history |
+| “Group all my liked songs by genre under Liked Songs. Keep it that way.” | Preview `groupBy = liked_filters`, `genreOnly = true`, `mode = continuous`: the buckets are the genre filters Liked Songs already shows. Approval creates a durable rule. | One rule, its destination IDs and its reconciliation history |
 | “Let me know when organizing is finished” | Watch or re-read the operation status. Wavee shows completion itself even when the agent has gone. | The rule survives either way |
 
 The agent host’s model interprets language and picks typed operations; the CLI and custom UIs pick them directly. Wavee
@@ -301,7 +301,8 @@ runs inside Wavee. The CLI resolves with this table alone, and looser phrasing i
   "op": "rules.preview",
   "template": "group_tracks",
   "source": { "kind": "liked_tracks" },
-  "groupBy": "genre_family",
+  "groupBy": "liked_filters",
+  "genreOnly": true,
   "destination": { "kind": "new_managed_folder", "name": "Liked Songs" },
   "mode": "continuous"
 }
@@ -528,7 +529,7 @@ Checked against `530496656`. Paths are under `src/apps/Wavee/`.
 | `Spotify.Library.ApplyCollectionDelta` (`ForfeitLedger`), `PersistLedgerIfTrustworthy` | A delta applies on the UI thread only when the live count equals the baseline; otherwise the ledger is forfeited and a walk requested. A terminal walk is always committed; the ledger advances only if the walk is not smaller (`WalkIsTrustworthy`). **With an empty ledger (first sync, after a forfeit or a cache reset) any walk is trusted, shrunken ones too.** The ledger `MetaSet` runs on the API thread before the UI commit. | Close the empty-ledger gap for rule consumers; write the ledger after the UI commit or carry it with the receipt. |
 | `Spotify/Spotify.Library.Lists.cs` (`PlaylistPushed`, `ApplyInPlace`, `FlushRootlistPush`, `RevalidateListsAfterReconnect`), `Entities/Store.Lists.cs` (`list_head`, `list_item`) | Playlists and the rootlist share one table pair keyed by playlist URI or `rootlist:<user>`. A push applies in place only when the held revision is its parent, the list is complete and nothing is pending; otherwise the list goes dirty or is re-read through the revision-gated `/diff` (`ListDiffRoute`, `ReadList`). Rootlist pushes never apply in place. After reconnect only the on-screen list and dirty, fully loaded lists are revalidated; **a list changed while the socket was down is not dirty.** | Managed destinations join the revalidated set on every reconnect and startup. |
 | `Spotify/Spotify.Api.Playlist.cs` (`RemoveRows`, `MoveRows`, `SetVisibility`); `Spotify.Library.StartCreate`, `SeedCreated`, `PostCreate`; `Spotify.Encode` (`CreateChanges`, `PlacementIndex`) | Removal is one keyed REM by item id; a row without one refuses the edit. Create mints the playlist id in memory per attempt (a retry mints a new one), posts `/changes` with only the name, and seeds an optimistic **public** row. Visibility is a separate permission POST (`SetVisibility`). Filing into a folder works, but after a 409 the rootlist is re-read and the playlist lands at index 0, **outside the folder**. Added rows get client-minted item ids that a refresh confirms. | Playlist id persisted in `work` before the first attempt and reused on retry; create, set private, verify, and only then add; strict parent placement after a conflict; minted item ids recorded as owned rows and verified by refresh. Interactive callers keep today’s behavior. |
-| `Entities/Track.cs` (`TrackFields.Tags`, `Track.Tags`, `Track.Year`), `Spotify/Spotify.Decode.cs` (`MaxTagsPerTrack = 6`), `Entities/User.Liked.cs` (`ContentFilterTags`) | Tags are the display names of extended-metadata TRACK_DESCRIPTOR (kind 6), first six only. The type facet (GENRE, MOOD, ACTIVITY, INSTRUMENT, TIME, ERA, AESTHETIC), weight and `concept_uri` are dropped. Liked Songs chips come from these (at least 3 carriers, at most 10) plus the server’s curated set. No artist genre is decoded; local files carry none. | A typed descriptor relation (§8). `Track.Year` serves `release_decade`. |
+| `Entities/Track.cs` (`TrackFields.Tags`, `Track.Tags`, `Track.Year`), `Spotify/Spotify.Decode.cs` (`MaxTagsPerTrack = 6`), `Entities/User.Liked.cs` (`ContentFilterTags`) | Tags are the display names of extended-metadata TRACK_DESCRIPTOR (kind 6), first six only. The type facet (GENRE, MOOD, ACTIVITY, INSTRUMENT, TIME, ERA, AESTHETIC), weight and `concept_uri` are dropped. Liked Songs chips come from these (at least 3 carriers, at most 10) plus the server’s curated set. No artist genre is decoded; local files carry none. | Keep `text`, `weight` and `types` in the same decoder, so a rule can group by the Liked Songs filters (§8). `Track.Year` serves `release_decade`. |
 | `Playback/Playback.Host.cs` (`Snap()`, `SetShuffle`, `SetRepeat`, `Pause`, `Resume`), `Playback/Playback.cs` (`State.LoadEpoch`, `StartReason`, `SeekGen`), `Playback.Timeline.cs` (`TryRead`, `Changed`), `PlayerVerbs.cs`, `Playback.LockedToggles` | Load generation and transition reasons exist (`StartReason`: TrackDone, ForwardButton, BackButton, ClickRow, PlayButton, Remote, EndPlay, TrackError, Logout); a foreign owner yields only Remote. `LoadEpoch` is read through `Snap()`, not published as a signal. UI verbs toggle and cycle, but target-state setters exist. DJ contexts lock toggles. | Publish the instance from `LoadEpoch` at commit; map `StartReason` to reasons (`Remote` → `unknown`); call the setters directly; surface `LockedToggles` as `LOCKED`. |
 | `Entities/Queue.Rules.cs` (`AddToQueue` → `InsertUser`, `QueueSection`), `Entities/Queue.cs` (`Queue.Version`), `Shell/QueueVerbs.cs` (`Changed`) | Ordered append into the user section, one minted uid per row, **no dedup and no cap**; the caller must call `QueueVerbs.Changed()`, a static method that publishes and posts `Input.QueueChanged` (not an event). Sections Queue, NextUp and Autoplay record provenance only. Edits refuse history, the current row and anything while a foreign owner is shown. | Dedup and the append bound live in the operation layer. “Allowed section” means those existing refusals; there are no protected sections. Watch `Queue.Version`. |
 | `Podcasts/SleepTimer.cs` | Off, Minutes (presets 15/30/45/60), EndOfItem. End-of-item arms on `Playback.CurrentId` and fires at duration − 1.5 s **or when the deck moves to any other item**. No owner or account guard; not persisted. | Owner and account guard for agent-armed timers. |
@@ -547,7 +548,8 @@ account, surface the limitation and keep the rule waiting.
 ## 8. Continuous rules for library and playback
 
 The rule specification is declarative. In 0.4.1 `group_tracks` takes the signed-in account’s complete `liked_tracks`, a
-grouping of `genre_family` or `release_decade`, a destination folder, and `once` or `continuous`. Both groupings share
+grouping of `liked_filters` (optionally `genreOnly`) or `release_decade`, a destination folder, and `once` or
+`continuous`. Both groupings share
 the engine. Future sources, predicates and actions register typed handlers and declare which committed topics invalidate
 them. A playlist source would also need cycle detection if another rule owns its destination. The desktop UI, the CLI,
 paired apps and MCP all submit the same specification.
@@ -557,19 +559,40 @@ named `Liked Songs` unless the user chooses another. If the name is taken, offer
 the preview. Reuse an existing folder only after explicit selection, and write only into bound managed child playlists.
 Never adopt a matching playlist by title. Store the folder ID, playlist IDs and remote row UIDs.
 
-**Genre source.** `Track.Tags` cannot drive `genre_family`: it keeps six display names per track and drops the
-descriptor type, so a genre cannot be told from a mood or an era. Decode TRACK_DESCRIPTOR into a new relation that keeps
-`types`, weight and `concept_uri`. Use descriptors typed GENRE, and map their `concept_uri` (stabler than a display name)
-through a curated ordered table versioned with the rule. Leave `Track.Tags` and the chips alone. Slice 1 measures how
-many liked tracks carry a GENRE descriptor. If coverage is poor, decoding artist genre (`metadata.proto`
-`Artist.genre`, unused today) is the fallback, at the cost of one genre per artist.
+**Grouping by the Liked Songs filters.** The buckets are the filters Liked Songs already shows, and the data is
+what drives them today:
 
-Pick one family per track by fixed priority, then weight, with stable bucket keys. A known empty or unmapped set is
-**Other**. Tracks still loading metadata go into Other provisionally, with their count shown; when fields arrive,
-re-evaluate, verify the new managed row, then remove the old one. For release decade use `Track.Year` when known and
-Other otherwise. Never treat an extraction failure as an unlike. Show projected bucket counts, how ties resolve and how
-many went to Other. A taxonomy revision that materially regroups a rule needs a new preview. Keep empty managed
-playlists so links and edits stay valid. Show unrepresentable or unavailable members as pending or unresolved, with
+- **The bucket set** is the account’s curated filter list from `/content-filter/v1/liked-songs?subjective=true`
+  (`Spotify.Api.LikedContentFilters`, decoded by `Decode.LikedContentFilters` into `UserFields.ContentFilters`). Each
+  entry is a title and a query `tags contains <token>`, in server order. `ContentFilterTags.OrderByEvidence` already
+  ranks them by how many liked tracks carry them.
+- **Track membership** comes from each track’s TRACK_DESCRIPTOR (extended metadata kind 6), which Wavee already fetches
+  for every liked track to drive those filters. Each descriptor has the match token `text`, a relevance `weight` from 0
+  to 1 (wire order is descending weight), `types` (GENRE, MOOD, ACTIVITY, INSTRUMENT, TIME, ERA, AESTHETIC, and
+  unnamed values above 7), `concept_uri` and `display_name` (`Spotify/Protos/extension_descriptor.proto`).
+- **The one change.** `Decode.Descriptors` keeps the first six display names and drops `text`, `weight` and `types`.
+  Keep those three beside the label in the same decoder: no new request, and the chips keep working as they do.
+
+Each liked track goes to the filter whose token matches its highest-weight descriptor. Ties go to server order, then
+token. A track that matches no filter, or only below a minimum weight, goes to **Other**. The bucket names are the ones
+the user already sees on Liked Songs, and Wavee needs no genre taxonomy of its own.
+
+- **`genreOnly`** (the default when the user says “by genre”) keeps only filters whose descriptors are typed GENRE. The
+  `subjective=true` list mixes genres with moods and vibes. Slice 1 also checks what `subjective=false` returns: if it
+  is the objective, genre-like list, it is the simpler source for `genreOnly`.
+- **The set is pinned.** The server recomputes the filter list as likes change. A rule stores the tokens it was
+  approved with. When the server list changes, Automations shows “new filters available”, and adopting them is a new
+  preview. A pinned filter the server drops keeps its playlist and only gains tracks that still carry the token.
+- **Measured in slice 1:** the share of liked tracks that match a filter, how often a track’s best match falls outside
+  its first six descriptors, and how much `weight` adds to memory across a large library.
+
+If coverage turns out poor, the fallback is decoding artist genre (`metadata.proto` `Artist.genre`, unused today),
+at the cost of one genre per artist.
+
+Tracks still loading metadata go into Other provisionally, with their count shown. When fields arrive, re-evaluate,
+verify the new managed row, then remove the old one. For release decade use `Track.Year` when known and Other
+otherwise. Never treat an extraction failure as an unlike. Show projected bucket counts, how ties resolve and how many
+went to Other. Keep empty managed playlists so links and edits stay valid. Show unrepresentable or unavailable members as pending or unresolved, with
 counts adding up to the source. A playlist holds at most 10,000 items according to Spotify’s community answers (there is
 no official page): plan numbered parts inside the same folder below that, allocate overflow deterministically, keep
 existing placement stable, show the split in the preview, and treat the provider’s refusal as the authority.
@@ -719,7 +742,7 @@ Library > Automations
   [View changes] [Pause] [Stop]
 
 Review proposed rule
-  Source          All Liked Songs       Group       Genre family
+  Source          All Liked Songs       Group       Liked Songs filters, genres only
   Folder          Liked Songs           Frequency   Continuously
   Proposed        6 playlists · 814 tracks · 19 in Other
   Manual entries  Preserved             Visibility  Private
@@ -763,11 +786,11 @@ foundation every surface needs; they decide whether 0.4.1 can carry the organize
 
 | Order | Deliverable and dependencies | Estimate | Exit evidence |
 | --- | --- | --- | --- |
-| 1 | **Feasibility.** Service-profile boot with no window or GPU device, on a pumping STA writer with a hidden window for SMTC and the gate; idle and playing memory against tray mode; `Wavee.Host` trimmed size with no D3D at runtime; alias and winget-link spawn from the target hosts; C# SDK AOT gate; one real host and the MCP Inspector against a stub server speaking 2026-07-28; share of liked tracks with a GENRE descriptor; provider checks on a separate `--profile` signed in to a test account: privacy at creation, item ids after add, folder filing on conflict, shrink recovery. | 2–3 | Host log and memory with no window; binary size; captured MCP exchanges; adapter decision; descriptor coverage and provider findings written into this plan |
+| 1 | **Feasibility.** Service-profile boot with no window or GPU device, on a pumping STA writer with a hidden window for SMTC and the gate; idle and playing memory against tray mode; `Wavee.Host` trimmed size with no D3D at runtime; alias and winget-link spawn from the target hosts; C# SDK AOT gate; one real host and the MCP Inspector against a stub server speaking 2026-07-28; filter coverage of liked tracks and the `subjective=false` answer (§8); provider checks on a separate `--profile` signed in to a test account: privacy at creation, item ids after add, folder filing on conflict, shrink recovery. | 2–3 | Host log and memory with no window; binary size; captured MCP exchanges; adapter decision; descriptor coverage and provider findings written into this plan |
 | 2 | **Host and API core.** Service profile in `BootCore`, posters on the pumping writer, core-to-UI calls through events, single-instance for headless, open hand-off, pipe with grants and pairing, operation table, `host`/`state`/`search`/`playback`/`queue` operations, committed change feed with cursors and listeners for playback, output, queue and host. Probe renamed and gated. | 5–7 | CLI and a paired client follow natural transition, same-item repeat, seek, pause, skip from a phone and device handoff; a second host on the same profile is refused |
 | 3 | **Surfaces and distributions.** `Wavee.Cli` with the alias in both MSIX packages; `Wavee.Host` and the CLI zip with its winget manifest; `wavee setup`, `login`, `mcp config`, `skill`; `wavee mcp` (tools, resources, listen, discover with instructions); Settings > Clients and agents; start-at-sign-in modes; `docs/guide/host-api.md`. Depends on 1–2. | 4–6 | Copy configuration works in two hosts; a tool-only host follows a track change with `wavee_changes`; CLI-only install set up end to end by an agent; desktop headless start → login → play → `wavee open` hand-off → close → playing again |
 | 4 | **Library edits.** Preview/submit/approve through all channels, reusable settled edits, persisted playlist IDs, private-before-insert, strict parent placement, row ownership, collection and destination feeds with full-walk disposition. A scripted library transport for `--fake` on the `Spotify.Library.Transport` seam, as `Entities.Fake.MixServer` does for Mix (today `--fake` skips the library pipeline). | 4–6 | Filing, membership edits, conflict, withheld approval, CLI approval and timeout-after-success give the expected library |
-| 5 | **Organizer rules.** Typed descriptor relation and genre table, durable rules, both groupings, scheduler, pause/repair, Automations UI and Liked Songs entry. Depends on 4. | 5–7 | Backfill, adds, unlikes, reclassification, manual edits, offline restart and a legitimately empty source converge |
+| 5 | **Organizer rules.** Descriptor decoder keeps token, weight and types; filter-based and decade groupings; durable rules, scheduler, pause/repair, Automations UI and Liked Songs entry. Depends on 4. | 5–7 | Backfill, adds, unlikes, reclassification, manual edits, offline restart and a legitimately empty source converge |
 | 6 | **`maintain_queue`.** Same rule manager. Depends on 2 and 5. | 2–3 | Tops up once, survives client disconnect, honors a manual clear, never fills a new or foreign queue |
 | 7 | **Integration.** Large-library profiling, host compatibility matrix, signed x64/ARM64 packages and zips, release runner and winget submission, upgrade from 0.4.0, release notes. | 2–3 | Release acceptance below |
 
@@ -844,4 +867,4 @@ workload timings are implementation gates; this design review has not establishe
 | `search.resolve` for daylist, made-for-you, recents and catalog names | Owner question 2026-11-29: “Wavee, play my daylist”, “play my most played playlist”. |
 | A CLI-only download (`Wavee.Host` + `Wavee.Cli` zip, winget) and agent-led setup | Owner direction 2026-11-29. `Wavee.LyricsLab` already builds a second exe on `Wavee.csproj`. |
 | §7 table rewritten against the code | No protected queue sections and no queue dedup; playlists are created public with visibility as a second call; a create conflict files outside the folder; offscreen clean lists are not revalidated after reconnect; the shrink guard is off with an empty ledger; walks cap at 60,000 items; `Track.Tags` drops the descriptor type; `--fake` skips the library pipeline; shuffle/repeat setters already exist; the sleep timer lives in `Podcasts/` and fires on skip. |
-| Genre grouping needs a typed descriptor relation | `Track.Tags` cannot tell a genre from a mood. |
+| Genre grouping uses the Liked Songs filters and their relevance weight instead of a Wavee taxonomy | Owner suggestion 2026-11-29. The filters and their per-track descriptors are already fetched; only the decoder’s dropped `text`, `weight` and `types` are new. |
