@@ -66,6 +66,7 @@ public static partial class Playback
         // ── 0. activation ───────────────────────────────────────────────────────────────────────────────────────────
 
         static bool s_active, s_activating;
+        internal static bool SpikeSmtcAttached => Smtc.Attached;
 
         /// <summary>Wire every surface to the app window and seed them from <paramref name="s"/>. Called once by
         /// <c>Playback.Boot</c> AFTER the window exists — the shell ignores a thumbnail-toolbar add made before the
@@ -152,6 +153,7 @@ public static partial class Playback
         public static class Smtc
         {
             static SystemMediaControls? s_smtc;
+            internal static bool Attached => s_smtc is not null;
             static CardKey s_lastKey = new(default, false, -1);
             static MediaPlaybackStatus s_lastStatus = (MediaPlaybackStatus)(-1);
             static bool s_lastCanNext, s_lastCanPrev, s_haveEnablement;

@@ -86,6 +86,7 @@ public static class App
     public static bool BootCore(BootProfile profile)
     {
         bool gui = profile == BootProfile.Gui;
+        bool service = profile == BootProfile.Service;
         if (gui)
         {
             Shell.InstallMarshallers();  // FIRST of the GUI boot: every seam posts to the UI thread; posts queue until the root attaches (G-013)
@@ -113,11 +114,11 @@ public static class App
         // Any other `--fake` demo takes it as well (a recorder rehearsal, Record-Feature.ps1 -Fake): its settings live in memory, so the
         // theme is the run's from its first frame and never switched at run time.
         bool fakeDemo = Array.IndexOf(argv, "--fake") >= 0;
-        if (themeAt >= 0 && themeAt + 1 < argv.Length && (Array.IndexOf(argv, "--screenshot") >= 0 || fakeBench || fakeDemo))
+        if (!service && themeAt >= 0 && themeAt + 1 < argv.Length && (Array.IndexOf(argv, "--screenshot") >= 0 || fakeBench || fakeDemo))
         {
             Wavee.Theming.ThemeHost.SelectForRun(argv[themeAt + 1]);
         }
-        InstallThemes();
+        if (!service) InstallThemes();
         if (!Platform.Args.Fake)
         {
             StoreFiles.Reap(Platform.LocalFolder, Store.FileName);   // stale schemas, the legacy library.db set, .dead-* leftovers — after the gate, before the open
@@ -155,10 +156,13 @@ public static class App
         // iconed by what it is and with its hands-free twin hidden (Playback.AudioDeviceNaming).
         Playback.Audio.EnumerateEndpoints = static () => Playback.Audio.Outputs(FluentGpu.Windows.Wasapi.WasapiPcm.EnumerateEndpoints());
         Playback.Boot();                 // state, host loop, audio pump, os bridges
+        if (!service)
+        {
         Playback.InstallCardSeam();      // Controls.NowPlaying: every media surface's equalizer pill and pause-on-own-card (#160)
         // #48 Mix: the transition editor's Hear it plays through the preview engine, looped until Stop; the engine's state lights the button.
         MixHearIt.Install((s, f, t, r, raw) => Playback.MixPreview.Start(s, f, t, r, raw, loop: true), () => Playback.MixPreview.Stop(),
             () => Playback.MixPreview.State.Value != Playback.MixPreview.Phase.Idle);
+        }
         if (gui) WireMaterialPolicy();   // Materials.EnergySaver ← PowerSession: AFTER Playback.Boot, which holds the live PowerSession.Subscribe()
         if (Platform.Args.Fake) Playback.Audio.UseSilentEndpoint();              // --fake never opens a device
         if (Platform.Args.Fake) Playback.Audio.UseFake(Entities.FakeOutputs());  // --fake: a stable outputs roster and a format echo for the device picker (audit B5b)
@@ -173,6 +177,8 @@ public static class App
         Spotify.Library.Install();       // library writes + sync on Online + the pin bridge; after Sidebar.Boot, before the pane mounts (B2)
         Log.Event(WaveeLogLevel.Info, "app", "boot.playback", "", null, Log.SinceStartMs);
         StartupTimeline.Mark("playback");
+        if (!service)
+        {
         Shell.InstallUi();               // RootFactory + the Wave-4 pages; must precede Run (I1)
         Shell.InstallLinkSeams();        // every rich-text anchor through the link door (Controls.RouteForUri / LinkOpener)
         FrameModel.UnknownRouteSink = static key => Log.Warn("nav", "route.unknown: " + key);   // the frame decides when (first sighting), the host says it
@@ -200,6 +206,7 @@ public static class App
         Artist.InstallPages();           // artist + discography + concerts (hub, schedule, detail), ConcertHost (WP-5.N)
         Settings.InstallScreens();       // the Settings page, What's new, the report dialog and the setup wizard (WP-6.R)
         Diagnostics.InstallPages();      // the diagnostics pages and the screens' diagnostics seams (WP-6.S)
+        }
         if (gui) Diagnostics.InstallServices();   // run marker, frame watch, network cost host, the GUI probe arms (WP-6.S)
         Log.Event(WaveeLogLevel.Info, "app", "boot.pages", "", null, Log.SinceStartMs);
         StartupTimeline.Mark("pages");
@@ -338,6 +345,9 @@ public static class App
         }
 
         if (!BootCore(BootProfile.Gui)) { Platform.Shutdown(); return 0; }
+        int spikeFileAt = Array.IndexOf(args, "--spike-play");
+        if (spikeFileAt >= 0 && spikeFileAt + 1 < args.Length)
+            Playback.ToUi(() => HostSpike.PlayFile(args[spikeFileAt + 1]));
         Shell.Run();                     // window + engine loop; never returns until exit
         // The loop is gone — no more beats reach the crash handler from here on, and the exit tail below can run for
         // up to 10 minutes (Update.Host.ApplyOnExit); without this the watchdog would eventually read that as a hang.
