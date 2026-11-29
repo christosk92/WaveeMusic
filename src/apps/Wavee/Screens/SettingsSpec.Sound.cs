@@ -89,9 +89,15 @@ public static partial class SettingsSpec
             Make("sound.connectName", K.Fact, Strings.Settings.Devices.ThisPc, SettingsWriter.ReadOnly, legacy: ["thisPc"],
                 captionKey: Strings.Settings.Devices.ThisPcSub, value: _ => Playback.DeviceName)),
 
-        // #154: timecode for lighting and video software. The switch comes on once an output is chosen; the output is chosen while it is
-        // off (so the switch can come on), and the other dials grey with the switch. Every write reaches the LTC output at once
-        // (Playback.TimecodeOutput.Apply: a dial is heard on the next 10 ms block).
+        .. TimecodeGroups(),
+    ]);
+
+    // #154: timecode for lighting and video software. The switch comes on once an output is chosen; the output is chosen while it is
+    // off (so the switch can come on), and the other dials grey with the switch. Every write reaches the LTC output at once
+    // (Playback.TimecodeOutput.Apply: a dial is heard on the next 10 ms block).
+    // Behind the timecode flag (Features.Timecode, WAVEE_FEATURES=timecode) for 0.4: with it off there is no group, no row and no search hit.
+    static SettingsGroup[] TimecodeGroups() => !Features.Timecode ? [] :
+    [
         Group("timecode", Strings.Settings.Groups.Sound.Timecode, null,
             Make("sound.timecode", K.Toggle, Strings.Settings.Sound.Timecode.Send,
                 SettingsWriter.OfToggle("timecode.ltc.enabled", SettingsVerbs.SetTimecodeEnabled), glyph: "Clock",
@@ -127,8 +133,8 @@ public static partial class SettingsSpec
             Make("sound.timecode.clx", K.Toggle, Strings.Settings.Sound.Timecode.Clx,
                 SettingsWriter.OfToggle("timecode.clx.enabled", SettingsVerbs.SetTimecodeClx), glyph: "RadioTower",
                 captionKey: Strings.Settings.Sound.Timecode.ClxSub, value: BoolOf(Platform.Keys.TimecodeClxEnabled),
-                aliases: ["clx", "clockworks", "timecode toolbox", "showkontrol"])),
-    ]);
+                aliases: ["clx", "clockworks", "timecode toolbox", "showkontrol"]))
+    ];
 
     /// <summary>The streaming ladder's rungs (the metered cap offers the same ones); Lossless is offered only with a key deriver, but it is
     /// always a word the search knows.</summary>

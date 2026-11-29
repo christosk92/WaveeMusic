@@ -104,7 +104,8 @@ public static partial class Playback
         /// <summary>The output the settings ask for: the chosen endpoint while the switch is on and it is not the music's output; else "".</summary>
         public static string WantedId()
         {
-            if (!Platform.Settings.Get(Platform.Keys.TimecodeLtcEnabled)) return "";
+            // Off for 0.4 behind its flag (Features.Timecode): a switch saved on before stays saved, and the output stays closed.
+            if (!Features.Timecode || !Platform.Settings.Get(Platform.Keys.TimecodeLtcEnabled)) return "";
             string id = Platform.Settings.Get(Platform.Keys.TimecodeLtcDeviceId);
             if (id.Length == 0) return "";
             return string.Equals(id, Audio.MusicEndpointId(), StringComparison.OrdinalIgnoreCase) ? "" : id;
