@@ -863,11 +863,14 @@ an unexpected process bound to a scratch profile's pipe with `HOST_IDENTITY_MISM
 bind that occupied endpoint.
 
 The local index found three 12-second files. The CLI appended them in one queue edit and reported 36,000 ms.
+After gating search on the playable row and path commit, the first search result played immediately on five
+fresh profiles. The local change feed advances again when those rows become available.
 Headless → desktop → headless continued local playback at sampled positions of 591, 1,221 and 2,817 ms, with
 three queue entries throughout. Revoking a connected client's grant notified it and denied its next read.
 A burst of 2,052 shuffle changes over MCP in 1,812 ms overflowed retained history. A stale cursor returned
-`reset_required` and a current snapshot recovered the listener. This measures the synthetic burst, while §11's
-per-event latency target and large-library measurements remain open.
+`reset_required` and a current snapshot recovered the listener. A separate 100-change local run measured
+1 ms p50, 2 ms p95 and 9 ms maximum from the committed timestamp to the CLI listener's change record.
+Large-library timings remain open.
 
 The ARM64 NativeAOT CLI download played a local file with a 67,457,024-byte working set, 29,728,768 private bytes,
 zero D3D or DXGI modules and no GPU allocation rows. The separate Debug service video check played the audio from
@@ -886,8 +889,9 @@ three catalog results. Playing a Spotify track reported `RuntimeMissing`. The ve
 failed in native startup in that scratch profile. Spotify audio, browser-flow completion and a real phone
 skip or hand-off remain open. The disposable library and descriptor cases above still need a separate test account.
 
-The ARM64 developer-registered lab MSIX resolved its console alias and launched the service with the same
-package identity. WinGet validated the generated local manifest. Installing that manifest requires the
+The developer-registered ARM64 and x64 lab MSIX packages resolved their console aliases and launched the
+service with the matching package identity on the ARM64 workstation. Claude Code connected to both aliases
+from an isolated configuration. WinGet validated the generated local manifest. Installation requires the
 administrator-enabled `LocalManifestFiles` setting on this machine. The Claude Desktop and VS Code spawn
 matrix, a second Windows user and a signed upgrade from 0.4.0 remain open.
 
