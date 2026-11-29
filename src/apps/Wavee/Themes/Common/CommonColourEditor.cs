@@ -43,8 +43,7 @@ internal static class CommonColourEditor
     {
         var viewport = ctx.Hooks.UseContextSignal(Viewport.Size).Value;
         float width = MathF.Min(E.CardWidth, viewport.Width - 2f * E.WindowGutter);
-        bool beside = !CommonTiers.Stacks(ctx.Tier().Window)
-            && width >= E.ColumnWidth + E.PreviewW + E.BlockGap + 2f * E.CardPadding;
+        bool beside = !CommonTiers.Stacks(ctx.Tier().Window);
         float maxHeight = viewport.Height - 2f * E.WindowGutter;
         float target = CommonTiers.Target(ctx.Tier().Window);
         int selected = p.Selected.Value;
@@ -76,7 +75,7 @@ internal static class CommonColourEditor
         };
         Element body = new BoxEl
         {
-            Direction = (byte)(beside ? 0 : 1), Gap = E.BlockGap, MinWidth = 0f, AlignItems = FlexAlign.Start,
+            Direction = (byte)(beside ? 0 : 1), Wrap = beside, Gap = E.BlockGap, MinWidth = 0f, AlignItems = FlexAlign.Start,
             Children = [left, right],
         };
 
