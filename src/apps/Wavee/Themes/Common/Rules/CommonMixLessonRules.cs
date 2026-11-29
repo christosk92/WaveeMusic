@@ -4,13 +4,18 @@
 // (the concept's, learn-mix-v4/concept.dc.html) and the STAGE: where each plane sits in each chapter, in the concept's 1152 × 448 frame,
 // scaled to the stage the dialog has, and the take-apart's turn in 3D.
 //
-// THE TAKE-APART. An exploded view, as a Fourier picture draws a signal and its parts: the finished mix (the sum) in front, and behind it
-// the five parts (Night Drive's lows and highs, Sunrise's lows and highs, the echo), each one step further along one explode axis (up, a
-// little right and back), all through ONE camera with a gentle turn (rotateX 7 degrees, rotateY -11). The steps keep every part's band
-// clear of the next one through that camera, so nothing covers another part's waveform, and every name sits in a gutter on its card's
-// left (a 2D label that follows its card's projected left edge, right-aligned to it). The whole deck (its projected bounds and the
-// gutter) is scaled uniformly to the stage and centred inside a margin; the camera scales with it, so the picture is the same at every
-// stage size. The mix's own plane (words and controls) steps aside for the sum.
+// THE TAKE-APART. A real 3D scene, as a Fourier picture draws a signal and its parts: the finished mix (the sum) is the front plane and
+// the five parts (Night Drive's lows and highs, Sunrise's lows and highs, the echo) are panes of glass on the same band centre, the same
+// width and the same time axis, stacked straight back behind it in depth (z) and nowhere else. ONE camera sees the whole scene: a 1500
+// deck-unit perspective (about a 42 degree field of view across the deck) turned 24 degrees down and 30 degrees round about the band's
+// centre, so the panes climb away to the upper left, every receding edge converges on one vanishing point and the deepest pane comes out
+// about 0.7 of the sum's size. The depth between panes and the empty steps before the first keep every band clear of the next through
+// that camera. Depth also dims: a deeper pane's edge, envelope and name keep less contrast, its name shrinks with it, and nearer panes are
+// drawn over farther ones. The take-apart is the camera turning from rest (every plane flat on the mix) while the panes slide back, all on
+// one clock; the turn back puts the sum together. Names sit in a gutter on each pane's left, right-aligned to its projected left edge; the
+// sum's caption sits under it. The whole deck (its projected bounds, the gutter, the caption) is scaled uniformly to the stage and centred
+// inside a margin; the camera scales with it, so the picture is the same at every stage size. The mix's own plane (words and controls)
+// steps aside for the sum.
 
 using FluentGpu.Dsl;
 using FluentGpu.Foundation;
@@ -118,52 +123,72 @@ public static class CommonMixLessonRules
 
     // ── the take-apart ───────────────────────────────────────────────────────────────────────────────────────────────
 
-    /// <summary>The deck's camera (deck units, the frame's): its perspective and origin, and the scene's gentle turn (degrees).</summary>
-    const float DeckPerspective = 2200f, DeckOriginX = 576f, DeckOriginY = 200f, TurnX = 7f, TurnY = -11f;
-    /// <summary>The take-apart's cards (deck units): the sum's box and depth; the parts' first box, their steps along the explode axis (up,
-    /// right, back), their size and the first part's depth.</summary>
-    public const float SumTop = 300f, SumLeft = 250f, SumW = 760f, SumH = 136f, SumZ = 0f, CardTop = 238f, CardStepY = 62f, CardLeft = 250f,
-        CardStepX = 22f, CardW = 760f, CardH = 46f, CardZ = -60f, CardStepZ = 70f;
-    /// <summary>The deck's margin in the stage, the names' gutter (DIP, unscaled: the names are words) and its gap to the card.</summary>
-    public const float DeckMargin = 16f, LabelColumn = 190f, LabelGap = 10f;
-    /// <summary>A card's one move (out and back), the stagger between cards, the mix plane stepping aside for the sum and stepping back in,
-    /// and the samples a label's track takes of its card's path.</summary>
-    public const float CardMs = 1150f, CardStaggerMs = 130f, StepAsideMs = 120f, StepBackMs = 240f, TrackSamples = 24f;
-    /// <summary>The mix plane steps back in once the last card is home: the stagger of the five parts, then the sum's move.</summary>
-    public const float StepBackDelayMs = 5f * CardStaggerMs + CardMs - StepBackMs;
-    /// <summary>A card's plate: its fill's opacity (the concept's rgba(38,46,66,0.42)) and its hue edge's; its envelope's fill, its white
-    /// edge (a 1 DIP rim) and its glow (a 3 DIP halo), both drawn as fills so a silent stretch draws nothing; the envelope's inset from the
-    /// card's sides (the sum's waveform margin, so the parts share its time axis) and from its top and bottom.</summary>
-    public const float CardFillAlpha = 0.42f, CardEdgeAlpha = 0.4f, CardEnvAlpha = 0.9f, CardEnvEdge = 0.35f, CardEnvRim = 1f, CardEnvGlow = 3f,
-        CardEnvGlowAlpha = 0.14f, CardEnvInset = 16f, CardEnvPadY = 4f;
+    /// <summary>The deck's camera (deck units): its perspective distance (about a 42 degree field of view across the deck's frame) and the
+    /// scene's turn (degrees): seen from above (rotateX) and from the left (rotateY), so the parts behind the sum climb away to the upper
+    /// left and every receding edge converges.</summary>
+    const float DeckPerspective = 1500f, TurnX = -24f, TurnY = 30f;
+    /// <summary>The take-apart's planes (deck units): the sum's plate (its band under a top pad, the ruler under the band); a part's plate
+    /// (a strip on the sum's band centre, the same width and time axis), the depth between parts, and the empty steps between the sum and
+    /// the first part (the room the sum's cut name and the first part's waveform need).</summary>
+    public const float SumW = 760f, SumH = 136f, SumBandT = 14f, SumRulerH = 22f, PartH = 60f, PartStepZ = 150f, PartGapSteps = 2f;
+    /// <summary>The pivot: the band's centre on the sum (every part's centre line), so the mix turns on its side about its waveform.</summary>
+    const float DeckOriginX = SumW / 2f, DeckOriginY = SumBandT + (SumH - SumBandT - SumRulerH) / 2f;
+    /// <summary>The deck's margin in the stage, the names' gutter (DIP, unscaled: the names are words) and its gap to the card; the ruler's
+    /// bar numbers' drop under the sum's bottom edge (they hang below it as an axis: a flat line of words cannot follow a turned edge, so
+    /// inside the plate they would cross it) and the caption's gap under the sum, clear of them (DIP).</summary>
+    public const float DeckMargin = 16f, LabelColumn = 190f, LabelGap = 10f, RulerDrop = 2f, CaptionGap = 26f;
+    /// <summary>The take-apart's one move (the camera turning and the parts sliding back on one clock, out and back), the mix plane stepping
+    /// aside for the sum and stepping back in, and the samples a label's track takes of its card's path.</summary>
+    public const float CardMs = 1200f, StepAsideMs = 120f, StepBackMs = 240f, TrackSamples = 24f;
+    /// <summary>The move's curve: a gentle ease-out (quadratic), so the camera sets off at once and settles softly. The Fluent decelerate
+    /// curve does most of a turn in its first few frames and the Fluent standard curve in a few frames mid-way, and an even ease-in-out
+    /// holds the scene flat for half the move: each reads as a snap or a stall. No overshoot.</summary>
+    public const Easing TurnEase = Easing.EaseOut;
+    /// <summary>The mix plane steps back in once the sum is home; the sum's head comes back as it lands (the ease-out has it most of the way
+    /// home by half the move).</summary>
+    public const float StepBackDelayMs = CardMs - StepBackMs, HeadBackDelayMs = CardMs / 2f;
+    /// <summary>A part's plate, a pane of tinted glass: its fill's opacity (the concept's rgba(38,46,66,0.42)), its hue edge's and its top
+    /// edge's sheen; its envelope's fill, its white edge (a 1 DIP rim) and its glow (a 3 DIP halo), both drawn as fills so a silent stretch
+    /// draws nothing; the envelope's inset from the plate's top and bottom (its sides are the sum's waveform margin: one time axis).</summary>
+    public const float CardFillAlpha = 0.42f, CardEdgeAlpha = 0.55f, CardSheenAlpha = 0.22f, CardEnvAlpha = 0.9f, CardEnvEdge = 0.35f, CardEnvRim = 1f,
+        CardEnvGlow = 3f, CardEnvGlowAlpha = 0.14f, CardEnvPadY = 4f;
+    /// <summary>Depth cues: the deepest part's loss of contrast against the nearest one's (its edge and envelope dim linearly with depth;
+    /// its name by a share of that, so it stays easy to read), the least a name shrinks with its plate (its projected scale against the
+    /// nearest part's), and the rails (the explode axis drawn from the sum's band corners back to the deepest part's): their opacity, faded in once
+    /// the deck has landed and out at once when it folds.</summary>
+    public const float DepthFade = 0.45f, LabelDepthShare = 0.6f, LabelMinScale = 0.85f, RailAlpha = 0.12f, RailInMs = 500f, RailOutMs = 150f;
     /// <summary>A part's name: its row's height and the note's line above it; it fades in once its card is most of the way out (a delay
     /// into the card's decelerating move, then a fade) and out quickly when the card folds.</summary>
-    public const float LabelH = 20f, NoteH = 16f, LabelInDelayMs = 380f, LabelInMs = 420f, LabelOutMs = 220f;
-    /// <summary>The sum's insides (deck units): its head's paddings and height, its waveform's side margins and the ruler under it.</summary>
-    public const float SumHeadT = 12f, SumHeadX = 16f, SumHeadB = 8f, SumWaveX = 16f, SumRulerH = 22f, SumSpare = 4f;
+    public const float LabelH = 20f, NoteH = 16f, LabelInDelayMs = 650f, LabelInMs = 420f, LabelOutMs = 220f;
+    /// <summary>The sum's insides (deck units): its waveform's side margins and its spare above and below the bars.</summary>
+    public const float SumWaveX = 16f, SumSpare = 4f;
     /// <summary>A label row's width (fixed, so a note appearing never resizes it).</summary>
     public const float LabelRowW = 420f;
-    /// <summary>The deck's least scale at which the sum's head still carries the pair after its name.</summary>
-    public const float SumSubMinScale = 0.9f;
     /// <summary>The parts.</summary>
     public const int Parts = 5;
 
-    /// <summary>A take-apart card (deck units): <paramref name="k"/> -1 the sum, 0..4 the parts, the nearest first.</summary>
+    /// <summary>A take-apart plane (deck units): <paramref name="k"/> -1 the sum, 0..4 the parts, the nearest first. Every part lies on the
+    /// sum's band centre line; only its depth differs, so the turn alone takes the mix apart and the turn back puts it together.</summary>
     public static (float Top, float Left, float W, float H, float Z) Card(int k) => k < 0
-        ? (SumTop, SumLeft, SumW, SumH, SumZ)
-        : (CardTop - CardStepY * k, CardLeft + CardStepX * k, CardW, CardH, CardZ - CardStepZ * k);
+        ? (0f, 0f, SumW, SumH, 0f)
+        : (DeckOriginY - PartH / 2f, 0f, SumW, PartH, -(PartGapSteps + k) * PartStepZ);
+
+    /// <summary>How much of the nearest part's contrast a part keeps (1 for the nearest and the sum, 1 - <see cref="DepthFade"/> for the
+    /// deepest).</summary>
+    public static float Depth(int k) => k <= 0 ? 1f : 1f - DepthFade * k / (Parts - 1);
 
     /// <summary>The deck's camera for a plane at depth <paramref name="z"/>, at scale <paramref name="k"/> and offset (x, y): turned, or at
-    /// rest (every point maps to itself through the same camera, so a card glides between the two).</summary>
+    /// rest (every point maps to itself through the same camera, so the whole scene turns between the two on one clock).</summary>
     static Space3D Camera(float k, float x, float y, float z, bool turned) => new()
     {
         Perspective = DeckPerspective * k, OriginX = x + DeckOriginX * k, OriginY = y + DeckOriginY * k,
         RotateX = turned ? TurnX : 0f, RotateY = turned ? TurnY : 0f, TranslateZ = turned ? z * k : 0f,
     };
 
-    /// <summary>The deck's projected bounds at unit scale (every card's corners) and the leftmost of the parts' left edges (where the gutter
-    /// hangs). Computed once: the camera is fixed.</summary>
+    /// <summary>The deck's projected bounds at unit scale (every plane's corners) and the leftmost of the parts' left edges (where the gutter
+    /// hangs); each part's name scale. Computed once: the camera is fixed.</summary>
     static readonly (float L, float T, float R, float B, float Gutter) s_bounds = Bounds();
+    static readonly float[] s_labelScale = LabelScales();
 
     static (float L, float T, float R, float B, float Gutter) Bounds()
     {
@@ -182,36 +207,47 @@ public static class CommonMixLessonRules
         return (l, t, r, b, g);
     }
 
-    /// <summary>The deck's uniform scale and its offset in a stage of <paramref name="sw"/> x <paramref name="sh"/>: the projected deck and
-    /// the names' gutter fitted inside the margin and centred.</summary>
+    /// <summary>The perspective divide d / (d - z) at a plane's left edge centre: how large that edge comes out.</summary>
+    static float EdgeScale(int c)
+    {
+        var (top, left, _, h, z) = Card(c);
+        var (_, _, sz) = Camera(1f, 0f, 0f, z, true).ToScene(new Point2(left, top + h / 2f));
+        return DeckPerspective / (DeckPerspective - sz);
+    }
+
+    static float[] LabelScales()
+    {
+        var s = new float[Parts];
+        float nearest = EdgeScale(0);
+        for (int k = 0; k < Parts; k++) s[k] = MathF.Max(LabelMinScale, MathF.Min(1f, EdgeScale(k) / nearest));
+        return s;
+    }
+
+    /// <summary>A part's name scale: the nearest part's name at full size, a deeper one shrinking with its plate, never below
+    /// <see cref="LabelMinScale"/>.</summary>
+    public static float LabelScale(int k) => k < 0 ? 1f : s_labelScale[Math.Min(k, Parts - 1)];
+
+    /// <summary>The deck's uniform scale and its offset in a stage of <paramref name="sw"/> x <paramref name="sh"/>: the projected deck, the
+    /// names' gutter and the sum's caption under it, fitted inside the margin and centred.</summary>
     public static (float K, float X, float Y) Fit(float sw, float sh)
     {
         var (l, t, r, b, g) = s_bounds;
-        float side = LabelColumn + LabelGap;
-        float k = MathF.Min((sw - 2f * DeckMargin - side) / MathF.Max(1f, r - g), (sh - 2f * DeckMargin) / MathF.Max(1f, b - t));
+        float side = LabelColumn + LabelGap, foot = CaptionGap + MixHeadH;
+        float k = MathF.Min((sw - 2f * DeckMargin - side) / MathF.Max(1f, r - g), (sh - 2f * DeckMargin - foot) / MathF.Max(1f, b - t));
         k = MathF.Max(0.1f, MathF.Min(k, (sw - 2f * DeckMargin) / MathF.Max(1f, r - l)));
         float lead = MathF.Min(k * g - side, k * l);
-        return (k, (sw - (k * r - lead)) / 2f - lead, (sh - k * (b - t)) / 2f - k * t);
+        return (k, (sw - (k * r - lead)) / 2f - lead, (sh - foot - k * (b - t)) / 2f - k * t);
     }
 
-    /// <summary>The camera at rest (every point maps to itself) with the take-apart's perspective and origin, so a card glides from it.</summary>
+    /// <summary>The camera at rest (every point maps to itself) with the take-apart's perspective and origin: where every plane lies while
+    /// the mix is whole (the sum exactly under the mix's own plane, each part on its band), so the scene turns from it.</summary>
     public static Space3D Rest(float sw, float sh)
     {
         var (k, x, y) = Fit(sw, sh);
         return Camera(k, x, y, 0f, false);
     }
 
-    /// <summary>The deck's turned camera at depth 0: where a part lies folded in the mix. A part keeps the turn through its whole move and
-    /// only its box and its depth travel, so every point of it moves one way (a turn eased together with a depth curls the deepest cards'
-    /// path back on itself); a part is invisible while folded, so its turn there is never seen. The sum folds to <see cref="Rest"/>, exactly
-    /// under the mix's own plane.</summary>
-    public static Space3D Folded(float sw, float sh)
-    {
-        var (k, x, y) = Fit(sw, sh);
-        return Camera(k, x, y, 0f, true);
-    }
-
-    /// <summary>A card turned into the deck: its box in the stage and its space.</summary>
+    /// <summary>A plane turned into the deck: its box in the stage and its space.</summary>
     public static (float L, float T, float W, float H, Space3D Space) Apart(int card, float sw, float sh)
     {
         var (top, left, w, h, z) = Card(card);
