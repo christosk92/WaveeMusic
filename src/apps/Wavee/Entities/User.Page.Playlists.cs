@@ -44,6 +44,9 @@ public readonly partial struct User
             NewPlaylistKey = "library-playlists-new-playlist", NewFolderKey = "library-playlists-new-folder", RowPrefix = "library-playlists-row:",
             ListArmKey = "library-playlists-arm:list", SplitArmKey = "library-playlists-arm:split";
 
+        /// <summary>The one-column list's scroll-restore key (composed under the tab's <c>Shell.PageScrollScope</c>; the grouped list keeps its own).</summary>
+        public const string ScrollKey = "library-playlists:list";
+
         /// <summary>A row, its art, the gap between art and words, the indent a folder level adds, the head's height.</summary>
         public const float RowH = 52f, Art = 40f, ArtGap = 12f, Indent = 20f, HeadH = 40f;
 
@@ -64,6 +67,8 @@ public readonly partial struct User
         readonly Func<float> _pageSeed;
         IReadSignal<ThemeFacts>? _seedFacts;
         IReadSignal<Size2>? _seedViewport;
+        /// <summary>The tab's scroll scope (<see cref="Shell.PageScrollScope"/>), composed onto the lists' restore keys.</summary>
+        string _scrollScope = "";
 
         public LibraryPlaylistsPage()
         {
@@ -79,6 +84,7 @@ public readonly partial struct User
         public override Element Render()
         {
             var model = Sidebar.Model;
+            _scrollScope = UseContext(Shell.PageScrollScope);
             // The pane's job when it is mounted; idempotent, so both may run.
             UseSignalEffect(static () =>
             {
@@ -142,6 +148,7 @@ public readonly partial struct User
                     RenderItem = i => (uint)i < (uint)rows.Length ? Row(model, in rows[i]) : new BoxEl(),
                     KeyOf = i => (uint)i < (uint)rows.Length ? rows[i].Id : i.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     Grow = 1f, Shrink = 1f, MinHeight = 0f, AlignSelf = FlexAlign.Stretch,
+                    ScrollKey = _scrollScope + LibraryPlaylistsRules.ScrollKey,
                 } with { Key = LibraryPlaylistsRules.ListKey };
             }
 

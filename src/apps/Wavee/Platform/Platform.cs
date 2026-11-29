@@ -443,6 +443,9 @@ public static partial class Platform
         public static SettingKey<int> LibraryView(string kind) => new("library." + kind + ".view", 1);
         public static SettingKey<int> LibrarySize(string kind) => new("library." + kind + ".size", 1);
         public static SettingKey<string> LibrarySelected(string kind) => new("library." + kind + ".selected", "");
+        /// <summary>The library kind the user last stood on (a route name: liked, playlists, albums, …; "" = none yet): where the band's library word
+        /// lands (<c>User.LibraryLanding</c>), so leaving the library and coming back by its word returns to the same kind.</summary>
+        public static readonly SettingKey<string> LibraryLastKind = new("library.lastKind", "");
         /// <summary>The albums page's picked artist group (the route key of an artist; "" = every artist). Written only by a structure that asked for the grouping.</summary>
         public static SettingKey<string> LibraryGroup(string kind) => new("library." + kind + ".group", "");
         public static SettingKey<string> LibraryAlbumKey(string kind) => new("library." + kind + ".albumkey", "");

@@ -31,6 +31,9 @@ public readonly partial struct User
     {
         public const string ListColumnKey = "library-playlists-master-list", PaneKey = "library-playlists-master-pane", GroupPrefix = "library-playlists-group:";
 
+        /// <summary>The grouped list's scroll-restore key (composed under the tab's <c>Shell.PageScrollScope</c>).</summary>
+        public const string ScrollKey = "library-playlists:master";
+
         /// <summary>The list column's width at Small / Standard / Huge (the boards' 240 / 340 / 380) and the gap to the pane.</summary>
         public const float ListSmall = 240f, ListStandard = 340f, ListHuge = 380f, GapSmall = 24f, GapStandard = 40f;
 
@@ -50,7 +53,9 @@ public readonly partial struct User
 
     sealed partial class LibraryPlaylistsPage
     {
-        readonly Signal<string> _picked = new("");
+        /// <summary>The picked playlist's entry id, PERSISTED like every library kind's selection (<c>library.playlists.selected</c>, seeded here so
+        /// frame one is the saved pick): a page the keep-alive evicted, or a new launch, comes back on the playlist the user left.</summary>
+        readonly Signal<string> _picked = new(Platform.Settings.Get(Platform.Keys.LibrarySelected(PersistKind)));
         readonly Signal<string> _find = new("");
         /// <summary>The find field's width: its rest, or what its slot leaves it on a narrow page (value-gated, from the slot's measure).</summary>
         readonly Signal<float> _findW = new(LibraryPlaylistsMasterRules.FindW);
@@ -283,10 +288,28 @@ public readonly partial struct User
         string PickedKey()
         {
             string key = _picked.Value;
-            for (int i = 0; i < _grouped.Count; i++) if (!_grouped[i].IsFolder && _grouped[i].Id == key) return key;
-            for (int i = 0; i < _grouped.Count; i++) if (!_grouped[i].IsFolder) return _grouped[i].Id;
+            for (int i = 0; i < _grouped.Count; i++) if (Pickable(_grouped[i]) && _grouped[i].Id == key) return key;
+            for (int i = 0; i < _grouped.Count; i++) if (Pickable(_grouped[i])) return _grouped[i].Id;
             return "";
         }
+
+        /// <summary>Can the pane show this entry? A playlist, not a folder, and not the AI DJ: the DJ is a station with no rows of its own
+        /// (Entities/Dj.Page.cs), so its row OPENS the DJ page (the one the DJ's route draws everywhere else) instead of standing in the pane as a
+        /// list that cannot load.</summary>
+        static bool Pickable(in SidebarLibraryEntry e) => !e.IsFolder && !IsDjEntry(in e);
+
+        /// <summary>Is <paramref name="e"/> the AI DJ's list (the one test the DJ's route makes, <see cref="DjScreen.Is"/>)?</summary>
+        static bool IsDjEntry(in SidebarLibraryEntry e) => e.Kind == SidebarEntryKind.Playlist && e.Uri.Length > 0 && DjScreen.Is(EntityUri.Parse(e.Uri));
+
+        /// <summary>A pick: the pane shows it and the selection persists (<see cref="_picked"/>).</summary>
+        void Pick(string id)
+        {
+            _picked.Value = id;
+            Platform.Settings.Set(Platform.Keys.LibrarySelected(PersistKind), id);
+        }
+
+        /// <summary>The persisted key segment of this page's selection (<c>library.playlists.*</c>, beside its sort).</summary>
+        const string PersistKind = "playlists";
 
         /// <summary>The master-detail body under the head: the grouped list column, the pane.</summary>
         Element Master(NavModel model, float listW, float gap)
@@ -314,6 +337,9 @@ public readonly partial struct User
                     ? (snapshot[i].Index < 0 ? LibraryPlaylistsMasterRules.GroupPrefix + snapshot[i].Group : grouped[snapshot[i].Index].Id)
                     : i.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 Grow = 1f, Shrink = 1f, MinHeight = 0f, AlignSelf = FlexAlign.Stretch,
+                // The list's place comes back with the page (a Back after the keep-alive let it go, a new launch), as every library list's does: keyed
+                // under the tab's scroll scope, one key per arrangement (the grouped list's items are not the flat list's).
+                ScrollKey = _scrollScope + LibraryPlaylistsMasterRules.ScrollKey,
             } with { Key = LibraryPlaylistsRules.ListKey };
 
             Element pane = picked.Length == 0
@@ -325,9 +351,11 @@ public readonly partial struct User
                 };
             // The list column's width (240 / 340 / 380 by tier) and the gap (24 / 40) ease through real layout, so a crossing slides the pane beside them
             // instead of stepping it; the gap is a strut (a Gap cannot ease).
+            // Basis 0: the body takes the height the page leaves it, never its content's. On its content's basis the pane's placeholder (a table not yet a
+            // scroller, every row laid out) stretched both columns past the page while a list loaded and dropped them back at once when its rows landed.
             return new BoxEl
             {
-                Direction = 0, Grow = 1f, MinHeight = 0f, MinWidth = 0f, AlignItems = FlexAlign.Stretch, Margin = new Edges4(0f, LibraryPlaylistsMasterRules.BodyGap, 0f, 0f),
+                Direction = 0, Grow = 1f, Basis = 0f, MinHeight = 0f, MinWidth = 0f, AlignItems = FlexAlign.Stretch, Margin = new Edges4(0f, LibraryPlaylistsMasterRules.BodyGap, 0f, 0f),
                 Children =
                 [
                     new BoxEl
@@ -367,7 +395,17 @@ public readonly partial struct User
                     ],
                 };
             var e = grouped[item.Index];
-            return MasterRow(model, in e, selected: !e.IsFolder && e.Id == picked, pick: () => _picked.Value = e.Id);
+            // The AI DJ is a station, not a list: its row opens the DJ's page (its route draws it, Playlist.PageFor), never the pane.
+            if (IsDjEntry(in e))
+            {
+                string route = e.RouteKey ?? "", name = e.Name;
+                return MasterRow(model, in e, selected: false, pick: () => { if (route.Length > 0) model.Navigate(route, name); }, press: null);
+            }
+            string id = e.Id, uri = e.Uri;
+            // The press opens the list (PlaylistPane.Open): a list never opened this session is read back from the disk while the button is down,
+            // so the pane the release mounts finds its rows on hand instead of standing on its placeholder for the few frames that read takes.
+            return MasterRow(model, in e, selected: !e.IsFolder && id == picked, pick: () => Pick(id),
+                press: e.IsFolder ? null : () => PlaylistPane.Open(uri));
         }
 
         static string GroupLabel(int group) => group switch
@@ -377,7 +415,7 @@ public readonly partial struct User
             _ => Loc.Get(Strings.Library.PlaylistGroup.Followed),
         };
 
-        static Element MasterRow(NavModel model, in SidebarLibraryEntry e, bool selected, Action pick)
+        static Element MasterRow(NavModel model, in SidebarLibraryEntry e, bool selected, Action pick, Action? press)
         {
             bool folder = e.IsFolder;
             string id = e.Id, name = e.Name, folderId = e.FolderId;
@@ -404,6 +442,7 @@ public readonly partial struct User
                 Padding = new Edges4(e.Depth * LibraryPlaylistsRules.Indent, 0f, 8f, 0f),
                 Cursor = CursorId.Hand, Role = AutomationRole.Button, Focusable = true,
                 OnClick = folder ? () => model.ToggleFolder(folderId) : pick,
+                OnPointerPressed = press is null ? null : args => { if (args.Button == 0) press(); },
                 Children = kids.ToArray(),
             }.Interactive(Interaction.Subtle);
         }
@@ -476,7 +515,8 @@ public readonly partial struct User
                     },
                 ],
             };
-            Element rows = pl.IsValid
+            // A row that turned out to be the DJ only once its own answer landed (the master never picks a known one) has no rows to list.
+            Element rows = pl.IsValid && !pl.IsDj
                 ? Track.Table(new Track.TableArgs
                 {
                     Source = Track.TableSource.ForPlaylist(pl), Profile = s_profile, ShowToolbar = false, Embedded = true,
@@ -491,10 +531,20 @@ public readonly partial struct User
         }
 
         /// <summary>Once per playlist per scope: its identity, and its list through the page's own open rule.</summary>
-        void Demand()
+        void Demand() => Open(new Playlist(_slot));
+
+        /// <summary>Open the list a master row names (<paramref name="uri"/>) ahead of its pick: the row's press. The same open the pane makes when it mounts,
+        /// so the pane's own open then JOINS it (ListOpenPolicy: one revalidation per list at a time) and asks nothing twice.</summary>
+        internal static void Open(string uri)
         {
-            var pl = new Playlist(_slot);
-            if (!pl.IsValid) return;
+            if (uri.Length == 0 || Entities.Current is not { } scope) return;
+            if (scope.Playlists.TryGetSlot(EntityId.Parse(uri), out int slot)) Open(new Playlist(slot));
+        }
+
+        /// <summary>Its identity, and its list through the page's own open rule (<see cref="ListOpen.Open"/>): an Unknown list goes to the disk first.</summary>
+        static void Open(Playlist pl)
+        {
+            if (!pl.IsValid || pl.IsDj) return;
             Entities.Ensure(pl, PlaylistFields.Identity | PlaylistFields.Visibility | PlaylistFields.Saves | PlaylistFields.TrackCount);
             ListOpen.Open(pl, ListOpenPolicy.Surface.Page);
         }
