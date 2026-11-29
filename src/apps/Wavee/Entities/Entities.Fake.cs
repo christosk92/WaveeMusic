@@ -520,6 +520,66 @@ public static partial class Entities
         me.Replace(LibraryEdgeKind.Pins, pinTargets, pinPayload);
     }
 
+    /// <summary>The rootlist fixtures a mount stages (`mount rootlist=`): <c>base</c> (the seed's, <see cref="SeedRootlist"/>) or <c>long</c> (the seed's,
+    /// then the forty editorial playlists and the four owned extras: 52 playlists, the playlists pivot's "many" and the jump layer's long list).</summary>
+    public static readonly string[] RootlistFixtures = ["base", "long"];
+
+    /// <summary>The rootlist fixture the account holds now.</summary>
+    public static string RootlistFixture { get; private set; } = "base";
+
+    /// <summary>Re-seed the account's rootlist from the named fixture. False for an unknown name or no account row. A no-op when it already holds it.</summary>
+    public static bool StageRootlistFixture(string name)
+    {
+        if (Array.IndexOf(RootlistFixtures, name) < 0) return false;
+        if (name == RootlistFixture) return true;
+        if (Current.MeSlot == Table.None) return false;
+        var me = new User(Current.MeSlot);
+        long now0 = Platform.Clock.SeedEpoch;
+        if (name == "long") SeedLongRootlist(me, now0);
+        else SeedRootlist(me, now0);
+        RootlistFixture = name;
+        Current.PublishAll();
+        return true;
+    }
+
+    /// <summary>The long rootlist: the seed's twelve entries, then hp0-hp39 and the owned extras plx0, plx1, plx5 and plx6, a day apart.</summary>
+    static void SeedLongRootlist(User me, long now0)
+    {
+        const int Extra = CatalogueCount + 4;
+        var targets = new int[12 + Extra];
+        var payload = new RootlistEdge[12 + Extra];
+        int n = 0;
+        void Entry(string uri, int depth, int ageDays)
+        {
+            targets[n] = ResolveSeedSlot(EntityKind.Playlist, uri);
+            payload[n] = new RootlistEdge((ushort)n, (byte)depth, (byte)RootlistKind.Item, StringId.Empty, (int)(now0 - ageDays * 86_400));
+            n++;
+        }
+        void Folder(string name, int depth, bool start)
+        {
+            StringId folderName = default;
+            if (start) RetainText(ref folderName, Intern(Utf8(name)));
+            targets[n] = Table.None;
+            payload[n] = new RootlistEdge((ushort)n, (byte)depth, (byte)(start ? RootlistKind.FolderStart : RootlistKind.FolderEnd), folderName, 0);
+            n++;
+        }
+        Entry(PlaylistUri(0), 0, 0);
+        Entry(PlaylistUri(1), 0, 1);
+        Folder(s_folderNames[0], 0, true);
+        Entry(PlaylistUri(2), 1, 2);
+        Folder(s_folderNames[1], 1, true);
+        Entry(PlaylistUri(3), 2, 3);
+        Folder("", 1, false);
+        Entry(PlaylistUri(4), 1, 4);
+        Folder("", 0, false);
+        Entry(PlaylistUri(5), 0, 5);
+        Entry(PlaylistUri(6), 0, 6);
+        Entry(LibrarySeed.DjUri, 0, 7);
+        for (int i = 0; i < CatalogueCount; i++) Entry(CatalogueUri(i), 0, 8 + i);
+        foreach (int k in (ReadOnlySpan<int>)[0, 1, 5, 6]) Entry(LibrarySeed.ExtraUri(k), 0, 48 + k);
+        me.ReplaceRootlist(targets.AsSpan(0, n), payload.AsSpan(0, n));
+    }
+
     /// <summary>The rootlist: seven playlists with a folder inside a folder (ch 31 §2 W13's shape), then the AI DJ's list as a real
     /// account's rootlist carries it (Spotify's, under "made for you") — <c>pl0, pl1, [Cafe &amp; chill: pl2, [Late night: pl3], pl4], pl5,
     /// pl6, pldj</c>.</summary>

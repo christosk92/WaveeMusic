@@ -31,6 +31,9 @@
 //          Standard and Huge keep it pinned; a Short window rests with it folded, static.
 //   KEYS   each row is a tab list: one tab stop (the lit word), Left / Right / Home / End move the focus along it, Enter opens (row 1 at
 //          Compact: Left / Right select, as the panel's head does).
+//   PLAYLISTS (the `playlistsPivot` option; concept 1, `ZuneBand.Playlists.cs`): "playlists" is row 1's fifth word, with the jump layer's key as a
+//          hint beside it; lit (the page on screen is a playlist), row 2 lists the user's playlists and Left / Right flick between them with the
+//          pivot slide; its "edit" folds the tray down under the band. The pinned playlists leave the pins for row 2.
 
 using FluentGpu.Controls;
 using FluentGpu.Dsl;
@@ -58,7 +61,7 @@ internal static class ZuneBandView
 
 /// <summary>The band itself. A component: it keeps the rows' node handles for the keyboard and derives the collapse from the page scroll
 /// (a memo, so a scrolled frame re-renders nothing unless the collapse flips).</summary>
-internal sealed class ZuneBand : Component
+internal sealed partial class ZuneBand : Component
 {
     static readonly IReadOnlyList<BandPin> s_noPins = [];
     static readonly IReadOnlyList<PageView> s_noViews = [];
@@ -115,11 +118,20 @@ internal sealed class ZuneBand : Component
         float edgeFade = fade.Value;
         var destinations = band.Destinations();
         int current = band.Current();
+        // The playlists pivot (the playlists pivot, 2026-11-29): a fifth word after the core's four; lit while the route on screen is a playlist.
+        var playlists = band.Playlists;
+        bool pivotOn = playlists is not null && ZuneOptions.PlaylistsPivot();
+        if (pivotOn) destinations = WithPlaylists(destinations, playlists!);
+        string? litPlaylist = pivotOn ? playlists!.Current() : null;
+        string? shownPlaylist = pivotOn ? playlists!.OnScreen() : null;
         // The lit word: the destination the page lives under. A detail page lights its section too (Z-Part-Band `section`: "library" over an
-        // album, "browse" over a search), while `current` still says it is a detail page (its title leads row 2).
-        int lit = band.Section?.Invoke() ?? current;
+        // album, "browse" over a search), while `current` still says it is a detail page (its title leads row 2). A playlist lights "playlists".
+        int lit = litPlaylist is not null ? destinations.Count - 1 : band.Section?.Invoke() ?? current;
         bool pinsShown = ZuneBandRules.ShowPins(rec, ZuneOptions.BandPins());
-        var pins = pinsShown ? band.Pins() : s_noPins;
+        // The pinned playlists lead the pivot's row 2: the pins keep the other kinds, so a playlist has one home in the band.
+        var pins = pinsShown ? pivotOn ? playlists!.OtherPins() : band.Pins() : s_noPins;
+        // The pivot's rows come from the library's projection: its pump runs while the pivot is on (a tracked read of the option).
+        UseSignalEffect(() => { if (band.Playlists is { } pl && ZuneOptions.PlaylistsPivot()) pl.Pump(); });
         // Drag to pin: while a pinnable drag is live the island shows where a drop lands (read on the drag's edges only).
         var pinDrop = band.PinDrop;
         bool pinArmed = pinsShown && pinDrop is not null && _pinArmed.Value;
@@ -131,8 +143,10 @@ internal sealed class ZuneBand : Component
 
         var views = chrome?.Views ?? s_noViews;
         var actions = rec.TitleAndActions ? chrome?.Actions ?? s_noActions : s_noActions;
+        // On the pivot (the page whose chrome row 2 shows is a playlist) row 2 is the playlists, then the page's actions.
+        bool onPivot = shownPlaylist is not null;
         // A page whose views are still loading (contract 1.59) keeps row 2's place: the row arriving with the data moves nothing (audit B7).
-        bool hasRow2 = views.Count > 0 || actions.Count > 0 || chrome is { ViewsPending: true };
+        bool hasRow2 = onPivot || views.Count > 0 || actions.Count > 0 || chrome is { ViewsPending: true };
         bool row2 = ZuneBandRules.Row2Shown(hasRow2, collapsed);
         // SCROLL-TIED (Compact): row 2 scrolls away with the page: the band gives back clamp(offset, 0, row 2) of its height and row 2 fades by the same
         // share, continuously, in step with the scroll position (bound channels: no re-render, no timed fade, nothing to toggle or snap).
@@ -144,7 +158,7 @@ internal sealed class ZuneBand : Component
         // own page, which follows the landing as row 2's words do: `current` lights a clicked destination at once, so a detail page left for home dropped
         // its title and hairline while its views stood, and they jumped to the lead for the exit leg (audit FU2d).
         bool detail = band.ChromeIsDetail?.Invoke() ?? current < 0;
-        string? title = rec.TitleAndActions && detail && views.Count > 0 && chrome is { Title.Length: > 0 } c ? c.Title : null;
+        string? title = !onPivot && rec.TitleAndActions && detail && views.Count > 0 && chrome is { Title.Length: > 0 } c ? c.Title : null;
 
         void OnTabKey(BandTabRow row, int at, KeyEventArgs e)
         {
@@ -196,6 +210,7 @@ internal sealed class ZuneBand : Component
             int shown = ZuneBandRules.TabStop(destinations.Count, lit);
             var rest = new List<BandDestination>(6);
             foreach (var d in band.Hub()) if (!string.Equals(d.Id, destinations[shown].Id, StringComparison.Ordinal)) rest.Add(d);
+            if (pivotOn && shown != destinations.Count - 1) rest.Insert(Math.Min(rest.Count, destinations.Count - 2), destinations[^1]);
             words.Add(Pivot(destinations[shown], lit: shown == lit, tabStop: true, slot: 0, rec, type, OnTabKey));
             words.Add(MoreWord(() => OpenMore(rest), slot: 1, rec, type, OnTabKey));
         }
@@ -205,7 +220,9 @@ internal sealed class ZuneBand : Component
             for (int i = 0; i < order.Length; i++)
             {
                 int index = order[i];
-                words.Add(Pivot(destinations[index], lit: index == lit, tabStop: index == stop, slot: i, rec, type, OnTabKey, carousel));
+                words.Add(pivotOn && index == destinations.Count - 1
+                    ? PlaylistsWord(destinations[index], playlists!, lit: index == lit, tabStop: index == stop, slot: i, rec, type, OnTabKey, carousel, overlay)
+                    : Pivot(destinations[index], lit: index == lit, tabStop: index == stop, slot: i, rec, type, OnTabKey, carousel));
             }
         }
 
@@ -270,7 +287,12 @@ internal sealed class ZuneBand : Component
                 {
                     Direction = 1, Shrink = 0f, MinWidth = 0f, Padding = new Edges4(ZuneBandRules.Row2SlopRoom, 0f, 0f, 0f),
                     Transform = Prop.Of(() => Affine2D.Translation(0f, -Tie())),
-                    Children = row2 ? [Row2(views, actions, title, rec, type, edgeFade, OnTabKey, chrome is { ActionsPending: true })] : [],
+                    Children = row2
+                        ? [onPivot
+                            ? PlaylistsRow2(playlists!, litPlaylist ?? shownPlaylist!, actions, rec, type, edgeFade, chrome is { ActionsPending: true },
+                                chrome is { ViewsPending: true }, tiers.Window, hooks)
+                            : Row2(views, actions, title, rec, type, edgeFade, OnTabKey, chrome is { ActionsPending: true })]
+                        : [],
                 },
             ],
         });
@@ -280,7 +302,10 @@ internal sealed class ZuneBand : Component
         // reflow-shove rule whenever the page beside the band reflows or reveals on the same crossing. THE COLUMN (A1): the rows grow up to the
         // page cap between the two insets and the three are centred, so the rows' x is the page content's, max(gutter, (W - 2400) / 2); where
         // the cap holds (Huge, Huge 4K) the insets are equal, so as they ease together the rows stay put.
-        return new BoxEl
+        // The playlists tray (row 2's "edit"): under the rows, in their column. It stands while open over a playlist page (the pivot switched off in it
+        // included, so it switches back on in place); the band slot eases to the band's new height, so the page follows.
+        bool trayShown = playlists is not null && _trayOpen.Value && (onPivot || PlaylistsReach(playlists));
+        Element bandRows = new BoxEl
         {
             Key = ZuneBandRules.BandKey, Direction = 1, Shrink = 0f, MinWidth = 0f, ClipToBounds = !inFrame,
             Height = Prop.Of(() => restH - Tie()),
@@ -302,6 +327,11 @@ internal sealed class ZuneBand : Component
                     ],
                 },
             ],
+        };
+        return new BoxEl
+        {
+            Key = ZunePlaylistsRules.BandColumnKey, Direction = 1, Shrink = 0f, MinWidth = 0f,
+            Children = [bandRows, TraySlot(trayShown ? playlists : null, rec, tiers.Window, pivotOn)],
         };
     }
 
@@ -798,6 +828,9 @@ internal sealed class BandTabRow
 
     /// <summary>The node of the tab with <paramref name="id"/> was realized.</summary>
     public void Realized(string id, NodeHandle node) => _nodes[id] = node;
+
+    /// <summary>The node of the tab with <paramref name="id"/>, or null while it is not realized.</summary>
+    public NodeHandle HandleOf(string id) => _nodes.TryGetValue(id, out var node) ? node : NodeHandle.Null;
 
     /// <summary>The node of the tab at <paramref name="index"/>, or null while it is not realized.</summary>
     public NodeHandle HandleAt(int index)

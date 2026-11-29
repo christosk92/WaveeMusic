@@ -437,6 +437,8 @@ public static partial class Shell
             Chrome = s_current,
             Scroll = s_scroll,
             Hub = HubList,
+            // The user's playlists, for a band that offers a playlists pivot (the playlists pivot, Shell.Playlists.cs).
+            Playlists = PlaylistList.Band,
         };
     }
 }

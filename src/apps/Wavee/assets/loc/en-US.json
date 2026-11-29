@@ -1837,7 +1837,9 @@
       "zoomIn": "Zoom in",
       "zoomOut": "Zoom out",
       "zoomReset": "Reset zoom",
-      "escape": "Close full screen, the palette or the stage"
+      "escape": "Close full screen, the palette or the stage",
+      "playlists": "Jump to a playlist",
+      "playlistsSub": "Every playlist in large type; type to filter"
     },
     "feedback": {
       "subtitle": "Wavee is made by one person. Reports go to GitHub, where you can follow what happens to them.",
@@ -2637,7 +2639,8 @@
         "lyrics.pane": "from the lyrics pane",
         "profile.menu": "from the profile menu",
         "titleBar.menu": "from the title bar",
-        "setup.wizard": "from setup"
+        "setup.wizard": "from setup",
+        "band.tray": "from the band"
       }
     },
     "alsoIn": {
@@ -2665,7 +2668,8 @@
         "profile.menu": "Profile menu",
         "titleBar.menu": "Title bar menu",
         "home.shelf": "Home",
-        "home.daylist": "Home › Daylist tile"
+        "home.daylist": "Home › Daylist tile",
+        "band.tray": "Band › Playlists"
       }
     },
     "explain": {
@@ -3854,7 +3858,14 @@
           "inlineWhenRoom": "Inline when there is room",
           "alwaysOverlay": "Always overlay",
           "maxDockedPanes": "Docked panes"
-        }
+        },
+        "playlistsPivot": "Playlists pivot",
+        "playlistsPivotSub": "A fifth pivot in the band: row 2 lists your playlists",
+        "playlistsLead": "Lead row 2 with",
+        "playlistsLeadSub": "What the playlists pivot shows first",
+        "playlistsLeadPinned": "Pinned, then recent",
+        "playlistsLeadRecent": "Recent",
+        "playlistsLeadMyOrder": "My order"
       },
       "style": {
         "group": { "colour": "colour" },
@@ -3883,7 +3894,19 @@
         "$comment": "Z2b: the band's words (cased by the style's roles). library is the library pivot's word (the core's destination says Your Library; the boards say library); pinned leads the pins; playPin is a pin's play disc tool tip ({name} is the pin's own name, never re-cased).",
         "library": "Library",
         "pinned": "Pinned",
-        "playPin": "Play {name}"
+        "playPin": "Play {name}",
+        "playlists": "Playlists",
+        "allPlaylists": "{count, plural, other {All #}}",
+        "edit": "Edit",
+        "done": "Done",
+        "hidePivot": "Hide the playlists pivot",
+        "trayPinned": "Pinned",
+        "trayRecent": "Then recent",
+        "trayShow": "Show the playlists pivot",
+        "trayLead": "Lead with",
+        "pin": "Pin {name}",
+        "unpin": "Unpin {name}",
+        "openJump": "All playlists ({key})"
       },
       "lists": {},
       "player": {
@@ -4067,7 +4090,25 @@
         "settingsSeeIt": "See it",
         "settingsPlayClip": "Play"
       },
-      "states": {}
+      "states": {},
+      "jump": {
+        "title": "Playlists · {key}",
+        "count": "Playlists · {shown} of {total}",
+        "letterTitle": "Playlists · jump to a letter",
+        "placeholder": "Find a playlist",
+        "pinned": "Pinned",
+        "recent": "Recent",
+        "letters": "A–Z",
+        "playing": "Playing",
+        "keyOpen": "Enter open",
+        "keyPlay": "Shift Enter play",
+        "keyQueue": "Ctrl Enter add to queue",
+        "keyClose": "Esc close",
+        "noMatches": "No playlists match",
+        "none": "No playlists yet",
+        "close": "Close",
+        "you": "You"
+      }
     },
     "winui": {
       "home": {
@@ -4530,7 +4571,10 @@
     "homeFollowingOff": "Home: Following off",
     "themeOptionOn": "{option}: on",
     "themeOptionOff": "{option}: off",
-    "themeOptionChoice": "{option}: {choice}"
+    "themeOptionChoice": "{option}: {choice}",
+    "playlists": {
+      "placeholder": "Find a playlist"
+    }
   },
   "shortcuts": {
     "title": "Keyboard shortcuts",

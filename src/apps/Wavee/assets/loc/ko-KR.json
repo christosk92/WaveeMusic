@@ -677,6 +677,20 @@
       "notFound": "폴더를 찾을 수 없습니다",
       "removed": "{folder} 폴더를 제거했습니다. 파일은 이 PC에 그대로 있습니다.",
       "undo": "실행 취소"
+    },
+    "keyboard": {
+      "playlists": "플레이리스트로 이동",
+      "playlistsSub": "모든 플레이리스트를 큰 글씨로 표시하고 입력해서 필터링"
+    },
+    "landing": {
+      "from": {
+        "band.tray": "밴드에서"
+      }
+    },
+    "alsoIn": {
+      "place": {
+        "band.tray": "밴드 › 플레이리스트"
+      }
     }
   },
   "shell": {
@@ -1007,6 +1021,49 @@
     "classic": {
       "name": "Wavee Classic",
       "description": "지금의 Wavee: 사이드바, 탭, 워시"
+    },
+    "zune": {
+      "options": {
+        "playlistsPivot": "플레이리스트 피벗",
+        "playlistsPivotSub": "밴드의 다섯 번째 피벗: 두 번째 줄에 플레이리스트가 표시됩니다",
+        "playlistsLead": "두 번째 줄 시작",
+        "playlistsLeadSub": "플레이리스트 피벗에 먼저 표시할 항목",
+        "playlistsLeadPinned": "고정됨, 그다음 최근",
+        "playlistsLeadRecent": "최근",
+        "playlistsLeadMyOrder": "내 순서"
+      },
+      "band": {
+        "playlists": "플레이리스트",
+        "allPlaylists": "{count, plural, other {전체 #}}",
+        "edit": "편집",
+        "done": "완료",
+        "hidePivot": "플레이리스트 피벗 숨기기",
+        "trayPinned": "고정됨",
+        "trayRecent": "그다음 최근",
+        "trayShow": "플레이리스트 피벗 표시",
+        "trayLead": "시작 항목",
+        "pin": "{name} 고정",
+        "unpin": "{name} 고정 해제",
+        "openJump": "모든 플레이리스트 ({key})"
+      },
+      "jump": {
+        "title": "플레이리스트 · {key}",
+        "count": "플레이리스트 · {total}개 중 {shown}개",
+        "letterTitle": "플레이리스트 · 글자로 이동",
+        "placeholder": "플레이리스트 찾기",
+        "pinned": "고정됨",
+        "recent": "최근",
+        "letters": "A–Z",
+        "playing": "재생 중",
+        "keyOpen": "Enter 열기",
+        "keyPlay": "Shift Enter 재생",
+        "keyQueue": "Ctrl Enter 대기열에 추가",
+        "keyClose": "Esc 닫기",
+        "noMatches": "일치하는 플레이리스트가 없습니다",
+        "none": "아직 플레이리스트가 없습니다",
+        "close": "닫기",
+        "you": "나"
+      }
     }
   },
   "setup": {
@@ -1024,7 +1081,10 @@
     "homeFollowingOff": "홈: 팔로잉 끄기",
     "themeOptionOn": "{option}: 켜짐",
     "themeOptionOff": "{option}: 꺼짐",
-    "themeOptionChoice": "{option}: {choice}"
+    "themeOptionChoice": "{option}: {choice}",
+    "playlists": {
+      "placeholder": "플레이리스트 찾기"
+    }
   },
   "diagnostics": {
     "playback": {

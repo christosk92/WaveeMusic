@@ -4,6 +4,7 @@
 // (`IPaletteSession`); the theme draws the lane and the card and runs the keyboard navigation:
 //
 //   lane   a hit-test-transparent column whose top pad puts the card 64 down, centred, 560 wide (the shell's lane, kept).
+//   layer  the playlists scope (Ctrl+P, the pivot's "all"): the jump layer over the whole window (`ZunePlaylistJump`, the playlists pivot (2026-11-29)).
 //   card   the popup's plate (the style's square raised plate), 16 in: the ruled field (the style's TextBox), then 36-tall rows inset 16, the
 //          glyph and the label 12 apart. The selected row is the 12 % accent wash with the glyph in the accent and the lowercase "enter"
 //          hint; a hovered row the 5 % ink wash. Down and Up wrap, Enter commits, Escape closes. "Command palette" is announced once on open,
@@ -34,6 +35,10 @@ internal static class ZunePalette
                 props.Popup(
                     new BoxEl { Width = ZuneFrameRules.PaletteW, Height = 0f },
                     () => Embed.Comp(props, static () => new ZunePaletteCard())),
+                // The palette's playlists scope (Ctrl+P; the playlists pivot (2026-11-29)): Zune's jump layer over the whole window (ZunePlaylistJump).
+                props.Layer is { } layer && props.NewJump is not null
+                    ? layer(() => Embed.Comp(props, static () => new ZunePlaylistJump()))
+                    : new BoxEl { Width = 0f, Height = 0f, Shrink = 0f, HitTestVisible = false },
             ],
         };
 }
@@ -153,7 +158,7 @@ internal sealed class ZunePaletteCard : Component
             [
                 TextBox.Create(query, options: new TextBox.TextBoxOptions
                 {
-                    Placeholder = Loc.Get(Strings.Palette.Placeholder),
+                    Placeholder = props.Placeholder?.Invoke() ?? Loc.Get(Strings.Palette.Placeholder),
                     Width = ZuneFrameRules.PaletteFieldW,
                     // The field takes Enter as its commit (it never bubbles to the card's key handler): Enter runs the selected row.
                     OnCommit = _ => _enter?.Invoke(),

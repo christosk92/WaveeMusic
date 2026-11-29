@@ -30,6 +30,11 @@ public enum PageSwap : byte
     SlideFromRight,
     /// <summary>A sibling BEFORE the current one (the new page comes from the left).</summary>
     SlideFromLeft,
+    /// <summary>A pivot flick to the NEXT page of a band's pivot (a playlist after the one on screen in the playlists pivot, the playlists pivot (2026-11-29)): the
+    /// Windows Phone pivot's slide, the new page coming from the right. Appended (the playlists pivot, 2026-11-29).</summary>
+    PivotFromRight,
+    /// <summary>A pivot flick to the PREVIOUS page (the new page comes from the left). Appended (the playlists pivot, 2026-11-29).</summary>
+    PivotFromLeft,
 }
 
 /// <summary>What a structure answers for a page swap. Equality is by value (the delegates by reference: a structure hands out

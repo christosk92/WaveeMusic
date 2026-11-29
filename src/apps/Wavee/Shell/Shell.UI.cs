@@ -232,12 +232,13 @@ public static partial class Shell
     static BoxEl Chord(KeyAccelerator chord, Action onFire)
         => new() { Width = 0f, Height = 0f, Shrink = 0f, HitTestVisible = false, Accelerator = chord, OnClick = onFire };
 
-    /// <summary>The seventeen chord boxes the frame's column mounts first, in this order. Behaviour the shell owns (what a chord
+    /// <summary>The eighteen chord boxes the frame's column mounts first, in this order. Behaviour the shell owns (what a chord
     /// DOES is <see cref="FrameVerbs"/>), built once; the structure's frame places them (<c>ShellFrameProps.Chords</c>).</summary>
     static readonly IReadOnlyList<Element> s_chords =
     [
         Chord(NewTabChord, static () => FrameVerbs.Shared.NewTab()),
         Chord(PaletteChord, static () => FrameVerbs.Shared.TogglePalette()),
+        Chord(PlaylistJumpChord, static () => FrameVerbs.Shared.TogglePlaylistJump()),
         Chord(FindChord, static () => FrameVerbs.Shared.FocusSearch()),
         Chord(SettingsChord, static () => FrameVerbs.Shared.OpenSettings()),
         Chord(BackChord, static () => FrameVerbs.Shared.GoBack()),
@@ -783,7 +784,7 @@ public static partial class Shell
         if (e.Mods != KeyModifiers.None) return;
         if (e.KeyCode == Keys.Escape)
         {
-            switch (FrameRules.Escape(false, PaletteOpen.Peek(), Ui.ImmersiveLyrics.Peek(),
+            switch (FrameRules.Escape(false, PaletteOpen.Peek() || PaletteLayerOpen.Peek(), Ui.ImmersiveLyrics.Peek(),
                         Video.State.IsFullscreen))
             {
                 case FrameRules.EscapeAction.CloseImmersiveLyrics:
