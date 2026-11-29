@@ -720,7 +720,10 @@ public readonly partial struct Recents
         {
             var day = RecentsLayout.CalendarDay(s.Calendar, date);
             int plays = day?.PlayCount ?? 0;
-            string readout = plays > 0 ? Strings.Recents.PlayCount(plays) : Loc.Get(Strings.Recents.NothingPlayed);
+            // A day before the account's play history is unknown, not empty: say where the history starts.
+            string readout = plays > 0 ? Strings.Recents.PlayCount(plays)
+                : RecentsView.BeforeHistory(s.Calendar, date) ? RecentsView.HistoryFrom(s.Calendar, Culture)
+                : Loc.Get(Strings.Recents.NothingPlayed);
             if (day?.TopItem is { } top && (uint)top.OriginalRowIndex < (uint)s.Rows.Count
                 && FactsOf(RecentsView.EntitySlotOf(s.Rows, top.OriginalRowIndex)) is { Known: true, Title.Length: > 0 } facts)
                 readout += " · " + Strings.Recents.Mostly(facts.Title);
@@ -730,6 +733,10 @@ public readonly partial struct Recents
         }
 
         public string CalendarTooltip(RecentsShape s, DateOnly date) => date.ToString("dddd d MMMM", Culture) + " · " + CalendarReadout(s, date);
+
+        public string? TopTitle(RecentsShape s, RecentsDayTopItem top)
+            => (uint)top.OriginalRowIndex < (uint)s.Rows.Count
+               && FactsOf(RecentsView.EntitySlotOf(s.Rows, top.OriginalRowIndex)) is { Known: true, Title.Length: > 0 } facts ? facts.Title : null;
 
         string MonthKey(int i)
         {

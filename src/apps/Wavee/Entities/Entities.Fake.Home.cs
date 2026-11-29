@@ -1393,6 +1393,125 @@ public static partial class Entities
     /// <summary>A stable lowercase-hex <c>item_id</c> per fixture index (uris repeat in a real list; the id never does).</summary>
     static string ItemIdOf(int i) => "5eed" + ((uint)Wrap(i, 1 << 20)).ToString("x8");
 
+    // ── 7b. the recents fixtures (the inspector's `mount … recents=<name>`) ─────────────────────────────────────────
+    //
+    // `mock` is the seed above (ten rows dated off the fixed seed epoch, so the calendar's current month reads "nothing played"). The others are dated
+    // off the WALL clock the page reads (`Recents.PageView.Now`), so the calendar's months carry heat: `history` is about three months of listening with
+    // busy and quiet days, a week away and a quiet month; `fortnight` is what a live account answers today (plays for the last 14 days only, then a
+    // few "songs added" rows reaching back two months: the page has to say where the play history starts); `empty` is no row at all.
+
+    /// <summary>The recents fixtures a mount stages (`mount recents=`).</summary>
+    public static readonly string[] RecentsFixtures = ["mock", "history", "fortnight", "empty"];
+
+    /// <summary>The recents fixture the account holds now.</summary>
+    public static string RecentsFixture { get; private set; } = "mock";
+
+    /// <summary>Re-seed the account's recents from the named fixture. False for an unknown name. A no-op when it already holds the seed; the wall-clock
+    /// ones re-date on every stage.</summary>
+    public static bool StageRecentsFixture(string name)
+    {
+        if (Array.IndexOf(RecentsFixtures, name) < 0) return false;
+        if (name == "mock" && RecentsFixture == "mock") return true;
+        if (name == "mock") SeedRecents(Platform.Clock.SeedEpoch);
+        else SeedRecentsRows(name == "empty" ? [] : HistoryRows(name == "fortnight", DateTimeOffset.Now));
+        RecentsFixture = name;
+        return true;
+    }
+
+    /// <summary>A recents row of the wall-clock fixtures: what it points at, when (unix ms), why, the plays it stands for and its members.</summary>
+    readonly record struct RecentsFixtureRow(string Uri, long PlayedAtMs, RecentsReason Reason, int ChildCount, string[] Members);
+
+    /// <summary>The wall-clock history, newest first. Deterministic per day (a hash of the date), so two mounts on one day render alike.</summary>
+    static List<RecentsFixtureRow> HistoryRows(bool fortnight, DateTimeOffset now)
+    {
+        var rows = new List<RecentsFixtureRow>(256);
+        DateTime today = now.Date;
+        int days = fortnight ? 14 : 96;
+        for (int d = 0; d <= days; d++)
+        {
+            DateTime day = today.AddDays(-d);
+            uint h = (uint)(day.Year * 400 + day.DayOfYear) * 2654435761u;
+            // A week away (days 30-36), most of the month before last quiet, and about one day in seven empty.
+            if (!fortnight && d > 0 && ((d >= 30 && d <= 36) || (d >= 62 && d <= 88) || h % 7 == 3)) continue;
+            bool weekend = day.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;
+            int sessions = 1 + (int)((h >> 8) % (weekend ? 4u : 3u));
+            for (int s = 0; s < sessions; s++)
+            {
+                uint k = h + (uint)s * 40503u;
+                // Today's sessions stay in the past (the page buckets by the local day); an earlier day's run from the evening back.
+                DateTimeOffset at = d == 0 ? now.AddMinutes(-30 - s * 90) : new DateTimeOffset(day.AddHours(22 - s * 3), now.Offset);
+                long ms = at.ToUnixTimeMilliseconds();
+                // Mostly a handful of tracks, now and then a long session: the heat needs quiet days as well as busy ones.
+                int plays = (k >> 4) % 5 == 0 ? 18 + (int)((k >> 7) % (weekend ? 40u : 24u)) : 2 + (int)((k >> 7) % 6u);
+                uint kind = ((k * 2246822519u) >> 24) % 5;
+                string uri = kind switch
+                {
+                    0 => TrackUri((int)(k % TrackCount)),
+                    1 => AlbumUri((int)(k % AlbumCount)),
+                    2 => CatalogueUri((int)(k % CatalogueCount)),
+                    3 => "spotify:artist:ar" + Wrap((int)(k % 1000), ArtistCount).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    _ => PlaylistUri((int)(k % PlaylistCount)),
+                };
+                bool group = kind is 1 or 2 or 4;
+                rows.Add(new(uri, ms, RecentsReason.Played, group ? plays : 0, group ? Members(k) : []));
+            }
+        }
+        if (fortnight)
+        {
+            // What the live list keeps past the fortnight: "songs added" rows only, no plays.
+            long Back(int d, int hour) => new DateTimeOffset(today.AddDays(-d).AddHours(hour), now.Offset).ToUnixTimeMilliseconds();
+            rows.Add(new(PlaylistUri(3), Back(15, 9), RecentsReason.Saved, 1, [TrackUri(120)]));
+            rows.Add(new(PlaylistUri(1), Back(17, 20), RecentsReason.Saved, 2, [TrackUri(7), TrackUri(9)]));
+            rows.Add(new(PlaylistUri(1), Back(18, 21), RecentsReason.Saved, 2, [TrackUri(30), TrackUri(31)]));
+            rows.Add(new(PlaylistUri(5), Back(58, 18), RecentsReason.Saved, 3, [TrackUri(60), TrackUri(61), TrackUri(62)]));
+            rows.Add(new(PlaylistUri(1), Back(75, 12), RecentsReason.Saved, 1, [TrackUri(88)]));
+        }
+        return rows;
+
+        static string[] Members(uint k) => [TrackUri((int)(k % TrackCount)), TrackUri((int)((k >> 3) % TrackCount)), TrackUri((int)((k >> 6) % TrackCount))];
+    }
+
+    /// <summary>Stage <paramref name="rows"/> as the account's whole recents answer (members five minutes apart under their row).</summary>
+    static void SeedRecentsRows(List<RecentsFixtureRow> rows)
+    {
+        var s = Staging.Rent();
+        try
+        {
+            int rowStart = s.RecentsRows.Count, memberStart = s.RecentsMembers.Count;
+            for (int i = 0; i < rows.Count; i++)
+            {
+                var seed = rows[i];
+                int membersAt = s.RecentsMembers.Count - memberStart;
+                for (int m = 0; m < seed.Members.Length; m++)
+                {
+                    ref var member = ref s.RecentsMembers.Add();
+                    member.Id = new StagedId(s.AddText(Utf8(seed.Members[m])));
+                    member.ItemId = s.AddText(Utf8(ItemIdOf(0x4000 + i * 16 + m + 1)));
+                    member.PlayedAtMs = seed.PlayedAtMs - m * 5L * 60_000;
+                }
+                ref var row = ref s.RecentsRows.Add();
+                row.Id = new StagedId(s.AddText(Utf8(seed.Uri)));
+                row.ItemId = s.AddText(Utf8(ItemIdOf(0x4000 + i * 16)));
+                row.PlayedAtMs = seed.PlayedAtMs;
+                row.ChildCount = seed.ChildCount;
+                row.MembersStart = seed.Members.Length > 0 ? membersAt : 0;
+                row.MembersLen = seed.Members.Length;
+                row.Reason = (byte)seed.Reason;
+                row.ContentType = (byte)RecentsContentType.Music;
+                row.Kind = (byte)(seed.Members.Length > 0 ? RecentsRowKind.Group : RecentsRowKind.Single);
+            }
+            ref var page = ref s.RecentsPages.Add();
+            page.Parent = new StagedId(s.AddText(Utf8(FakeAccount)));
+            page.Revision = s.AddText(Utf8("f1c7" + rows.Count.ToString("x4", System.Globalization.CultureInfo.InvariantCulture)));
+            page.RowStart = rowStart;
+            page.RowCount = s.RecentsRows.Count - rowStart;
+            page.MemberStart = memberStart;
+            page.MemberCount = s.RecentsMembers.Count - memberStart;
+            Commit(s);
+        }
+        finally { Staging.Return(s); }
+    }
+
     // ── 7. Home fixtures by name (pinned-home design 2.6 step 3; the inspector's `mount … home=<name>`) ─────────────
     //
     // `mock` is the seed above (the bundled hybrid capture plus the mockup sections), so today's baselines keep their

@@ -10,7 +10,11 @@
 //               sticky band and the drawer's cached extent all read it, so no tier changes it.
 //   overview    beside the list from Small: 220 (Small), 300 (Standard), 420 (Huge), 28 / 48 / 56 from the list. The month grids (7 equal columns,
 //               cells 24 / 28 / 48 tall), the heat key, "jump to today" and the busiest day. Compact has none beside the list: the "overview" word
-//               zooms the list out to the calendar (the host's semantic zoom), which every tier keeps.
+//               zooms the list out to the calendar (the host's semantic zoom), which every tier keeps. While zoomed out the aside sums the month up
+//               (its plays, the days with music, the busiest day, the most played) instead of repeating the calendar, its key and "jump to today".
+//   calendar    the zoomed-out view: every month as a card of seven columns of SQUARE cells (the column's width / 7, capped per tier: 52 / 44 /
+//               44 / 56), the month's name in the display voice over its line, initials over the columns; a month with no plays is its name
+//               and line alone.
 //
 // WVTH003 allows literals only here; WVTH013 keeps every width decision in the tier record (`ZuneRecentsTiers`, by CONTENT tier).
 
@@ -100,14 +104,34 @@ public static class ZuneRecentsRules
     /// <summary>The heat's alpha floor (a level-1 day is this faint; level 5 is the accent itself).</summary>
     public const float HeatFloor = 0.3f;
 
-    /// <summary>Today's ring.</summary>
-    public const float TodayRing = 2f;
+    /// <summary>Today's ring, and the hairline round a day before the play history.</summary>
+    public const float TodayRing = 2f, UnknownRing = 1f;
 
-    /// <summary>A week's days, the heat's levels (0..5), and the level from which a numeral takes the accent's contrast ink.</summary>
-    public const int Week = 7, HeatLevels = 6, NumeralInkFrom = 4;
+    /// <summary>A week's days and the heat's levels (0..5).</summary>
+    public const int Week = 7, HeatLevels = 6;
 
-    /// <summary>A month card in the zoomed-out calendar: its narrowest column and the gap under its title.</summary>
-    public const float MonthMinW = 290f, MonthTitleGap = 8f;
+    /// <summary>A heated cell's numeral inks: the one that reads further on the level's fill (pure black and white: the widest pair, so the worst
+    /// fill between them still clears 4.5 : 1).</summary>
+    public static readonly ColorF InkDark = ColorF.FromRgba(0x00, 0x00, 0x00), InkLight = ColorF.FromRgba(0xFF, 0xFF, 0xFF);
+
+    /// <summary>A month card in the zoomed-out calendar: the gap under its title block, and the gap between the name and its line.</summary>
+    public const float MonthTitleGap = 12f, MonthLineGap = 2f;
+
+    /// <summary>The weekday initials' band over a card's columns, and a card's cell aspect (square).</summary>
+    public const float WeekdayBand = 18f, CellAspect = 1f;
+
+    /// <summary>The zoomed-out aside's summary slots, fixed so moving from month to month moves nothing: a line, the month's name, the figure
+    /// (the plays in the display voice; Small's smaller voice), and the air before the busiest day.</summary>
+    public const float SummaryLine = 20f, SummaryMonth = 32f, SummaryFigure = 56f, SummaryFigureSmall = 36f, SummaryBreak = 8f;
+
+    /// <summary>The zoomed-out band: the readout's basis before the key and the word wrap under it, and its gap above the cards.</summary>
+    public const float ReadoutBasis = 260f, CalendarBandGap = 24f;
+
+    /// <summary>A card's name line (its estimate: the 26/32 voice; Huge's 40/48 measures) and its line under it (the grid's row seed only).</summary>
+    public const float MonthNameH = 32f, MonthLineH = 18f;
+
+    /// <summary>The crossfade when the aside swaps its body (the overview zooming out or in).</summary>
+    public const float AsideSwapMs = 180f;
 }
 
 /// <summary>What Zune's Recents page lays out in one CONTENT tier.</summary>
@@ -159,11 +183,24 @@ public sealed record ZuneRecentsLayout : ITierLayoutRecord
     /// <summary>The month grids' gap inside the aside.</summary>
     public required float GridGap { get; init; }
 
-    /// <summary>The zoomed-out calendar's cell height (40 at Compact: a target; 32 elsewhere) and the gap between its month cards.</summary>
-    public required float CalendarCellH { get; init; }
+    /// <summary>The zoomed-out calendar's largest square cell (a card's cells are its width / 7, never wider than this: 52 at Compact, a target
+    /// with room), the gap between its cells, the gap between its month cards and a card's narrowest column.</summary>
+    public required float CalendarCellMax { get; init; }
 
-    /// <inheritdoc cref="CalendarCellH"/>
+    /// <inheritdoc cref="CalendarCellMax"/>
+    public required float CalendarCellGap { get; init; }
+
+    /// <inheritdoc cref="CalendarCellMax"/>
     public required float CalendarGap { get; init; }
+
+    /// <inheritdoc cref="CalendarCellMax"/>
+    public required float MonthMinW { get; init; }
+
+    /// <summary>A month card's name voice.</summary>
+    public required ZuneRecentsHead MonthHead { get; init; }
+
+    /// <summary>A month card's widest: seven cells at their cap and the six gaps between them.</summary>
+    public float MonthMaxW => 7f * CalendarCellMax + 6f * CalendarCellGap;
 
     /// <summary>The aside docks beside the list.</summary>
     public bool HasAside => AsideW > 0f;
@@ -173,27 +210,28 @@ public sealed record ZuneRecentsLayout : ITierLayoutRecord
 public static class ZuneRecentsTiers
 {
     private static ZuneRecentsLayout Make(WidthTier tier, float kindLane, bool stacked, float chevron, float child, float drawer, float asideW, float asideGap,
-        int months, float cellH, ZuneRecentsHead asideHead, ZuneRecentsHead dayHead, float gridGap, float calCellH, float calGap) => new()
+        int months, float cellH, ZuneRecentsHead asideHead, ZuneRecentsHead dayHead, float gridGap, float calCellMax, float calCellGap, float calGap,
+        float monthMinW, ZuneRecentsHead monthHead) => new()
     {
         Tier = tier, Gutter = ZuneTiers.Frame(tier).Gutter, KindLane = kindLane, Stacked = stacked, ChevronLane = chevron, ChildRowH = child, DrawerInset = drawer,
         AsideW = asideW, AsideGap = asideGap, AsideMonths = months, CellH = cellH, AsideHead = asideHead, DayHead = dayHead, GridGap = gridGap,
-        CalendarCellH = calCellH, CalendarGap = calGap,
+        CalendarCellMax = calCellMax, CalendarCellGap = calCellGap, CalendarGap = calGap, MonthMinW = monthMinW, MonthHead = monthHead,
     };
 
     private static readonly ZuneRecentsLayout[] s_records =
     [
         // Compact (Z-Recents-Compact): the kind folds into the caption stack, a 40 chevron, 44 drawer rows, no aside (the overview word zooms).
         Make(WidthTier.Compact, kindLane: 0f, stacked: true, chevron: 40f, child: 44f, drawer: 56f, asideW: 0f, asideGap: 0f, months: 0, cellH: 0f,
-            ZuneRecentsHead.Small, ZuneRecentsHead.Small, gridGap: 4f, calCellH: 40f, calGap: 16f),
+            ZuneRecentsHead.Small, ZuneRecentsHead.Small, gridGap: 4f, calCellMax: 52f, calCellGap: 4f, calGap: 32f, monthMinW: 280f, ZuneRecentsHead.Standard),
         // Small (Z-Recents-Small): the kind in the caption, the time and a 28 chevron, 36 drawer rows, a 220 overview 28 from the list.
         Make(WidthTier.Small, kindLane: 0f, stacked: false, chevron: 32f, child: 36f, drawer: 60f, asideW: 220f, asideGap: 28f, months: 1, cellH: 24f,
-            ZuneRecentsHead.Small, ZuneRecentsHead.Small, gridGap: 3f, calCellH: 32f, calGap: 24f),
+            ZuneRecentsHead.Small, ZuneRecentsHead.Small, gridGap: 3f, calCellMax: 44f, calCellGap: 4f, calGap: 32f, monthMinW: 280f, ZuneRecentsHead.Standard),
         // Standard (Z-Recents): the tuned page, a 300 overview 48 from the list.
         Make(WidthTier.Standard, kindLane: 64f, stacked: false, chevron: 32f, child: 40f, drawer: 72f, asideW: 300f, asideGap: 48f, months: 2, cellH: 28f,
-            ZuneRecentsHead.Standard, ZuneRecentsHead.Small, gridGap: 4f, calCellH: 32f, calGap: 40f),
+            ZuneRecentsHead.Standard, ZuneRecentsHead.Small, gridGap: 4f, calCellMax: 44f, calCellGap: 4f, calGap: 40f, monthMinW: 290f, ZuneRecentsHead.Standard),
         // Huge (Z-Recents-Huge): an 80 kind lane, 44 drawer rows, a 420 overview 56 from the list, 48 cells.
         Make(WidthTier.Huge, kindLane: 80f, stacked: false, chevron: 32f, child: 44f, drawer: 136f, asideW: 420f, asideGap: 56f, months: 2, cellH: 48f,
-            ZuneRecentsHead.Large, ZuneRecentsHead.Standard, gridGap: 5f, calCellH: 32f, calGap: 40f),
+            ZuneRecentsHead.Large, ZuneRecentsHead.Standard, gridGap: 5f, calCellMax: 56f, calCellGap: 6f, calGap: 48f, monthMinW: 340f, ZuneRecentsHead.Large),
     ];
 
     /// <summary>The record of content tier <paramref name="content"/> (Huge 4K reads Huge's: pages cap at 2400, decision 2).</summary>

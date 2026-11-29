@@ -235,4 +235,7 @@ public interface IRecentsHost
     string CalendarReadout(RecentsShape shape, DateOnly date);
     /// <summary>A calendar cell's tooltip.</summary>
     string CalendarTooltip(RecentsShape shape, DateOnly date);
+    /// <summary>The title of a calendar top item (a day's or a month's) once its identity landed; null before (pair with
+    /// <see cref="SubscribeRow"/> on its row so the caller re-renders when it lands).</summary>
+    string? TopTitle(RecentsShape shape, RecentsDayTopItem top);
 }

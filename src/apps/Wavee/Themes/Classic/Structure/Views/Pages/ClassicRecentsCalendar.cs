@@ -200,10 +200,8 @@ internal sealed class ClassicRecentsMonthCard(IRecentsHost host, int monthIndex)
             weeks[1 + week] = new BoxEl { Direction = 0, Gap = RecentsLayout.CalGap, Children = cells };
         }
 
-        // Three meta states and none is "0 plays" (W13).
-        string meta = month.TotalPlays > 0
-            ? Strings.Recents.PlayCount(month.TotalPlays) + (month.IsCurrentMonth ? " · " + Loc.Get(Strings.Recents.SoFar) : "")
-            : Loc.Get(Strings.Recents.NothingPlayed);
+        // Three meta states and none is "0 plays" (W13); a month before the play history says where it starts, not "Nothing played".
+        string meta = RecentsView.MonthMeta(shape.Calendar, month, culture);
         return new BoxEl
         {
             Direction = 1, Width = RecentsLayout.CalGridW, Gap = Spacing.S, OnPointerExit = host.ResetCalendarDayAction,

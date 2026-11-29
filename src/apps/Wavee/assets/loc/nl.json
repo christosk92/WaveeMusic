@@ -386,6 +386,7 @@
     "playCount": "{count, plural, one {# keer afgespeeld} other {# keer afgespeeld}}",
     "mostly": "top: {title}",
     "nothingPlayed": "Niets afgespeeld",
+    "historyFrom": "Afspeelgeschiedenis vanaf {date}",
     "soFar": "tot nu toe",
     "jumpToDay": "Ga naar {date}",
     "groupedFrom": "{count, plural, one {gegroepeerd uit # afspeelbeurt} other {gegroepeerd uit # afspeelbeurten}}",
