@@ -1008,6 +1008,7 @@ public static partial class Shell
     /// 2026-09-16: a discography drawer's "Go to album" tip parked over the album page it had just opened).</summary>
     static void RouteCommitted()
     {
+        User.NoteLibraryRoute(Current.Peek());   // the library's word lands on the kind last shown (User.LibraryLanding)
         ToolTip.CloseOpen();
         HintFacts.PageCommitted();   // a page left a moment after its swap (hints #10)
     }

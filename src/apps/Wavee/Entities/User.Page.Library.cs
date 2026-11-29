@@ -157,6 +157,36 @@ public readonly partial struct User
     /// <summary>Is <paramref name="kind"/> one of the library's row-2 kinds?</summary>
     public static bool IsLibraryChromeKind(Shell.RouteKind kind) => Array.IndexOf(s_chromeKinds, kind) >= 0;
 
+    /// <summary>The row-2 kind the user last stood on (an index into the kinds; -1 = not read yet). Persisted
+    /// (<see cref="Platform.Keys.LibraryLastKind"/>, by the route's NAME, never the enum's number) like the kinds' own view state.</summary>
+    static int s_lastKind = -1;
+
+    /// <summary>Where the library's own word (a band's "library") lands: the kind the user last stood on, so leaving the library and coming back by
+    /// its word returns to the same kind (which brings its own state back: the parked page, or its persisted selection and scroll); Liked Songs, the
+    /// library's first view, until the user has stood on one.</summary>
+    public static Shell.Route LibraryLanding()
+    {
+        if (s_lastKind < 0)
+        {
+            string saved = Platform.Settings.Get(Platform.Keys.LibraryLastKind);
+            s_lastKind = 0;
+            for (int i = 0; i < s_chromeKinds.Length; i++)
+                if (string.Equals(Shell.NameOf(new Shell.Route(s_chromeKinds[i])), saved, StringComparison.Ordinal)) { s_lastKind = i; break; }
+        }
+        return new Shell.Route(s_chromeKinds[s_lastKind]);
+    }
+
+    /// <summary>Every route commit (a navigation, Back, Forward): a library kind on screen becomes the one the library's word lands on. Writes only on a change.</summary>
+    internal static void NoteLibraryRoute(in Shell.Route route)
+    {
+        int at = Array.IndexOf(s_chromeKinds, route.Kind);
+        if (at < 0) return;
+        if (s_lastKind < 0) _ = LibraryLanding();
+        if (at == s_lastKind) return;
+        s_lastKind = at;
+        Platform.Settings.Set(Platform.Keys.LibraryLastKind, Shell.NameOf(new Shell.Route(s_chromeKinds[at])));
+    }
+
     /// <summary>Row 2 of a library route: every kind, <paramref name="current"/> lit. The ids are the routes' names (stable, never the
     /// localised label).</summary>
     public static IReadOnlyList<PageView> LibraryChromeViews(Shell.RouteKind current)

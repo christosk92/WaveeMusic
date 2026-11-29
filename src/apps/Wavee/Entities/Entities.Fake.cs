@@ -520,14 +520,15 @@ public static partial class Entities
         me.Replace(LibraryEdgeKind.Pins, pinTargets, pinPayload);
     }
 
-    /// <summary>The rootlist: seven playlists with a folder inside a folder (ch 31 §2 W13's shape) —
-    /// <c>pl0, pl1, [Cafe &amp; chill: pl2, [Late night: pl3], pl4], pl5, pl6</c>.</summary>
+    /// <summary>The rootlist: seven playlists with a folder inside a folder (ch 31 §2 W13's shape), then the AI DJ's list as a real
+    /// account's rootlist carries it (Spotify's, under "made for you") — <c>pl0, pl1, [Cafe &amp; chill: pl2, [Late night: pl3], pl4], pl5,
+    /// pl6, pldj</c>.</summary>
     static void SeedRootlist(User me, long now0)
     {
         // Arrays, not stackalloc spans: the local functions below capture them, and a ref local cannot be captured.
         // The seed runs once per fake boot, so the two small arrays are not on any hot path.
-        var targets = new int[11];
-        var payload = new RootlistEdge[11];
+        var targets = new int[12];
+        var payload = new RootlistEdge[12];
         int n = 0;
 
         Item(0, 0);
@@ -541,14 +542,17 @@ public static partial class Entities
         FolderEnd(0);
         Item(5, 0);
         Item(6, 0);
+        Entry(LibrarySeed.DjUri, 0, 7);
 
         me.ReplaceRootlist(targets.AsSpan(0, n), payload.AsSpan(0, n));
 
-        void Item(int playlistIndex, int depth)
+        void Item(int playlistIndex, int depth) => Entry(PlaylistUri(playlistIndex), depth, playlistIndex);
+
+        void Entry(string uri, int depth, int ageDays)
         {
-            targets[n] = ResolveSeedSlot(EntityKind.Playlist, PlaylistUri(playlistIndex));
+            targets[n] = ResolveSeedSlot(EntityKind.Playlist, uri);
             payload[n] = new RootlistEdge((ushort)n, (byte)depth, (byte)RootlistKind.Item, StringId.Empty,
-                (int)(now0 - playlistIndex * 86_400));
+                (int)(now0 - ageDays * 86_400));
             n++;
         }
 

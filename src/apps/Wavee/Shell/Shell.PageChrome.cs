@@ -368,8 +368,9 @@ public static partial class Shell
 
         static readonly Action s_goHome = static () => GoTo(new Route(RouteKind.Home));
         static readonly Action s_goBrowse = static () => GoTo(new Route(RouteKind.Browse));
-        // The library pivot lands where the palette's "Your Library" row does (Liked Songs, the library's first view).
-        static readonly Action s_goLibrary = static () => GoTo(new Route(RouteKind.Liked));
+        // The library pivot lands on the kind the user last stood on (User.LibraryLanding: Liked Songs, the library's first view, until then), so
+        // coming back to the library by its word finds the place the user left, as Back does.
+        static readonly Action s_goLibrary = static () => GoTo(User.LibraryLanding());
         static readonly Action s_goRecents = static () => GoTo(new Route(RouteKind.Recents));
         static readonly Action s_goSettings = static () => GoTo(new Route(RouteKind.Settings));
         static readonly Action s_goProfile = static () => { if (User.Me.IsValid) GoTo(ProfileRoute.For(User.Me)); };
