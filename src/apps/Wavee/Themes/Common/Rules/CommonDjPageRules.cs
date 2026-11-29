@@ -40,7 +40,8 @@ public sealed record CommonDjLook
     public bool HeroStacked { get; init; }
     public required float HeroGap { get; init; }
     /// <summary>The state line's height; the gaps state line → title → caption → actions; the caption's reserved height and the characters
-    /// it holds (past them the words end on an ellipsis, so a long narration never clips); the actions row's height.</summary>
+    /// it holds, three lines' worth, so the reserved fourth line stays air above the buttons (past them the words end on an ellipsis: a
+    /// long narration never clips and never crowds "Let DJ pick"); the actions row's height.</summary>
     public required float StateHeight { get; init; }
     /// <summary>Fluent: the set's chip and the DJ's line beside the state pill (false at Compact: the pill alone).</summary>
     public bool StateChips { get; init; } = true;
@@ -135,6 +136,8 @@ public static class CommonDjPageRules
     public const float VoiceRing = 1.08f, VoiceRingAlpha = 0.55f, VoiceMs = 800f;
     public const float HighlightAlpha = 0.5f, ShadeAlpha = 0.55f, InnerRing = 0.66f, InnerRingAlpha = 0.22f;
     public const float IdleAlpha = 0.45f, OfflineAlpha = 0.6f;
+    /// <summary>The orb's halo (a soft light a fifth of its size round the disc) and the thin ring a little outside it.</summary>
+    public const float HaloBlur = 0.2f, HaloAlpha = 0.35f, HaloRingAlpha = 0.45f;
     // the aurora (board 2): three blobs per set, their spans as fractions of the page, their loops; the set change's cross-fade
     public const float BlobAlpha = 0.4f, BlobLow = 0.55f, BlobHigh = 0.95f, SetFadeMs = 1600f;
     public static readonly float[] BlobX = [-0.05f, 0.19f, 0.48f], BlobY = [-0.26f, -0.09f, -0.35f], BlobW = [0.48f, 0.48f, 0.59f], BlobH = [1f, 0.91f, 0.96f];
@@ -144,7 +147,7 @@ public static class CommonDjPageRules
     // the lamp (board 4): its line's glow and the cone's light, by state
     public const float LampPlaying = 1f, LampTalking = 0.55f, LampRest = 0.15f, LampLine = 2f, LampCone = 0.22f;
     // the beam (board 5): a dash a sixth of the way round, one lap in 6 s
-    public const float BeamDash = 0.148f, BeamMs = 6000f, BeamAlpha = 0.9f, BeamStroke = 1.5f, BeamInset = 2f;
+    public const float BeamDash = 0.148f, BeamMs = 6000f, BeamAlpha = 0.7f, BeamStroke = 1.5f, BeamInset = 2f;
     // the switch (board 6): the sweep's crossing, the parts' dissolve, the Metro caption's pivot slide
     public const float SweepMs = 1600f, SweepTravel = 0.7f, SweepPeak = 0.16f, DissolveMs = 600f, DissolveBlur = 8f, PivotSlide = -48f, PartSlide = -24f;
     // the state line: the dot's pulse, the talking meter's bars

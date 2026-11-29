@@ -218,6 +218,8 @@ internal static class CommonDjPage
         {
             Width = size, Height = size, ZStack = true, Corners = CornerRadius4.All(size / 2f), HitTestVisible = false,
             BorderWidth = 1f, BorderColor = D.White(D.OrbEdgeAlpha),
+            // The halo: a soft light of the DJ's middle colour round the disc (it breathes and swells with it).
+            Shadow = new ShadowSpec(size * D.HaloBlur, 0f, 0f, mid with { A = D.HaloAlpha }),
             Gradient = GradientDown(new GradientStop(0f, top), new GradientStop(0.46f, mid), new GradientStop(1f, bottom)),
             Children =
             [
@@ -272,6 +274,13 @@ internal static class CommonDjPage
             BorderColor = look.Voice == DjVoice.Metro ? D.White(D.VoiceRingAlpha) : mid with { A = 0.6f },
         }, AnimChannel.Opacity, CommonDjFx.Ripple, D.RippleMs, moving && talking, 0f, delay: delay);
 
+        // The thin ring a little outside the disc (the concept's 216 round a 200 orb): lit while the DJ is on air; while it talks the voice
+        // ring takes its place.
+        Element ring = CommonDjFx.Toward(new BoxEl
+        {
+            Key = "dj.orb.halo", Width = size * D.VoiceRing, Height = size * D.VoiceRing, AlignSelf = FlexAlign.Center, JustifySelf = FlexAlign.Center,
+            HitTestVisible = false, Corners = CornerRadius4.All(size * D.VoiceRing / 2f), BorderWidth = 1f, BorderColor = mid with { A = D.HaloRingAlpha },
+        }, AnimChannel.Opacity, still || talking ? 0f : 1f, D.StateMs);
         Element voice = CommonDjFx.Toward(new BoxEl
         {
             Key = "dj.orb.voice", Width = size * D.VoiceRing, Height = size * D.VoiceRing, AlignSelf = FlexAlign.Center, JustifySelf = FlexAlign.Center,
@@ -291,7 +300,7 @@ internal static class CommonDjPage
         return CommonDjFx.Toward(new BoxEl
         {
             Key = D.OrbKey, Width = slot, Height = slot, Shrink = 0f, ZStack = true,
-            Children = [glow, Ring("dj.orb.ring.near", D.RippleNear, 0f), Ring("dj.orb.ring.far", D.RippleFar, D.RippleMs / 2f), body, voice],
+            Children = [glow, Ring("dj.orb.ring.near", D.RippleNear, 0f), Ring("dj.orb.ring.far", D.RippleFar, D.RippleMs / 2f), ring, body, voice],
         }, AnimChannel.Opacity, rest, D.StateMs);
     }
 
@@ -398,10 +407,12 @@ internal static class CommonDjPage
                     : Words("dj.cap:" + st.CaptionKey, st.Words, look, reveal: talking, st.CaptionMs, talking ? host.CaptionElapsedMs() : 0, settled: !talking);
                 bool switching = phase == DjPhase.Switching;
                 float slide = look.Voice == DjVoice.Metro && switching ? D.PivotSlide : 0f;
+                // The words come back only once "Switching it up…" has gone: never two lines of words on one another.
+                float back = switching ? 0f : D.DissolveMs;
                 Element held = CommonDjFx.Toward(new BoxEl { Key = "dj.cap.words", Direction = 1, MinWidth = 0f, Children = [words] },
-                    AnimChannel.Opacity, switching ? 0f : 1f, D.WordMs);
+                    AnimChannel.Opacity, switching ? 0f : 1f, D.WordMs, delay: back);
                 Element slid = CommonDjFx.Toward(new BoxEl { Key = "dj.cap.slide", Direction = 1, MinWidth = 0f, Children = [held] },
-                    AnimChannel.TranslateX, slide, D.WordMs);
+                    AnimChannel.TranslateX, slide, D.WordMs, delay: back);
                 Element note = CommonDjFx.Toward(new BoxEl
                 {
                     Key = "dj.cap.switch", Direction = 1, MinWidth = 0f, HitTestVisible = false,
@@ -413,7 +424,7 @@ internal static class CommonDjPage
         }
         return new BoxEl
         {
-            Key = D.CaptionKey, Direction = 1, Height = look.CaptionHeight, MinWidth = 0f, ClipToBounds = true, Layout = D.TierMove, Margin = new Edges4(0f, look.CaptionGap, 0f, 0f),
+            Key = D.CaptionKey, Direction = 1, Height = look.CaptionHeight, MinWidth = 0f, Layout = D.TierMove,   // unclipped: the budget keeps the words inside, and the pivot slide may leave it Margin = new Edges4(0f, look.CaptionGap, 0f, 0f),
             Role = AutomationRole.Text,
             // One keyed child per kind of content, so a state change cross-fades in place.
             Children = [new BoxEl { Key = "dj.cap.slot", ZStack = true, MinWidth = 0f, Children = [body with { Enter = s_fade, Exit = s_fade }] }],
@@ -492,11 +503,13 @@ internal static class CommonDjPage
             _ => PrimaryButton(host.Pick, null, phase == DjPhase.Switching ? Loc.Get(Strings.Player.DjPage.Switching) : host.PickLabel, look,
                 canPick && phase is DjPhase.Talking or DjPhase.Playing, moving && phase is DjPhase.Talking or DjPhase.Playing, beam: true),
         };
+        // The DJ list's own actions (Pin, Share, Add to queue: its container menu) sit beside the button, where the concept's "⋯" is.
+        bool more = look.Voice == DjVoice.Fluent && host.Menu is not null && phase is not (DjPhase.Unavailable or DjPhase.Offline);
         return new BoxEl
         {
             Key = D.ActionsKey, Direction = 0, AlignItems = FlexAlign.Center, Gap = Spacing.S, Height = look.ActionsHeight, MinWidth = 0f, Layout = D.TierMove,
             Margin = new Edges4(0f, look.ActionsGap, 0f, 0f),
-            Children = [primary],
+            Children = more ? [primary, Embed.Comp(new MoreProps(host.Menu!, look.ActionsHeight), static () => new MoreHost())] : [primary],
         };
     }
 
@@ -552,6 +565,31 @@ internal static class CommonDjPage
         };
     }
 
+    sealed record MoreProps(Func<ContextMenuModel?> Menu, float Size)
+    {
+        public bool Equals(MoreProps? o) => o is not null && Size == o.Size;
+        public override int GetHashCode() => Size.GetHashCode();
+    }
+
+    static readonly ContextMenuOptions s_moreMenu = new()
+    {
+        PointerPlacement = FlyoutPlacement.BottomEdgeAlignedLeft,
+        KeyboardPlacement = FlyoutPlacement.BottomEdgeAlignedLeft,
+    };
+
+    /// <summary>The "⋯" beside "Let DJ pick": the house icon action at the actions' height, its flyout the DJ list's menu, built at open.</summary>
+    sealed class MoreHost : Component
+    {
+        public override Element Render()
+        {
+            var p = UseProps<MoreProps>();
+            var overlay = UseContext(Overlay.Service);
+            BoxEl button = Controls.IconAction(Icons.More, null, requestsContext: true, size: p.Size) with { Key = "dj.more" };
+            if (!Controls.IsNullOverlay(overlay)) button = ContextSheets.Attach(button, overlay, p.Menu, s_moreMenu);
+            return ToolTip.Wrap(button, Loc.Get(Strings.Common.More));
+        }
+    }
+
     /// <summary>A button's mark: the glyph, or (null) the DJ's sparkle.</summary>
     static Element Mark(string? glyph, ColorF ink)
         => glyph is not null
@@ -574,18 +612,18 @@ internal static class CommonDjPage
     /// trimmed to a window that laps it), one lap per <see cref="D.BeamMs"/>; it rests (unlit) while it may not run.</summary>
     static Element Beam(float w, float h, float r, bool run, ColorF ink)
     {
+        // The path itself is the looping node: its two trim channels carry the light round the outline (a wrapper box has no trim).
         var path = new PathEl
         {
-            Geometry = CommonDjFx.BeamPath(w, h, r), Width = w, Height = h, ViewBoxW = w, ViewBoxH = h, Shrink = 0f, TrimMode = 1,
+            Key = "dj.beam.lap", Geometry = CommonDjFx.BeamPath(w, h, r), Width = w, Height = h, ViewBoxW = w, ViewBoxH = h, Shrink = 0f, TrimMode = 1,
             TrimStart = 0f, TrimEnd = D.BeamDash / 2f, StrokeColor = ink, Stroke = new StrokeStyle(D.BeamStroke, LineCap.Round, LineJoin.Round),
         };
-        var box = new BoxEl
+        return new BoxEl
         {
-            Key = "dj.beam", Width = w, Height = h, AlignSelf = FlexAlign.Center, JustifySelf = FlexAlign.Center, HitTestVisible = false, Opacity = run ? D.BeamAlpha : 0f,
-            Children = [CommonDjFx.Loop(new BoxEl { Key = "dj.beam.lap", Width = w, Height = h, Children = [path] }, AnimChannel.StrokeTrimStart,
-                CommonDjFx.BeamStart, D.BeamMs, run, 0f, AnimChannel.StrokeTrimEnd, CommonDjFx.BeamEnd)],
+            Key = "dj.beam", Width = w, Height = h, AlignSelf = FlexAlign.Center, JustifySelf = FlexAlign.Center, HitTestVisible = false,
+            Opacity = run ? D.BeamAlpha : 0f,
+            Children = [CommonDjFx.Loop(path, AnimChannel.StrokeTrimStart, CommonDjFx.BeamStart, D.BeamMs, run, 0f, AnimChannel.StrokeTrimEnd, CommonDjFx.BeamEnd)],
         };
-        return box;
     }
 
     // ══ THE LOWER HALF ═════════════════════════════════════════════════════════════════════════════════════════════════════════

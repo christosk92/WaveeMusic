@@ -32,7 +32,7 @@ public static class WinUiDjRules
     static CommonDjLook Wide(float inset, float width) => new()
     {
         Voice = DjVoice.Fluent, Gutter = inset, Top = 40f, Bottom = 48f, TitleKey = WinUiFrameLayout.PageTitleKey,
-        Orb = 200f, OrbSlot = 300f, HeroGap = 36f, StateHeight = 24f, TitleGap = 8f, CaptionGap = 12f, CaptionHeight = 136f, CaptionChars = 240,
+        Orb = 200f, OrbSlot = 300f, HeroGap = 36f, StateHeight = 24f, TitleGap = 8f, CaptionGap = 12f, CaptionHeight = 136f, CaptionChars = 170,
         ActionsGap = 16f, ActionsHeight = 40f, PickWidth = 176f, PickCorner = 4f,
         Columns = DjColumns.Two, LowerGap = 32f, ColumnGap = 48f, SideWidth = 340f, NowWidth = 0f, NextWidth = 0f, BlockGap = 20f,
         HeadingHeight = 28f, HeadingGap = 12f, NowHeight = 112f, NowArt = 80f, NowPad = 16f, RailWidth = 420f, RailThickness = 4f, CardCorner = 8f, ArtCorner = 4f,
@@ -52,7 +52,7 @@ public static class WinUiDjRules
 
     static CommonDjLook Small(float inset) => Wide(inset, 800f) with
     {
-        Top = 24f, Orb = 120f, OrbSlot = 180f, HeroGap = 24f, CaptionHeight = 112f, CaptionChars = 170, Columns = DjColumns.One, LowerGap = 28f,
+        Top = 24f, Orb = 120f, OrbSlot = 180f, HeroGap = 24f, CaptionHeight = 112f, CaptionChars = 130, Columns = DjColumns.One, LowerGap = 28f,
         AuroraHeight = 380f,
         Caption = s => R.Type.PageHero(s) with { Size = 20f, LineHeight = 28f, Weight = 400 },
         Title = s => R.Type.PageHero(s) with { Size = 32f, LineHeight = 40f, Weight = 600 },
@@ -61,7 +61,7 @@ public static class WinUiDjRules
     static CommonDjLook Compact(float inset) => Wide(inset, 400f) with
     {
         Top = 16f, Bottom = 32f, Orb = 88f, OrbSlot = 88f, HeroStacked = true, StateChips = false, HeroGap = 16f, TitleGap = 6f, CaptionGap = 16f, CaptionHeight = 104f,
-        CaptionChars = 130, ActionsGap = 12f, PickWidth = 0f, Columns = DjColumns.One, LowerGap = 16f, BlockGap = 16f, HeadingHeight = 24f, HeadingGap = 8f,
+        CaptionChars = 95, ActionsGap = 12f, PickWidth = 0f, Columns = DjColumns.One, LowerGap = 16f, BlockGap = 16f, HeadingHeight = 24f, HeadingGap = 8f,
         NowHeight = 72f, NowArt = 48f, NowPad = 12f, RailWidth = 160f, NextTiles = false, NextItemWidth = 0f, NextItemHeight = 40f, NextArt = 32f,
         NextGap = 0f, AuroraHeight = 260f, LampWidth = 240f, LampThrow = 64f,
         Title = s => R.Type.PageHero(s) with { Size = 28f, LineHeight = 36f, Weight = 600 },

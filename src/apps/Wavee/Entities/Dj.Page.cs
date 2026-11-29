@@ -112,6 +112,7 @@ public static class DjScreen
         readonly Func<int> _elapsed;
         readonly Func<bool> _saved;
         readonly Action _toggleSave, _pick, _start, _goLocal;
+        readonly Func<FluentGpu.Controls.ContextMenuModel?> _menu;
         readonly FormatCache<long> _timeText = new();
         EntityUri _list;
         Playlist _playlist;
@@ -142,6 +143,7 @@ public static class DjScreen
             _pick = () => Playback.DjJump("dj.page");
             _start = StartDj;
             _goLocal = static () => Shell.GoTo(new Shell.Route(Shell.RouteKind.Local));
+            _menu = MenuOf;
         }
 
         // ── IDjPageHost ──
@@ -162,6 +164,7 @@ public static class DjScreen
         public string PickLabel => _pickLabel;
         public string CardWords => _cardWords;
         public ImmutableArray<ColorF> Colors => _colors;
+        public Func<FluentGpu.Controls.ContextMenuModel?>? Menu => _playlist.IsValid ? _menu : null;
 
         public override Element Render()
         {
@@ -464,6 +467,16 @@ public static class DjScreen
         {
             _ = _station.Value;
             return _nowUri.Length > 0 && Controls.Library is { } lib && lib.IsSaved(_nowUri);
+        }
+
+        /// <summary>The DJ list's container menu on its own page (the playlist hero's ⋯ without the rows it does not have).</summary>
+        FluentGpu.Controls.ContextMenuModel? MenuOf()
+        {
+            var pl = _playlist;
+            if (!pl.IsValid) return null;
+            string title = pl.Knows(PlaylistFields.Identity) ? Entities.Strings.Resolve(pl.TitleId) : _name;
+            var target = ActionTarget.ForPlaylist(pl.Uri, title, new PlaylistHost(pl.Uri, pl.Caps, Array.Empty<int>()));
+            return Menus.Container(in target, Controls.ArtUrl(pl.ImageId), null, new ContainerExtras { OnPage = true });
         }
 
         // ── row 2 (a band-style structure draws the page's title and views there) ──

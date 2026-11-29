@@ -97,6 +97,8 @@ public interface IDjPageHost
     string CardWords { get; }
     /// <summary>The DJ's own three colours, top to bottom (its card's jellyfish; the orb).</summary>
     ImmutableArray<ColorF> Colors { get; }
+    /// <summary>The DJ list's own menu (Pin, Share, Add to queue …), built at open; null while the list is not known.</summary>
+    Func<FluentGpu.Controls.ContextMenuModel?>? Menu { get; }
 }
 
 /// <summary>The props of <see cref="ViewKeys.DjPage"/>.</summary>

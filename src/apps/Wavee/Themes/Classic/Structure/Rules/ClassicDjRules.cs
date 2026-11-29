@@ -23,7 +23,7 @@ public static class ClassicDjRules
         var look = new CommonDjLook
         {
             Voice = DjVoice.Fluent, Gutter = gutter, Top = 32f, Bottom = 48f,
-            Orb = 160f, OrbSlot = 240f, HeroGap = 24f, StateHeight = 24f, TitleGap = 8f, CaptionGap = 12f, CaptionHeight = 128f, CaptionChars = 220,
+            Orb = 160f, OrbSlot = 240f, HeroGap = 24f, StateHeight = 24f, TitleGap = 8f, CaptionGap = 12f, CaptionHeight = 128f, CaptionChars = 165,
             ActionsGap = 16f, ActionsHeight = 36f, PickWidth = 168f, PickCorner = 4f,
             Columns = wide ? DjColumns.Two : DjColumns.One, LowerGap = 32f, ColumnGap = 40f, SideWidth = 320f, NowWidth = 0f, NextWidth = 0f,
             BlockGap = 20f, HeadingHeight = 28f, HeadingGap = 12f, NowHeight = 104f, NowArt = 72f, NowPad = 16f, RailWidth = 360f, RailThickness = 4f,
@@ -44,7 +44,7 @@ public static class ClassicDjRules
         return t == WidthTier.Compact
             ? look with
             {
-                Top = 16f, Orb = 88f, OrbSlot = 88f, HeroStacked = true, StateChips = false, HeroGap = 16f, CaptionHeight = 104f, CaptionChars = 120, PickWidth = 0f, LowerGap = 16f,
+                Top = 16f, Orb = 88f, OrbSlot = 88f, HeroStacked = true, StateChips = false, HeroGap = 16f, CaptionHeight = 104f, CaptionChars = 90, PickWidth = 0f, LowerGap = 16f,
                 NowHeight = 72f, NowArt = 48f, NowPad = 12f, RailWidth = 160f, AuroraHeight = 260f, AuroraWidth = 400f, LampWidth = 240f, LampThrow = 64f,
             }
             : look;

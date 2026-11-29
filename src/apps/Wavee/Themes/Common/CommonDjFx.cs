@@ -26,20 +26,20 @@ internal static class CommonDjFx
 {
     enum Mode : byte { Loop, Toward, Drive, Once }
 
-    sealed record Props(BoxEl Box, Mode Mode, AnimChannel A, AnimChannel B, bool Both, Keyframe[] Keys, Keyframe[]? KeysB, float Ms, float Delay,
+    sealed record Props(Element Root, Mode Mode, AnimChannel A, AnimChannel B, bool Both, Keyframe[] Keys, Keyframe[]? KeysB, float Ms, float Delay,
         float To, Func<float>? Source, bool Run, int Epoch);
 
     /// <summary>A loop of <paramref name="keys"/> over <paramref name="ms"/> on <paramref name="a"/> (and <paramref name="b"/> with
     /// <paramref name="keysB"/>, or the same keys) while <paramref name="run"/>; at rest the channels hold <paramref name="rest"/>.</summary>
-    public static Element Loop(BoxEl box, AnimChannel a, Keyframe[] keys, float ms, bool run, float rest, AnimChannel? b = null, Keyframe[]? keysB = null,
+    public static Element Loop(Element box, AnimChannel a, Keyframe[] keys, float ms, bool run, float rest, AnimChannel? b = null, Keyframe[]? keysB = null,
         float delay = 0f)
         => Embed.Comp(new Props(box, Mode.Loop, a, b ?? a, b is not null, keys, keysB, ms, delay, rest, null, run && !Motion.ReducedMotion, 0),
             static () => new Fx()) with { Key = box.Key };
 
     /// <summary><paramref name="a"/> (and <paramref name="b"/>) eased to <paramref name="to"/> over <paramref name="ms"/> from where it is; the
     /// first value lands without motion.</summary>
-    public static Element Toward(BoxEl box, AnimChannel a, float to, float ms, AnimChannel? b = null)
-        => Embed.Comp(new Props(box, Mode.Toward, a, b ?? a, b is not null, s_none, null, Motion.ReducedMotion ? D.ReducedMs : ms, 0f, to, null, true, 0),
+    public static Element Toward(BoxEl box, AnimChannel a, float to, float ms, AnimChannel? b = null, float delay = 0f)
+        => Embed.Comp(new Props(box, Mode.Toward, a, b ?? a, b is not null, s_none, null, Motion.ReducedMotion ? D.ReducedMs : ms, Motion.ReducedMotion ? 0f : delay, to, null, true, 0),
             static () => new Fx()) with { Key = box.Key };
 
     /// <summary><paramref name="a"/> (and <paramref name="b"/>) follow <paramref name="source"/> (0..1) through <paramref name="keys"/> while
@@ -69,7 +69,7 @@ internal static class CommonDjFx
             var p = UseProps<Props>();
             _p = p;
             UseLayoutEffect(_apply, DepKey.From((int)p.Mode, p.Run ? 1 : 0, p.Epoch, BitConverter.SingleToInt32Bits(p.To)));
-            return p.Box;
+            return p.Root;
         }
 
         Action? Apply()
@@ -94,8 +94,8 @@ internal static class CommonDjFx
                 case Mode.Toward:
                 {
                     var motion = MotionTokenDef.Eased(p.Ms, Easing.FluentStandard, ReducedMotionPolicy.KeepFade);
-                    anim.SeedValue(node, p.A, p.To, in motion, from: first ? p.To : null);
-                    if (p.Both) anim.SeedValue(node, p.B, p.To, in motion, from: first ? p.To : null);
+                    anim.SeedValue(node, p.A, p.To, in motion, from: first ? p.To : null, delayMs: first ? 0f : p.Delay);
+                    if (p.Both) anim.SeedValue(node, p.B, p.To, in motion, from: first ? p.To : null, delayMs: first ? 0f : p.Delay);
                     return null;
                 }
                 case Mode.Drive:

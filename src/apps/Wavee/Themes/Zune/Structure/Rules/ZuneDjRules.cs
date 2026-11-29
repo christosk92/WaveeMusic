@@ -34,7 +34,7 @@ public static class ZuneDjRules
     {
         Voice = DjVoice.Metro, Gutter = gutter, Top = 0f, Bottom = 48f, TitleKey = ZuneFrameRules.PageTitleKey, TitleAbove = true, TitleRow = 0f, TitleBelow = 0f,
         Orb = 240f, OrbSlot = 300f, OrbTrails = true, OrbTop = 40f, OrbEnd = 120f, TextMaxWidth = 900f,
-        HeroGap = 24f, StateHeight = 20f, TitleGap = 0f, CaptionGap = 8f, CaptionHeight = 160f, CaptionChars = 220, ActionsGap = 12f, ActionsHeight = 40f,
+        HeroGap = 24f, StateHeight = 20f, TitleGap = 0f, CaptionGap = 8f, CaptionHeight = 160f, CaptionChars = 170, ActionsGap = 12f, ActionsHeight = 40f,
         PickWidth = 0f, PickCorner = 20f,
         Columns = DjColumns.Three, LowerGap = 32f, ColumnGap = 50f, SideWidth = 0f, NowWidth = 420f, NextWidth = 400f, BlockGap = 32f,
         HeadingHeight = 40f, HeadingGap = 4f, NowHeight = 120f, NowArt = 120f, NowPad = 0f, RailWidth = 240f, RailThickness = 2f, CardCorner = 0f, ArtCorner = 2f,
@@ -54,7 +54,7 @@ public static class ZuneDjRules
 
     static CommonDjLook Small(float gutter) => Wide(gutter, 800f) with
     {
-        Orb = 160f, OrbSlot = 200f, OrbTop = 20f, OrbEnd = 24f, TextMaxWidth = 520f, CaptionHeight = 128f, CaptionChars = 150, Columns = DjColumns.One,
+        Orb = 160f, OrbSlot = 200f, OrbTop = 20f, OrbEnd = 24f, TextMaxWidth = 520f, CaptionHeight = 128f, CaptionChars = 110, Columns = DjColumns.One,
         AuroraHeight = 460f, NextItemWidth = 0f,
         Title = s => R.Type.PageHero(s) with { Size = 96f, LineHeight = 104f, Weight = 200 },
         Caption = s => R.Type.PageHero(s) with { Size = 24f, LineHeight = 32f, Weight = 300 },
@@ -63,7 +63,7 @@ public static class ZuneDjRules
     static CommonDjLook Compact(float gutter) => Wide(gutter, 400f) with
     {
         Top = 0f, Bottom = 32f, TitleRow = 0f, TitleBelow = 0f, Orb = 100f, OrbSlot = 100f, OrbTop = 8f, OrbEnd = 0f, TextMaxWidth = 0f,
-        StateHeight = 20f, CaptionGap = 4f, CaptionHeight = 112f, CaptionChars = 120, ActionsGap = 12f, Columns = DjColumns.One, LowerGap = 20f, BlockGap = 20f,
+        StateHeight = 20f, CaptionGap = 4f, CaptionHeight = 112f, CaptionChars = 90, ActionsGap = 12f, Columns = DjColumns.One, LowerGap = 20f, BlockGap = 20f,
         HeadingHeight = 32f, NowHeight = 112f, NowArt = 88f, RailWidth = 160f, NextItemWidth = 0f, NextItemHeight = 36f, NextArt = 24f, AuroraHeight = 360f,
         Title = s => R.Type.PageHero(s) with { Size = 72f, LineHeight = 80f, Weight = 200 },
         Caption = s => R.Type.PageHero(s) with { Size = 20f, LineHeight = 28f, Weight = 300 },
