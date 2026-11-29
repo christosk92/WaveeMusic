@@ -17,7 +17,8 @@
 //   A-Z       the WP7 letter grid: lit letters have playlists; a letter lists its names A to Z. Beside the list from Standard up; at Compact and Small
 //             the "a-z" word swaps the list for the grid (86 tiles, the touch size). Wide (Huge and up) lays the room out as columns: pinned,
 //             recent, a-z.
-//   KEYS      type to filter; Up / Down move; Enter opens, Shift+Enter plays, Ctrl+Enter queues; Tab reaches the grid; Esc closes. The legend
+//   KEYS      type to filter (the list starts over at its top); Up / Down move, Home / End go to the ends, the list gliding to keep the
+//             selection clear of its fades and the legend; Enter opens, Shift+Enter plays, Ctrl+Enter queues; Tab reaches the grid; Esc closes. The legend
 //             stands at the foot from Small up (Compact is the touch tier: a close word instead).
 
 using FluentGpu.Controls;
@@ -26,6 +27,7 @@ using FluentGpu.Foundation;
 using FluentGpu.Hooks;
 using FluentGpu.Input;
 using FluentGpu.Localization;
+using FluentGpu.Scroll.Runtime;
 using FluentGpu.Signals;
 using FluentGpu.Theming;
 using Wavee.Theming;
@@ -46,6 +48,8 @@ internal sealed class ZunePlaylistJump : Component
     // pointer move at the SAME point whenever content moves under a still pointer (a relayout anywhere, the playing time ticking under the veil,
     // a scroll, a re-filter), so a move only counts when the pointer has really left this point.
     Point2? _still;
+    // The list's scroller (and, in the Wide room, the recent column's): the keys keep the selection in view through them.
+    readonly ScrollHandle _list = new(), _recent = new();
 
     public override Element Render()
     {
@@ -83,6 +87,29 @@ internal sealed class ZunePlaylistJump : Component
         bool filtered = q.Trim().Length > 0 || l != '\0';
         bool columns = wide && !filtered && s.PinnedCount > 0;
         bool showGrid = !beside && gridPage.Value;
+        int pinned = columns ? Math.Min(s.PinnedCount, count) : 0;
+
+        // The keys keep the selected name in view: past the list's edge fade (at the foot it is the legend's), never flush with the edge. A minimal move
+        // (nothing when it already stands clear), gliding; a long one (wrapping, Home, End) glides the whole way, so no frame cuts.
+        void Reveal(int i)
+        {
+            var (h, at) = i >= pinned && pinned > 0 ? (_recent, i - pinned) : (_list, i);
+            double vp = h.Viewport;
+            double margin = Math.Min(P.ListFade, Math.Max(0.0, (vp - P.RowH) / 2.0));
+            h.BringIntoView(at * (double)P.RowH, P.RowH, move: ScrollMove.Glide, margin: margin);
+        }
+        void Select(int i)
+        {
+            sel.Value = i;
+            Reveal(i);
+        }
+        // A new filter or letter starts the list over at its top (new content: no glide through the old names).
+        void ToTop()
+        {
+            sel.Value = 0;
+            _list.ScrollTo(0.0, ScrollMove.Immediate);
+            _recent.ScrollTo(0.0, ScrollMove.Immediate);
+        }
 
         // The names rise in on the first frames only: a row realized later by a scroll arrives in place.
         UseEffect(() => { _opened = true; _still = PointerAt(); }, DepKey.Empty);
@@ -108,10 +135,17 @@ internal sealed class ZunePlaylistJump : Component
                     Run(Selected(), e.Mods);
                     return true;
                 case Keys.Down:
-                    if (count > 0) sel.Value = (Selected() + 1) % count;
+                    if (count > 0) Select((Selected() + 1) % count);
                     return true;
                 case Keys.Up:
-                    if (count > 0) sel.Value = (Selected() - 1 + count) % count;
+                    if (count > 0) Select((Selected() - 1 + count) % count);
+                    return true;
+                // Home / End go to the first / last name; with a query typed, plain Home / End stay the caret's and Ctrl takes the list.
+                case Keys.Home when count > 0 && (e.Ctrl || query.Peek().Length == 0):
+                    Select(0);
+                    return true;
+                case Keys.End when count > 0 && (e.Ctrl || query.Peek().Length == 0):
+                    Select(count - 1);
                     return true;
                 case Keys.Escape:
                     Close();
@@ -131,7 +165,7 @@ internal sealed class ZunePlaylistJump : Component
         {
             letter.Value = c;
             query.Value = "";
-            sel.Value = 0;
+            ToTop();
             gridPage.Value = false;
         }
 
@@ -175,7 +209,7 @@ internal sealed class ZunePlaylistJump : Component
                     Text = query, Placeholder = Prop.Of(static () => Loc.Get(Strings.Theme.Zune.Jump.Placeholder).ToLowerInvariant()),
                     Width = float.NaN, Height = P.FieldH, FontSize = P.FieldSize, Chromeless = true, CaretColor = Tok.AccentDefault,
                     PreviewKeyDown = e => preview(e),
-                    OnTextChanged = _ => { letter.Value = '\0'; sel.Value = 0; },
+                    OnTextChanged = _ => { letter.Value = '\0'; ToTop(); },
                 }),
             ],
         };
@@ -196,14 +230,13 @@ internal sealed class ZunePlaylistJump : Component
         }
         else if (columns)
         {
-            int pinned = Math.Min(s.PinnedCount, count);
             body = new BoxEl
             {
                 Direction = 0, Grow = 1f, Shrink = 1f, MinHeight = 0f, Gap = P.ColumnGap, AlignItems = FlexAlign.Stretch,
                 Children =
                 [
-                    Column(Loc.Get(Strings.Theme.Zune.Jump.Pinned), List(s, 0, pinned, isSelected, point, rise, Run)),
-                    Column(Loc.Get(Strings.Theme.Zune.Jump.Recent), List(s, pinned, count - pinned, isSelected, point, rise, Run)),
+                    Column(Loc.Get(Strings.Theme.Zune.Jump.Pinned), List(s, 0, pinned, isSelected, point, rise, Run, _list)),
+                    Column(Loc.Get(Strings.Theme.Zune.Jump.Recent), List(s, pinned, count - pinned, isSelected, point, rise, Run, _recent)),
                     new BoxEl
                     {
                         Direction = 1, Shrink = 0f,
@@ -219,7 +252,7 @@ internal sealed class ZunePlaylistJump : Component
                 new BoxEl
                 {
                     Direction = 1, Grow = 1f, Shrink = 1f, Basis = 0f, MinWidth = 0f, MinHeight = 0f, MaxWidth = P.ListMaxW,
-                    Children = [List(s, 0, count, isSelected, point, rise, Run)],
+                    Children = [List(s, 0, count, isSelected, point, rise, Run, _list)],
                 },
             };
             if (beside)
@@ -296,14 +329,15 @@ internal sealed class ZunePlaylistJump : Component
     };
 
     /// <summary>Rows <paramref name="from"/> .. <paramref name="from"/> + <paramref name="n"/> of the session as a virtualized list.</summary>
-    static Element List(IPlaylistJumpSession s, int from, int n, Func<int, bool> isSelected, Action<int> point, bool rise, Action<int, KeyModifiers> run)
+    static Element List(IPlaylistJumpSession s, int from, int n, Func<int, bool> isSelected, Action<int> point, bool rise, Action<int, KeyModifiers> run,
+        ScrollHandle handle)
     {
         string playing = Loc.Get(Strings.Theme.Zune.Jump.Playing);
         // One row of air after the last name, so the end of the list scrolls clear of the legend over the faded foot.
         return Virtual.List(n + 1, P.RowH, i => i < n ? Row(s, from + i, isSelected, point, rise && i < P.RiseRows ? i : -1, playing, run) : s_air,
             i => i < n ? P.LayerRowKeyPrefix + (from + i) : P.LayerListKey + ":air") with
         {
-            Key = P.LayerListKey + ":" + from, AutoEdgeFade = true, AutoEdgeFadeBand = P.ListFade, SuppressScrollBar = false,
+            Key = P.LayerListKey + ":" + from, AutoEdgeFade = true, AutoEdgeFadeBand = P.ListFade, SuppressScrollBar = false, Handle = handle,
         };
     }
 
