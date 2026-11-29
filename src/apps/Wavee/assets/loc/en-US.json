@@ -1352,7 +1352,8 @@
     "groupedFrom": "{count, plural, one {grouped from # play} other {grouped from # plays}}",
     "chip": {
       "music": "Music",
-      "podcasts": "Podcasts"
+      "podcasts": "Podcasts",
+      "audiobooks": "Audiobooks"
     },
     "pivot": {
       "artists": "Artists"

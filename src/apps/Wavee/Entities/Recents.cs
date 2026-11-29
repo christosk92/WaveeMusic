@@ -28,7 +28,7 @@ namespace Wavee;
 public enum RecentsReason : byte { Unknown = 0, Played = 1, Saved = 2 }
 
 /// <summary>The suffix of a <c>content_type_*</c> key: the pivots' axis. An unrecognised token stays <see cref="None"/>.</summary>
-public enum RecentsContentType : byte { None = 0, Music = 1, Podcasts = 2 }
+public enum RecentsContentType : byte { None = 0, Music = 1, Podcasts = 2, Audiobooks = 3 }
 
 /// <summary>A grouped recents ROW is either a single play or a collapsed group header.</summary>
 public enum RecentsRowKind : byte { Single = 0, Group = 1 }
@@ -336,10 +336,15 @@ public sealed record RecentsCalendar(RecentsCalendarMonth[] Months, int MaximumD
 public static class RecentsView
 {
     /// <summary><c>kind:artist</c> is the one pivot with no wire <c>content_type_*</c> — decided from the hydration target.</summary>
-    public const string PivotMusic = "music", PivotPodcasts = "podcasts", PivotArtists = "kind:artist";
+    public const string PivotMusic = "music", PivotPodcasts = "podcasts", PivotAudiobooks = "audiobooks", PivotArtists = "kind:artist";
     /// <summary>The stored content-type token of an axis (the mapper strips <c>content_type_</c>).</summary>
-    public static string? TokenOf(RecentsContentType axis)
-        => axis == RecentsContentType.Music ? PivotMusic : axis == RecentsContentType.Podcasts ? PivotPodcasts : null;
+    public static string? TokenOf(RecentsContentType axis) => axis switch
+    {
+        RecentsContentType.Music => PivotMusic,
+        RecentsContentType.Podcasts => PivotPodcasts,
+        RecentsContentType.Audiobooks => PivotAudiobooks,
+        _ => null,
+    };
 
     // ── content-type chips ────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -520,12 +525,16 @@ public static class RecentsView
     // ── the calendar ─────────────────────────────────────────────────────────────────────────────────────────────────
 
     /// <summary>The newest-first calendar for the filtered map. Only PLAYED rows add heat (a group its count, ≥ 1; a
-    /// single 1); Saved/Unknown still extend the range. Ascending walk + <c>&gt;=</c>: a tied busiest day is the newest.</summary>
+    /// single 1); Saved/Unknown still extend the range. A group's plays land on the days its MEMBERS were played: its
+    /// header states one instant (its newest play) for a run that may cross midnight. What the member list does not carry
+    /// (the server caps it below the declared count) stays on the header's day. Ascending walk + <c>&gt;=</c>: a tied
+    /// busiest day is the newest.</summary>
     public static RecentsCalendar DayDensity(RecentsSnapshot rows, IReadOnlyList<int> display, DateTimeOffset now,
                                              CultureInfo culture)
     {
         var byDay = new Dictionary<DateOnly, DayAccumulator>();
         var byTarget = new Dictionary<(int Month, EntityRef Target), RecentsDayTopItem>();
+        var rowDays = new Dictionary<DateOnly, int>();
         DateOnly today = DateOnly.FromDateTime(now.ToOffset(now.Offset).DateTime);
         DateOnly oldest = today;
         DateOnly? firstPlay = null;
@@ -540,19 +549,40 @@ public static class RecentsView
             if (date == DateOnly.MinValue) continue;
             if (!hasDatedRow || date < oldest) oldest = date;
             hasDatedRow = true;
-            if (!byDay.TryGetValue(date, out var day)) byDay.Add(date, day = new DayAccumulator());
+            if (!byDay.ContainsKey(date)) byDay.Add(date, new DayAccumulator());
 
             int contribution = PlayContribution(in row);
             if (contribution <= 0) continue;
-            day.Plays += contribution;
-            if (day.Top is null || contribution > day.Top.Value.PlayCount)
-                day.Top = new RecentsDayTopItem(rowIndex, row.ItemId, contribution);
-            if (firstPlay is null || date < firstPlay.Value) firstPlay = date;
-            // The month's top target sums every row naming it; the display walks newest first, so the row it keeps is its newest.
-            var key = (date.Year * 12 + date.Month, EntitySlotOf(rows, rowIndex));
-            byTarget[key] = byTarget.TryGetValue(key, out var sum)
-                ? sum with { PlayCount = sum.PlayCount + contribution }
-                : new RecentsDayTopItem(rowIndex, row.ItemId, contribution);
+
+            // The row's plays per day: each member on its own day, the rest of the declared count on the header's.
+            rowDays.Clear();
+            int counted = 0;
+            if (row.Shape == RecentsRowKind.Group)
+                for (int m = 0; m < row.MembersLen && counted < contribution; m++)
+                {
+                    int at = row.MembersStart + m;
+                    if ((uint)at >= (uint)rows.Members.Length) break;
+                    DateOnly played = DateOf(rows.Members[at].PlayedAtMs, now.Offset);
+                    if (played == DateOnly.MinValue) continue;
+                    rowDays[played] = rowDays.GetValueOrDefault(played) + 1;
+                    counted++;
+                }
+            if (contribution > counted) rowDays[date] = rowDays.GetValueOrDefault(date) + contribution - counted;
+
+            foreach (var (playDate, plays) in rowDays)
+            {
+                if (playDate < oldest) oldest = playDate;
+                if (!byDay.TryGetValue(playDate, out var day)) byDay.Add(playDate, day = new DayAccumulator());
+                day.Plays += plays;
+                if (day.Top is null || plays > day.Top.Value.PlayCount)
+                    day.Top = new RecentsDayTopItem(rowIndex, row.ItemId, plays);
+                if (firstPlay is null || playDate < firstPlay.Value) firstPlay = playDate;
+                // The month's top target sums every row naming it; the display walks newest first, so the row it keeps is its newest.
+                var key = (playDate.Year * 12 + playDate.Month, EntitySlotOf(rows, rowIndex));
+                byTarget[key] = byTarget.TryGetValue(key, out var sum)
+                    ? sum with { PlayCount = sum.PlayCount + plays }
+                    : new RecentsDayTopItem(rowIndex, row.ItemId, plays);
+            }
         }
         var monthTop = new Dictionary<int, RecentsDayTopItem>();
         foreach (var (key, sum) in byTarget)

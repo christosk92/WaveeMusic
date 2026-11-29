@@ -2223,6 +2223,7 @@ public static partial class Spotify
                     var suffix = key["content_type_".Length..];
                     item.ContentType = Is(suffix, "music") ? RecentsContentType.Music
                                      : Is(suffix, "podcasts") ? RecentsContentType.Podcasts
+                                     : Is(suffix, "audiobooks") ? RecentsContentType.Audiobooks
                                      : RecentsContentType.None;
                     if (item.ContentType == RecentsContentType.None && !suffix.IsEmpty) item.RawContentType = s.AddText(suffix);
                 }

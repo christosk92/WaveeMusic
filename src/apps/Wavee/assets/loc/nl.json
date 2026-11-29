@@ -392,7 +392,8 @@
     "groupedFrom": "{count, plural, one {gegroepeerd uit # afspeelbeurt} other {gegroepeerd uit # afspeelbeurten}}",
     "chip": {
       "music": "Muziek",
-      "podcasts": "Podcasts"
+      "podcasts": "Podcasts",
+      "audiobooks": "Luisterboeken"
     },
     "pivot": {
       "artists": "Artiesten"
