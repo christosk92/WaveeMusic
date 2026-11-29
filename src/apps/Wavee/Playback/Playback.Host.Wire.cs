@@ -706,6 +706,12 @@ public static partial class Playback
         Scope? retired = s_boundScope;
         s_boundScope = scope;
         if (retired is null || scope.Epoch <= retired.Epoch) return;   // a Boot, not a Switch: nothing carries over
+        if (!string.IsNullOrEmpty(retired.Key.Account) && !string.IsNullOrEmpty(scope.Key.Account)
+            && !string.Equals(retired.Key.Account, scope.Key.Account, StringComparison.Ordinal))
+        {
+            Apply(Input.Release(ReleaseCause.Logout));
+            return;
+        }
 
         int cursor = s_state.Cursor.IsNone ? -1 : s_state.Cursor.Index, landed = -1, n = 0;
         ReadOnlySpan<int> targets = retired.Edges.Queue.Targets(Queue.Session);

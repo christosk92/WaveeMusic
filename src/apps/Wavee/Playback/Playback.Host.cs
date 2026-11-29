@@ -596,7 +596,9 @@ public static partial class Playback
     /// anything posted since — then an inbound load, the queue watch and the ring, then the effects once, then the
     /// signals once. RE-ENTRANT-SAFE: a marshaller that runs a posted drain inline (a test's, a headless loop's) marks
     /// the running drain to go round once more instead of nesting inside its Execute.</summary>
-    static void Drain()
+    static void Drain() => Drain(null);
+
+    static void Drain(Action? localCommand)
     {
         if (s_draining) { s_redrain = true; return; }
         s_draining = true;
@@ -626,25 +628,41 @@ public static partial class Playback
                     StepOne(in i);
                 }
 
-                // The queue rewrites the reducer asked for, before the follow: the shuffle toggle's re-lay (its cursor move is
-                // folded right here) and a repeat-context wrap's next lap (#215).
-                if (s_fx.Reorder) { s_fx.Reorder = false; ReorderQueue(s_fx.ReorderShuffle, now); }
-                if (s_fx.Lap)
+                FinishDrain(now);
+                if (localCommand is not null)
                 {
-                    s_fx.Lap = false;
-                    if (FollowsQueue(in s_state, Queue.RefAt(s_state.Cursor.Index)) && Queue.Lap(in s_state.Cursor)) WatchQueue(now);
+                    // Check a local API command after every older mailbox item and reducer input committed.
+                    // Its own inputs step here before a later owner observation can change their routing.
+                    s_localCommandThread = Environment.CurrentManagedThreadId;
+                    try { localCommand(); }
+                    finally { s_localCommandThread = 0; }
+                    localCommand = null;
+                    WatchQueue(now);
+                    FinishDrain(now);
                 }
-                PlanNarration(now);                        // AI DJ: the narration rows around the deck (Playback.Dj.Narration.cs)
-                FollowQueue(now);
-                ObserveVideoFacts(now);                    // the deck row's video facts, before the PUT this drain sends
-                Execute();
-                Mix.Follow(in s_state);                    // #48: the playing pair's mix timing → the pump (Playback.Mix.cs)
-                s_forward.Clear();                         // every staged forward was folded in this drain (G-248)
-                Publish();
             }
             while (s_redrain);
         }
         finally { s_draining = false; }
+    }
+
+    static void FinishDrain(long now)
+    {
+        // Queue rewrites precede the follow, including a repeat-context wrap's next lap (#215).
+        if (s_fx.Reorder) { s_fx.Reorder = false; ReorderQueue(s_fx.ReorderShuffle, now); }
+        if (s_fx.Lap)
+        {
+            s_fx.Lap = false;
+            if (FollowsQueue(in s_state, Queue.RefAt(s_state.Cursor.Index)) && Queue.Lap(in s_state.Cursor)) WatchQueue(now);
+        }
+        PlanNarration(now);
+        FollowQueue(now);
+        ObserveVideoFacts(now);
+        Execute();
+        Mix.Follow(in s_state);
+        s_forward.Clear();
+        AbandonInvalidLocalContext();
+        Publish();
     }
 
     /// <summary>One Step, and the play report it produced. The report is the one slot that is a SEQUENCE (a registration
@@ -658,6 +676,12 @@ public static partial class Playback
         uint loadBefore = s_state.LoadEpoch;
         if (i.Kind == InputKind.Next) HintFacts.Skipped();   // a local Next, read before the step moves the position (hints #4)
         Step(ref s_state, in i, ref s_fx);
+        if (ownerBefore != s_state.Owner || deviceBefore != s_state.Own.Device) s_localOwnershipGeneration++;
+        if (i.Kind == InputKind.Release && (ReleaseCause)i.IntArg == ReleaseCause.Logout && Entities.Current is not null)
+        {
+            ++s_contextSeq;
+            Queue.Clear();
+        }
         if (s_state.LoadEpoch != loadBefore && (s_fx.Load || s_fx.Adopt))
             WireStarted(PlayerSession.CauseOf(i.Kind == InputKind.Play, (ClaimCause)(byte)(i.LongArg & 0xFF), s_fx.TakeoverSeed));
         if (i.Kind == InputKind.SetSpeed || (i.Kind == InputKind.RemoteCommand && i.Command.Kind == RemoteCmd.SetPlaybackSpeed))
@@ -1417,6 +1441,8 @@ public static partial class Playback
         Ticker(s_state.Phase == Phase.Playing || s_state.Own.Claim == ClaimPhase.Protected || AwaitsIdentity()
             || s_state.VolumeDirtySinceMs != 0);     // a changed volume's debounce closes on a tick, whatever the deck is doing (V-1)
         FlushRowEnsures();       // D4: the one span ask per kind every EnsureRow call this drain made owes
+        SleepTimer.ObserveOwner(in s_state);
+        HostState.PlaybackPublished(in s_state);
     }
 
     // ── 9a. the row on the deck, watched (G-084 late hydration, G-143 the video offer) ──────────────────────────────
@@ -1662,7 +1688,7 @@ public static partial class Playback
     /// attribution, one line per press. A skip is the one transport change a log could not otherwise tell from a natural end or a
     /// fault: on 2026-11-17 two audiobook chapter changes right after a seek read as "a seek advanced the chapter", and only the
     /// reducer's end position (the playhead, where a natural end reports the duration) said a skip had run.</summary>
-    public static void Next(string cause) { LogSkip(cause, "next"); Post(Input.Next(FrameNowMs())); }
+    public static void Next(string cause) { LogSkip(cause, "next"); PostTransport(Input.Next(FrameNowMs())); }
     /// <summary>"Let DJ pick" (<see cref="InputKind.DjJump"/>): the next DJ segment, from <paramref name="cause"/> (the UI entry).</summary>
     /// <para>The user's queued songs are kept: the queue is laid out first as a click on the target row lays it (<see cref="Queue.SkipTo"/>: the
     /// segment's rows skipped over become history, the queued run moves behind the target), the target's jump clip goes right before it, then
@@ -1683,7 +1709,7 @@ public static partial class Playback
     {
         LogSkip(cause, "previous");
         s_previousPressedMs = Environment.TickCount64;
-        Post(Input.Prev(FrameNowMs()));
+        PostTransport(Input.Prev(FrameNowMs()));
     }
 
     static void LogSkip(string cause, string action) => Log.Info("playback", "skip cause=" + cause + " action=" + action);
@@ -1712,8 +1738,8 @@ public static partial class Playback
     // ALWAYS-ON attribution, one line per user action (the SMTC twin is "smtc transport button: …", inbound Connect is
     // "[connect] cmd endpoint=…"). Without it a resume that claims the parked restored row (`connect.owner Nobody → Us
     // (claimed)`) is unexplainable from a log.
-    public static void Pause(string cause) { LogPlayPause(cause, resume: false); Post(Input.Pause(FrameNowMs())); }
-    public static void Resume(string cause) { LogPlayPause(cause, resume: true); Post(Input.Resume(FrameNowMs())); }
+    public static void Pause(string cause) { LogPlayPause(cause, resume: false); PostTransport(Input.Pause(FrameNowMs())); }
+    public static void Resume(string cause) { LogPlayPause(cause, resume: true); PostTransport(Input.Resume(FrameNowMs())); }
     public static void TogglePlay(string cause)
     {
         HintFacts.PlayPauseAsked(cause);   // the bar button's clicks (hints #13)
@@ -1726,7 +1752,7 @@ public static partial class Playback
     static void LogPlayPause(string cause, bool resume)
         => Log.Info("playback", "play/pause cause=" + cause + (resume ? " action=resume" : " action=pause"));
 
-    public static void SeekTo(int ms) => Post(Input.Seek(ms, FrameNowMs()));
+    public static void SeekTo(int ms) => PostTransport(Input.Seek(ms, FrameNowMs()));
 
     // The scrub gesture's four edges (D4): the seek bar posts them, the reducer's `ScrubModel` decides what the pump hears. `ms` is the
     // pointer's target (the rail already ran it through `SeekRail.CommitTargetMs`); the commit clamps once more.
@@ -1738,7 +1764,7 @@ public static partial class Playback
     public static void SetVolume(float linear01)
     {
         HintFacts.VolumeMoved();   // only user actions call this (hints #5)
-        Post(Input.Volume(linear01, FrameNowMs()));
+        PostTransport(Input.Volume(linear01, FrameNowMs()));
     }
 
     /// <summary>THIS device's own volume, 0..1 linear (the slider's while we play; ours, not the foreign owner's, while another device
@@ -1768,8 +1794,8 @@ public static partial class Playback
     public static void SetMuted(bool muted) => Post(Input.Mute(muted));
     /// <summary>Flip <see cref="Muted"/>.</summary>
     public static void ToggleMute() => SetMuted(!Muted.Peek());
-    public static void SetShuffle(bool on) => Post(Input.Shuffle(on));
-    public static void SetRepeat(RepeatMode mode) => Post(Input.Repeat(mode));
+    public static void SetShuffle(bool on) => PostTransport(Input.Shuffle(on));
+    public static void SetRepeat(RepeatMode mode) => PostTransport(Input.Repeat(mode));
     public static void Stop(StopReason why = StopReason.None) => Post(Input.Stop(why));
     public static void Release(ReleaseCause cause) => Post(Input.Release(cause));
 

@@ -85,7 +85,7 @@ public static partial class Playback
     {
         FoldFakePush(now);                                 // `--fake`'s Connect stand-in answers a transfer as a push would (FakeConnect)
         FoldInspectClusters(now);                          // the inspector's `dj do=cluster` (FakeConnect)
-        StartResolved(now);
+        if (!GuardedResolution) StartResolved(now);
         while (true)
         {
             bool loadWaiting;
@@ -126,7 +126,11 @@ public static partial class Playback
                 // Bug I: a mirrored cluster can leave a real current row next to a queue nobody ever `Replace`d.
                 if (item.Kind == Spotify.Connect.ItemKind.Cluster) SeedQueueFromCluster();
             }
-            else return;
+            else
+            {
+                if (GuardedResolution) StartResolved(now);
+                return;
+            }
         }
     }
 

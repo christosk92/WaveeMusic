@@ -115,7 +115,7 @@ public static partial class Spotify
             // ask is not held but FAILED (remembered for the Online transition's Resume): a page shows its offline vacancy,
             // never a skeleton for the length of an outage. The unreachable edge pumps (WatchSession), so it happens at once.
             Fetch.Unreachable = static p => p == EntityProvider.Spotify && Telemetry.ProgressUnreachable(Spotify.Current.Phase);
-            Sidebar.LibraryWrites = Writes;
+            CoreUiEvents.LibraryActions(Writes);
             s_pinSync = new LibraryPinSync(Sidebar.Pins, Sidebar.PinLatch, WritePin, IsPinWritePending, static id => "");
             s_runtime = new FluentGpu.Signals.ReactiveRuntime { FrameRequested = RequestFlush };
             s_sessionWatch = new FluentGpu.Signals.Effect(s_runtime, WatchSession);
@@ -132,7 +132,7 @@ public static partial class Spotify
             s_pushTimer?.Dispose();
             s_waiterTimer?.Dispose();
             s_pinSync?.Dispose();
-            if (ReferenceEquals(Sidebar.LibraryWrites, Writes)) Sidebar.LibraryWrites = null;
+            CoreUiEvents.LibraryActions(null);
             for (int i = 0; i < s_waiters.Count; i++) s_waiters[i].Done.TrySetResult([]);
             s_waiters.Clear();
             s_installed = false;
@@ -199,7 +199,7 @@ public static partial class Spotify
         static long UnixNowMs() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
         static void Unavailable()
-            => Notify.Say(Loc.Get("drag.libraryUnavailable"), InfoBarSeverity.Warning, dedupeKey: "library.unavailable");
+            => CoreUiEvents.Say(Loc.Get("drag.libraryUnavailable"), InfoBarSeverity.Warning, dedupeKey: "library.unavailable");
 
         static void Announce(string text)
         {
@@ -522,7 +522,7 @@ public static partial class Spotify
             }
             Entities.Publish();
             Log.Warn("library", "collection write refused (" + Api.WireSet(kind) + (add ? " add" : " remove") + ", status " + status + ")");
-            Notify.Say(Loc.Get(status == 0 ? "drag.libraryUnavailable" : "library.writeFailed"), InfoBarSeverity.Error,
+            CoreUiEvents.Say(Loc.Get(status == 0 ? "drag.libraryUnavailable" : "library.writeFailed"), InfoBarSeverity.Error,
                        dedupeKey: "library.write-failed");
         }
 
@@ -728,7 +728,7 @@ public static partial class Spotify
                     RootlistMoveCheck.NoOp or RootlistMoveCheck.SameItem => "",
                     _ => "drag.cantMoveHere",
                 };
-                if (key.Length > 0) Notify.Say(Loc.Get(key), InfoBarSeverity.Informational, dedupeKey: "library.rootlist-refused");
+                if (key.Length > 0) CoreUiEvents.Say(Loc.Get(key), InfoBarSeverity.Informational, dedupeKey: "library.rootlist-refused");
                 return;
             }
             List<RootlistEntry> after;
@@ -736,7 +736,7 @@ public static partial class Spotify
             catch (ArgumentOutOfRangeException ex)
             {
                 Log.Warn("library", "rootlist " + verb + " does not apply to the held stream", ex);
-                Notify.Say(Loc.Get("library.moveFailed"), InfoBarSeverity.Error, dedupeKey: "library.rootlist-failed");
+                CoreUiEvents.Say(Loc.Get("library.moveFailed"), InfoBarSeverity.Error, dedupeKey: "library.rootlist-failed");
                 return;
             }
             OptimisticRootlist landed = LandRootlistTree(scope, after);
@@ -856,7 +856,7 @@ public static partial class Spotify
                 0 => "drag.libraryUnavailable",
                 _ => "library.moveFailed",
             };
-            Notify.Say(Loc.Get(key), InfoBarSeverity.Error, dedupeKey: "library.rootlist-failed");
+            CoreUiEvents.Say(Loc.Get(key), InfoBarSeverity.Error, dedupeKey: "library.rootlist-failed");
         }
 
         /// <summary>The seam's move: ONE batch, whatever the selection size, then "Moved to …" with Undo back to the pre-move
@@ -867,7 +867,7 @@ public static partial class Spotify
             var moves = RootlistBatchOrder.For(items, target, placement);
             if (moves.Count == 0 || target.Key.Length == 0)
             {
-                Notify.Say(Loc.Get("drag.cantMoveHere"), InfoBarSeverity.Informational, dedupeKey: "library.rootlist-refused");
+                CoreUiEvents.Say(Loc.Get("drag.cantMoveHere"), InfoBarSeverity.Informational, dedupeKey: "library.rootlist-refused");
                 return;
             }
             int count = moves.Count;
@@ -884,11 +884,11 @@ public static partial class Spotify
                              ("name", destinationName.Length > 0 ? destinationName : Loc.Get("sidebar.yourLibrary")))
                 : destinationName.Length > 0 ? Loc.Format("drag.movedTo", ("name", destinationName)) : Loc.Get("drag.movedToLibrary");
             if (undo is { Count: > 0 } back)
-                Notify.Say(where, InfoBarSeverity.Success, Loc.Get("sidebar.pin.undo"), () => UndoMove(back));
+                CoreUiEvents.Say(where, InfoBarSeverity.Success, Loc.Get("sidebar.pin.undo"), () => UndoMove(back));
             else
             {
                 Announce(where);
-                Notify.Say(where, InfoBarSeverity.Success);
+                CoreUiEvents.Say(where, InfoBarSeverity.Success);
             }
         }
 
@@ -947,7 +947,7 @@ public static partial class Spotify
                 () =>
                 {
                     Announce(Loc.Get("sidebar.folderCreated") + ": " + name);
-                    Notify.Say(count > 0 ? Loc.Format("sidebar.folderCreatedWith", ("name", name), ("count", count))
+                    CoreUiEvents.Say(count > 0 ? Loc.Format("sidebar.folderCreatedWith", ("name", name), ("count", count))
                                          : Loc.Get("sidebar.folderCreated"), InfoBarSeverity.Success);
                 });
         }
@@ -991,7 +991,7 @@ public static partial class Spotify
                     () =>
                     {
                         Announce(Loc.Get("sidebar.folderDeleted") + ": " + name);
-                        Notify.Say(Loc.Get("sidebar.folderDeleted"), InfoBarSeverity.Success);
+                        CoreUiEvents.Say(Loc.Get("sidebar.folderDeleted"), InfoBarSeverity.Success);
                     })));
         }
 
@@ -1026,7 +1026,7 @@ public static partial class Spotify
             string uri = "spotify:playlist:" + id;
             long now = UnixNowMs();
             int slot = SeedCreated(scope, uri, name);
-            if (slot == Table.None) { Notify.Say(Loc.Get("detail.edit.createFailed"), InfoBarSeverity.Error); return; }
+            if (slot == Table.None) { CoreUiEvents.Say(Loc.Get("detail.edit.createFailed"), InfoBarSeverity.Error); return; }
 
             PlaylistOp add = Encode.RootlistAdd(uri, at, now);
             OptimisticRootlist landed = LandRootlistTree(scope, Encode.ApplyLocally(entries, [add]));
@@ -1116,7 +1116,7 @@ public static partial class Spotify
                 // The playlist exists; only its rootlist row did not stick. Read the rootlist back and say so.
                 Log.Warn("library", "created playlist not filed in the rootlist (status " + status + ")");
                 ReadRootlistBack(scope);
-                Notify.Say(Loc.Get(status == 409 ? "library.conflict" : "library.moveFailed"), InfoBarSeverity.Error);
+                CoreUiEvents.Say(Loc.Get(status == 409 ? "library.conflict" : "library.moveFailed"), InfoBarSeverity.Error);
             }
             Entities.Publish();
             Announce(Loc.Get("detail.newPlaylist") + ": " + name);
@@ -1131,7 +1131,7 @@ public static partial class Spotify
             ReadRootlistBack(scope);
             Entities.Publish();
             // A rejected id is never reused: Retry re-runs the whole flow and mints a new one.
-            Notify.Say(Loc.Get("detail.edit.createFailed"), InfoBarSeverity.Error, Loc.Get("common.retry"),
+            CoreUiEvents.Say(Loc.Get("detail.edit.createFailed"), InfoBarSeverity.Error, Loc.Get("common.retry"),
                        () => StartCreate(folderId, navigate, then));
         }
 
@@ -1175,7 +1175,7 @@ public static partial class Spotify
             foreach (string uri in episodes) members.Add(new PlaylistMember(uri, Api.NewItemId(), now));
             if (members.Count == 0)
             {
-                Notify.Say(Loc.Get("library.nothingToAdd"), InfoBarSeverity.Informational, dedupeKey: "library.nothing-to-add");
+                CoreUiEvents.Say(Loc.Get("library.nothingToAdd"), InfoBarSeverity.Informational, dedupeKey: "library.nothing-to-add");
                 return;
             }
             scope.Playlists.TryGetSlot(playlistUri.AsSpan(), out int slot);
@@ -1217,7 +1217,7 @@ public static partial class Spotify
                 Entities.RefreshEdge(FetchEdge.PlaylistTracks, slot);
                 Playlist.RememberDeposit(new Playlist(slot).Uri.Text);
             }
-            Notify.Say(Loc.Format("detail.addedToPlaylist", ("name", name)), InfoBarSeverity.Success);
+            CoreUiEvents.Say(Loc.Format("detail.addedToPlaylist", ("name", name)), InfoBarSeverity.Success);
         }
 
         static void DepositFailed(int status)
@@ -1231,7 +1231,7 @@ public static partial class Spotify
                 0 => "drag.libraryUnavailable",
                 _ => "detail.edit.failed",
             };
-            Notify.Say(Loc.Get(key), InfoBarSeverity.Error, dedupeKey: "library.deposit-failed");
+            CoreUiEvents.Say(Loc.Get(key), InfoBarSeverity.Error, dedupeKey: "library.deposit-failed");
         }
 
         // ══ 9. resolve an entity's tracks (for a deposit) ═══════════════════════════════════════════════════════════

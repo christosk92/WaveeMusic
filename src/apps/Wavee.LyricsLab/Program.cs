@@ -35,9 +35,9 @@ static class Program
             return 78;
         }
 
-        // Platform.Boot parses argv itself; --headless on the command line keeps it from arming a factory reset.
+        // Platform.Boot parses argv itself; the service profile leaves the factory-reset action to the desktop.
         Platform.ProfileRoot = profile;
-        Platform.Boot(Environment.GetCommandLineArgs());
+        Platform.Boot(Environment.GetCommandLineArgs(), BootProfile.Service);
         Platform.UseSettings(new Diagnostics.Headless.OverlaySettings(Platform.BackingSettings));
         Platform.UseCredentialSlot(new Diagnostics.Headless.ProtectedLocalStore(new FileLocalStore(Platform.StorePath), "headless",
             refused: static k => Console.Error.WriteLine("refused to remove " + k)), new DpapiProtector());

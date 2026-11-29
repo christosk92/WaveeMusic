@@ -18,12 +18,18 @@ public static class SleepTimer
     static readonly Signal<int> s_minutesLeft = new(0);
     static long s_endsAtMs;
     static EntityId s_armedItem;
+    static uint s_armedLoad;
+    static bool s_hostGuard;
+    static uint s_hostAccount;
+    static long s_hostOwner;
     static System.Threading.Timer? s_tick;
 
     /// <summary>The armed mode (Off while nothing is armed).</summary>
     public static IReadSignal<Mode> Armed => s_mode;
     /// <summary>Whole minutes left in the Minutes mode (rounded up), 0 otherwise.</summary>
     public static IReadSignal<int> MinutesLeft => s_minutesLeft;
+    internal static long Deadline => s_mode.Peek() == Mode.Minutes ? s_endsAtMs : 0L;
+    internal static long Fired { get; private set; }
 
     /// <summary>The presets the menus offer.</summary>
     public static ReadOnlySpan<int> Presets => [15, 30, 45, 60];
@@ -31,6 +37,7 @@ public static class SleepTimer
     public static void Set(int minutes)
     {
         if (minutes <= 0) { Off(); return; }
+        s_hostGuard = false;
         s_endsAtMs = Environment.TickCount64 + minutes * 60_000L;
         s_minutesLeft.Value = minutes;
         s_mode.Value = Mode.Minutes;
@@ -40,7 +47,9 @@ public static class SleepTimer
     /// <summary>Pause when the item on the deck now ends (the chapter, the episode).</summary>
     public static void SetEndOfItem()
     {
+        s_hostGuard = false;
         s_armedItem = Playback.CurrentId.Peek();
+        s_armedLoad = Playback.Snap().LoadEpoch;
         s_minutesLeft.Value = 0;
         s_mode.Value = Mode.EndOfItem;
         Start();
@@ -48,10 +57,27 @@ public static class SleepTimer
 
     public static void Off()
     {
+        s_hostGuard = false;
         s_tick?.Dispose();
         s_tick = null;
         s_mode.Value = Mode.Off;
         s_minutesLeft.Value = 0;
+    }
+
+    internal static void SetForHost(int minutes)
+    {
+        if (minutes > 0) Set(minutes);
+        else SetEndOfItem();
+        s_hostAccount = Entities.ScopeEpoch.Peek();
+        s_hostOwner = Playback.LocalOwnershipGeneration;
+        s_hostGuard = true;
+    }
+
+    internal static void ObserveOwner(in Playback.State state)
+    {
+        if (s_hostGuard && (state.Owner == Playback.Owner.Foreign
+            || s_hostAccount != Entities.ScopeEpoch.Peek() || s_hostOwner != Playback.LocalOwnershipGeneration))
+            Off();
     }
 
     static void Start()
@@ -61,6 +87,8 @@ public static class SleepTimer
 
     static void Tick()
     {
+        Playback.State state = Playback.Snap();
+        ObserveOwner(in state);
         switch (s_mode.Peek())
         {
             case Mode.Minutes:
@@ -74,9 +102,9 @@ public static class SleepTimer
             case Mode.EndOfItem:
             {
                 var current = Playback.CurrentId.Peek();
-                if (s_armedItem.IsEmpty) { s_armedItem = current; return; }
+                if (s_armedItem.IsEmpty) { s_armedItem = current; s_armedLoad = state.LoadEpoch; return; }
                 int duration = Playback.DurationMs.Peek();
-                bool moved = !current.IsEmpty && current != s_armedItem;
+                bool moved = !current.IsEmpty && (current != s_armedItem || state.LoadEpoch != s_armedLoad);
                 bool ending = current == s_armedItem && duration > 0 && Playback.PositionMs.Peek() >= duration - 1500;
                 if (moved || ending) Fire();
                 return;
@@ -89,7 +117,23 @@ public static class SleepTimer
 
     static void Fire()
     {
+        if (!s_hostGuard)
+        {
+            PauseAndClear();
+            return;
+        }
+        Playback.RunLocalCommand(() =>
+        {
+            if (!s_hostGuard || Playback.LocalCommandBlocked) return false;
+            PauseAndClear();
+            return true;
+        });
+    }
+
+    static void PauseAndClear()
+    {
+        Fired++;
         Off();
-        if (Playback.IsPlaying.Peek()) Playback.Pause("sleep-timer");
+        if (Playback.Snap().IsPlaying) Playback.Pause("sleep-timer");
     }
 }

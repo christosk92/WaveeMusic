@@ -1,5 +1,5 @@
 // ── Spotify/Spotify.Api.Home.cs ─────────────────────────────────────────────────────────────────────────────────────
-// the omnibar's suggestion source (G-191, owner P's half): searchSuggestions → Shell.Omnibar.Suggestions
+// the omnibar's suggestion source (G-191, owner P's half): searchSuggestions → CatalogSuggestions
 //
 // Role: SHELL (the request blocks on an api thread) + the UI-thread decode of its answer
 // Owner: P (Wave 5, stream P3)
@@ -27,15 +27,15 @@ public static partial class Spotify
     {
         /// <summary>The omnibar's as-you-type source (G-191): one <c>searchSuggestions</c> request for the trimmed
         /// <paramref name="query"/> on an api thread, decoded on the UI thread by
-        /// <see cref="Decode.SearchSuggestions"/>. A blank query answers <see cref="Shell.Omnibar.Suggestions.Empty"/>
+        /// <see cref="Decode.SearchSuggestions"/>. A blank query answers <see cref="CatalogSuggestions.Empty"/>
         /// without a request; a cancelled token cancels the task; a non-2xx answer FAULTS it (the popup's retry row).</summary>
-        public static Task<Shell.Omnibar.Suggestions> SuggestAsync(string query, CancellationToken ct)
+        public static Task<CatalogSuggestions> SuggestAsync(string query, CancellationToken ct)
         {
             string term = query?.Trim() ?? "";
-            if (term.Length == 0) return Task.FromResult(Shell.Omnibar.Suggestions.Empty);
-            if (ct.IsCancellationRequested) return Task.FromCanceled<Shell.Omnibar.Suggestions>(ct);
+            if (term.Length == 0) return Task.FromResult(CatalogSuggestions.Empty);
+            if (ct.IsCancellationRequested) return Task.FromCanceled<CatalogSuggestions>(ct);
 
-            var done = new TaskCompletionSource<Shell.Omnibar.Suggestions>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var done = new TaskCompletionSource<CatalogSuggestions>(TaskCreationOptions.RunContinuationsAsynchronously);
             bool queued = Run(() =>
             {
                 Result result;
@@ -59,7 +59,7 @@ public static partial class Spotify
         }
 
         /// <summary>UI thread: decode the answer into the popup's value (a malformed body is an empty answer).</summary>
-        static void LandSuggestions(byte[] body, CancellationToken ct, TaskCompletionSource<Shell.Omnibar.Suggestions> done)
+        static void LandSuggestions(byte[] body, CancellationToken ct, TaskCompletionSource<CatalogSuggestions> done)
         {
             if (ct.IsCancellationRequested) { done.TrySetCanceled(ct); return; }
             try { done.TrySetResult(Decode.SearchSuggestions(body)); }

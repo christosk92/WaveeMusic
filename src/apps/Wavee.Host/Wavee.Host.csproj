@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>wavee-host</AssemblyName>
+    <PublishAot>true</PublishAot>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+  <Import Project="..\Wavee\Wavee.Publish.props" />
+  <ItemGroup>
+    <ProjectReference Include="..\Wavee\Wavee.csproj" />
+  </ItemGroup>
+</Project>

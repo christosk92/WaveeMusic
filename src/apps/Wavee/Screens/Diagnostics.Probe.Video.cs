@@ -460,7 +460,7 @@ public static partial class Diagnostics
                         return OnUi(() =>
                         {
                             // A local file (path or wavee:local:file:) is imported as a Local Files row first, as a drop does.
-                            if (Headless.IsLocalFileArg(uri)) { if (!HeadlessHost.LocalRow(uri, out EntityRef local, out _)) return false; Queue.Enqueue(local); return true; }
+                            if (Headless.IsLocalFileArg(uri)) { if (!ProbeHost.LocalRow(uri, out EntityRef local, out _)) return false; Queue.Enqueue(local); return true; }
                             if (!EntityId.TryParse(uri.AsSpan(), out EntityId id)) return false;
                             Queue.Enqueue(Entities.Ref(id));
                             return true;
@@ -480,7 +480,7 @@ public static partial class Diagnostics
                             if (Headless.IsLocalFileArg(uri))
                             {
                                 // A local file plays as a one-row Local Files context: the drop path's shape.
-                                if (!HeadlessHost.LocalRow(uri, out EntityRef local, out _)) return false;
+                                if (!ProbeHost.LocalRow(uri, out EntityRef local, out _)) return false;
                                 ReadOnlySpan<EntityRef> rows = [local];
                                 Playback.PlayRows(rows, 0, Playlist.LocalFiles.Id);
                                 return true;

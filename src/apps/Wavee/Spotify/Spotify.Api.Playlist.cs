@@ -222,7 +222,7 @@ public static partial class Spotify
             Post(p, scope, op, retry409: true, ok: () => Removed(count),
                  failed: kind => { Restore(scope, p, in before); Fail(kind, PlaylistEditVerb.Remove); });
 
-            static void Removed(int n) => Notify.Say(Strings.Detail.Edit.RemovedFromPlaylist(n), InfoBarSeverity.Success);
+            static void Removed(int n) => CoreUiEvents.Say(Strings.Detail.Edit.RemovedFromPlaylist(n), InfoBarSeverity.Success);
         }
 
         // ── move rows (TableProfile.MoveRows): ONE keyed MOV, PRE-move index ──────────────────────────────────────
@@ -658,7 +658,7 @@ public static partial class Spotify
             if (members.Count == 0)
             {
                 settled?.Invoke(false);
-                Notify.Say(Loc.Get("library.nothingToAdd"), InfoBarSeverity.Informational, dedupeKey: "library.nothing-to-add");
+                CoreUiEvents.Say(Loc.Get("library.nothingToAdd"), InfoBarSeverity.Informational, dedupeKey: "library.nothing-to-add");
                 return;
             }
             string name = Entities.Strings.Resolve(p.TitleId), uri = p.Uri.Text;
@@ -670,7 +670,7 @@ public static partial class Spotify
                  {
                      settled?.Invoke(true);
                      Playlist.RememberDeposit(uri);
-                     Notify.Say(Loc.Format("detail.addedToPlaylist", ("name", name)), InfoBarSeverity.Success);
+                     CoreUiEvents.Say(Loc.Format("detail.addedToPlaylist", ("name", name)), InfoBarSeverity.Success);
                  },
                  failed: kind => { settled?.Invoke(false); Fail(kind, PlaylistEditVerb.Add); });
         }
@@ -687,7 +687,7 @@ public static partial class Spotify
             if (!target.Uri.IsValid)
             {
                 var payload = new DragPayload(DragKind.Track, "", "", "", Tracks: [.. tracks]);
-                Sidebar.LibraryWrites?.CreatePlaylistWith?.Invoke(payload);
+                CoreUiEvents.CreatePlaylist(payload);
                 return;
             }
             var destination = Entities.Playlist(target.Uri);

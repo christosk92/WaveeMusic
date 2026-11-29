@@ -153,6 +153,7 @@ public static partial class Shell
     /// launch that skipped it could open the store — and, on a schema change, delete/recreate it — out from under a
     /// running instance (the 2026-09-18 corruption).</summary>
     static bool s_instanceAcquired;
+    static Mutex? s_processLease;
 
     /// <summary>THE SINGLE-INSTANCE GATE (D1). Called ONCE by the composition root (<c>App.Main</c>), immediately
     /// after <c>Shell.InstallMarshallers()</c> and BEFORE <c>App.RegisterShapes</c> / <c>Store.Use</c> /
@@ -182,7 +183,12 @@ public static partial class Shell
         string payload = s_activation.Kind is ActivationKind.Launch or ActivationKind.StartupTask ? "" : s_activation.Argument;
         // The instance is PROFILE-scoped (InstanceIdRules): a --profile run is its own instance beside the user's Wavee
         // (evidence-diagnostics §A.7) — a second launch of the same profile still redirects to it, never across profiles.
-        if (s_gate.TryAcquire(InstanceIdRules.For(Platform.ProfileRoot), "FluentGpuWindow", payload)) return true;
+        string instance = InstanceIdRules.For(Platform.ProfileRoot);
+        if (s_gate.TryAcquire(instance, HostWindow.ClassName, payload))
+        {
+            s_processLease = HostProcessLease.TryAcquire(instance);
+            if (s_processLease is not null) return true;
+        }
 
         // A second launch handed its payload to the running instance through the gate; leaving is the whole point —
         // nothing after this call may open a store or write a setting.
@@ -191,6 +197,22 @@ public static partial class Shell
         Log.Event(WaveeLogLevel.Info, "app", "boot.handoff", "a running instance took the launch", null, Log.SinceStartMs);
         return false;
     }
+
+    internal static void ReleaseInstance()
+    {
+        s_processLease?.Dispose();
+        s_processLease = null;
+        s_gate?.Dispose();
+        s_gate = null;
+    }
+
+    internal static void AttachHostRuntime()
+        => HostRuntime.AttachDesktop(PostUiForProbe, uri =>
+        {
+            if (string.IsNullOrEmpty(uri)) Tray.Host.ShowWindow();
+            else ApplyDeepLink(uri);
+            return true;
+        }, Tray.Host.Quit);
 
     /// <summary>Everything from the window outwards. NEVER RETURNS until exit. Requires <see cref="AcquireInstance"/>
     /// to have already run (the composition root's job, before the store opens) — throws otherwise.
@@ -255,12 +277,12 @@ public static partial class Shell
             // The notification area (Platform/Tray.Host.cs). Start hidden ONLY for the launch the user did not click: the
             // packaged StartupTask, or the unpackaged Run value's --tray. Arming records intent; the icon itself is
             // created on the UI thread by the root's tracked effect (RootHost below).
-            startHidden = Tray.StartHidden(
-                Platform.Settings.Get(Platform.Keys.TrayStartHidden),
-                Tray.ModeFrom(Platform.Settings.Get(Platform.Keys.TrayIconMode)),
-                s_activation.Kind == ActivationKind.StartupTask,
-                Tray.HasTrayArg(args));
+            bool atStartup = HostRuntime.IsStartup(args);
+            bool useHostStartupMode = atStartup || Tray.HasTrayArg(args);
+            startHidden = Tray.StartHidden(HostRuntime.StartupSelection() == "tray",
+                Tray.ModeFrom(Platform.Settings.Get(Platform.Keys.TrayIconMode)), useHostStartupMode, false);
             Tray.Host.Arm(startHidden);
+            HostRuntime.SetWindowShown(!startHidden);
             // The launch fact (hints #8, #9): a launch by hand, as opposed to Windows starting it at sign-in.
             HintFacts.Launched(atSignIn: s_activation.Kind == ActivationKind.StartupTask || Tray.HasTrayArg(args));
         }
@@ -355,12 +377,15 @@ public static partial class Shell
             Crash.CleanupDiagnostics.Run(loopFailure, static () =>
             {
                 Crash.Host.NoteShutdownPhase(Crash.ShutdownPhase.ShellCleanup);
+                s_api?.Dispose();
+                s_api = null;
+                HostState.Stop();
                 // The icon FIRST (tray plan §7.6). It normally left already, on the UI thread, with the close that ended the
                 // loop; this is the belt for a loop that ended any other way.
                 Crash.Host.NoteShutdownPhase(Crash.ShutdownPhase.Tray);
                 Tray.Host.Shutdown();
                 // The deck's last word goes into the session document BEFORE its flush writes it (G-078).
-                CaptureDeckForExit();
+                if (!HostRuntime.HandoffPending) CaptureDeckForExit();
                 // A main-window placement still inside its debounce (a drag just before the quit) is written now.
                 WindowPlacementStore.Flush();
                 // The shell's unmount cleanup never runs on shutdown (the host does not unmount the tree), so a pending
@@ -379,8 +404,6 @@ public static partial class Shell
                 s_fetchWake?.Dispose();
                 s_audioWarm?.Dispose();
                 s_memoryPoll?.Dispose();   // RECURRING (unlike the one-shots above): must stop, not just have already fired
-                s_gate?.Dispose();
-                s_gate = null;
                 Crash.Host.NoteShutdownPhase(Crash.ShutdownPhase.ShellDone);
             }, static ex =>
             {
@@ -437,6 +460,15 @@ public static partial class Shell
     static readonly System.Collections.Concurrent.ConcurrentQueue<Action> s_earlyPosts = new();
     static volatile Action<Action>? s_uiPost;
 
+    internal static void AttachCoreUiEvents()
+    {
+        CoreUiEvents.Notice += static (message, severity, label, action, key) => Notify.Say(message, severity, label, action, key);
+        CoreUiEvents.LibraryActionsChanged += static writes => Sidebar.LibraryWrites = writes;
+        CoreUiEvents.PlaylistRequested += static payload => Sidebar.LibraryWrites?.CreatePlaylistWith?.Invoke(payload);
+        Sidebar.LibraryWrites = Spotify.Library.Writes;
+    }
+
+    static HostApi? s_api;
     static int s_marshallersInstalled;
     static Action<Action>? s_marshal;
 
@@ -691,6 +723,16 @@ public static partial class Shell
         s_uiPost = post;
         Platform.UiThreadId = Environment.CurrentManagedThreadId;   // the settings facade's DEBUG off-thread write check (G-077)
         DrainEarlyPosts(post);
+        if (s_gate is not null)
+        {
+            try
+            {
+                HostApi.Initialize();
+                HostState.Start();
+                s_api = HostApi.Start(InstanceIdRules.For(Platform.ProfileRoot));
+            }
+            catch (Exception ex) { Log.Error("host", "local API could not start", ex); }
+        }
         // The toast platform's UI half: activations and deep links from toasts arrive through the same intake as a second
         // launch (G-009). The window exists by the root's first render.
         Notify.HostInstall(post, static link => ApplyDeepLink(link));
@@ -843,27 +885,8 @@ public static partial class Shell
         SyncStartupRegistration();
     }
 
-    /// <summary>UNPACKAGED ONLY (the manifest owns a packaged build's StartupTask). "Start Wavee when I sign in" follows
-    /// the setting in BOTH directions, and the Run value carries <c>--tray</c> exactly when a sign-in launch may start
-    /// hidden (<see cref="Tray.StartupArguments"/>). Called at startup and by <c>Tray.Host.OnSettingsChanged</c>, so a
-    /// toggle reaches the NEXT sign-in rather than the one after the next launch. Fail-soft.</summary>
-    public static void SyncStartupRegistration()
-    {
-        if (PackageIdentity.IsPackaged || !InstanceIdRules.OwnsOsIntegration(Platform.ProfileRoot)
-            || Environment.ProcessPath is not { Length: > 0 } exe) return;
-        try
-        {
-            if (Platform.Settings.Get(Platform.Keys.StartOnLogin))
-                ProtocolRegistrar.RegisterStartup("Wavee", exe, Tray.StartupArguments(
-                    Platform.Settings.Get(Platform.Keys.TrayStartHidden),
-                    Tray.ModeFrom(Platform.Settings.Get(Platform.Keys.TrayIconMode))));
-            else ProtocolRegistrar.UnregisterStartup("Wavee");
-        }
-        catch (Exception ex)
-        {
-            Log.Warn("app", "start-on-login registration failed", ex);
-        }
-    }
+    /// <summary>Keep the unpackaged Run entry in step with the shared sign-in setting.</summary>
+    public static void SyncStartupRegistration() => HostStartup.SyncRunEntry();
 
     // ══ 3. ACTIVATION → THE ONE DEEP-LINK INTAKE ════════════════════════════════════════════════════════════════════
 
@@ -881,6 +904,7 @@ public static partial class Shell
     static void OnActivationRedirected(string raw)
     {
         raw ??= "";
+        if (raw is HostRuntime.ServiceRequest or HostRuntime.ProbeRequest) return;
         Volatile.Write(ref s_pendingActivation, raw);
         if (raw.Length == 0 && Tray.WakeFor(DeepLinkKind.None)) Tray.Host.ShowWindow();
         else if (raw.Length > 0 && s_uiPost is { } post) post(s_drainActivation);
@@ -903,6 +927,7 @@ public static partial class Shell
         if (nul >= 0) raw = raw[..nul];
         // The diag verbs are developer-only; an offline `--fake` demo (no account, memory-only settings) takes them too, so the
         // feature recorder can be proven on a demo window before it films a real profile.
+        if (HostResourceLinks.TryConsume(raw)) return;
         var verb = DeepLink(raw, Platform.Settings.Get(Platform.Keys.DeveloperMode) || Platform.Args.Fake);
         if (Tray.WakeFor(verb.Kind)) Tray.Host.ShowWindow();
         switch (verb.Kind)

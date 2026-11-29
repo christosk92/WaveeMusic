@@ -482,7 +482,7 @@ public enum ZoomAutoMode { Auto = 0, Manual = 1, Dense = 2 }
 /// app. <see cref="HeadlessFake"/> is the shell test host (<c>Shell.Headless</c>): the same steps in the same order over
 /// `--fake`, a temporary profile and memory settings, without the GUI process's own services (the single-instance gate,
 /// the marshallers, the log file, crash reporting, the updater, OS subscriptions, background timers).</summary>
-public enum BootProfile : byte { Gui = 0, HeadlessFake = 1 }
+public enum BootProfile : byte { Gui = 0, HeadlessFake = 1, Service = 2 }
 
 /// <summary>Derives the app zoom from the window's DIP extent against the app's own design box, so a single "one
 /// number for every display" zoom stops being wrong on a 2×-DIP-wider monitor. BCL-only by construction, so the
@@ -1009,7 +1009,7 @@ public static partial class Platform
     /// <summary>This launch's parsed argv flags. Read once, in <see cref="Boot"/>, from the process's own command
     /// line — no signature change to <see cref="Boot"/> or to <c>Main</c> is needed for this file to see them.
     /// Deliberately NOT settings-backed and NOT an environment variable (CLAUDE.md's working rules): a flag here is
-    /// re-read from argv on every launch, the same way <c>--headless</c> is (<c>Diagnostics.Probe.TryRun</c>).</summary>
+    /// re-read from argv on every launch, the same way <c>--probe</c> is (<c>Diagnostics.Probe.TryRun</c>).</summary>
     public static class Args
     {
         /// <summary>`--fake`: boot against the offline demo seed (<c>Entities.SeedFake</c>, a silent audio sink)
@@ -1038,7 +1038,7 @@ public static partial class Platform
         /// AND the folder exists.</summary>
         public static string? WhatsNewPreview { get; private set; }
 
-        /// <summary>`--headless` or `--stress-audio`: a no-window host (<c>Diagnostics.Probe.TryRun</c>). Boot reads it
+        /// <summary>`--probe` or `--stress-audio`: a no-window host (<c>Diagnostics.Probe.TryRun</c>). Boot reads it
         /// for one decision — a headless run never applies a pending factory reset, because its `--profile` scratch
         /// folder is not the profile the reset was armed for (headless plan §2.8).</summary>
         public static bool Headless { get; private set; }
@@ -1076,7 +1076,7 @@ public static partial class Platform
             FakeCoverFail = Fake && Array.IndexOf(argv, "--fake-cover-fail") >= 0;
             int wn = Fake ? Array.IndexOf(argv, "--whatsnew") : -1;
             WhatsNewPreview = wn >= 0 && wn + 1 < argv.Length && Directory.Exists(argv[wn + 1]) ? Path.GetFullPath(argv[wn + 1]) : null;
-            Headless = Array.IndexOf(argv, "--headless") >= 0 || Array.IndexOf(argv, "--stress-audio") >= 0;
+            Headless = Array.IndexOf(argv, "--probe") >= 0 || Array.IndexOf(argv, "--stress-audio") >= 0;
             RelaunchBroker = Array.IndexOf(argv, "--relaunch-after") >= 0;
             Recovery = Array.IndexOf(argv, "--recovery") >= 0;
         }
@@ -1323,11 +1323,11 @@ public static partial class Platform
     {
         Args.Use(argv);
         bool gui = profile == BootProfile.Gui;
-        if (!gui && !Args.Fake) throw new ArgumentException("the headless shell profile boots only with --fake", nameof(argv));
+        if (profile == BootProfile.HeadlessFake && !Args.Fake) throw new ArgumentException("the headless shell profile boots only with --fake", nameof(argv));
         Backing = SettingsBackingFor(Args.Fake, ProfileRoot);
         // Never in the broker (a courier), a headless run or a `--fake` demo: none of them is the profile the reset was
         // armed for, and a wipe there would eat the user's real profile from a scratch launch.
-        if (!Args.RelaunchBroker && !Args.Headless && !Args.Fake) HostApplyFactoryReset();
+        if (gui && !Args.RelaunchBroker && !Args.Headless && !Args.Fake) HostApplyFactoryReset();
         HostOpenSettings();
         ZoomAutoPolicy.MigrateMode(Settings);
         Wavee.Theming.ThemeBootstrap.SidebarFolder = Args.Fake ? null : Path.Combine(LocalFolder, "WaveeMusic");   // M7b: where the "SidebarLibraryView" step finds sidebar.json (a demo reads no profile)
@@ -1336,11 +1336,11 @@ public static partial class Platform
         Developer.Load(Settings);
         ScrollProbePrefs.Load(Settings);   // the scroll probe level + feel profile, before the first window
         string osCulture = "";
-        if (gui) HostOsCulture(ref osCulture);
+        if (profile != BootProfile.HeadlessFake) HostOsCulture(ref osCulture);
         var locale = AppLocale.Resolve(Settings, osCulture);
         HostOpenLocale(ref locale);
         Locale = locale;
-        if (gui)
+        if (profile != BootProfile.HeadlessFake)
         {
             HostOpenLog();
             HostInstallCrashWriters();

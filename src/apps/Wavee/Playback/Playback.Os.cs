@@ -65,20 +65,28 @@ public static partial class Playback
     {
         // ── 0. activation ───────────────────────────────────────────────────────────────────────────────────────────
 
-        static bool s_active, s_activating;
+        static bool s_active, s_activating, s_desktop;
 
         /// <summary>Wire every surface to the app window and seed them from <paramref name="s"/>. Called once by
         /// <c>Playback.Boot</c> AFTER the window exists — the shell ignores a thumbnail-toolbar add made before the
         /// taskbar button does. Gated on Windows 8 (SMTC does not exist before it) and fail-soft throughout.</summary>
-        public static void Activate(nint hwnd, in State s)
+        public static void Activate(nint hwnd, in State s) => ActivateCore(hwnd, in s, desktop: true);
+
+        internal static void ActivateService(nint hwnd, in State s) => ActivateCore(hwnd, in s, desktop: false);
+
+        static void ActivateCore(nint hwnd, in State s, bool desktop)
         {
             if (s_active || hwnd == 0 || s_activating) return;
             s_activating = true;
             if (!OperatingSystem.IsWindowsVersionAtLeast(8)) return;
 
+            s_desktop = desktop;
             Smtc.Activate(hwnd);
-            Taskbar.Activate(hwnd);
-            JumpList.Activate(in s);
+            if (desktop)
+            {
+                Taskbar.Activate(hwnd);
+                JumpList.Activate(in s);
+            }
             PowerPolicy.Activate();
 
             // AFTER the flag, never before: every sink returns early on `!s_active`, so seeding first is a silent
@@ -98,7 +106,7 @@ public static partial class Playback
             if (!s_active) return;
             s_active = false;
             PowerPolicy.Shutdown();
-            Taskbar.Shutdown();
+            if (s_desktop) Taskbar.Shutdown();
             Smtc.Shutdown();
         }
 
@@ -127,10 +135,13 @@ public static partial class Playback
             // the reducer produces its first effect, and a headless test never produces one at all.
             if (!s_active) { Activate(FluentApp.WindowHandle, in s); return; }   // Activate seeds from `s` itself
             Smtc.OnStateChanged(in s);
-            Taskbar.OnStateChanged(in s);
-            JumpList.OnStateChanged(in s);
+            if (s_desktop)
+            {
+                Taskbar.OnStateChanged(in s);
+                JumpList.OnStateChanged(in s);
+                Tray.Host.Publish(in s);
+            }
             PowerPolicy.OnStateChanged(in s);
-            Tray.Host.Publish(in s);   // the fifth sink, the notification-area icon (Platform/Tray.Host.cs; edge-deduped there)
             // ONE seam by design (`Playback.Host`'s §"seams to owner H"): a card refresh and a timeline tick arrive
             // the same way and the BRIDGES decide the cost, because each owns its own latch and its own bail-out.
             PublishPosition(in s);
@@ -142,7 +153,7 @@ public static partial class Playback
         {
             if (!s_active) return;
             Smtc.OnPositionChanged(in s);
-            Taskbar.OnPositionChanged(in s);
+            if (s_desktop) Taskbar.OnPositionChanged(in s);
         }
 
         // ── 2. SMTC — the media overlay card, the lock screen, the hardware keys (ch 14 W1-W6) ───────────────────────

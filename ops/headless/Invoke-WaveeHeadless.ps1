@@ -3,7 +3,7 @@
   Run one headless Wavee script (ops/headless/*.wh) and return its exit code.
 
 .DESCRIPTION
-  Launches Wavee.exe --headless --script <file> the way a WinExe must be launched to be waited on
+  Launches Wavee.exe --probe --script <file> the way a WinExe must be launched to be waited on
   (Start-Process -NoNewWindow, the process handle held, WaitForExit), captures stdout (one JSON object per line)
   into a .jsonl file under artifacts\headless, prints the step / fault / verdict lines, and exits with the app's
   own exit code:
@@ -132,7 +132,7 @@ if (-not $OutFile) {
 $errFile = [IO.Path]::ChangeExtension($OutFile, '.stderr.txt')
 
 $argParts = New-Object System.Collections.Generic.List[string]
-$argParts.Add('--headless')
+$argParts.Add('--probe')
 $argParts.Add('--script'); $argParts.Add((ConvertTo-ArgText $scriptPath))
 if ($TimeoutSec -gt 0) { $argParts.Add('--timeout'); $argParts.Add([string]($TimeoutSec * 1000)) }
 if ($LoginTimeoutSec -gt 0) { $argParts.Add('--login-timeout'); $argParts.Add([string]($LoginTimeoutSec * 1000)) }
