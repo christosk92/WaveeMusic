@@ -121,6 +121,10 @@ public sealed record ShellCapabilities(bool Tabs, bool NavTree, bool FriendsPane
     /// while focus is inside the frame. Default false: the chord moves focus, as it always did. Appended (P6 WK).</summary>
     public bool CyclesTabs { get; init; }
 
+    /// <summary>The command palette's playlists scope (the jump layer, Ctrl+P; the playlists pivot (2026-11-29)) is drawn as a layer over the whole window
+    /// (<c>PaletteProps.Layer</c>), not in the palette's card. Default false: the card lists the playlists. Appended (the playlists pivot, 2026-11-29).</summary>
+    public bool PaletteLayer { get; init; }
+
     /// <summary>The album page states its credits (Zune's Z-Album "credits": a paragraph the core folds from every member's CreditsV2 roles). Only under a
     /// structure that draws them does the core ask each member's credits (one batched metadata request per album); default false: nothing is asked
     /// and the album props carry no credits. Appended (contract 1.84, album credits).</summary>

@@ -680,6 +680,20 @@
       "notFound": "Die map is niet te vinden",
       "removed": "{folder} verwijderd. De bestanden blijven op deze pc.",
       "undo": "Ongedaan maken"
+    },
+    "keyboard": {
+      "playlists": "Naar een afspeellijst springen",
+      "playlistsSub": "Alle afspeellijsten in grote letters; typ om te filteren"
+    },
+    "landing": {
+      "from": {
+        "band.tray": "vanuit de band"
+      }
+    },
+    "alsoIn": {
+      "place": {
+        "band.tray": "Band › Afspeellijsten"
+      }
     }
   },
   "shell": {
@@ -1010,6 +1024,49 @@
     "classic": {
       "name": "Wavee Classic",
       "description": "Het huidige Wavee: zijbalk, tabbladen, kleurvlakken"
+    },
+    "zune": {
+      "options": {
+        "playlistsPivot": "Pivot Afspeellijsten",
+        "playlistsPivotSub": "Een vijfde pivot in de band: rij 2 toont je afspeellijsten",
+        "playlistsLead": "Rij 2 begint met",
+        "playlistsLeadSub": "Wat de pivot Afspeellijsten eerst toont",
+        "playlistsLeadPinned": "Vastgezet, dan recent",
+        "playlistsLeadRecent": "Recent",
+        "playlistsLeadMyOrder": "Mijn volgorde"
+      },
+      "band": {
+        "playlists": "Afspeellijsten",
+        "allPlaylists": "{count, plural, other {Alle #}}",
+        "edit": "Bewerken",
+        "done": "Klaar",
+        "hidePivot": "Pivot Afspeellijsten verbergen",
+        "trayPinned": "Vastgezet",
+        "trayRecent": "Dan recent",
+        "trayShow": "Pivot Afspeellijsten tonen",
+        "trayLead": "Begin met",
+        "pin": "{name} vastzetten",
+        "unpin": "{name} losmaken",
+        "openJump": "Alle afspeellijsten ({key})"
+      },
+      "jump": {
+        "title": "Afspeellijsten · {key}",
+        "count": "Afspeellijsten · {shown} van {total}",
+        "letterTitle": "Afspeellijsten · spring naar een letter",
+        "placeholder": "Zoek een afspeellijst",
+        "pinned": "Vastgezet",
+        "recent": "Recent",
+        "letters": "A–Z",
+        "playing": "Speelt nu",
+        "keyOpen": "Enter openen",
+        "keyPlay": "Shift Enter afspelen",
+        "keyQueue": "Ctrl Enter aan wachtrij toevoegen",
+        "keyClose": "Esc sluiten",
+        "noMatches": "Geen afspeellijsten gevonden",
+        "none": "Nog geen afspeellijsten",
+        "close": "Sluiten",
+        "you": "Jij"
+      }
     }
   },
   "setup": {
@@ -1027,7 +1084,10 @@
     "homeFollowingOff": "Start: Volgen uit",
     "themeOptionOn": "{option}: aan",
     "themeOptionOff": "{option}: uit",
-    "themeOptionChoice": "{option}: {choice}"
+    "themeOptionChoice": "{option}: {choice}",
+    "playlists": {
+      "placeholder": "Zoek een afspeellijst"
+    }
   },
   "diagnostics": {
     "playback": {

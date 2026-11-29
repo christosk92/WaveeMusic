@@ -315,6 +315,9 @@ public static class SettingsSurfaces
     /// own <c>ThemeOption.Contexts</c>).</summary>
     public const string LyricsPane = "lyrics.pane", ProfileMenu = "profile.menu", TitleBarMenu = "titleBar.menu";
 
+    /// <summary>Zune's band tray (the playlists pivot's "edit", the playlists pivot (2026-11-29)): its switch and its lead pills are the pivot's two options.</summary>
+    public const string BandTray = "band.tray";
+
     /// <summary>The full screen's Up next column (its Autoplay and Crossfade switches, design 5.4's "Queue / Up next").</summary>
     public const string StageUpNext = "stage.upNext";
 

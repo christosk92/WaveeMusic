@@ -243,6 +243,7 @@ public static partial class Diagnostics
             Arg("theme", ArgType.Enum, "the theme (default: the active one; a fresh server is classic)", null, ThemeChoices),
             Arg("kind", ArgType.Enum, "light or dark (default: the current kind)", null, "dark|light"),
             Arg("homedoc", ArgType.Enum, "the pinned Home document the mount starts from (keep: the profile's file as it is)", "default", "default|keep|pins0|pins200|gonepin|custom|mixed|v2hidden|toonew|corrupt|unknown"),
+            Arg("rootlist", ArgType.Enum, "the account's rootlist: base (the seed's seven playlists in two folders) or long (52 playlists: the playlists pivot's many, the jump layer's long list)", "base", "base|long"),
             Arg("gpu", ArgType.Enum, "hardware (the default: the hardware adapter, WARP when the machine has none) or warp (WARP forced): the offscreen D3D12 surface (render works); none: no pixels", "hardware", "hardware|warp|none"),
             Arg("keepRoute", ArgType.Bool, "keep the current navigation (and tabs) instead of a fresh Home", "false"),
             Arg("setup", ArgType.Enum, "mount a first run: the setup wizard's plate (signin: on the sign-in page; theme: on the theme page; update: an existing install's first launch after the update that brought the usage count, on its Terms page with What changed)", null, "true|false|signin|theme|update"),

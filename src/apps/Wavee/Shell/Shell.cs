@@ -1062,6 +1062,11 @@ public static partial class Shell
         /// with per-kind motion refreshes rather than drills (<see cref="SwapOf"/>). The core's fade-through treats it as Forward.
         /// (winui page motion)</summary>
         Top,
+        /// <summary>A pivot flick to the next page of a band's pivot (the playlists pivot's next playlist, the playlists pivot (2026-11-29)): <see cref="PageSwap.PivotFromRight"/>.
+        /// The core's fade-through treats it as Forward.</summary>
+        PivotNext,
+        /// <summary>A pivot flick to the previous page: <see cref="PageSwap.PivotFromLeft"/>. The core's fade-through treats it as Back.</summary>
+        PivotPrevious,
     }
 
     /// <summary>The IDENTITY of a keep-alive page slot: which tab, which route. The nav DIRECTION is deliberately NOT
@@ -1143,6 +1148,8 @@ public static partial class Shell
     public static PageSwap SwapOf(in Route from, in Route to, NavTransitionKind motion)
     {
         if (motion == NavTransitionKind.Neutral) return PageSwap.Neutral;
+        if (motion == NavTransitionKind.PivotNext) return PageSwap.PivotFromRight;
+        if (motion == NavTransitionKind.PivotPrevious) return PageSwap.PivotFromLeft;
         int a = SiblingOrder(from.Kind), b = SiblingOrder(to.Kind);
         if (a >= 0 && b >= 0 && a != b) return b > a ? PageSwap.SlideFromRight : PageSwap.SlideFromLeft;
         if (motion == NavTransitionKind.Back) return IsDetail(from.Kind) ? PageSwap.DrillBack : PageSwap.RefreshBack;
@@ -1168,7 +1175,7 @@ public static partial class Shell
 
     static Design.NavTransitionKind MapMotion(NavTransitionKind motion) => motion switch
     {
-        NavTransitionKind.Back => Design.NavTransitionKind.Back,
+        NavTransitionKind.Back or NavTransitionKind.PivotPrevious => Design.NavTransitionKind.Back,
         NavTransitionKind.Neutral => Design.NavTransitionKind.Neutral,
         _ => Design.NavTransitionKind.Forward,
     };

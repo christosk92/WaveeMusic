@@ -140,6 +140,9 @@ public interface IFrameVerbs
     /// <summary>Open or close the command palette.</summary>
     void TogglePalette();
 
+    /// <summary>Open or close the palette's playlists scope (the jump layer, Ctrl+P; the playlists pivot (2026-11-29)).</summary>
+    void TogglePlaylistJump();
+
     /// <summary>Ctrl+F: ask the omnibar for focus (on Settings, the page's own box when its page binds one).</summary>
     void FocusSearch();
 
@@ -173,7 +176,9 @@ public sealed class FrameVerbs : IFrameVerbs
         if (caps.HiddenTabStrip) Shell.OpenTabInBackground(new Shell.Route(Shell.RouteKind.Home));
         else Shell.OpenTab(new Shell.Route(Shell.RouteKind.Home));
     }
-    public void TogglePalette() => Shell.PaletteOpen.Value = !Shell.PaletteOpen.Peek();
+    public void TogglePalette() => Shell.TogglePaletteAll();
+    /// <summary>Ctrl+P: the palette's playlists scope (the jump layer, the playlists pivot (2026-11-29)).</summary>
+    public void TogglePlaylistJump() => Shell.TogglePlaylistJump();
     /// <summary>Ctrl+F: Settings' own box while Settings is the page and its page binds one (design 4.8), else the app's search.</summary>
     public void FocusSearch()
     {

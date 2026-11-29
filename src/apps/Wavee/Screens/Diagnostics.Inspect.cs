@@ -971,6 +971,8 @@ public static partial class Diagnostics
             InspectKit.ActivateTheme(theme, kind ?? Tok.Theme);
             // `home=<fixture>`: the Home subjects re-seeded from that fixture; every mount names one (default mock), so a previous mount's never leaks.
             if (!Entities.StageHomeFixture(a.Str("home", "mock"))) { error = "home fixture '" + a.Str("home", "mock") + "' is not bundled"; return false; }
+            // `rootlist=<fixture>`: the account's playlists (base: the seed's seven; long: 52, the playlists pivot's "many"); every mount names one (default base).
+            if (!Entities.StageRootlistFixture(a.Str("rootlist", "base"))) { error = "rootlist fixture '" + a.Str("rootlist", "base") + "' is not staged"; return false; }
             if (!StageHome(a, out error)) return false;   // Diagnostics.Inspect.Home.cs: homedoc= (over the fixture's answer)
             string gpu = a.Str("gpu", "hardware").ToLowerInvariant();   // hardware falls back to WARP on a machine without an adapter (D3D12Device.InitDevice)
             if (gpu is not ("warp" or "hardware" or "none")) { error = "gpu is warp, hardware or none"; return false; }
