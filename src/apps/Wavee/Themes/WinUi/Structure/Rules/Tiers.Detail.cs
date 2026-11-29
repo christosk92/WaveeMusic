@@ -158,8 +158,13 @@ public sealed record WinUiDetailTier(WidthTier Tier, WinUiHeroForm Tall, WinUiHe
 /// <param name="Description">A playlist's description line is drawn under the title (W-Playlist, W-PlaylistFollowed); false: the short heroes, where a followed list's
 /// description rides the eyebrow (W-PlaylistFollowed-Small) and the own list's prompt lives in the menu.</param>
 /// <param name="ChipHeight">The eyebrow's "Saved" chip (W-Playlist: 20, 18 on the Small board): the eyebrow row of a list that can carry it holds this height.</param>
+/// <param name="CoverMax">The horizontal hero's BALANCE (<see cref="WinUiHeroBalance"/>): the largest edge the cover grows to while it matches the words beside
+/// it (also held under <see cref="WinUiDetailRules.CoverShare"/> of the words' row); 0: the cover keeps <paramref name="Cover"/> (the short forms, whose words fit it).</param>
+/// <param name="StepTitleSize">The title's step down the ramp where Title Large would need a third line (Title 28/36).</param>
+/// <param name="StepTitleLine">The stepped title's line height.</param>
 public sealed record WinUiHeroForm(bool Stacked, float Cover, float Gap, bool Eyebrow, float EyebrowSize, float EyebrowLine, float TitleSize, float TitleLine,
-    float InfoGap, float Avatar, float ActionTop, float ListGap, float TopInset, float ListAvatar = -1f, bool Description = true, float ChipHeight = 20f)
+    float InfoGap, float Avatar, float ActionTop, float ListGap, float TopInset, float ListAvatar = -1f, bool Description = true, float ChipHeight = 20f,
+    float CoverMax = 0f, float StepTitleSize = 28f, float StepTitleLine = 36f)
 {
     /// <summary>The attribution portrait for a page of <paramref name="kind"/>.</summary>
     public float AvatarFor(DetailKind kind) => kind is DetailKind.Playlist or DetailKind.Liked && ListAvatar >= 0f ? ListAvatar : Avatar;

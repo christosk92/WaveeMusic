@@ -174,9 +174,10 @@ internal static partial class WinUiDetailKit
     /// W-Album); false: glyphs alone (W-Album-Compact). <paramref name="target"/> is the tier's 32 / 40.</summary>
     /// <para>A playlist's hero adds the board's pair (W-Playlist: Play · Shuffle · Invite · Tune · Share · ...): <paramref name="invite"/> (the people glyph and
     /// "Invite"; the glyph alone at Compact) and <paramref name="tune"/> (the word alone); null leaves either out. <paramref name="shuffleGlyph"/> false drops the
-    /// worded Shuffle's glyph (W-Playlist, W-PlaylistFollowed, W-LikedSongs at Standard and Small; the Huge boards and the glyph-only Compact keep it).</para></summary>
+    /// worded Shuffle's glyph (W-Playlist, W-PlaylistFollowed, W-LikedSongs at Standard and Small; the Huge boards and the glyph-only Compact keep it).
+    /// <paramref name="share"/> false leaves Share out of the row (the hero folded it into the "...": WinUiHeroBalance).</para></summary>
     public static List<Element> FixedActions(string keyPrefix, Detail.Identity id, bool heart, Detail.FrameActions acts, float target, bool words,
-        bool shuffleGlyph = true, Action? invite = null, Action? tune = null)
+        bool shuffleGlyph = true, Action? invite = null, Action? tune = null, bool share = true)
     {
         var actions = new List<Element>(6);
         // A list known to hold nothing keeps Shuffle in place, greyed, as it does Play.
@@ -197,8 +198,8 @@ internal static partial class WinUiDetailKit
         if (tune is not null)
             actions.Add(Controls.Named(TuneAction(Loc.Get(Strings.Detail.Tuning.Tune), tune, target, words, acts.TuneLit?.Invoke() ?? false)
                 with { Key = keyPrefix + "tune:button" }, Loc.Get(Strings.Detail.Tuning.Tooltip)) with { Key = keyPrefix + "tune" });
-        if (ShareActionFor(id) is { } share)
-            actions.Add(Controls.Named(Controls.IconAction(Icons.Share, share, size: target) with { Key = keyPrefix + "share:button" }, Loc.Get(Strings.Menu.Share))
+        if (share && ShareActionFor(id) is { } shareAction)
+            actions.Add(Controls.Named(Controls.IconAction(Icons.Share, shareAction, size: target) with { Key = keyPrefix + "share:button" }, Loc.Get(Strings.Menu.Share))
                 with { Key = keyPrefix + "share" });
         if (acts.More is { } more)
             actions.Add(MoreButton(more, target) with { Key = keyPrefix + "more:" + id.Subject.Text });
