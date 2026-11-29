@@ -159,7 +159,7 @@ try {
 
     foreach ($archive in $archives) {
         $destination = Join-Path $output (Split-Path -Leaf $archive)
-        if ([IO.File]::Exists($destination)) { [IO.File]::Replace($archive, $destination, $null) }
+        if ([IO.File]::Exists($destination)) { [IO.File]::Replace($archive, $destination, [NullString]::Value) }
         else { [IO.File]::Move($archive, $destination) }
     }
     $manifest = (New-Item -ItemType Directory -Path (Join-Path $output "winget\$PackageId\$Version") -Force).FullName

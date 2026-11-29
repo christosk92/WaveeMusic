@@ -1525,9 +1525,11 @@ public static partial class Playback
         ReloadHost(ref s, in i, ref fx, kind, blocked ? LoadOrigin.VideoRecovery : LoadOrigin.MediaKindRefresh);
     }
 
-    /// <summary><paramref name="kind"/>, or the row's audio when the screen cannot carry HDCP and the row's video is protected.</summary>
+    /// <summary>Use the row's audio in the service, or when the screen cannot carry its protected video.</summary>
     static PlayableKind GatedKind(in State s, EntityRef row, PlayableKind kind)
-        => kind == PlayableKind.Video && s.VideoScreenBlocked && ScreenGatesVideo(row) ? KindOfRow(row, videoWanted: false) : kind;
+        => kind == PlayableKind.Video && (HostRuntime.IsService || (s.VideoScreenBlocked && ScreenGatesVideo(row)))
+            ? KindOfRow(row, videoWanted: false)
+            : kind;
 
     /// <summary>Does a screen that cannot carry HDCP keep <paramref name="row"/> off its video? A catalogue music video is PlayReady-protected;
     /// the user's own clip (<see cref="TrackFlags.LinkedVideo"/>), a local video file (<see cref="TrackFlags.LocalVideoFile"/>) and a podcast

@@ -80,6 +80,7 @@ public static partial class Modules
         host.MetadataChanged += OnModuleMetadata;
         Fetch.Register(new ModuleFetchProvider());
         Playback.Audio.ModuleOpen = OpenAudio;             // G-110 / G-021: the module arm of the audio routing table
+        Playback.Audio.LocalPath = LocalLibrary.PathOf;    // indexed files and paths handed to the player
         StartTimelineFanOut(host);                         // #154 G2c: `playback/timeline` to enabled observer modules
         InstallVideoTier();                                // G-148: a module `form: video` answer → `VideoSource.Clear`
         for (int i = 0; i < catalog.Rejections.Count; i++)
@@ -1588,12 +1589,6 @@ public static partial class Modules
     /// <summary>THE <c>Playback.Audio.ModuleOpen</c> seam. Blocks — the audio pump, never the UI thread: resolve (cached),
     /// then open the body the answer names. A failure answers a null stream (the pump's <c>Fault.Unavailable</c>) and a
     /// log line with the module's own words; a cancellation propagates.</summary>
-    internal static void InstallAudio()
-    {
-        Playback.Audio.ModuleOpen = OpenAudio;
-        Playback.Audio.LocalPath = LocalLibrary.PathOf;
-    }
-
     public static (Stream? Stream, Playback.Audio.Opened Opened) OpenAudio(EntityId id, CancellationToken ct)
     {
         if (s_host is not { } host || id.Provider != EntityProvider.Module) return (null, default);

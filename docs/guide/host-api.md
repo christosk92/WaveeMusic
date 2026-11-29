@@ -26,6 +26,8 @@ per-user startup entry. Desktop users can choose window, tray or headless mode u
 
 For a CLI-only install, `wavee setup --json` reports local Spotify playback readiness separately from sign-in.
 Indexed local music works without the Spotify playback runtime.
+Headless mode plays the audio stream when a local video has one. It uses cached or embedded artwork for video
+files and defers generating new video stills until the desktop opens.
 
 The host normally needs to be running before a client can use it. Enable **Start Wavee in the background when a
 client needs it** in Settings to allow the command or agent adapter to start it. The command can use a separate

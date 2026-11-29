@@ -154,10 +154,7 @@ public static class App
         if (Platform.Args.Fake) Playback.Audio.UseSilentEndpoint();              // --fake never opens a device
         if (Platform.Args.Fake) Playback.Audio.UseFake(Entities.FakeOutputs());  // --fake: a stable outputs roster and a format echo for the device picker (audit B5b)
         Modules.Boot(startIdleTimer);
-        Modules.InstallAudio();
         installVideo?.Invoke();
-        Video.Install();                 // the video host: resolver tiers (chained after the module tier), demotion, engine log sink, attachments, placement preference (B7)
-        Video.LinkedVideoMirror.ApplyFakeClip();           // G-220: the roster's ONE subscriber — attachments mirrored onto Track.LinkedVideo/LocalVideo; after Install, which loads the roster
         Sidebar.Boot();                  // design, pane state, the layout document and pins; before its action seams and the UI (B6)
         HomeBoardStore.Boot();           // the pinned Home's per-account document (home.acct-<hash>.json); after Sidebar.Boot: its folder and pins
         Spotify.Books.Install();         // the audiobook-hours allowance's chapter-start PutConsumption (podcast pages data)
@@ -200,7 +197,6 @@ public static class App
         MixHearIt.Install((s, f, t, r, raw) => Playback.MixPreview.Start(s, f, t, r, raw, loop: true), () => Playback.MixPreview.Stop(),
             () => Playback.MixPreview.State.Value != Playback.MixPreview.Phase.Idle);
         if (gui) WireMaterialPolicy();   // Materials.EnergySaver ← PowerSession: AFTER Playback.Boot, which holds the live PowerSession.Subscribe()
-        if (gui) WireMaterialPolicy();
     }
 
     static void InstallDesktopVideo()
@@ -217,7 +213,7 @@ public static class App
         Shell.InstallUi();               // RootFactory + the Wave-4 pages; must precede Run (I1)
         Shell.InstallLinkSeams();        // every rich-text anchor through the link door (Controls.RouteForUri / LinkOpener)
         FrameModel.UnknownRouteSink = static key => Log.Warn("nav", "route.unknown: " + key);   // the frame decides when (first sighting), the host says it
-        Modules.InstallUi();             // the module: page, ModuleOpen/LocalPath, PlayLinkRouter.Modules/Match (WP-6.T)
+        Modules.InstallUi();             // the module page and PlayLinkRouter.Modules/Match (WP-6.T)
         Queue.InstallUi();               // rail/stage queue bodies, the queue verbs and Shell.OnPlayContext; after Actions.Registry.Build (WP-5.Q)
         Track.InstallActions();          // the track row verbs; AFTER Queue.InstallUi, whose Play/PlayNext/AddToQueue registrations win (WP-4.5)
         // EAGER, deliberately — this was made lazy and then REVERTED (2026-09-15). `Shell.PageFor` still carries the

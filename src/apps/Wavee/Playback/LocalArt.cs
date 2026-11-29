@@ -139,6 +139,7 @@ public static class LocalArt
     public static string? MakeFrame(string fullPath, long atMs)
     {
         if (FrameUri(fullPath, atMs) is { } known) return known;
+        if (HostRuntime.IsService) return null;
         if (FrameName(fullPath, atMs) is not { } name) return null;
         if (VideoFrame.Grab(fullPath, atMs) is not { } jpeg)
         {
@@ -318,6 +319,8 @@ public static class LocalArt
         string name = fullPath.ToUpperInvariant() + "|" + size.ToString(CultureInfo.InvariantCulture) + "|" + write.ToString(CultureInfo.InvariantCulture);
         string path = Path.Combine(dir, XxHash3.HashToUInt64(System.Runtime.InteropServices.MemoryMarshal.AsBytes(name.AsSpan())).ToString("x16", CultureInfo.InvariantCulture) + ".jpg");
         if (File.Exists(path)) return FileUri(path);
+        // The desktop can generate uncached frames when a surface needs them.
+        if (HostRuntime.IsService) return null;
         long started = System.Diagnostics.Stopwatch.GetTimestamp();
         if (VideoFrame.Grab(fullPath) is not { } jpeg)
         {

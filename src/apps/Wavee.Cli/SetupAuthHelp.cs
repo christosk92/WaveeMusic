@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using Wavee.Sdk.Host;
 
@@ -120,7 +121,8 @@ internal static partial class Program
         if (CommandOnPath("code.exe", "code.cmd")) yield return "vscode";
         string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         string root = Path.Combine(local, "AnthropicClaude");
-        if (Directory.Exists(root) || File.Exists(Path.Combine(local, "Programs", "Claude", "Claude.exe")))
+        if (Directory.Exists(root) || File.Exists(Path.Combine(local, "Programs", "Claude", "Claude.exe")) ||
+            IsPackagedClaudeInstalled())
             yield return "claude-desktop";
 
         static bool CommandOnPath(string exe, string command)
@@ -132,6 +134,18 @@ internal static partial class Program
                 .Any(part => File.Exists(Path.Combine(part, exe)) || File.Exists(Path.Combine(part, command)));
         }
     }
+
+    static bool IsPackagedClaudeInstalled()
+    {
+        const int insufficientBuffer = 122;
+        uint count = 0;
+        uint length = 0;
+        return GetPackagesByPackageFamily("Claude_pzs8sxrjxfjjc", ref count, 0, ref length, 0) == insufficientBuffer &&
+            count > 0;
+    }
+
+    [LibraryImport("kernel32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial int GetPackagesByPackageFamily(string family, ref uint count, nint names, ref uint length, nint buffer);
 
     static async Task<int> LoginAsync(CliOptions options, string[] tail, CancellationToken ct)
     {
