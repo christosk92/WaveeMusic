@@ -10,6 +10,79 @@ version by hand.
 The history before 2026-11-20 was written by hand in `ContractVersion.cs`. It is kept below as it was written, oldest
 first: a version that names a branch (`pinned-home 1.117`) was numbered on that branch before it merged.
 
+## 2.10 (Wavee 0.4.0)
+
+- Dialog.ColourEditor (ViewKeys.DialogColourEditor) with ColourEditorProps and ColourEditorDraft: the custom colours
+  editor body (#184)
+- FileDropProps gains optional Zones, Hot, CentreOffset, PanelTarget and ZoneTarget, and the new DropZoneLook record:
+  the drop panel's zones and targets
+- LocalFilesEmptyProps gains optional Find (an Element); new key LocalFiles.Find with LocalFindProps and LocalFindRow:
+  the Find music on this PC card
+- LocalCollectionView gains LooseSongs; LinkView gains Finding; TrackDrawerBodyArgs gains optional Link
+  (TrackDrawerLink: a file's Spotify section); LocalLinkPage.OpenOptIn takes an optional song (#240)
+- LocalFolderNode gains an optional trailing Path (the folder's full path); Name is now the folder's own name for a
+  music folder too (#240)
+- LocalFolderMenus (a folder's menu and the Folders browser's empty-area menu, built by the core) and an optional
+  LocalCollectionPageProps.FolderMenus (#240)
+- LocalSongCard (new); LocalShelfGroup gains optional Songs; LocalDecade gains Songs; LocalCollectionView gains
+  RecentSongsThisMonth and LosslessLoose (#240)
+- LocalArtistSort (new); LocalCollectionPageProps gains ArtistSort, SetArtistSort and the writable cells ListView,
+  ListSize and Filter (Func<Signal<T>>); LibraryActivity gains Running, LineKind and PageLine (app types, not theme
+  contract) (#240)
+- TrackDrawerEntry gains an optional Label; the drawer's entry kind 4 (DrawerRules.FileKind) is a linked file on its
+  Spotify song; Track.HasLinkedFile; LinkEvidence.LengthsDiffer (#240)
+- LocalLink.Rename (ViewKeys.LocalRename) with LocalRenameProps and LocalRenameField: the rename dialog's body; a drawer
+  entry's Label can now carry 'Plays by default' (#240)
+- LocalCollectionPageProps gains Selected, Pick and Pane; LibraryAlbumPaneProps gains Saveable and Openable;
+  LibraryAlsoByModel gains Heading (#240)
+- LocalShelf and LocalShelfSlot; LocalCollectionPageProps gains Shelves, ShowShelf, MoveShelf and Drop;
+  LocalCollectionView gains HiResSongs and LastScanTicks; LocalFilesReviewRow gains RemoveLabel and Remove; INavRowHost
+  gains RouteDropSpec; LocalTagSet gains SampleRate, BitsPerSample and Channels, LocalEntry gains FirstSeenTicks (app
+  types, not theme contract) (#240)
+- INavRowHost.InDrawer; view keys LocalFiles.Empty, LocalFiles.Scan, LocalFiles.Pill, LocalFiles.Review with their props
+  (LocalFilesProps.cs); optional TrackUnavailableBarArgs.SecondaryLabel/Secondary and
+  TrackChromeTemplates.UnavailableBarExtentWithSecondary
+- ViewKeys.LocalCollectionPage (Pages.LocalCollection) and LocalCollectionPageProps with its view records
+  (LocalCollectionView, LocalAlbumCard, LocalArtistCard, LocalFolderNode, LocalSongItem, LocalShelfGroup, LocalDecade,
+  LocalFolderChip, LocalShare, LocalInsights, LocalCollectionVerbs) and enums (LocalPivot, LocalAlbumSort,
+  LocalLibraryPhase, LocalChipState, LocalAddedWhen); the props carry the Local Files onboarding, first-scan flag and
+  scan line as delegates
+- LocalCollectionPageProps gains optional Link (LocalLinkPageProps); new view keys LocalLink.Offer, LocalLink.OptIn and
+  LocalLink.Review with their props records (LocalLinkProps.cs); the track drawer's entry kind 3
+  (DrawerRules.SpotifyKind) is the Spotify version of a linked file
+- TrackDrawerBodyArgs gains VersionCard (TrackDrawerCardWiring: the card's context handler, keys and title);
+  TrackDrawerEntry gains Picture and Wide; MenuOptions gains VersionCard (#240)
+- ViewKeys.MixLesson now carries the Learn Mix dialog (MixLessonProps rewritten; the page, MixEditorProps.Teach and the
+  timeline's layer view never shipped and are gone); ViewKeys.MixTempoKeySheet with MixTempoKeyProps (the tempo and key
+  sheet); MixEditorProps.TempoKeyInfo and .TempoKeyInfoLabel (optional: the editor's door to the sheet) (#48)
+- MixEditorProps gains optional CompatWarning, TempoKeyInfo and BeatmatchReason; MixReadout gains OutClock and InClock
+  (#48)
+- QueuePanelProps / QueueStagePaneProps gain MixLine and CrossfadeNote (strings, "" = none) for the queue's Mixing line
+  and the Crossfade row's note (#48)
+- TrackChromeStyle.MixCommand(label, on, onClick), a default member (the labelled command), for the list bar's Mix
+  toggle; ViewKeys.MixSeam with MixSeamProps (the transition chip between two rows); PanelMode.Transition and
+  PanelProps.TransitionBody (optional) for the editor in the right panel; ViewKeys.MixLesson with MixLessonProps (the
+  Learn Mix dialog: 48-learn-mix-dialog.md), MixEditorProps.Learn (optional: the editor's Learn how button),
+  HintSurfaces.MixBar (#48)
+- ViewKeys.DjPage (Pages.Dj) with DjPageProps, IDjPageHost, DjPhase, DjStation, DjSong, DjEarlier and DjWord (new)
+- PlayerBarView gains ShuffleLock and RepeatLock (string?, the tooltip saying why), ProgressSuppressed (bool: an AI DJ
+  narration's progress is not shown) and Dj (DjChrome?); StageTransportFacts and PanelTransportFacts gain ShuffleLock
+  and RepeatLock, StageTransportFacts.Dj; DjChrome and QueueSegment (new); QueueProps.ShuffleLock, RepeatLock, Segments
+  and SegmentOf; QueueSlot.IsSegmentHeader (a NextUp header slot whose Pos is a segment index);
+  MiniPlayerProps.SpokenText (Func<string>, defaults to ""); a narration row's QueueRowText names no uri
+- PlaylistCoverEditorProps gains an optional TakesDrop gate (the cover's drop CanAccept: image files only).
+- No member changed: DetailFactsStyle.ArtistRow's doc now says the core adds no tooltip to the row (it used to wrap
+  one). (#274)
+- ViewKeys.LibraryShowEpisodes (Library.ShowEpisodes) with LibraryShowEpisodesProps: the library's plain episode list of
+  a picked show
+- ExplainerProps gains optional StillPath (the clip's packaged first frame) and ClipKey (its place on the media origin,
+  fetched by SettingsExplain.ClipLayer)
+- SetupTermsProps gains an optional Usage (SetupUsage: the exact body, the policy date, the policy link); null draws no
+  usage card.
+- the optional BandProps.Playlists (BandPlaylists, BandPlaylist, BandPlaylistOrder: a band's playlists pivot);
+  PaletteProps.Scope, .Placeholder, .Layer, .NewJump, .JumpKey with PaletteScope and IPlaylistJumpSession (the palette's
+  playlists scope, the jump layer); ShellCapabilities.PaletteLayer; PageSwap.PivotFromRight / PivotFromLeft
+
 ## 2.9 (Wavee 0.3.13)
 
 - ViewKeys.ShellRateNudge with RateNudgeCardProps (RateNudgeView, RateNudgeGlyph); optional
