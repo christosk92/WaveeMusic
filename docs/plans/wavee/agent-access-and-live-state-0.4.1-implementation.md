@@ -852,6 +852,45 @@ WebSocket are outside this delivery.
 
 ## 11. Release acceptance
 
+### Evidence from slices 2–3
+
+The implementation is in [draft PR #371](https://github.com/christosk92/WaveeMusic/pull/371). The CLI and a paired
+client observed committed playback, queue and output updates, with the listen acknowledgement arriving before the
+first invalidation. Play, seek and pause produced seven committed playback changes. Natural advance and same-track
+repeat each produced a new playback instance and a `finished` transition. A stale write returned
+`STALE_REVISION`. A duplicate host and a diagnostic probe on the occupied profile each exited 73. The CLI rejected
+an unexpected process bound to a scratch profile's pipe with `HOST_IDENTITY_MISMATCH`, and the service refused to
+bind that occupied endpoint.
+
+The local index found three 12-second files. The CLI appended them in one queue edit and reported 36,000 ms.
+Headless → desktop → headless continued local playback at sampled positions of 591, 1,221 and 2,817 ms, with
+three queue entries throughout. Revoking a connected client's grant notified it and denied its next read.
+A burst of 2,052 shuffle changes over MCP in 1,812 ms overflowed retained history. A stale cursor returned
+`reset_required` and a current snapshot recovered the listener. This measures the synthetic burst, while §11's
+per-event latency target and large-library measurements remain open.
+
+The ARM64 NativeAOT CLI download played a local file with a 67,457,024-byte working set, 29,728,768 private bytes,
+zero D3D or DXGI modules and no GPU allocation rows. The separate Debug service video check played the audio from
+an indexed MP4 at 238 ms, with zero D3D or DXGI modules. Headless playback selects audio before starting a player
+and artwork extraction defers uncached video stills until desktop mode.
+
+Claude Code 2.1.332 connected to the production adapter from an isolated configuration. MCP Inspector 2.17.0
+read the playback resource with song details off. The 2026-07-28 exchange acknowledged the accepted output URI,
+sent an update with the listen request's ID, then accepted cancellation and a fresh read on the same connection.
+Clients and agents and Startup & System passed the inspector's error gate in Classic, WinUI and Zune at
+1,440 × 960 and 420 × 840. The configuration and pairing dialogs passed the same gate. Wavee, Wavee.Host and
+Wavee.Cli built in Debug. The app build reported the existing Korean and Dutch satellite-coverage warnings.
+
+The authorized scratch profile resumed its Spotify sign-in, resolved Daylist, read five Liked Songs and returned
+three catalog results. Playing a Spotify track reported `RuntimeMissing`. The verified vendor runtime then
+failed in native startup in that scratch profile. Spotify audio, browser-flow completion and a real phone
+skip or hand-off remain open. The disposable library and descriptor cases above still need a separate test account.
+
+The ARM64 developer-registered lab MSIX resolved its console alias and launched the service with the same
+package identity. WinGet validated the generated local manifest. Installing that manifest requires the
+administrator-enabled `LocalManifestFiles` setting on this machine. The Claude Desktop and VS Code spawn
+matrix, a second Windows user and a signed upgrade from 0.4.0 remain open.
+
 Verification follows the repo’s rules: no test projects or harnesses. The scripted library transport is app code in the
 `--fake` layer, like `Entities.Fake.MixServer`. Evidence is a clean Debug build of
 `src/apps/Wavee/Wavee.csproj` (and `Wavee.Cli`), the headless inspector (`render`, `trace`, `lint min=error`) for every
