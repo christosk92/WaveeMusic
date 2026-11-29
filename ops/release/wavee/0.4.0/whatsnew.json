@@ -37,7 +37,7 @@
     {
       "id": "mix",
       "title": "Mixed playlists play their transitions",
-      "body": "A playlist mixed in Spotify now plays with its transitions: each edited pair at its saved timing and preset (Fade, Rise, Melt and the rest) and Spotify's Auto transition for every other pair, beatmatched where Spotify beatmatches. Turn Mix on for a playlist of your own with the Mix button: the songs make room, a line joins them, and a chip between every two says how one goes into the next. Click a chip to edit that transition. While one plays, the player bar says what it's mixing into. In every theme.",
+      "body": "A playlist mixed in Spotify now plays with its transitions: each edited pair at its saved timing and preset (Fade, Rise, Melt and the rest) and Spotify's Auto transition for every other pair, beatmatched where Spotify beatmatches. Turn Mix on for a playlist of your own with the Mix button: the songs make room, a line joins them, and a chip between every two says how one goes into the next. Click a chip to edit that transition: its two songs, the overlap, a preset, and each ingredient. The editor's “?” opens Learn Mix, which takes a transition apart into its layers and builds it back one at a time. While a transition plays, the player bar says what it's mixing into. In every theme.",
       "kind": "new",
       "issues": [
         48
@@ -46,7 +46,7 @@
         "kind": "motion",
         "src": "media/mix.webp",
         "poster": "media/mix.jpg",
-        "alt": "WinUI: the Mix button on the playlist late november turns Mix on, and the Mixed badge, a BPM and key column and an Auto chip between every two songs draw in",
+        "alt": "WinUI: Mix switched on for the playlist late november draws in an Auto chip between every two songs; a chip opens Edit transition and Rise is picked; Learn Mix turns a mix on its side into its layers, then turns them off so the two songs collide",
         "width": 1440,
         "height": 810
       }
