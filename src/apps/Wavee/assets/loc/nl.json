@@ -20,7 +20,9 @@
         "allGone": "{count, plural, one {het is niet beschikbaar} other {ze zijn niet beschikbaar}}",
         "allRegion": "{count, plural, one {het is niet beschikbaar in jouw land} other {ze zijn niet beschikbaar in jouw land}}",
         "allUpcoming": "{count, plural, one {het is nog niet uit} other {ze zijn nog niet uit}}",
-        "hide": "{count, plural, one {Verberg het} other {Verberg ze}}"
+        "hide": "{count, plural, one {Verberg het} other {Verberg ze}}",
+        "show": "{count, plural, one {Toon het} other {Toon ze}}",
+        "showAll": "Alle nummers tonen"
       }
     },
     "empty": {

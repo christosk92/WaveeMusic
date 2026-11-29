@@ -71,8 +71,17 @@ public static partial class Diagnostics
                     {
                         // The catalog rules a track terminally unavailable (withdrawn, region-locked), as an extended-metadata
                         // envelope with no entity does: the walk then steps past it.
+                        // `why=region|premium|gone` (default gone) is the reason the row and the list's unavailable bar name.
                         if (!EntityId.TryParse(a.Str("uri").AsSpan(), out EntityId track)) return Inspect.Reply.Fail(id, name, "dead wants uri=spotify:track:...");
-                        Entities.RuleUnplayable(track);
+                        var why = a.Str("why").ToLowerInvariant() switch
+                        {
+                            "region" => Track.UnavailableWhy.Region,
+                            "premium" => Track.UnavailableWhy.Premium,
+                            "" or "gone" => Track.UnavailableWhy.Gone,
+                            _ => (Track.UnavailableWhy?)null,
+                        };
+                        if (why is null) return Inspect.Reply.Fail(id, name, "dead wants why=region|premium|gone");
+                        Entities.RuleUnplayable(track, why.Value);
                         break;
                     }
                 case "metadata":

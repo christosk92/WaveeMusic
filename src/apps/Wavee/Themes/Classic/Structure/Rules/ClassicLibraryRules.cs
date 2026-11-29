@@ -9,6 +9,7 @@
 
 using FluentGpu.Dsl;
 using FluentGpu.Foundation;
+using Wavee.Theming.Contracts;
 
 namespace Wavee.Themes.Classic;
 
@@ -105,4 +106,12 @@ public static class ClassicLibraryRules
 
     /// <summary>The cold seed's rows.</summary>
     public const int SavedSeedRows = 6;
+
+    // ── a picked show's episode list (CommonShowEpisodes) ─────────────────────────────────────────────────────────────────
+
+    /// <summary>The episode row's play button and "…": the standard 32, the Compact 40 target.</summary>
+    public const float EpisodeAct = 32f, EpisodeActCompact = 40f;
+
+    /// <summary>The episode row's play button and "…" at the window tier <paramref name="window"/>.</summary>
+    public static float EpisodeActFor(WidthTier window) => window == WidthTier.Compact ? EpisodeActCompact : EpisodeAct;
 }

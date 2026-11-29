@@ -20,7 +20,9 @@
         "allGone": "{count, plural, other {사용할 수 없습니다}}",
         "allRegion": "{count, plural, other {사용 중인 국가에서 제공되지 않습니다}}",
         "allUpcoming": "{count, plural, other {아직 공개되지 않았습니다}}",
-        "hide": "{count, plural, other {숨기기}}"
+        "hide": "{count, plural, other {숨기기}}",
+        "show": "{count, plural, other {보기}}",
+        "showAll": "모든 곡 보기"
       }
     },
     "empty": {

@@ -964,8 +964,10 @@ public readonly partial struct Track
     public enum SearchScope : byte { Everything = 0, Title = 1, Artist = 2, Album = 3 }
     /// <summary>A three-way rule for a boolean trait: include everything, hide matches, or show only matches.</summary>
     public enum TraitMode : byte { All = 0, Hide = 1, Only = 2 }
+    /// <summary><see cref="UnplayableOnly"/> is <see cref="PlayableOnly"/>'s inverse (the unavailable bar's "Show them": the rows the bar counts, alone):
+    /// the two never stand together (<see cref="FilterState.WithPlayable"/>), as both on would empty the list.</summary>
     [Flags]
-    public enum FilterFlags : byte { None = 0, LikedOnly = 1, PlayableOnly = 2 }
+    public enum FilterFlags : byte { None = 0, LikedOnly = 1, PlayableOnly = 2, UnplayableOnly = 4 }
     public enum DurationRange : byte { Any = 0, UnderThreeMinutes = 1, ThreeToFiveMinutes = 2, OverFiveMinutes = 3 }
     public enum AddedRange : byte { Any = 0, LastSevenDays = 1, LastThirtyDays = 2, LastSixMonths = 3, LastYear = 4 }
     public enum OriginFilter : byte { Any = 0, Streamed = 1, Local = 2 }
@@ -1005,6 +1007,7 @@ public readonly partial struct Track
 
         public bool LikedOnly => (Flags & FilterFlags.LikedOnly) != 0;
         public bool PlayableOnly => (Flags & FilterFlags.PlayableOnly) != 0;
+        public bool UnplayableOnly => (Flags & FilterFlags.UnplayableOnly) != 0;
         public bool IsDefault => Equals(Default);
 
         /// <summary>The number on the Filter affordance: each toggle and each non-default facet counts once; a window is ONE
@@ -1017,6 +1020,7 @@ public readonly partial struct Track
             if (VideoMode != TraitMode.All) n++;
             if (LikedOnly) n++;
             if (PlayableOnly) n++;
+            if (UnplayableOnly) n++;
             if (Duration != DurationRange.Any) n++;
             if (Added != AddedRange.Any) n++;
             if (Origin != OriginFilter.Any) n++;
@@ -1042,6 +1046,11 @@ public readonly partial struct Track
             => artistSlot > 0
                 ? this with { ArtistSlot = artistSlot, ArtistName = displayName }
                 : this with { ArtistSlot = 0, ArtistName = null };
+
+        /// <summary>Set the playable lens: <see cref="FilterFlags.PlayableOnly"/> (hide the rows that cannot play), <see cref="FilterFlags.UnplayableOnly"/> (show
+        /// only them) or <see cref="FilterFlags.None"/> (both off). Setting one clears the other: together they would hide every row.</summary>
+        public FilterState WithPlayable(FilterFlags lens)
+            => this with { Flags = (Flags & ~(FilterFlags.PlayableOnly | FilterFlags.UnplayableOnly)) | (lens & (FilterFlags.PlayableOnly | FilterFlags.UnplayableOnly)) };
 
         /// <summary>Set (0/0 clears) the inclusive release-year window.</summary>
         public FilterState WithReleaseYear(int min, int max)
@@ -1108,9 +1117,10 @@ public readonly partial struct Track
     /// C-Unavailable-Compact). <paramref name="NotAvailable"/>: ruled unavailable for this market (<see cref="Track.UnavailableWhy.Region"/>, "isn’t
     /// available in your country"); <paramref name="NotYetOut"/>: ruled unavailable until a release instant still ahead ("isn’t out yet");
     /// <paramref name="Premium"/>: only the paid catalogue carries it ("needs Premium"); <paramref name="Gone"/>: ruled unplayable with no reason the
-    /// catalog named (withdrawn, an entity it no longer resolves: "is unavailable"). A row is counted once, under the first that holds.</summary>
+    /// catalog named (withdrawn, an entity it no longer resolves: "is unavailable"). A row is counted once, under the first that holds.
+    /// <paramref name="Members"/>: every row of the list, counted or not, so the bar offers "Show them" only while it would narrow the list.</summary>
     public readonly record struct UnavailableTally(int NotAvailable = 0, int NotYetOut = 0, int LocalFiles = 0, int Missing = 0, int Format = 0, int Offline = 0,
-                                                   int Premium = 0, int Gone = 0)
+                                                   int Premium = 0, int Gone = 0, int Members = 0)
     {
         /// <summary>Every row the filter would hide.</summary>
         public int Total => NotAvailable + NotYetOut + LocalFiles + Missing + Format + Offline + Premium + Gone;
@@ -1157,6 +1167,8 @@ public readonly partial struct Track
             // that carries no verdict at all is never emptied — and a passed release instant keeps a stale verdict's row.
             // A ruled row with NO instant (`Track.Unplayable`) has nothing to wait for and is hidden outright.
             if (filter.PlayableOnly && HiddenByPlayable(row.NotYetOut, row.Unplayable)) return false;
+            // The inverse (the bar's "Show them"): exactly the rows the bar counts, by the same rule.
+            if (filter.UnplayableOnly && !HiddenByPlayable(row.NotYetOut, row.Unplayable)) return false;
 
             if (filter.Origin == OriginFilter.Streamed && row.Local) return false;
             if (filter.Origin == OriginFilter.Local && !row.Local) return false;

@@ -607,7 +607,7 @@ deck, `U` user queue, `N` next up; provider `c` context, `q` queued, `a` autopla
 and `upNext` (the queue panel's rows in display order, `<section>:<id>`, section `q`, `n` or `a`). `do=` is `status`, `next`, `prev`,
 `end` (the track ran out with nothing prepared, the natural-end path), `seek ms=`, `shuffle value=on|off`, `repeat value=off|all|one`,
 `pause`, `resume`, `add uri=` / `playnext uri=` (the user queue), `clear` (empties the user queue), `dead uri=` (the catalog rules that track
-unavailable, so the walk steps past it) or `duration ms=` (the decoder reports the playing row's real length: the same row's duration
+unavailable, so the walk steps past it; `why=region|premium|gone`, default `gone`, is the reason the row and a list's unavailable bar name) or `duration ms=` (the decoder reports the playing row's real length: the same row's duration
 changes, as a music video's length replacing the song's does; the seek rail's rescale, `status log="seek.rescale"`). `do=putstate` returns the connect-state PUT body the deck would send (base64, with its `quality`: the `playback_quality` read back off the bytes) and `do=cluster file=<b64 lines>` decodes captured cluster pushes (one base64 `ClusterUpdate` per line) with the real decoder, `decoded`: per frame the active device's `quality`, `activeKind`, `outputType`, the picker's `footer` words and the bar's Lossless `badge` (nothing folded, no device id written); `do=remotequality value=hifi|hifi24|veryhigh|high|normal|none` makes `--fake`'s active Connect device (after a transfer to the demo phone under `mount connect=nearby`) state that `playback_quality`, as a push re-stating it would; and `do=telemetry` the playing row's
 RawCoreStream and closing segment as its registration would report them (base64, with `contentUri`, `localContentUri`); nothing
 is sent (`--fake` sends no telemetry). A playlist's matched `spotify:local:` row adds `deckFile` (the file's name, never its
@@ -757,7 +757,9 @@ rows (`empty`: the tab's empty state), then opens the tab (`Entities.Fake.Shelve
 likes, Podcasts and Audiobooks share saved shows); `page=liked` does the same for Liked Songs (the account's likes: its loading band, or its
 empty state). `page=show` opens the pending show `spotify:show:shzzqx` (loading: header and rows on
 their skeleton) or the show with no episodes `sh8` (empty); `page=episode kind=loading` opens the pending episode `epzzqx` (an episode has
-no empty state). `loading` settles on the skeleton (`loops=skeletons`). The next `mount` (or `reset`) puts the account's rows back.
+no empty state). `page=podcast-pane` opens Library > Podcasts with that show (`shzzqx` loading, `sh8` empty) added to the saved shows,
+newest, so it lists first: click it (`click x= y=` on the first row) for the episode list's own state beside the shows. `loading` settles on
+the skeleton (`loops=skeletons`). The next `mount` (or `reset`) puts the account's rows back.
 
 ```text
 state kind=loading page=library      # W-SkeletonList: the Albums navigator's skeleton

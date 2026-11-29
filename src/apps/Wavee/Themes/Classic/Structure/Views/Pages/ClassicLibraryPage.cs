@@ -53,6 +53,7 @@ internal static partial class ClassicLibraryPage
         var registry = ctx.Hooks.UseContext(ViewRegistry.Context);
         cache.Controls = registry is not null && registry.TryGetStyle(StyleKeys.LibraryControls, out var controls) ? controls : null;
         cache.Nav = cache.Controls?.Nav is { } nav ? nav(ctx.Tier()) : null;   // the borrowing structure's column leads (contract 1.109); Classic: none
+        cache.Overlay = ctx.Hooks.UseContext(Overlay.Service);                  // a show row's menu (User.WithShowMenu)
         // The layout tier's record: the structure's ladder (the host's tier signal, `props.Collapsed`) decides the one-column drill-in, the content tier the split's numbers.
         cache.Layout = ClassicLibraryTiers.Of(ctx.Tier(), props.Collapsed);
         cache.Prepare();
@@ -111,6 +112,8 @@ internal static partial class ClassicLibraryPage
         public LibraryControlsStyle? Controls;
         /// <summary>The borrowing structure's navigator leads for this tier (contract 1.109), null in Classic.</summary>
         public LibraryNavMetrics? Nav;
+        /// <summary>The page's overlay host: a show row's menu opens through it.</summary>
+        public IOverlayService? Overlay;
         public Element? Picker, PickerCompact, PickerSort, LeftGrip, MidGrip, Sticky, Strip;
         public Action<RectF>? OnBounds;
         public Func<int, Element>? NavContent;
@@ -150,10 +153,10 @@ internal static partial class ClassicLibraryPage
             var entity = Props.Entity;
             return template switch
             {
-                LibraryNavTemplate.RowCompact => _slotCompactT ??= scope => NavSlot(scope, entity, compact: true, Nav),
+                LibraryNavTemplate.RowCompact => _slotCompactT ??= scope => NavSlot(scope, entity, compact: true, Nav, Overlay),
                 LibraryNavTemplate.Card => _cardT ??= scope => NavCard(scope, entity, compact: false),
                 LibraryNavTemplate.CardCompact => _cardCompactT ??= scope => NavCard(scope, entity, compact: true),
-                _ => _slotT ??= scope => NavSlot(scope, entity, compact: false, Nav),
+                _ => _slotT ??= scope => NavSlot(scope, entity, compact: false, Nav, Overlay),
             };
         }
     }
