@@ -38,6 +38,8 @@ internal static class CommonColourEditorRules
     /// <summary>The note: two 12/16 lines, reserved even when empty so the buttons never move.</summary>
     public const float NoteSize = 12f, NoteLine = 16f, NoteLines = 2f;
 
+    public const float TileWidth = 154f, StripHeight = 16f;
+
     /// <summary>The Start from combo's width.</summary>
     public const float StartFromWidth = 200f;
 }

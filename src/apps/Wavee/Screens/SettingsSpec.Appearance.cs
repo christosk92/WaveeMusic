@@ -62,17 +62,10 @@ public static partial class SettingsSpec
         Group("colours", Strings.Settings.Groups.Appearance.Colours, Strings.Settings.Appearance.ColoursSub,
             Make("appearance.colours.light", K.Choice, Strings.Settings.Appearance.ColoursLight,
                 SettingsWriter.OfChoice("colours.light", i => SettingsVerbs.PickColours(ThemeKind.Light, i)), glyph: "Sun",
-                value: _ => SettingsVerbs.ColoursIndex(ThemeKind.Light), liveChoices: () => SettingsVerbs.ColoursChoices(ThemeKind.Light)),
-            // My own set (the last choice, "Custom"): its editor opens from this row while it is the pick.
-            Make("appearance.colours.custom.light", K.Action, Strings.Settings.Appearance.ColoursCustomEdit,
-                SettingsWriter.OfAction("colours.custom.light", static () => SettingsVerbs.EditCustomColours(ThemeKind.Light)), glyph: "Edit",
-                captionKey: Strings.Settings.Appearance.ColoursCustomEditSub, visible: static _ => ColourChoice.IsCustom(ThemeKind.Light)),
+                legacy: ["appearance.colours.custom.light"], value: _ => SettingsVerbs.ColoursIndex(ThemeKind.Light), liveChoices: () => SettingsVerbs.ColoursChoices(ThemeKind.Light)),
             Make("appearance.colours.dark", K.Choice, Strings.Settings.Appearance.ColoursDark,
                 SettingsWriter.OfChoice("colours.dark", i => SettingsVerbs.PickColours(ThemeKind.Dark, i)), glyph: "Brush",
-                value: _ => SettingsVerbs.ColoursIndex(ThemeKind.Dark), liveChoices: () => SettingsVerbs.ColoursChoices(ThemeKind.Dark)),
-            Make("appearance.colours.custom.dark", K.Action, Strings.Settings.Appearance.ColoursCustomEdit,
-                SettingsWriter.OfAction("colours.custom.dark", static () => SettingsVerbs.EditCustomColours(ThemeKind.Dark)), glyph: "Edit",
-                captionKey: Strings.Settings.Appearance.ColoursCustomEditSub, visible: static _ => ColourChoice.IsCustom(ThemeKind.Dark)),
+                legacy: ["appearance.colours.custom.dark"], value: _ => SettingsVerbs.ColoursIndex(ThemeKind.Dark), liveChoices: () => SettingsVerbs.ColoursChoices(ThemeKind.Dark)),
             Make("appearance.colours.accent", K.Segmented, Strings.Settings.Appearance.ColoursAccent,
                 SettingsWriter.OfChoice("colours.accent", SettingsVerbs.SetColourAccent), glyph: "Design",
                 captionKey: Strings.Settings.Appearance.ColoursAccentSub, value: _ => (int)ColourChoice.AccentSource,
@@ -198,7 +191,8 @@ public static partial class SettingsVerbs
     {
         var specs = ColourCatalog.For(kind);
         if (index < 0 || index > specs.Length + 1) return false;
-        return ColourChoice.SetSpec(kind, index == 0 ? null : index == specs.Length + 1 ? CustomColours.IdOf(kind) : specs[index - 1].Id);
+        if (index == specs.Length + 1) return EditCustomColours(kind);
+        return ColourChoice.SetSpec(kind, index == 0 ? null : specs[index - 1].Id);
     }
 
     /// <summary>The index of <paramref name="kind"/>'s stored set in <see cref="PickColours"/>' order (0: the theme's own colours).</summary>

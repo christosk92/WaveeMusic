@@ -130,7 +130,7 @@ internal static partial class ClassicSettings
     internal static Element AppModeRow() => OutsideRow("appearance.appMode", static row => GenericCard(row));
 
     /// <summary>A colour set row (<c>appearance.colours.light</c> / <c>.dark</c>, #184), as Settings draws it and as the setup wizard's Theme step shows it:
-    /// one row, one writer; its combo is the collapsed form (the pick's name, the list on demand).</summary>
+    /// one row shared by both surfaces.</summary>
     internal static Element ColoursRow(string dialId) => OutsideRow(dialId, static row => GenericCard(row));
 
     /// <summary>The language row, as Settings draws it and as the setup wizard's Theme step shows it (one row, one writer), its combo on
@@ -241,6 +241,7 @@ internal static partial class ClassicSettings
     /// <summary>A dial's card by its kind; a SettingsExpander (its control in the header, its children as items) when it has children.</summary>
     static Element GenericCard(SettingsBodyRow row)
     {
+        if (Common.CommonPalettePicker.Matches(row)) return Common.CommonPalettePicker.Create(row);
         var (control, clickable, onClick) = GenericControl(row);
         if (row.Children.IsDefaultOrEmpty) return CardRow(row, control, isClickEnabled: clickable, onClick: onClick);
         var items = new List<Element>(row.Children.Length);

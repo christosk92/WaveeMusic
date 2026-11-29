@@ -4,11 +4,8 @@
 //   · MY OWN SET for a mode (`Open`): the six editable seeds (`CustomColours`), opened from my stored set, else the set on screen, else the
 //     mode's first set; Start from copies a built-in's seeds;
 //   · MY OWN ACCENT (`OpenOwnAccent`): one well, the accent, over the set on screen; Start from offers that set's named accents.
-// The core holds every decision: the DRAFT, the EDITED WELL and the picker's colour cell. A pick writes the draft and re-solves it
-// (`ColourSolver`); the body reads the solved draft through binds, so a drag repaints the wells and the preview without re-rendering the card,
-// rebuilding a definition or persisting. The NOTE says which seeds the floors moved (`ColourSolver.Explain`). Reset puts back what the card
-// opened with, Cancel closes, Apply is the only write (it stores and applies, live or on the transaction, then closes). Nothing outside the
-// card changes before Apply.
+// The draft stays in the dialog until Apply. Its wells bind to the solved colours. The editor samples the latest draft
+// for the application preview, so a burst of pointer input costs at most one theme refresh per preview interval.
 
 using FluentGpu.Controls;
 using FluentGpu.Dsl;
@@ -73,11 +70,57 @@ public static class ColourEditor
     {
         if (overlay is null) return;
         OverlayHandle? h = null;
+        var preview = new Preview(session.Kind, session.Editable == AccentOnly);
         h = overlay.Open(
             () => NodeHandle.Null,
-            () => Embed.Comp(() => new ColourEditorCore(session, () => h?.Close())),
+            () => Embed.Comp(() => new ColourEditorCore(session, preview, () => h?.Close())),
             FlyoutPlacement.BottomCenter,
             new PopupOptions(FocusTrap: true, DismissBehavior: DismissBehavior.Modal, Chrome: PopupChrome.Modal));
+        h.ClosingAction = _ =>
+        {
+            preview.Dispose();
+            return true;
+        };
+    }
+
+    // Holds the temporary definition only. Persisted preferences and the host's canonical inputs keep their values,
+    // so choosing another mode for the preview or cancelling a first custom set never changes settings.
+    private sealed class Preview(ThemeKind kind, bool accentOnly) : IDisposable
+    {
+        private readonly ThemeKind _originalKind = Tok.Theme;
+        private FluentGpu.Theming.ThemeDefinition? _shown;
+        private ColourSeeds? _last;
+        private bool _closed;
+        private Action<float>? _retheme;
+
+        public void Update(ColourSeeds seeds, Action<float>? retheme)
+        {
+            if (_closed || _last == seeds) return;
+            _last = seeds;
+            var pair = ColourChoice.Current;
+            var source = accentOnly ? AccentSource.Own : pair.Accent;
+            var spec = accentOnly ? ColourChoice.SpecOf(kind) : null;
+            spec ??= new ColourSpec(CustomColours.IdOf(kind), "", "", kind, seeds, []);
+            var accent = !accentOnly && source == AccentSource.Own ? ColourChoice.OwnAccent ?? seeds.Accent : seeds.Accent;
+            var ladder = ColourSolver.Resolve(spec, accent);
+            pair = kind == ThemeKind.Light ? pair with { Light = ladder, Accent = source } : pair with { Dark = ladder, Accent = source };
+            _shown = ThemeHost.DefinitionFor(pair);
+            if (_shown is null) return;
+            _retheme = retheme;
+            Tok.Use(_shown, kind);
+            _retheme?.Invoke(0f);
+        }
+
+        public void Dispose()
+        {
+            if (_closed) return;
+            _closed = true;
+            if (_shown is not null && ReferenceEquals(_shown, Tok.Definition) && ThemeHost.ActiveDefinition is { } saved)
+            {
+                Tok.Use(saved, _originalKind);
+                _retheme?.Invoke(0f);
+            }
+        }
     }
 
     /// <summary>One opening of the card: open-time constants only.</summary>
@@ -119,25 +162,51 @@ public static class ColourEditor
 
     /// <summary>The card. Its session is open-time constants; everything that changes while it is open is its own signals.</summary>
     [CoreHost]
-    sealed class ColourEditorCore(Session session, Action close) : Component
+    sealed class ColourEditorCore(Session session, Preview preview, Action close) : Component
     {
+        private const float PreviewIntervalMs = 80f;
+        private bool _scheduled = true; // UseTimeout arms once at mount.
+        private ColourSeeds _solved = session.Opened;
+        private bool _rejectedGround;
+
         public override Element Render()
         {
             var s = session;
             var seeds = UseSignal(s.Opened);
             var selected = UseSignal(0);
             var pickerEpoch = UseSignal(0);
-            var draft = UseSignal(Solve(s.Kind, s.Opened, s.Editable));
+            var initial = UseMemo(() => Solve(s.Kind, s.Opened, s.Editable), DepKey.Empty);
+            var draft = UseSignal(initial);
+            UseDisposable(() => preview);
+            var retheme = UseContext(ThemeControl.Request);
+            void Refresh()
+            {
+                ColourSeeds latest = seeds.Peek();
+                if (_solved == latest && !_rejectedGround) return;
+                _solved = latest;
+                draft.Value = Solve(s.Kind, latest, s.Editable);
+                _rejectedGround = false;
+            }
+            var timer = UseTimeout(() =>
+            {
+                _scheduled = false;
+                if (!_rejectedGround) Refresh();
+                preview.Update(seeds.Peek(), retheme);
+            }, PreviewIntervalMs);
             var picker = UseSignal(draft.Peek().Wells[0]);
 
             void Commit(in ColourSeeds next)
             {
                 seeds.Value = next;
-                draft.Value = Solve(s.Kind, next, s.Editable);
+                if (_rejectedGround) Refresh();
+                if (_scheduled) return;
+                _scheduled = true;
+                timer.Restart();
             }
 
             void Reseed()
             {
+                Refresh();
                 picker.Value = draft.Peek().Wells[selected.Peek()];
                 pickerEpoch.Value = pickerEpoch.Peek() + 1;
             }
@@ -164,7 +233,17 @@ public static class ColourEditor
                     // A ground the mode refuses (a light page in a dark set) is not taken: the solver's polarity rule, kept visible as the
                     // unchanged well rather than a broken preview.
                     var next = CustomColours.With(seeds.Peek(), s.Editable[selected.Peek()], c);
-                    if (!ColourSolver.Fits(s.Kind, next.Ground)) return;
+                    if (!ColourSolver.Fits(s.Kind, next.Ground))
+                    {
+                        if (!_rejectedGround)
+                        {
+                            Refresh();
+                            _rejectedGround = true;
+                            draft.Value = draft.Peek() with { Note = Loc.Get(s.Kind == ThemeKind.Dark
+                                ? Strings.Settings.Appearance.ColoursDarkerGround : Strings.Settings.Appearance.ColoursLighterGround) };
+                        }
+                        return;
+                    }
                     Commit(next);
                 },
                 StartFromChoices = s.StartWords,

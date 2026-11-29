@@ -33,11 +33,13 @@ public static class ColourChoice
     /// <summary>True when <paramref name="kind"/>'s pick is my own set.</summary>
     public static bool IsCustom(ThemeKind kind) => string.Equals(Platform.Settings.Get(KeyOf(kind)), CustomColours.IdOf(kind), StringComparison.Ordinal);
 
+    internal static ColourSeeds? StoredCustom(ThemeKind kind) => CustomColours.Parse(Platform.Settings.Get(CustomKeyOf(kind)), kind);
+
     /// <summary>The seeds the custom editor opens with for <paramref name="kind"/>: the stored custom line, else the set picked now, else the
     /// catalog's first set for that mode (Wavee Paper / Ink).</summary>
     public static ColourSeeds EditorSeeds(ThemeKind kind)
     {
-        if (CustomColours.Parse(Platform.Settings.Get(CustomKeyOf(kind)), kind) is { } stored) return stored;
+        if (StoredCustom(kind) is { } stored) return stored;
         if (SpecOf(kind) is { } picked) return CustomColours.From(picked);
         return CustomColours.From(ColourCatalog.For(kind)[0]);
     }
