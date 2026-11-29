@@ -19,6 +19,7 @@ using FluentGpu.Signals;
 using Wavee.Theming.Contracts;
 using static FluentGpu.Dsl.Ui;
 using AboutRules = Wavee.Settings.AboutRules;
+using Wavee.Themes.Common;
 
 namespace Wavee.Themes.Classic;
 
@@ -151,9 +152,8 @@ internal static partial class ClassicSettings
             [
                 new BoxEl
                 {
-                    Width = ClassicSettingsRules.HeroTile, Height = ClassicSettingsRules.HeroTile, Shrink = 0f, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center,
-                    Corners = CornerRadius4.All(16f), Fill = Tok.AccentSubtle,
-                    Children = [Icon(Icons.MusicNote, 30f, Tok.AccentTextPrimary)],
+                    Width = ClassicSettingsRules.HeroTile, Height = ClassicSettingsRules.HeroTile, Shrink = 0f,
+                    Children = [AppIconMark.Image(ClassicSettingsRules.HeroTile, CornerRadius4.All(16f))],
                 },
                 new BoxEl
                 {

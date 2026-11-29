@@ -151,6 +151,15 @@ internal static partial class ZuneSettings
     static void DrawRow(Paint d, SettingsBodyRow row, List<Element> into)
     {
         if (Skipped(row.Id)) return;
+        if (Common.CommonPalettePicker.Matches(row))
+        {
+            into.Add(new BoxEl
+            {
+                Key = SettingsKeys.ZuneRow(row.Id), Direction = 1, OnRealized = NoteRow(row.Id),
+                Children = [Common.CommonPalettePicker.Create(row, plain: true)],
+            });
+            return;
+        }
         if (Composite(d, row) is { } composite)
         {
             into.Add(composite);

@@ -43,7 +43,7 @@ internal static class CommonColourEditor
     {
         var viewport = ctx.Hooks.UseContextSignal(Viewport.Size).Value;
         float width = MathF.Min(E.CardWidth, viewport.Width - 2f * E.WindowGutter);
-        bool beside = !CommonTiers.Stacks(ctx.Tier().Window);   // the preview beside the wells above Compact, under them at Compact
+        bool beside = !CommonTiers.Stacks(ctx.Tier().Window);
         float maxHeight = viewport.Height - 2f * E.WindowGutter;
         float target = CommonTiers.Target(ctx.Tier().Window);
         int selected = p.Selected.Value;
@@ -56,7 +56,10 @@ internal static class CommonColourEditor
         Element picker = new BoxEl
         {
             Key = "colours:picker:" + epoch.ToString(System.Globalization.CultureInfo.InvariantCulture), Direction = 1, MinWidth = 0f,
-            Children = [ColorPicker.Create(p.Picker(), alphaEnabled: false, spectrumW: E.Spectrum, spectrumH: E.Spectrum, onChange: p.Pick)],
+            Children = [Embed.Comp(() => new ColorPicker
+            {
+                Color = p.Picker(), SpectrumW = E.Spectrum, SpectrumH = E.Spectrum, OnChange = p.Pick, LiveChannelEdits = true,
+            })],
         };
         Element left = new BoxEl
         {
@@ -72,7 +75,7 @@ internal static class CommonColourEditor
         };
         Element body = new BoxEl
         {
-            Direction = (byte)(beside ? 0 : 1), Gap = E.BlockGap, MinWidth = 0f, AlignItems = FlexAlign.Start,
+            Direction = (byte)(beside ? 0 : 1), Wrap = beside, Gap = E.BlockGap, MinWidth = 0f, AlignItems = FlexAlign.Start,
             Children = [left, right],
         };
 
@@ -86,7 +89,7 @@ internal static class CommonColourEditor
                 {
                     Key = "colours:start-from", MinHeight = target, AlignItems = FlexAlign.Center,
                     Children = [ComboBox.Create(p.StartFromChoices, startFrom, width: E.StartFromWidth,
-                        placeholder: Loc.Get(Strings.Settings.Appearance.ColoursEditorStartFrom), onChange: p.StartFrom)],
+                        placeholder: Loc.Get(p.WellLabels.Count == 1 ? Strings.Settings.Appearance.ColoursAccentPick : Strings.Settings.Appearance.ColoursEditorStartFrom), onChange: p.StartFrom)],
                 },
                 new BoxEl { Grow = 1f, MinWidth = 0f },
                 Button.Standard(Loc.Get(Strings.Settings.Appearance.ColoursEditorReset), p.Reset) with { Key = "colours:reset", MinHeight = target },
@@ -114,6 +117,10 @@ internal static class CommonColourEditor
                             {
                                 Size = E.TitleSize, LineHeight = E.TitleLine, Weight = 600, Color = Tok.TextPrimary, Wrap = TextWrap.Wrap,
                                 Case = R.Case.For(LabelKind.Heading),
+                            },
+                            p.WellLabels.Count == 1 ? new BoxEl { Visible = false } : new TextEl(Loc.Get(Strings.Settings.Appearance.ColoursEditorIntro))
+                            {
+                                Color = Tok.TextSecondary, Wrap = TextWrap.Wrap,
                             },
                             body,
                             commands,

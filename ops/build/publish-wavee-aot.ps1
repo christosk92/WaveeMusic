@@ -219,6 +219,11 @@ $pubArgs = @(
   '/p:IlcUseEnvironmentalTools=true',
   '-o', $outDir, '--nologo'
 )
+# The settings explainer clips ship beside a loose exe, as in a Debug build. A Release build leaves them out and fetches
+# them from the media origin, which holds them only for a released version (the release runner's media step publishes
+# wavee/<semver>/app/settings-explain/), so a local build's version answers 404 there and every "see it" stays on its
+# still. The release package is pack-wavee-msix.ps1's, which keeps them out (WaveeExplainerClipsLocal=false).
+$pubArgs += '/p:WaveeExplainerClipsLocal=true'
 if ($Symbols) {
   $pubArgs += '/p:NativeDebugSymbols=true', '/p:DebugType=portable', '/p:IlcGenerateMapFile=true'
 }
