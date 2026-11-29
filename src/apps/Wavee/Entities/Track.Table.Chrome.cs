@@ -85,7 +85,7 @@ public readonly partial struct Track
         Func<IReadOnlyList<Episode>> _laneEpisodes = null!;
         Func<PlaylistHost> _laneHost = null!;
         // the unavailable-songs bar (contract 1.22): its verb, whether it is on (the hero arm's clip inset follows it), and its cached tally
-        Action _hideUnavailable = null!;
+        Action _hideUnavailable = null!, _showUnavailable = null!;
         Action? _dismissUnavailable;
         /// <summary>The list bar's Tune verb, built once (the profile's own verb, read at click time).</summary>
         Action? _tuneToggle;
@@ -102,7 +102,13 @@ public readonly partial struct Track
             _barLive = LiveToolbar;
             _barPending = BarPending;
             _headerShape = HeaderOf;
-            _hideUnavailable = () => { var f = _filters.Peek(); SetFilters(f with { Flags = f.Flags | FilterFlags.PlayableOnly }); };
+            _hideUnavailable = () => SetFilters(_filters.Peek().WithPlayable(FilterFlags.PlayableOnly));
+            // The bar's "Show them" and its way back, one verb: the list narrows to the songs the bar counts, and "Show all songs" puts every row back.
+            _showUnavailable = () =>
+            {
+                var f = _filters.Peek();
+                SetFilters(f.WithPlayable(f.UnplayableOnly ? FilterFlags.None : FilterFlags.UnplayableOnly));
+            };
             _selectionCommands = SelectionCommands;
             _openSearch = () => _searchExpanded.Value = true;
             _toggleFind = () => { if (_searchExpanded.Peek()) CollapseSearch(restoreFocus: false); else _searchExpanded.Value = true; };
@@ -1080,7 +1086,7 @@ public readonly partial struct Track
                 tally = cause != LocalFilesList.Cause.None ? tally.WithLocal(cause) : tally.With(notYetOut, unplayable, t.IsLocalItem,
                         unplayable ? t.UnplayableReason() : UnavailableWhy.None);
             }
-            _tally = tally;
+            _tally = tally with { Members = src.Count };
             _tallySeeded = true; _tallyVersion = version; _tallyPublication = publication;
             return _tally;
         }
@@ -1225,9 +1231,12 @@ public readonly partial struct Track
                 bool shown = template is not null && !dismissed && FilterModel.OffersHide(in tally, in filters);
                 UseLayoutEffect(() => h._unavailableShown.Value = shown, DepKey.From(shown));
                 // The second verb: a playlist's local files that are not in the music folders open Settings at the folders (#240 D5); an indexed
-                // list's missing songs open their review. A list has one or the other: playlist items are never indexed files.
+                // list's missing songs open their review. A list has one or the other: playlist items are never indexed files. Any other list
+                // offers "Show them" while it would narrow the rows (some song plays): the rows narrow to the songs the bar counts (the filter's
+                // UnplayableOnly), and the same button, then "Show all songs", puts every row back.
                 bool addFolder = tally.LocalFiles > 0, review = !addFolder && tally.Missing > 0;
-                bool secondary = addFolder || review;
+                bool showing = filters.UnplayableOnly, show = showing || (!addFolder && !review && tally.Total < tally.Members);
+                bool secondary = addFolder || review || show;
                 UseLayoutEffect(() => h._unavailableSecondary.Value = secondary, DepKey.From(secondary));
                 if (template is null) return new BoxEl();
                 bool vertical = h.HeroFormLive;
@@ -1243,10 +1252,19 @@ public readonly partial struct Track
                     Explained = tally.Total > 0 ? UnavailableExplained(in tally) : Strings.Detail.Filter.Unavailable.Summary(count: count),
                     ActionLabel = Strings.Detail.Filter.Unavailable.Hide(count: count),
                     Hide = h._hideUnavailable,
-                    SecondaryLabel = addFolder ? Loc.Get(Strings.Detail.Filter.Unavailable.AddMusicFolder) : review ? LocalFilesList.ReviewLabel : "",
-                    Secondary = addFolder ? LibraryActivity.OpenSettings : review ? _review ??= () => LocalFilesList.OpenReview(_overlay) : null,
-                    // The list's context at CLICK time (the host is reused across pages).
-                    Dismiss = h._contextText.Length > 0 ? h._dismissUnavailable ??= () => UnavailableBarDismissals.Add(h._contextText) : null,
+                    SecondaryLabel = showing ? Loc.Get(Strings.Detail.Filter.Unavailable.ShowAll)
+                        : addFolder ? Loc.Get(Strings.Detail.Filter.Unavailable.AddMusicFolder) : review ? LocalFilesList.ReviewLabel
+                        : show ? Strings.Detail.Filter.Unavailable.Show(count: count) : "",
+                    Secondary = showing ? h._showUnavailable
+                        : addFolder ? LibraryActivity.OpenSettings : review ? _review ??= () => LocalFilesList.OpenReview(_overlay)
+                        : show ? h._showUnavailable : null,
+                    // The list's context at CLICK time (the host is reused across pages). Closing the bar while it shows only those songs puts
+                    // every row back first: the bar is the way back.
+                    Dismiss = h._contextText.Length > 0 ? h._dismissUnavailable ??= () =>
+                    {
+                        if (h._filters.Peek().UnplayableOnly) h.SetFilters(h._filters.Peek().WithPlayable(FilterFlags.None));
+                        UnavailableBarDismissals.Add(h._contextText);
+                    } : null,
                     DismissLabel = Loc.Get(Strings.Detail.Filter.Unavailable.Dismiss),
                     InsetX = insetX,
                     Tiers = h.TiersNow(),
@@ -1372,7 +1390,9 @@ public readonly partial struct Track
                     => new(key, label, signal, on =>
                     {
                         var f = Current;
-                        Set(f with { Flags = on ? f.Flags | flag : f.Flags & ~flag });
+                        // The playable switch takes the bar's "Show them" lens down with it: both on would hide every row.
+                        Set(flag == FilterFlags.PlayableOnly ? f.WithPlayable(on ? flag : FilterFlags.None)
+                            : f with { Flags = on ? f.Flags | flag : f.Flags & ~flag });
                     }, signal.Value);
 
                 var rows = new List<TrackFilterFacet>(7);
