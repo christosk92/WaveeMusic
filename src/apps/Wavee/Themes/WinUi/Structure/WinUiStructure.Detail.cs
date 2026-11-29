@@ -25,6 +25,7 @@ public sealed partial class WinUiStructure
     {
         // ── the frame ──
         views.Add(ViewKeys.DetailFrame, WinUiDetailFrame.Template, "winui.detail.frame");
+        views.Add(ViewKeys.DjPage, WinUiDjPage.Template, "winui.dj.page");   // the AI DJ's own page (Themes/Common/CommonDjPage.cs)
         views.Add(ViewKeys.DetailHero, WinUiDetailFrame.HeroTemplate, "winui.detail.hero");
         views.AddStyle(StyleKeys.DetailHero, WinUiDetailFrame.HeroStyle);
         views.Add(ViewKeys.DetailInsights, WinUiInsights.SheetTemplate, "winui.detail.insights");

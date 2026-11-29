@@ -289,9 +289,14 @@ public static partial class Playback
             staging.Epoch = scope.Epoch;
             ref var row = ref staging.Tracks.RowFor(new StagedId(staging.AddText(Encoding.UTF8.GetBytes(sp.Id.Text))), Authority.Full,
                 (uint)(TrackFields.Identity | TrackFields.Availability | TrackFields.Video));
-            string title = sp.Title.Length > 0 ? sp.Title : sp.Slot == Slot.Welcome ? "Welcome" : "Up next";
+            // What the bar, the stage and the mini player say while the DJ talks (the DJ page concept): "Your DJ", "Talking · up next: <the song
+            // it leads into>" (just "Talking" while that song's title is not known). The wire keeps the session's own title and artist (WireOf).
+            EntityRef target = sp.Track.IsEmpty ? default : Entities.Ref(sp.Track);
+            string next = target.Kind == EntityKind.Track && target.Slot > Table.None && new Track(target.Slot).Knows(TrackFields.Title) ? new Track(target.Slot).Title : "";
+            string title = FluentGpu.Localization.Loc.Get(Strings.Player.DjPage.YourDj);
+            string line = next.Length > 0 ? Strings.Player.DjPage.TalkingUpNext(next) : FluentGpu.Localization.Loc.Get(Strings.Player.DjPage.TalkingShort);
             row.Title = staging.AddText(Encoding.UTF8.GetBytes(title));
-            if (sp.Artist.Length > 0) row.ArtistLine = staging.AddText(Encoding.UTF8.GetBytes(sp.Artist));
+            row.ArtistLine = staging.AddText(Encoding.UTF8.GetBytes(line));
             if (sp.Image.Length > 0) row.Image = staging.AddText(Encoding.UTF8.GetBytes(sp.Image));
             row.DurationMs = sp.DurationMs > 0 ? (int)Math.Min(sp.DurationMs, int.MaxValue) : 0;
             row.Flags = 0;
@@ -435,6 +440,7 @@ public static partial class Playback
                     s_timeline.Add(new TimelineEntry { Item = Label(rows[deck].ItemId, Queue.RefAt(deck)), StartMs = now, ItemId = item });
                 }
                 if (sp is not null) Ask(sp, "reached", now);
+                if (item != 0) NoteSet(rows, deck, sp);   // the DJ page's "Earlier in this set" (Playback.Dj.Page.cs)
             }
             if (durationMs > 0 && s_timeline.Count > 0 && s_timeline[^1].ItemId == item) s_timeline[^1].DurationMs = durationMs;
             if (s_itemStartMs < 0 && phase == Phase.Playing) s_itemStartMs = now;

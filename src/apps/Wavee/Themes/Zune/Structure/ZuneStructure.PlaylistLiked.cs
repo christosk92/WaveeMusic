@@ -29,6 +29,7 @@ public sealed partial class ZuneStructure
 {
     static partial void RegisterPlaylistLiked(ViewRegistryBuilder views)
     {
+        views.Add(ViewKeys.DjPage, ZuneDjPage.Template, "zune.dj.page");   // the AI DJ's own page (Themes/Common/CommonDjPage.cs)
         // ── the playlist ──
         views.Add(ViewKeys.PlaylistCoverArt, ZunePlaylist.CoverArtTemplate, "zune.playlist.cover-art");
         views.Add(ViewKeys.PlaylistCoverEditor, ZunePlaylist.CoverEditorTemplate, "zune.playlist.cover-editor");

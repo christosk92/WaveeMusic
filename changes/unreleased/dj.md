@@ -16,7 +16,7 @@ songs, a short sign-off after it, and a word after "Let DJ pick". An intro talks
 comes in quietly under the voice and swells up as it finishes (timed to the song's own intro point when Spotify marks one); a
 sign-off talks over the last seconds of a run with the song turned down beneath it. Between the DJ's own songs, each fades out on
 its end point while the next fades in on its start point, instead of stopping and starting. While the DJ's voice is playing the
-player shows "Welcome" or "Up next" from "DJ X" with its picture, no times and no heart, and seeking waits until the voice is
+player shows "Your DJ" and "Talking · up next:" the song it leads into, with its picture, no times and no heart, and seeking waits until the voice is
 done; repeat-one and moving playback to another device wait only until the song has started under the voice. Next goes straight
 to the music (once the song is playing under the voice, past it too), and Previous plays the song the voice belongs to from the
 start. The voice never shows in the queue or in what you played, and a line that cannot be fetched is skipped.

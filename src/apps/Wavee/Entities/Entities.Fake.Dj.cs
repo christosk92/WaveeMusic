@@ -117,6 +117,13 @@ public static partial class Entities
     /// later segments.</summary>
     public static bool FakeLexiconStarved { get; set; }
 
+    /// <summary>The inspector's `dj do=refuse`: the fake service refuses the session answer with this status (0: it answers), as the live
+    /// service refuses an account without the DJ.</summary>
+    public static int FakeLexiconRefusal { get; set; }
+
+    /// <summary>The status the fake states for a session answer it withheld (a refusal's, else none).</summary>
+    public static int FakeLexiconStatus => FakeLexiconRefusal;
+
     /// <summary>How many lexicon answers the fake has served (the inspector's evidence that a fetch happened).</summary>
     public static int FakeLexiconServed { get; private set; }
 
@@ -133,6 +140,7 @@ public static partial class Entities
         if (!path.StartsWith(LexiconSessionPath, StringComparison.Ordinal)) return null;
         if (path.IndexOf("contextUri=" + LibrarySeed.DjUri, StringComparison.Ordinal) < 0) return null;
         if (FakeLexiconStarved && path.StartsWith(DjPagePath, StringComparison.Ordinal)) return null;
+        if (FakeLexiconRefusal != 0 && path.StartsWith(LexiconSessionPath, StringComparison.Ordinal) && !path.StartsWith(DjPagePath, StringComparison.Ordinal)) return null;
         byte[]? body = path.StartsWith(DjPagePath, StringComparison.Ordinal) ? DjPage(PageOf(path))
             : path.StartsWith(LexiconSessionPath + "?", StringComparison.Ordinal) ? DjSession(path) : null;
         if (body is not null) FakeLexiconServed++;

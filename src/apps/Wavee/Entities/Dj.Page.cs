@@ -1,0 +1,477 @@
+// ── Entities/Dj.Page.cs ──────────────────────────────────────────────────────────────────────────────────────────────────
+// The AI DJ's own page (ViewKeys.DjPage): the DJ list's route draws it instead of a playlist page (Playlist.PageFor, and the playlist page
+// itself once a cold row turns out to be the DJ). The DJ list has no rows of its own (the service lists none); the page is the station.
+//
+//   the host (DjScreen.View, a [CoreHost]) folds, on an edge (the deck, the queue, the narration, a set heard, a grading), never per frame:
+//     the phase    Idle · Loading · Talking · Playing · Switching · Unavailable · Offline (DjProps.cs says what each is)
+//     the station  the set playing (its label, the song now and its place, the rest of the set, the next set's label), the DJ's words
+//                  as runs with the artists it names as links and the length they are paced over, the sets heard earlier today, the
+//                  set's colours (Wavee's grading of its covers, else the DJ's own)
+//   and hands the template the reads a frame needs: the output level (the engine polls it, allocation-free; the level tap is leased only
+//   while the page is shown and the DJ plays here), the song's progress and time.
+//
+// Switching is the page's one big moment: it starts when "Let DJ pick" moved the deck (wherever it was pressed: Playback.Dj.JumpCount) and
+// lasts SwitchMs, while the sweep crosses and the set's parts dissolve and resolve; the jump clip then talks.
+//
+// Role: UI (a core host: hooks, effects, verbs; no element of its own)
+
+using System.Collections.Immutable;
+using System.Globalization;
+using FluentGpu.Dsl;
+using FluentGpu.Foundation;
+using FluentGpu.Hooks;
+using FluentGpu.Localization;
+using FluentGpu.Signals;
+using Wavee.Theming.Contracts;
+using Contracts = Wavee.Theming.Contracts;
+using Slots = FluentGpu.Theming.Slots;
+
+namespace Wavee;
+
+public static partial class Platform
+{
+    public static partial class Keys
+    {
+        /// <summary>The DJ lists an answer has named, space-separated uris (DjScreen.Known): the DJ's route opens its page at once.</summary>
+        public static readonly SettingKey<string> DjLists = new("dj.knownLists", "");
+    }
+}
+
+/// <summary>The DJ's page (see the file header).</summary>
+public static class DjScreen
+{
+    /// <summary>How long the page's switch lasts after a pick (the concept's sweep is 1.6 s; the parts resolve by 2.1 s).</summary>
+    public const int SwitchMs = 2100;
+
+    /// <summary>How long a start may stay unresolved before the page gives up waiting for it (the resolve's own budget is shorter).</summary>
+    const int StartBudgetMs = 15_000;
+
+    /// <summary>A narration's words per second, when its clip's length is not known yet (a streamed clip): the DJ's measured pace.</summary>
+    const float WordsPerSecond = 2.6f;
+
+    /// <summary>`--inspect dj do=page phase=…`: the phase the page shows instead of its own ("" = its own). A developer's probe.</summary>
+    internal static readonly Signal<string> InspectPhase = new("");
+
+    /// <summary>Is <paramref name="subject"/> a DJ list? Decided at NAVIGATION, before any answer about the list lands, so the route's first
+    /// frame is the DJ page and never a playlist page that swaps: the row's attributes when it holds them (<c>lexicon_set_type=your_dj</c>),
+    /// else the lists an earlier answer named the DJ (<see cref="Known"/>, kept across runs), else the official client's own DJ list.</summary>
+    public static bool Is(EntityUri subject)
+    {
+        if (!subject.IsValid || subject.Kind != EntityKind.Playlist) return false;
+        if (Entities.Current is { } scope && scope.Playlists.TryGetSlot(subject.Text.AsSpan(), out int slot) && new Playlist(slot).IsDj) return true;
+        return Known.Contains(subject.Text);
+    }
+
+    /// <summary>The DJ lists any answer has named (the row's attributes said so), remembered in the settings so that the next run, whose
+    /// rows come back later than its first navigation, still opens the DJ's page at once; seeded with the list the official client knows as
+    /// the DJ (it accepts that one by its uri too, plan-dj §1.1).</summary>
+    public static class Known
+    {
+        const string Official = "spotify:playlist:37i9dQZF1EYkqdzj48dyYq";
+        static HashSet<string>? s_lists;
+
+        static HashSet<string> Lists()
+        {
+            if (s_lists is not null) return s_lists;
+            s_lists = new HashSet<string>(StringComparer.Ordinal) { Official };
+            foreach (string uri in Platform.Settings.Get(Platform.Keys.DjLists).Split(' ', StringSplitOptions.RemoveEmptyEntries)) s_lists.Add(uri);
+            return s_lists;
+        }
+
+        /// <summary>Is <paramref name="uri"/> a list known to be the DJ?</summary>
+        public static bool Contains(string uri) => Lists().Contains(uri);
+
+        /// <summary>An answer spoke about <paramref name="uri"/>'s DJ attribute: remember it (or forget it) when that changes what is known.</summary>
+        public static void Note(string uri, bool dj)
+        {
+            if (uri.Length == 0 || uri == Official) return;
+            HashSet<string> lists = Lists();
+            if (!(dj ? lists.Add(uri) : lists.Remove(uri))) return;
+            var kept = new List<string>(lists.Count);
+            foreach (string l in lists) if (l != Official) kept.Add(l);
+            Platform.Settings.Set(Platform.Keys.DjLists, string.Join(' ', kept));
+        }
+    }
+
+    /// <summary>The page of the DJ list <paramref name="list"/>.</summary>
+    public static Element PageFor(EntityUri list, string routeKey)
+        => Embed.Comp(new Props(list, routeKey), static () => new View()) with { Key = "dj-page:" + routeKey };
+
+    sealed record Props(EntityUri List, string RouteKey);
+
+    [CoreHost]
+    sealed class View : Component, IDjPageHost
+    {
+        readonly Signal<DjPhase> _phase = new(DjPhase.Idle);
+        readonly Signal<DjStation> _station = new(DjStation.Empty);
+        readonly Signal<bool> _moving = new(true), _canPick = new(false), _switching = new(false), _starting = new(false);
+        readonly Action _fold, _decide, _endSwitch, _endStart, _publishChrome, _noView;
+        readonly Func<Action?> _lease;
+        readonly Func<float> _levelRead, _progress;
+        readonly Func<string> _time;
+        readonly Func<int> _elapsed;
+        readonly Func<bool> _saved;
+        readonly Action _toggleSave, _pick, _start, _goLocal;
+        readonly FormatCache<long> _timeText = new();
+        EntityUri _list;
+        Playlist _playlist;
+        IReadSignal<bool>? _active;
+        Contracts.PageChromeSink _sink = Contracts.PageChromeSink.None;
+        int _seenJumps = -1;
+        float _level;
+        long _levelAt;
+        string _nowUri = "", _nowTitle = "";
+        string _name = "", _pickLabel = "", _cardWords = "";
+        ImmutableArray<ColorF> _colors = ImmutableArray<ColorF>.Empty;
+
+        public View()
+        {
+            _fold = Fold;
+            _decide = Decide;
+            _endSwitch = () => _switching.Value = false;
+            _endStart = () => _starting.Value = false;
+            _publishChrome = PublishChrome;
+            _noView = static () => { };
+            _lease = Lease;
+            _levelRead = ReadLevel;
+            _progress = ReadProgress;
+            _time = ReadTime;
+            _elapsed = () => Playback.ClipCurrent.Peek() ? Playback.PositionMs.Peek() : 0;
+            _saved = ReadSaved;
+            _toggleSave = () => { if (_nowUri.Length > 0 && Controls.Library is { } lib) lib.ToggleSaved(_nowUri, _nowTitle); };
+            _pick = () => Playback.DjJump("dj.page");
+            _start = StartDj;
+            _goLocal = static () => Shell.GoTo(new Shell.Route(Shell.RouteKind.Local));
+        }
+
+        // ── IDjPageHost ──
+        public IReadSignal<DjPhase> Phase => _phase;
+        public IReadSignal<DjStation> Station => _station;
+        public IReadSignal<bool> Moving => _moving;
+        public Func<float> Level => _levelRead;
+        public Func<float> Progress => _progress;
+        public Func<string> Time => _time;
+        public Func<int> CaptionElapsedMs => _elapsed;
+        public Func<bool> Saved => _saved;
+        public Action ToggleSave => _toggleSave;
+        public IReadSignal<bool> CanPick => _canPick;
+        public Action Pick => _pick;
+        public Action Start => _start;
+        public Action GoDownloads => _goLocal;
+        public string Name => _name;
+        public string PickLabel => _pickLabel;
+        public string CardWords => _cardWords;
+        public ImmutableArray<ColorF> Colors => _colors;
+
+        public override Element Render()
+        {
+            var p = UseProps<Props>();
+            _ = Entities.ScopeEpoch.Value;
+            if (!_list.Equals(p.List) || !_playlist.IsValid)
+            {
+                _list = p.List;
+                _playlist = Entities.Current is { } scope && scope.Playlists.TryGetSlot(p.List.Text.AsSpan(), out int slot) ? new Playlist(slot) : default;
+            }
+            _active = UseIsActive();
+            Playback.Dj.Facts dj = Playback.DjNow.Peek();
+            _name = dj.Name is { Length: > 0 } name ? name : Loc.Get(Strings.Player.DjName);
+            _pickLabel = dj.Pick is { Length: > 0 } pick ? pick : Loc.Get(Strings.Player.DjPick);
+            _cardWords = CardWordsOf(_playlist);
+            _colors = ColorsOf(_playlist);
+
+            UseEffect(_fold);       // auto-tracked: the deck, the queue, the narration, the sets, the gradings
+            UseEffect(_decide);     // auto-tracked: the phase's inputs
+            UseEffect(_lease);      // auto-tracked: the level tap, only while it can move anything
+            int jumps = Playback.Dj.JumpCount.Value;
+            UseEffect(() =>
+            {
+                if (_seenJumps >= 0 && jumps != _seenJumps) _switching.Value = true;
+                _seenJumps = jumps;
+            }, DepKey.From(jumps));
+            UseTimeout(_endSwitch, SwitchMs, DepKey.From(jumps));
+            UseTimeout(_endStart, StartBudgetMs, DepKey.From(_starting.Value ? 1 : 0));
+            _sink = UseContext(Contracts.PageChromeSink.Context);
+            UseEffect(_publishChrome, DepKey.From(_name.GetHashCode()));
+            UseEffect(() => () => _sink.Publish(null), DepKey.Empty);
+            return Slots.View(ViewKeys.DjPage, new DjPageProps { Host = this, RouteKey = p.RouteKey });
+        }
+
+        // ── the phase ──────────────────────────────────────────────────────────────────────────────────────────
+
+        void Decide()
+        {
+            string forced = InspectPhase.Value;
+            bool moving = _active?.Value ?? true;
+            if (_moving.Peek() != moving) _moving.Value = moving;
+            bool offline = Shell.Auth.Value == Shell.AuthState.Offline || Shell.InspectOffline.Value;
+            Playback.Dj.Facts dj = Playback.DjNow.Value;
+            bool here = dj.Active && Playback.ContextUri.Value.Equals(_list.Id);
+            bool canPick = here && dj.CanJump;
+            if (_canPick.Peek() != canPick) _canPick.Value = canPick;
+            bool starting = _starting.Value && !here;
+            DjPhase phase = forced switch
+            {
+                "loading" => DjPhase.Loading,
+                "unavailable" => DjPhase.Unavailable,
+                "offline" => DjPhase.Offline,
+                "idle" => DjPhase.Idle,
+                _ => offline ? DjPhase.Offline
+                   : _switching.Value && here ? DjPhase.Switching
+                   : here && Playback.Dj.VoiceCurrent() ? DjPhase.Talking
+                   : here ? DjPhase.Playing
+                   : Playback.Dj.Refused.Value ? DjPhase.Unavailable
+                   : starting ? DjPhase.Loading
+                   : DjPhase.Idle,
+            };
+            if (_phase.Peek() != phase) _phase.Value = phase;
+        }
+
+        void StartDj()
+        {
+            Playback.Dj.Facts dj = Playback.DjNow.Peek();
+            if (!(dj.Active && Playback.ContextUri.Peek().Equals(_list.Id))) _starting.Value = true;
+            Playback.PlayOrToggleContext(_list.Id, "dj.page");
+        }
+
+        // ── the station ────────────────────────────────────────────────────────────────────────────────────────
+
+        void Fold()
+        {
+            Playback.Dj.Facts dj = Playback.DjNow.Value;
+            _ = Entities.Current.Edges.Queue.Changed.Value;
+            _ = Entities.Current.Tracks.Changed.Value;
+            _ = Playback.Current.Value;
+            _ = Playback.ClipCurrent.Value;
+            _ = Playback.Dj.Caption.Value;
+            _ = Playback.Dj.SetsChanged.Value;
+            _ = Palette.Changed.Value;
+            bool here = dj.Active && Playback.ContextUri.Value.Equals(_list.Id);
+            var next = Reactive.Untrack(() => StationOf(here));
+            if (!Same(_station.Peek(), next)) _station.Value = next;
+        }
+
+        DjStation StationOf(bool here)
+        {
+            ImmutableArray<DjEarlier> earlier = EarlierOf(here);
+            ReadOnlySpan<QueueEdge> rows = Queue.Rows;
+            int cursor = Playback.Snap().Cursor.Index;
+            if (!here || (uint)cursor >= (uint)rows.Length)
+            {
+                _nowUri = "";
+                return DjStation.Empty with { Earlier = earlier, SetColors = _colors };
+            }
+            ulong deckItem = rows[cursor].ItemId;
+            Playback.Dj.Spoken? voice = Playback.Dj.NarrationOf(deckItem);
+            Playback.Dj.Row? segRow = Playback.Dj.SegmentRowOf(deckItem);
+            string segment = segRow?.Segment ?? "", label = segRow?.Subtitle ?? "";
+            // The song now: the deck's, or (the DJ talks) the first song after its voice, the one it leads into.
+            int nowAt = -1;
+            if (voice is null) nowAt = cursor;
+            else
+                for (int i = cursor + 1; i < rows.Length && nowAt < 0; i++)
+                    if (!Playback.Dj.IsNarration(rows[i].ItemId) && Queue.RefAt(i).Kind == EntityKind.Track) nowAt = i;
+            if (nowAt >= 0 && Playback.Dj.RowOf(rows[nowAt].ItemId) is { } nowRow && segment.Length == 0) { segment = nowRow.Segment; label = nowRow.Subtitle; }
+            DjSong? now = nowAt >= 0 ? SongAt(rows, nowAt) : null;
+            int nowIndex = nowAt >= 0 && Playback.Dj.RowOf(rows[nowAt].ItemId) is { } r0 ? r0.Track + 1 : 0;
+            var upNext = ImmutableArray.CreateBuilder<DjSong>(4);
+            string nextSegment = "";
+            int setSize = 0;
+            for (int i = 0; i < rows.Length; i++)
+                if (Playback.Dj.RowOf(rows[i].ItemId) is { } r && r.Segment == segment) setSize++;
+            for (int i = Math.Max(nowAt, cursor) + 1; i < rows.Length; i++)
+            {
+                if (Playback.Dj.IsNarration(rows[i].ItemId)) continue;
+                if (Playback.Dj.RowOf(rows[i].ItemId) is not { } r) continue;
+                if (r.Segment != segment) { nextSegment = r.Subtitle; break; }
+                if (upNext.Count < 4 && SongAt(rows, i) is { } song) upNext.Add(song);
+            }
+            // The words: the voice's own, or the ones that led into this set (the sets heard, else the set's intro).
+            string ssml = voice?.Ssml ?? "";
+            int ms = voice is { DurationMs: > 0 } ? (int)Math.Min(voice.DurationMs, int.MaxValue) : 0;
+            if (voice is null)
+            {
+                var sets = Playback.Dj.Sets;
+                ssml = sets.Count > 0 && sets[^1].Segment == segment ? sets[^1].Ssml : "";
+                if (ssml.Length == 0) ssml = segRow?.Intro?.Ssml ?? "";
+            }
+            ImmutableArray<DjWord> words = WordsOf(ssml);
+            if (ms <= 0) ms = (int)(words.Length / WordsPerSecond * 1000f);
+            _nowUri = now is null ? "" : Queue.RefAt(nowAt) is { Kind: EntityKind.Track } nr ? new Track(nr.Slot).Uri.Text : "";
+            _nowTitle = now?.Title ?? "";
+            return new DjStation
+            {
+                Segment = label, NextSegment = nextSegment, SetKey = segment, Now = now, NowIndex = nowIndex, SetSize = Math.Max(setSize, nowIndex),
+                TalkingOver = voice is not null && now is not null, Next = upNext.ToImmutable(), Earlier = earlier, Words = words,
+                CaptionKey = ssml.Length == 0 ? "" : segment + ":" + ssml.Length.ToString(CultureInfo.InvariantCulture) + ":"
+                    + ((uint)ssml.GetHashCode()).ToString("x8", CultureInfo.InvariantCulture),
+                CaptionMs = ms, SetColors = SetColorsOf(now, upNext),
+            };
+        }
+
+        /// <summary>The song at queue row <paramref name="at"/> (a track row), with its artist's page and a play of it.</summary>
+        DjSong? SongAt(ReadOnlySpan<QueueEdge> rows, int at)
+        {
+            EntityRef r = Queue.RefAt(at);
+            if (r.Kind != EntityKind.Track || r.Slot <= Table.None) return null;
+            var t = new Track(r.Slot).ForDisplay;
+            Playback.Dj.Row? row = Playback.Dj.RowOf(rows[at].ItemId);
+            string art = Controls.ArtUrl(t.ImageId) ?? row?.ImageSmall ?? "";
+            Action? artist = null;
+            ReadOnlySpan<int> artists = t.ArtistSlots;
+            if (artists.Length > 0 && new Artist(artists[0]).Uri is { IsValid: true } au)
+                artist = () => Shell.GoTo(new Shell.Route(Shell.RouteKind.Artist, au));
+            int index = at;
+            EntityUri list = _list;
+            Action play = () =>
+            {
+                if (!Queue.SkipTo(index, Playback.Snap().Cursor, out QueueCursor cursor)) return;
+                Entities.Publish();
+                Playback.PlayNow(Queue.RefAt(cursor), list.Id, cursor);
+            };
+            return new DjSong("s" + rows[at].ItemId.ToString(CultureInfo.InvariantCulture), t.Title, t.CreditLine, art, artist, play);
+        }
+
+        static ImmutableArray<DjWord> WordsOf(string ssml)
+        {
+            if (ssml.Length == 0) return ImmutableArray<DjWord>.Empty;
+            List<Playback.Dj.CaptionRun> runs = Playback.Dj.CaptionRuns(ssml);
+            var words = ImmutableArray.CreateBuilder<DjWord>(runs.Count);
+            foreach (Playback.Dj.CaptionRun run in runs)
+            {
+                Action? open = null;
+                if (run.Entity && run.ArtistId.Length > 0 && EntityId.TryParse(("spotify:artist:" + run.ArtistId).AsSpan(), out EntityId artist))
+                {
+                    var uri = new EntityUri(artist);
+                    open = () => Shell.GoTo(new Shell.Route(Shell.RouteKind.Artist, uri));
+                }
+                words.Add(new DjWord(run.Text, open));
+            }
+            return words.ToImmutable();
+        }
+
+        /// <summary>The sets heard today before the one playing (all of them when the DJ is not playing here), newest three, oldest first.</summary>
+        static ImmutableArray<DjEarlier> EarlierOf(bool here)
+        {
+            var sets = Playback.Dj.Sets;
+            int end = here && sets.Count > 0 ? sets.Count - 1 : sets.Count;
+            int start = Math.Max(0, end - 3);
+            if (end <= start) return ImmutableArray<DjEarlier>.Empty;
+            var b = ImmutableArray.CreateBuilder<DjEarlier>(end - start);
+            for (int i = start; i < end; i++)
+            {
+                var s = sets[i];
+                string quote = Playback.Dj.FirstSentence(s.Ssml);
+                b.Add(new DjEarlier("e" + i.ToString(CultureInfo.InvariantCulture) + ":" + s.Segment,
+                    s.At.ToString("t", CultureInfo.CurrentCulture), s.Label, quote.Length > 0 ? "“" + quote + "”" : "",
+                    ImmutableArray.Create(s.Arts)));
+            }
+            return b.ToImmutable();
+        }
+
+        /// <summary>The set's three colours: the accents of its covers as Wavee graded them, the DJ's own where a cover is not graded (yet).</summary>
+        ImmutableArray<ColorF> SetColorsOf(DjSong? now, ImmutableArray<DjSong>.Builder next)
+        {
+            var b = ImmutableArray.CreateBuilder<ColorF>(3);
+            for (int k = 0; k < 3; k++)
+            {
+                string art = k == 0 ? now?.Art ?? "" : k - 1 < next.Count ? next[k - 1].Art : "";
+                ColorF fallback = k < _colors.Length ? _colors[k] : default;
+                b.Add(art.Length > 0 && Palette.TryScheme(art.AsSpan(), false, out Scheme scheme) && !scheme.IsEmpty
+                    ? ColorScience.Vivid(ColorScience.Accent(in scheme)) : fallback);
+            }
+            return b.ToImmutable();
+        }
+
+        static string CardWordsOf(Playlist pl)
+        {
+            if (!pl.IsValid) return Loc.Get(Strings.Player.DjNotStarted);
+            string words = pl.DjTranscriptId.IsEmpty ? "" : Entities.Strings.Resolve(pl.DjTranscriptId);
+            return words.Length > 0 ? words : Loc.Get(Strings.Player.DjNotStarted);
+        }
+
+        /// <summary>The DJ's own colours (its card's jellyfish, top to bottom), else the DJ's published green, teal and blue.</summary>
+        static ImmutableArray<ColorF> ColorsOf(Playlist pl)
+        {
+            DjCardColors c = pl.IsValid ? pl.DjColors : default;
+            uint top = c.Top != 0 ? c.Top : 0xFF19E68Cu, mid = c.Mid != 0 ? c.Mid | 0xFF000000u : 0xFF1ED7BCu, bottom = c.Bottom != 0 ? c.Bottom | 0xFF000000u : 0xFF1E95D7u;
+            return [ColorScience.ToColor(top | 0xFF000000u), ColorScience.ToColor(mid), ColorScience.ToColor(bottom)];
+        }
+
+        static bool Same(DjStation a, DjStation b)
+            => a.Segment == b.Segment && a.NextSegment == b.NextSegment && a.SetKey == b.SetKey && a.NowIndex == b.NowIndex && a.SetSize == b.SetSize
+               && a.TalkingOver == b.TalkingOver && a.CaptionKey == b.CaptionKey && a.CaptionMs == b.CaptionMs
+               && SongSame(a.Now, b.Now) && a.Next.Length == b.Next.Length && SongsSame(a.Next, b.Next) && EarlierSame(a.Earlier, b.Earlier)
+               && a.SetColors.AsSpan().SequenceEqual(b.SetColors.AsSpan());
+
+        static bool SongSame(DjSong? a, DjSong? b)
+            => a is null ? b is null : b is not null && a.Key == b.Key && a.Title == b.Title && a.Artist == b.Artist && a.Art == b.Art;
+
+        static bool SongsSame(ImmutableArray<DjSong> a, ImmutableArray<DjSong> b)
+        {
+            for (int i = 0; i < a.Length; i++) if (!SongSame(a[i], b[i])) return false;
+            return true;
+        }
+
+        static bool EarlierSame(ImmutableArray<DjEarlier> a, ImmutableArray<DjEarlier> b)
+        {
+            if (a.Length != b.Length) return false;
+            for (int i = 0; i < a.Length; i++) if (a[i].Key != b[i].Key || a[i].Quote != b[i].Quote || a[i].Arts.Length != b[i].Arts.Length) return false;
+            return true;
+        }
+
+        // ── the frame's reads ──────────────────────────────────────────────────────────────────────────────────
+
+        /// <summary>The level tap, leased while the page is shown and the DJ plays here (auto-tracked).</summary>
+        Action? Lease()
+        {
+            bool shown = _active?.Value ?? true;
+            DjPhase phase = _phase.Value;
+            if (!shown || phase is not (DjPhase.Talking or DjPhase.Playing or DjPhase.Switching) || !Playback.Audio.Supported.Value
+                || Playback.OwnerSignal.Value != Playback.Owner.Us) return null;
+            return Playback.Audio.AcquireLevels().Dispose;
+        }
+
+        /// <summary>The output level, smoothed: attack 250 ms, release 600 ms (one-pole, on the frame clock). Allocation-free.</summary>
+        float ReadLevel()
+        {
+            long now = FrameTime.NowMs;
+            float dt = _levelAt == 0 ? 16f : Math.Clamp(now - _levelAt, 0f, 250f);
+            _levelAt = now;
+            float rms = Playback.Audio.Levels.Peek().Rms;
+            float target = float.IsFinite(rms) ? Math.Clamp(rms * Visualizer.Bands.RmsGain, 0f, 1f) : 0f;
+            float tau = target > _level ? 250f : 600f;
+            _level += (target - _level) * (1f - MathF.Exp(-dt / tau));
+            return _level;
+        }
+
+        static float ReadProgress()
+        {
+            if (Playback.Dj.VoiceCurrent()) return 0f;
+            int duration = Playback.DurationMs.Value;
+            return duration <= 0 ? 0f : Math.Clamp(Playback.PositionMs.Value / (float)duration, 0f, 1f);
+        }
+
+        string ReadTime()
+        {
+            if (Playback.Dj.VoiceCurrent()) return "";
+            long position = Playback.PositionMs.Value / 1000L, duration = Playback.DurationMs.Value / 1000L;
+            if (duration <= 0) return "";
+            return _timeText.Get(position * 100_000L + duration, static k => Playback.TimeFormat.Clock(k / 100_000L * 1000L) + " / "
+                + Playback.TimeFormat.Clock(k % 100_000L * 1000L));
+        }
+
+        bool ReadSaved()
+        {
+            _ = _station.Value;
+            return _nowUri.Length > 0 && Controls.Library is { } lib && lib.IsSaved(_nowUri);
+        }
+
+        // ── row 2 (a band-style structure draws the page's title and views there) ──
+
+        void PublishChrome()
+        {
+            var views = new List<Contracts.PageView>(1) { new("on-air", Loc.Get(Strings.Player.DjPage.OnAir), true, _noView) };
+            _sink.Publish(new Contracts.PageChromeRow(views, new List<Contracts.PageAction>(0), new Contracts.PageBackdrop(Bleed: null, TallWash: false), Loc.Get(Strings.Player.DjPage.YourDj)));
+        }
+    }
+}

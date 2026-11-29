@@ -546,3 +546,14 @@ against the live service. Where the build differs from or answers this plan:
   chosen; only the number is known). The "dj" product-type field has no known number and is not sent. The feature
   `context-player` is `orchestration_stack` (field 71). The welcome reports `playbtn`, which needs its own rule (a list
   play otherwise reports `clickrow`).
+
+## The DJ page (2026-11-29)
+
+The DJ list's route is the DJ's own page (`ViewKeys.DjPage`, `Entities/Dj.Page.cs`, `Themes/Common/CommonDjPage.cs`), not a playlist page
+with an empty-body branch (`Entities/Playlist.Dj.cs` is gone): the orb (the DJ's own colours, its reach driven by the output level),
+the set's aurora (Wavee's grading of the set's covers), the caption (the narration's SSML as runs, artists as links, paced over the
+clip's length: there is no word timing), This set, After this set, Earlier in this set (the sets heard today, kept in memory), and
+the states getting ready, talking, playing, switching, not available (a 403 or 404 session answer) and offline. The route is
+decided at navigation: the row's attributes, else the lists an earlier answer named the DJ (kept in the settings as
+`dj.knownLists`), else the official client's own DJ list, so the first frame is never a playlist page. While the DJ talks the
+narration row reads "Your DJ" and "Talking · up next: <song>" on every surface; the wire keeps the session's own title.

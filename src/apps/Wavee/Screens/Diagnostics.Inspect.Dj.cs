@@ -8,6 +8,8 @@
 //   dj do=expire          the session's lexicon_expiration_time passes now: the next page fetch resolves the session again
 //   dj do=jump            "Let DJ pick" as the button presses it (Playback.DjJump): the cursor before and after, the rows it skipped
 //                         (now behind the cursor: history), the lexicon answers it caused, and the reducer's refusal when there was none
+//   dj do=page phase=…    the DJ page's phase as a probe: loading (getting ready), unavailable, offline, idle; none = the page's own
+//   dj do=refuse on=true  --fake: the lexicon service refuses the session answer (403), as for an account without the DJ (on=false: it answers)
 //   dj do=starve on=true  --fake: the lexicon service answers no more pages (on=false: it answers again), so a jump finds no later segment
 //   dj do=seams samples=250  the talk-over and radio plan of every seam from the deck on (`seams`, D3/D3b), each side's gain sampled
 //                         every `samples` ms over its window, and the joins the pump scheduled (`joins`)
@@ -152,6 +154,23 @@ public static partial class Diagnostics
                             w.WriteEndArray();
                         });
                     }
+                case "page":
+                    {
+                        // The DJ page's phase as a developer's probe (getting ready, not available, offline, idle; "" = its own).
+                        string phase = a.Str("phase", "").ToLowerInvariant();
+                        if (phase is not ("" or "none" or "loading" or "unavailable" or "offline" or "idle"))
+                            return Inspect.Reply.Fail(id, name, "dj do=page wants phase=loading|unavailable|offline|idle|none, not '" + phase + "'");
+                        DjScreen.InspectPhase.Value = phase == "none" ? "" : phase;
+                        RunFrames(2);
+                        return Inspect.Reply.Ok(id, name, w => { w.WriteString("do", verb); w.WriteString("phase", DjScreen.InspectPhase.Peek()); });
+                    }
+                case "refuse":
+                    {
+                        // --fake: the lexicon service refuses the session (a 403, an account without the DJ); on=false answers again.
+                        Entities.FakeLexiconRefusal = a.Str("on", "true") != "false" ? 403 : 0;
+                        return Inspect.Reply.Ok(id, name, w => { w.WriteString("do", verb); w.WriteNumber("refusal", Entities.FakeLexiconRefusal);
+                            w.WriteBoolean("refused", Playback.Dj.Refused.Peek()); });
+                    }
                 case "starve":
                     {
                         Entities.FakeLexiconStarved = a.Str("on", "true") != "false";
@@ -207,7 +226,7 @@ public static partial class Diagnostics
                     }
                 default:
                     return DjConnectVerb(id, name, verb, uri, a)   // the Connect half: Diagnostics.Inspect.DjConnect.cs
-                        ?? Inspect.Reply.Fail(id, name, "dj wants do=status|answers|play|jump|seams|starve|expire|run|telemetry|" + DjConnectVerbs + ", not '" + verb + "'");
+                        ?? Inspect.Reply.Fail(id, name, "dj wants do=status|answers|play|jump|seams|page|refuse|starve|expire|run|telemetry|" + DjConnectVerbs + ", not '" + verb + "'");
             }
         }
 

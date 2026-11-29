@@ -291,6 +291,7 @@ public sealed class ClassicStructure : IStructureLayer
         views.Add(ViewKeys.PlaylistTune, ClassicPlaylist.TuneTemplate, "classic.playlist.tune");
         views.Add(ViewKeys.MixEditor, ClassicMixEditor.Template, "classic.playlist.mix-editor");
         views.Add(ViewKeys.MixLesson, ClassicMixLesson.Template, "classic.mix.lesson");
+        views.Add(ViewKeys.DjPage, ClassicDjPage.Template, "classic.dj.page");   // the AI DJ's own page: the Common page in Classic's tokens
         views.Add(ViewKeys.MixSeam, ClassicMixEditor.Seam, "classic.playlist.mix-seam");
         views.Add(ViewKeys.PlaylistDaylist, ClassicPlaylist.DaylistTemplate, "classic.playlist.daylist");
         views.Add(ViewKeys.PlaylistRecs, ClassicPlaylist.RecsTemplate, "classic.playlist.recs");
