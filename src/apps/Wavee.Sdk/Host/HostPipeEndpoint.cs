@@ -118,7 +118,9 @@ public static partial class HostPipeEndpoint
     public static string? FindInstallHost(string? cli)
     {
         if (cli is null) return null;
-        var cliDir = new DirectoryInfo(Path.GetDirectoryName(cli)!);
+        // WinGet invokes the portable executable through its links directory.
+        var cliDir = new FileInfo(NormalizeImage(cli)).Directory;
+        if (cliDir is null) return null;
         string portable = Path.Combine(cliDir.FullName, "wavee-host.exe");
         if (File.Exists(portable)) return portable;
         if (cliDir.Name.Equals("Cli", StringComparison.OrdinalIgnoreCase) && cliDir.Parent is { } package)
