@@ -176,7 +176,7 @@ internal static partial class ClassicSettings
     {
         Element? content = s.State switch
         {
-            AppUpdateState.Downloading or AppUpdateState.Installing => new BoxEl
+            AppUpdateState.Downloading when s.HasDownloadProgress => new BoxEl
             {
                 Direction = 0, Gap = Spacing.S, AlignItems = FlexAlign.Center, Shrink = 0f,
                 Children =

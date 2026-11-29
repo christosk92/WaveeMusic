@@ -323,7 +323,7 @@ public static partial class Update
                 Fail(AppUpdateFailureKind.Metered, 0, "", entry.AutoUpdateAssociated, entry.LastCheckedMs);
                 return;
             }
-            if (!CanApply(entry.State)) return;
+            if (!CanApply(entry.State) || entry.TargetQuad is not { Length: > 0 }) return;
 
             Publish(entry with { State = AppUpdateState.Downloading, ProgressPercent = 0, Failure = null });
             try
@@ -331,12 +331,27 @@ public static partial class Update
                 try { _beforeApply?.Invoke(); }
                 catch (Exception ex) { Log.Warn(LogCategory, "module host teardown before update failed", ex); }
 
-                var result = await _updater.ApplyFromAppInstallerAsync(new Uri(FeedUrl),
-                    pct => Publish(entry with { State = AppUpdateState.Downloading, ProgressPercent = pct, Failure = null }),
-                    ct).ConfigureAwait(false);
+                void Progress(int pct) => Publish(entry with
+                {
+                    State = AppUpdateState.Downloading, ProgressPercent = Math.Clamp(pct, 0, 100), Failure = null,
+                });
 
-                // REGISTERED is the only success: HRESULT 0 with nothing registered is a deployment that never ran.
-                if (result.IsRegistered)
+                var feed = new Uri(FeedUrl);
+                var result = await _updater.ApplyFromAppInstallerAsync(feed, Progress, ct).ConfigureAwait(false);
+                // App Installer can complete against a cached feed, or race the OS's on-launch check.
+                // Retry either result once with a version-specific request. The document still names the rolling feed.
+                bool RegisteredTarget(PackageDeploymentResult deployment) => deployment.HResult == 0 && deployment.IsRegistered && IsTargetRegistered(entry.TargetQuad);
+                bool registered = RegisteredTarget(result);
+                if ((result.IsRegistered && result.HResult == 0 && !registered) || result.HResult == unchecked((int)0x80670001))
+                {
+                    Log.Warn(LogCategory, "App Installer did not apply " + entry.TargetQuad + "; refreshing the feed");
+                    Progress(0);
+                    await Task.Delay(TimeSpan.FromSeconds(2), ct).ConfigureAwait(false);
+                    var refresh = new UriBuilder(feed) { Query = "waveeVersion=" + Uri.EscapeDataString(entry.TargetQuad) };
+                    result = await _updater.ApplyFromAppInstallerAsync(refresh.Uri, Progress, ct).ConfigureAwait(false);
+                    registered = RegisteredTarget(result);
+                }
+                if (registered)
                 {
                     _settings.Set(Platform.Keys.UpdateSnoozedVersion, "");
                     // Windows terminates us next and relaunches through the restart registration: the last state we publish.
@@ -345,8 +360,8 @@ public static partial class Update
                 }
                 else if (result.HResult == 0)
                 {
-                    Log.Warn(LogCategory, "deployment reported success but registered nothing: " + result.ErrorText);
-                    Fail(AppUpdateFailureKind.Unknown, 0, "The installer reported success but registered nothing.",
+                    Log.Warn(LogCategory, "deployment finished without the requested registration: " + entry.TargetQuad);
+                    Fail(AppUpdateFailureKind.TargetNotRegistered, 0, result.ErrorText,
                         entry.AutoUpdateAssociated, entry.LastCheckedMs);
                 }
                 else
