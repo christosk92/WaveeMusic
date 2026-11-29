@@ -408,6 +408,10 @@ public static partial class Design
         /// <summary>A card body that unfolds: the content trails the moving edge by a damped share of what is still hidden.</summary>
         public static readonly LayoutTransition Card = Drawer with { Anchor = SizeAnchor.Parallax };
 
+        /// <summary>A control whose words change in place and the neighbours it shoves (a footer button relabelled "Decline" → "Quit Wavee"):
+        /// each glides to its new box on the same spring instead of jumping.</summary>
+        public static readonly LayoutTransition Shift = new(TransitionChannels.Bounds, MotionTok.Reveal.ToDynamics());
+
         /// <summary>A box whose content height changes in place ("Show all", a wrapping line): the new height reveals.</summary>
         public static readonly LayoutTransition Resize = new(TransitionChannels.Size, MotionTok.Reveal.ToDynamics(),
             Size: SizeMode.FlowReveal);

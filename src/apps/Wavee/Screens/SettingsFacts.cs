@@ -49,6 +49,9 @@ public interface ISettingsFacts
     /// <summary>#154: a timecode output is chosen (the "Send timecode" switch is enabled only then).</summary>
     bool TimecodeDeviceChosen { get; }
 
+    /// <summary>An output is chosen but the Windows default plays in its place (it is missing or did not open).</summary>
+    bool OutputStandsIn { get; }
+
     /// <summary>#154: the "Send timecode" switch is on (its child dials follow it).</summary>
     bool TimecodeEnabled { get; }
 
@@ -105,6 +108,7 @@ public sealed class LiveSettingsFacts : ISettingsFacts
     public bool EqualizerEnabled => Platform.Settings.Get(Platform.Keys.EqualizerEnabled);
     public bool CrossfadeEnabled => Platform.Settings.Get(Platform.Keys.CrossfadeEnabled);
     public bool TimecodeDeviceChosen => Platform.Settings.Get(Platform.Keys.TimecodeLtcDeviceId).Length > 0;
+    public bool OutputStandsIn => Playback.Audio.ChosenStandsIn();
     public bool TimecodeEnabled => Platform.Settings.Get(Platform.Keys.TimecodeLtcEnabled);
     public bool LinkedVideosPresent => Video.LinkedVideos.Present;
     public bool SidebarEditing => Sidebar.Editing.Value;
@@ -261,4 +265,27 @@ public static class SettingsFacts
 
     /// <summary>The notices text if the warm read finished, else null (the caller reads it itself).</summary>
     public static string? WarmedNotices => s_noticesLoad is { IsCompletedSuccessfully: true } t ? t.Result : null;
+}
+
+/// <summary>Privacy › Anonymous usage count, as every theme's card reads it: the body to show (the last one sent, else the one the first count will
+/// be), the line under "See exactly what's sent", and the acceptance's line. Reads the store; resolves the words (the cards are pictures).</summary>
+public readonly record struct UsageCountFacts(string Body, string? LastSentOn, string SentLine, string AcceptedLine)
+{
+    public static UsageCountFacts Now()
+    {
+        var s = Platform.Settings;
+        string last = s.Get(Platform.Keys.UsageLastBody);
+        string sentAt = s.Get(Platform.Keys.UsageLastSentAt);
+        string? on = last.Length > 0 && sentAt.Length > 0 ? Wavee.Usage.DateWords(sentAt) : null;
+        string sentLine = on is not null ? Strings.Settings.Privacy.Facts.UsageLastSent(on)
+            : Wavee.Usage.BlockedNow() is not null ? FluentGpu.Localization.Loc.Get(Strings.Settings.Privacy.Facts.UsageNotSent) + " · "
+                + FluentGpu.Localization.Loc.Get(Strings.Settings.Privacy.Facts.UsageOff)
+            : FluentGpu.Localization.Loc.Get(Strings.Settings.Privacy.Facts.UsageNotSent);
+        string acceptedOn = s.Get(Platform.Keys.UsageAcceptedOn);
+        int version = s.Get(Platform.Keys.UsageAcceptedVersion);
+        string acceptedLine = version > 0 && acceptedOn.Length > 0
+            ? Strings.Settings.Privacy.Facts.UsageAccepted(Wavee.Usage.DateWords(acceptedOn), version.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            : FluentGpu.Localization.Loc.Get(Strings.Settings.Privacy.Facts.UsageNotAccepted);
+        return new UsageCountFacts(on is not null ? last : Wavee.Usage.PreviewBody(s, DateTime.UtcNow), on, sentLine, acceptedLine);
+    }
 }

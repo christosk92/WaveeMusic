@@ -42,17 +42,15 @@ internal static class ZuneMixEditor
     {
         var tier = ctx.Tier();
         float target = ZunePlaylistTiers.Of(tier).Target;
-        // The Mix lesson's editor: the same editor in its teaching mode (its head and the timeline's layer view; the guide holds the rest).
-        if (p.Teach is { } teach) return CommonMixTeach.Editor(p, teach, E.TeachLook(tier.Content), E.Teach(tier.Content));
         bool page = p.Expanded;
         var rows = new List<Element>(12);
         if (p.Presets.IsDefaultOrEmpty)
             rows.Add(Meta(p.Compat) with { Key = "mix:ed:compat", Wrap = TextWrap.Wrap, MaxLines = 0 });
         else
         {
-            rows.Add(Song(p.A, p.Compat, "mix:ed:a"));
+            rows.Add(Song(p.A, p.Compat, "mix:ed:a", p.TempoKeyInfo, p.TempoKeyInfoLabel));
             rows.Add(MixTimelineView.Create(p.Timeline, E.Look(target, page), HearIt(p, target), overview: page));
-            rows.Add(Song(p.B, p.Compat, "mix:ed:b"));
+            rows.Add(Song(p.B, p.Compat, "mix:ed:b", p.TempoKeyInfo, p.TempoKeyInfoLabel));
             rows.Add(Readouts(p, target));
             rows.Add(R.Type.MicroMeta(p.PresetsLabel) with
             {
@@ -114,15 +112,18 @@ internal static class ZuneMixEditor
 
     /// <summary>One song: the square cover, the title in the label voice and its artists in the meta voice, the tempo (the caution mark when far
     /// apart) and the key.</summary>
-    static Element Song(MixTrackFacts t, string compat, string key)
+    static Element Song(MixTrackFacts t, string compat, string key, Action? info, string infoLabel)
     {
-        var tail = new List<Element>(3);
+        var tail = new List<Element>(4);
         if (t.TempoApart)
             tail.Add(ToolTip.Wrap(new BoxEl { Shrink = 0f, Children = [Icon(Icons.Warning, E.Glyph, Tok.SystemFillCaution)] }, compat));
         if (t.Tempo.Length > 0)
             tail.Add(R.Type.MicroMeta(t.Tempo) with { Color = t.TempoApart ? Tok.SystemFillCaution : Tok.TextSecondary, Case = R.Case.For(LabelKind.Label), MaxLines = 1 });
         if (t.Key.Length > 0)
             tail.Add(R.Type.MicroMeta(t.Key) with { Color = Tok.TextPrimary, Case = R.Case.For(LabelKind.Label), MaxLines = 1 });
+        // The ⓘ beside the facts: what tempo and key are (the tempo and key sheet, over the editor).
+        if (info is not null && (t.Tempo.Length > 0 || t.Key.Length > 0))
+            tail.Add(ToolTip.Wrap(Controls.IconAction(Icons.Info, info) with { Key = key + ":info" }, infoLabel));
         return new BoxEl
         {
             Key = key, Direction = 0, AlignItems = FlexAlign.Center, Gap = E.RowGap, MinWidth = 0f,

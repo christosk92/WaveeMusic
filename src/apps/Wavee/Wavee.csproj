@@ -39,6 +39,10 @@
          loopback HTTP feed (ops/release/tests/local-update-e2e.ps1) without a single runtime branch or env var.
          Must end in "/" — WaveeVersionInfo.NormalizeUpdateBaseUrl repairs it if it does not. -->
     <WaveeUpdateBaseUrl Condition="'$(WaveeUpdateBaseUrl)' == ''">https://github.com/christosk92/WaveeMusic/releases/download/</WaveeUpdateBaseUrl>
+    <!-- The media origin (Cloudflare R2 bucket wavee-media behind media.cproducts.dev) the What's new motion and the settings explainer
+         clips are fetched from: <base>wavee/<semver>/notes|app/... (Platform/MediaOrigin.cs). Build-time metadata like WaveeUpdateBaseUrl:
+         the local release harness packs a build that reads a loopback origin (pack-wavee-msix.ps1 -MediaBaseUrl). Must end in "/". -->
+    <WaveeMediaBaseUrl Condition="'$(WaveeMediaBaseUrl)' == ''">https://media.cproducts.dev/</WaveeMediaBaseUrl>
     <!-- The Partner Center Store ID of the Wavee listing (Product management > View product identity). A -Channel store
          package routes "Update now" to ms-windows-store://pdp/?productid=<this>; the feed channels ignore it. -->
     <WaveeStoreId Condition="'$(WaveeStoreId)' == ''">9NJPVWTQPT9H</WaveeStoreId>
@@ -48,6 +52,10 @@
          pack steps (via pack-wavee-msix.ps1 -CrashIngestUrl/-CrashIngestKey) sets these for a real release. -->
     <WaveeCrashIngestUrl Condition="'$(WaveeCrashIngestUrl)' == ''"></WaveeCrashIngestUrl>
     <WaveeCrashIngestKey Condition="'$(WaveeCrashIngestKey)' == ''"></WaveeCrashIngestKey>
+    <!-- The anonymous daily usage count's endpoint (docs/guide/usage-count.md), stamped the same way: empty on a `dotnet run`, a
+         verify build and every E2E package, so none of them ever sends (Usage.Blocked). Only the release runner's pack steps pass it
+         (pack-wavee-msix.ps1 -UsagePingUrl https://ping.cproducts.dev). -->
+    <WaveeUsagePingUrl Condition="'$(WaveeUsagePingUrl)' == ''"></WaveeUsagePingUrl>
     <!-- A local `dotnet run` is "0.2.0-dev"; the pack script stamps "<semver>+build.<N>.sha.<sha7>". -->
     <InformationalVersion Condition="'$(InformationalVersion)' == ''">$(WaveeVersion)-dev</InformationalVersion>
   </PropertyGroup>
@@ -59,9 +67,11 @@
     <AssemblyMetadata Include="BuildDate"       Value="$(WaveeBuildDate)" />
     <AssemblyMetadata Include="FeedRelease"     Value="$(WaveeFeedRelease)" />
     <AssemblyMetadata Include="UpdateBaseUrl"   Value="$(WaveeUpdateBaseUrl)" />
+    <AssemblyMetadata Include="MediaBaseUrl"    Value="$(WaveeMediaBaseUrl)" />
     <AssemblyMetadata Include="StoreId"         Value="$(WaveeStoreId)" />
     <AssemblyMetadata Include="CrashIngestUrl"  Value="$(WaveeCrashIngestUrl)" />
     <AssemblyMetadata Include="CrashIngestKey"  Value="$(WaveeCrashIngestKey)" />
+    <AssemblyMetadata Include="UsagePingUrl"    Value="$(WaveeUsagePingUrl)" />
   </ItemGroup>
 
   <!-- Memory posture (2026-07 heap audit): the engine's PixelBufferPool bounds decoded-pixel retention; these bound
@@ -213,14 +223,114 @@
     <Protobuf Include="Spotify\Protos\**\*.proto" GrpcServices="None" ProtoRoot="Spotify\Protos" />
   </ItemGroup>
 
-  <!-- Bundled fake-catalog cover art + the loc JSON + the font files: copied next to the exe for their consumers
-       (Entities/Entities.Fake.cs's fake covers, the engine-side assets/loc/*.json load, and
-       assets/fonts/SegoeFluentIcons.ttf + wavee-icons.otf - see assets/fonts/FONTS.md). As of the 0.3 restructure the
-       loc-JSON load and AppLocaleBootstrap's engine half are still owner S's (Platform.cs's "LEFT FOR OWNER S" block);
-       until that lands, these files are staged but unread at runtime. -->
+  <!-- The app's assets, copied next to the exe for their consumers (the loc JSON, the fonts - assets/fonts/FONTS.md -, the icons, the theme
+       picker stills, the deck art, the Lottie files ...). Three groups stay out of what a user installs:
+         · the FAKE CATALOG (assets/spotify: the redacted fixtures; assets/covers and assets/canvas: its art and its one canvas), read only by
+           the fake switch and the inspector. In a Debug build; left out of a Release build unless /p:WaveeFakeCatalog=true (a
+           Release bench of the fake catalog: docs/guide/frame-bench.md). The pack (ops/build/pack-wavee-msix.ps1) always leaves it out. A
+           build without it refuses the fake and inspect switches with a message (Entities.FakeCatalog), never a crash.
+         · the SOURCE ART (assets/AppIcon/appicon-source.png and its generator): the pack cuts the tile logos from the source tree; the app
+           itself reads appicon.ico and the small appicon-card.png. Never copied.
+         · the EXPLAINER CLIPS (assets/settings-explain/**/<clip>.webp): fetched from the media origin when a tip first shows
+           (Screens/SettingsExplain.cs). Copied beside a Debug exe only (WaveeExplainerClipsLocal), so the fake switch and the inspector stay
+           offline; every build carries each clip's first frame (<clip>.still.webp, target WaveeExplainerStills below).
+       The pack passes both switches as false whatever the configuration, so a package never carries either. -->
+  <PropertyGroup>
+    <WaveeFakeCatalog Condition="'$(WaveeFakeCatalog)' == '' and '$(Configuration)' == 'Release'">false</WaveeFakeCatalog>
+    <WaveeFakeCatalog Condition="'$(WaveeFakeCatalog)' == ''">true</WaveeFakeCatalog>
+    <WaveeExplainerClipsLocal Condition="'$(WaveeExplainerClipsLocal)' == '' and '$(Configuration)' == 'Release'">false</WaveeExplainerClipsLocal>
+    <WaveeExplainerClipsLocal Condition="'$(WaveeExplainerClipsLocal)' == ''">true</WaveeExplainerClipsLocal>
+  </PropertyGroup>
   <ItemGroup>
-    <Content Include="assets\**\*" CopyToOutputDirectory="PreserveNewest" />
+    <_WaveeFakeCatalogAsset Include="assets\spotify\**\*;assets\covers\**\*;assets\canvas\**\*" />
+    <_WaveeSourceArtAsset Include="assets\AppIcon\appicon-source.png;assets\AppIcon\generate-appicon.ps1" />
+    <_WaveeExplainerClip Include="assets\settings-explain\**\*.webp" />
+    <Content Include="assets\**\*" Exclude="@(_WaveeFakeCatalogAsset);@(_WaveeSourceArtAsset);@(_WaveeExplainerClip)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="@(_WaveeFakeCatalogAsset)" CopyToOutputDirectory="PreserveNewest" Condition="'$(WaveeFakeCatalog)' == 'true'" />
+    <Content Include="@(_WaveeExplainerClip)" CopyToOutputDirectory="PreserveNewest" Condition="'$(WaveeExplainerClipsLocal)' == 'true'" />
   </ItemGroup>
+  <!-- An explainer clip's packaged first frame: frame 0 of the animated WebP, cut out of the file as it is (its VP8 bitstream in a still
+       RIFF, no re-encode), so the still IS the clip's first frame to the pixel and the clip lands over it without a change. Written under
+       obj/ on every build (a still that did not change is not rewritten; a clip that is gone takes its still with it), then copied beside the exe as assets/settings-explain/<theme>/<mode>/<clip>.still.webp.
+       A clip whose first frame is not one full-canvas VP8 frame (what libwebp's WebPAnimEncoder writes) fails the build. -->
+  <UsingTask TaskName="WaveeCutExplainerStills" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Clips ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+      <SourceRoot ParameterType="System.String" Required="true" />
+      <OutputRoot ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System" />
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Linq" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        string src = Path.GetFullPath(SourceRoot).TrimEnd('\\') + "\\";
+        var cut = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in Clips)
+        {
+            string clip = Path.GetFullPath(item.ItemSpec);
+            string rel = clip.Substring(src.Length);
+            string still = Path.Combine(OutputRoot, rel.Substring(0, rel.Length - ".webp".Length) + ".still.webp");
+            byte[] d = File.ReadAllBytes(clip);
+            byte[] frame = null;
+            int canvasW = 0, canvasH = 0;
+            if (d.Length >= 12 && d[0] == (byte)'R' && d[1] == (byte)'I' && d[2] == (byte)'F' && d[3] == (byte)'F' && d[8] == (byte)'W' && d[9] == (byte)'E' && d[10] == (byte)'B' && d[11] == (byte)'P')
+            {
+                int p = 12;
+                while (p + 8 <= d.Length && frame == null)
+                {
+                    string tag = System.Text.Encoding.ASCII.GetString(d, p, 4);
+                    int n = BitConverter.ToInt32(d, p + 4);
+                    int body = p + 8;
+                    if (tag == "VP8X" && n >= 10) { canvasW = 1 + (d[body + 4] | d[body + 5] << 8 | d[body + 6] << 16); canvasH = 1 + (d[body + 7] | d[body + 8] << 8 | d[body + 9] << 16); }
+                    if (tag == "ANMF" && n >= 24)
+                    {
+                        int x = 2 * (d[body] | d[body + 1] << 8 | d[body + 2] << 16), y = 2 * (d[body + 3] | d[body + 4] << 8 | d[body + 5] << 16);
+                        int w = 1 + (d[body + 6] | d[body + 7] << 8 | d[body + 8] << 16), h = 1 + (d[body + 9] | d[body + 10] << 8 | d[body + 11] << 16);
+                        int q = body + 16;
+                        string sub = System.Text.Encoding.ASCII.GetString(d, q, 4);
+                        int sn = BitConverter.ToInt32(d, q + 4);
+                        if (x == 0 && y == 0 && w == canvasW && h == canvasH && sub == "VP8 " && q + 8 + sn <= body + n)
+                        {
+                            int padded = sn + (sn & 1);
+                            frame = new byte[12 + 8 + padded];
+                            Buffer.BlockCopy(System.Text.Encoding.ASCII.GetBytes("RIFF"), 0, frame, 0, 4);
+                            Buffer.BlockCopy(BitConverter.GetBytes(4 + 8 + padded), 0, frame, 4, 4);
+                            Buffer.BlockCopy(System.Text.Encoding.ASCII.GetBytes("WEBP"), 0, frame, 8, 4);
+                            Buffer.BlockCopy(d, q, frame, 12, Math.Min(8 + padded, d.Length - q));
+                        }
+                        else break;
+                    }
+                    p = body + n + (n & 1);
+                }
+            }
+            if (frame == null)
+            {
+                Log.LogError("Explainer clip " + rel + ": its first frame is not one full-canvas VP8 frame, so no still can be cut from it (record it with libwebp's WebPAnimEncoder: tools/settings-explain).");
+                continue;
+            }
+            Directory.CreateDirectory(Path.GetDirectoryName(still));
+            if (!File.Exists(still) || !File.ReadAllBytes(still).SequenceEqual(frame)) File.WriteAllBytes(still, frame);
+            cut.Add(Path.GetFullPath(still));
+        }
+        if (Directory.Exists(OutputRoot))
+            foreach (string old in Directory.GetFiles(OutputRoot, "*.still.webp", SearchOption.AllDirectories))
+                if (!cut.Contains(Path.GetFullPath(old))) File.Delete(old);   // a clip that is gone takes its still with it
+      ]]></Code>
+    </Task>
+  </UsingTask>
+  <Target Name="WaveeExplainerStills" BeforeTargets="AssignTargetPaths" Condition="'@(_WaveeExplainerClip)' != ''">
+    <!-- Here, not at the top level: IntermediateOutputPath is set by the SDK after this file's own properties. -->
+    <PropertyGroup>
+      <_WaveeStillsDir>$(ProjectDir)$(IntermediateOutputPath)settings-explain-stills\</_WaveeStillsDir>
+      <_WaveeStillsDir Condition="$([System.IO.Path]::IsPathRooted('$(IntermediateOutputPath)'))">$(IntermediateOutputPath)settings-explain-stills\</_WaveeStillsDir>
+    </PropertyGroup>
+    <WaveeCutExplainerStills Clips="@(_WaveeExplainerClip)" SourceRoot="$(MSBuildProjectDirectory)\assets\settings-explain" OutputRoot="$(_WaveeStillsDir)" />
+    <ItemGroup>
+      <_WaveeStill Include="$(_WaveeStillsDir)**\*.still.webp" />
+      <Content Include="@(_WaveeStill)" Link="assets\settings-explain\%(_WaveeStill.RecursiveDir)%(_WaveeStill.Filename)%(_WaveeStill.Extension)" CopyToOutputDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
 
   <!-- ── Compile-safe localization keys (FluentGpu.SourceGen Localization generator) ──────────────────────────
        The base-culture JSON feeds the generator, which emits `static class Strings` of dotted-key consts (+ typed

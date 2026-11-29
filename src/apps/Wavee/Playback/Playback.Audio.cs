@@ -355,7 +355,9 @@ public static partial class Playback
             catch (Exception ex) { Log.Warn("audio", "endpoint enumeration failed", ex); rows = []; }
             ToUi(() =>
             {
-                if (!Devices.Peek().AsSpan().SequenceEqual(rows)) Devices.Value = rows;
+                if (Devices.Peek().AsSpan().SequenceEqual(rows)) return;
+                Devices.Value = rows;
+                TimecodeOutput.Reapply();
             });
         }
 
@@ -373,11 +375,19 @@ public static partial class Playback
                 string? id = requested ?? endpoint?.Id;
                 if (id is null) return;
                 Log.Warn("audio", "output not responding: " + (endpoint?.Name is { Length: > 0 } name ? name : id));
-                ToUi(() => Unresponsive.Value = id);
+                ToUi(() => NoteUnresponsive(id));
                 return;
             }
             string? target = s_outputTarget;
-            if (target is null || string.Equals(endpoint?.Id, target, StringComparison.OrdinalIgnoreCase)) ToUi(static () => Unresponsive.Value = null);
+            if (target is null || string.Equals(endpoint?.Id, target, StringComparison.OrdinalIgnoreCase)) ToUi(static () => NoteUnresponsive(null));
+        }
+
+        /// <summary>The "Not responding" mark changed: the music's endpoint may have moved (<see cref="MusicEndpointId"/>). UI thread.</summary>
+        static void NoteUnresponsive(string? id)
+        {
+            if (string.Equals(Unresponsive.Peek(), id, StringComparison.Ordinal)) return;
+            Unresponsive.Value = id;
+            TimecodeOutput.Reapply();
         }
 
         // ── the output a session renders to (the device picker's choice, routed) ─────────────────────────────────────
@@ -396,20 +406,23 @@ public static partial class Playback
         /// (<see cref="NoteOpen"/>), the choice is kept, and playback moves back when that output returns (<see cref="ChosenOutputChanged"/>).</summary>
         static IAudioEndpoint OpenOutput(MixFormat format)
         {
-            string? target = s_outputTarget;
+            var (endpoint, onTarget) = OpenByTheRule(format, s_outputTarget, "playing");
+            s_onTarget = onTarget;
+            return endpoint;
+        }
+
+        /// <summary>THE RULE (<see cref="OpenOutput"/>) without the session's bookkeeping: <paramref name="target"/> when it is set and opens,
+        /// else the Windows default. <paramref name="who"/> names the stream in the log line a fallback writes.</summary>
+        static (IAudioEndpoint Endpoint, bool OnTarget) OpenByTheRule(MixFormat format, string? target, string who)
+        {
             if (target is not null)
             {
                 var chosen = new WasapiAudioDevice(format, target);
-                if (chosen.IsReady)
-                {
-                    s_onTarget = true;
-                    return chosen;
-                }
+                if (chosen.IsReady) return (chosen, true);
                 chosen.Dispose();
-                Log.Warn("audio", "the chosen output did not open: playing on the Windows default until it returns id=" + target);
+                Log.Warn("audio", "the chosen output did not open: " + who + " on the Windows default until it returns id=" + target);
             }
-            s_onTarget = false;
-            return new WasapiAudioDevice(format);
+            return (new WasapiAudioDevice(format), false);
         }
 
         /// <summary>#154: a second output for generated PCM (the LTC output) on <paramref name="endpointId"/>, filled by
@@ -420,16 +433,44 @@ public static partial class Playback
                 ? new AuxAudioOutput(static () => NewSilentEndpoint(SilentFormat), generator)
                 : WasapiPcm.CreateAuxOutput(endpointId, generator);
 
-        /// <summary>The render endpoint the music plays on, or null when it plays on none (`--fake`'s silent voice, the silent endpoint):
-        /// the chosen output, else the Windows default as the roster names it. Any thread; no device call.</summary>
+        /// <summary>The render endpoint the music plays on, or null when it plays on none (`--fake`'s silent voice, the silent endpoint, no
+        /// outputs): THE RULE (<see cref="OpenByTheRule"/>) read from the roster, so a chosen output that is missing or did not open answers
+        /// the Windows default it stands in for, never the saved id (<see cref="OutputInUse"/>). Any thread; no device call.</summary>
         internal static string? MusicEndpointId()
         {
             if (s_forceSilent || Platform.Args.Fake) return null;
-            string chosen = Platform.Settings.Get(Platform.Keys.OutputDeviceId);
-            if (chosen.Length > 0) return chosen;
-            foreach (LocalAudioDevice d in Devices.Peek())
-                if (d.IsDefault) return d.Id;
-            return null;
+            var roster = Devices.Peek();
+            int i = OutputInUse(roster, Platform.Settings.Get(Platform.Keys.OutputDeviceId), Unresponsive.Peek(), out _, out _);
+            return i >= 0 ? roster[i].Id : null;
+        }
+
+        /// <summary>THE RULE (<see cref="OpenByTheRule"/>) on the roster, without opening anything: the output this PC plays on is the chosen
+        /// one while the roster lists it and its last open did not fail (<paramref name="unresponsiveId"/>), else the Windows default, else the
+        /// first; -1 with no outputs. <paramref name="chosen"/> is the chosen one's index (-1: Match Windows, or the chosen one left the
+        /// roster), <paramref name="windowsDefault"/> the default's. The device picker, the Settings rows and <see cref="MusicEndpointId"/>
+        /// read this one answer.</summary>
+        public static int OutputInUse(ReadOnlySpan<LocalAudioDevice> local, string? selectedLocalId, string? unresponsiveId, out int chosen,
+            out int windowsDefault)
+        {
+            chosen = windowsDefault = -1;
+            for (int i = 0; i < local.Length; i++)
+            {
+                if (chosen < 0 && !string.IsNullOrEmpty(selectedLocalId) && string.Equals(local[i].Id, selectedLocalId, StringComparison.OrdinalIgnoreCase)) chosen = i;
+                if (windowsDefault < 0 && local[i].IsDefault) windowsDefault = i;
+            }
+            bool stuck = chosen >= 0 && unresponsiveId is { Length: > 0 } && string.Equals(local[chosen].Id, unresponsiveId, StringComparison.OrdinalIgnoreCase);
+            return chosen >= 0 && !stuck ? chosen : windowsDefault >= 0 ? windowsDefault : local.Length > 0 ? 0 : -1;
+        }
+
+        /// <summary>An output is chosen but the Windows default plays in its place (it left the roster, or its last open failed). UI thread;
+        /// reads <see cref="Devices"/> and <see cref="Unresponsive"/> as signals, so a Settings caption follows them.</summary>
+        public static bool ChosenStandsIn()
+        {
+            string saved = Platform.Settings.Get(Platform.Keys.OutputDeviceId);
+            if (saved.Length == 0) return false;
+            var roster = Devices.Value;
+            int inUse = OutputInUse(roster, saved, Unresponsive.Value, out int chosen, out _);
+            return chosen < 0 || inUse != chosen;
         }
 
         /// <summary>A default-device change concerns the session unless it plays on the chosen output.</summary>
@@ -468,7 +509,7 @@ public static partial class Playback
             }
             Platform.Settings.Set(Platform.Keys.OutputDeviceId, id ?? "");
             Platform.Settings.Set(Platform.Keys.OutputDeviceName, name);
-            ToUi(() => SelectedOutputId.Value = id);
+            ToUi(() => { SelectedOutputId.Value = id; TimecodeOutput.Reapply(); });
             // A new choice reopens; so does choosing again a chosen output the default stands in for (a retry after it came back).
             bool reopen = !string.Equals(s_outputTarget, id, StringComparison.OrdinalIgnoreCase) || (id is not null && !s_onTarget);
             s_outputTarget = id;

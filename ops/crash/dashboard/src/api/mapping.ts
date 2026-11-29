@@ -1,4 +1,12 @@
+import { USAGE_CHANNELS } from "./types";
 import type {
+  AppUsage,
+  AppUsageBucket,
+  AppUsageShare,
+  AppUsageSplitDay,
+  ChannelCounts,
+  UsageChannel,
+  WireUsage,
   AppBreakdownEntry,
   AppDeleteReportResult,
   AppFrame,
@@ -198,4 +206,157 @@ export function mapDeleteReportResult(w: WireDeleteReportResponse): AppDeleteRep
 
 export function mapRetentionResult(w: WireRetentionRunResponse): AppRetentionResult {
   return { deleted: w.deleted, batches: w.batches, more: w.more };
+}
+
+// ── GET /v1/usage ────────────────────────────────────────────────────────────────────────────────────
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function zeroChannels(): ChannelCounts {
+  return { store: 0, github: 0, zip: 0 };
+}
+
+function isUsageChannel(c: string): c is UsageChannel {
+  return (USAGE_CHANNELS as readonly string[]).includes(c);
+}
+
+function dayMs(day: string): number {
+  return Date.parse(`${day}T00:00:00Z`);
+}
+
+function isoDay(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+/** The Monday (UTC) of a "yyyy-MM-dd" day — ISO weeks, as the Worker groups them. */
+export function mondayOf(day: string): string {
+  const ms = dayMs(day);
+  return isoDay(ms - ((new Date(ms).getUTCDay() + 6) % 7) * DAY_MS);
+}
+
+function prevMonth(month: string): string {
+  const [y, m] = month.split("-").map(Number) as [number, number];
+  return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`;
+}
+
+function nextMonth(month: string): string {
+  const [y, m] = month.split("-").map(Number) as [number, number];
+  return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
+}
+
+/** Digits-only semver ("0.3.12") — newest first. */
+export function compareSemverDesc(a: string, b: string): number {
+  const pa = a.split(".").map(Number);
+  const pb = b.split(".").map(Number);
+  for (let i = 0; i < 3; i++) {
+    const d = (pb[i] ?? 0) - (pa[i] ?? 0);
+    if (d !== 0) return d;
+  }
+  return a < b ? 1 : a > b ? -1 : 0;
+}
+
+function emptyBucket(key: string): AppUsageBucket {
+  return { key, byChannel: zeroChannels(), total: 0, newByChannel: zeroChannels(), newInstalls: 0 };
+}
+
+/** One bucket per key from `first` to `last` (inclusive, stepping with `next`), filled from the rows. */
+function bucketsOf<R extends { channel: string; newInstalls: number }>(
+  rows: R[],
+  keyOf: (r: R) => string,
+  valueOf: (r: R) => number,
+  first: string,
+  last: string,
+  next: (key: string) => string,
+): AppUsageBucket[] {
+  const map = new Map<string, AppUsageBucket>();
+  for (let k = first, guard = 0; k <= last && guard < 400; k = next(k), guard++) map.set(k, emptyBucket(k));
+  for (const r of rows) {
+    const b = map.get(keyOf(r));
+    if (!b || !isUsageChannel(r.channel)) continue;
+    const v = valueOf(r);
+    b.byChannel[r.channel] += v;
+    b.total += v;
+    b.newByChannel[r.channel] += r.newInstalls;
+    b.newInstalls += r.newInstalls;
+  }
+  return [...map.values()];
+}
+
+function splitDays<R extends { day: string; dau: number }>(
+  rows: R[],
+  labelOf: (r: R) => string,
+  days: string[],
+): AppUsageSplitDay[] {
+  const map = new Map<string, AppUsageSplitDay>(days.map((d) => [d, { day: d, counts: {} }]));
+  for (const r of rows) {
+    const entry = map.get(r.day);
+    if (!entry) continue;
+    const label = labelOf(r);
+    entry.counts[label] = (entry.counts[label] ?? 0) + r.dau;
+  }
+  return [...map.values()];
+}
+
+function shares(counts: Record<string, number>, order: (a: string, b: string) => number): AppUsageShare[] {
+  const total = Object.values(counts).reduce((a, b) => a + b, 0);
+  return Object.entries(counts)
+    .filter(([, n]) => n > 0)
+    .sort(([a], [b]) => order(a, b))
+    .map(([label, count]) => ({ label, count, share: total > 0 ? Math.round((count / total) * 1000) / 10 : 0 }));
+}
+
+/** The Worker's flat rows → one bucket per day/week/month over the whole range (missing ones as zeros), plus the
+ *  numbers the stat tiles show. "Latest full day" is yesterday (UTC): today's bucket is still filling. */
+export function mapUsage(w: WireUsage): AppUsage {
+  const todayMs = dayMs(w.today);
+  const firstMs = todayMs - (w.days - 1) * DAY_MS;
+  const dayKeys = Array.from({ length: w.days }, (_, i) => isoDay(firstMs + i * DAY_MS));
+  const firstDay = dayKeys[0] ?? w.today;
+  const latestFullDay = isoDay(todayMs - DAY_MS);
+  const weekBefore = isoDay(todayMs - 8 * DAY_MS);
+
+  const daily = bucketsOf(w.daily, (r) => r.day, (r) => r.dau, firstDay, w.today, (k) => isoDay(dayMs(k) + DAY_MS));
+  const thisWeek = mondayOf(w.today);
+  const lastWeek = isoDay(dayMs(thisWeek) - 7 * DAY_MS);
+  const firstWeek = [mondayOf(firstDay), lastWeek].sort()[0]!;
+  const weekly = bucketsOf(w.weekly, (r) => r.week, (r) => r.wau, firstWeek, thisWeek, (k) => isoDay(dayMs(k) + 7 * DAY_MS));
+  const thisMonth = w.today.slice(0, 7);
+  const lastMonth = prevMonth(thisMonth);
+  // The Worker's rule (usage.ts `usageCutoffs`): the first month that starts inside the range, or last month.
+  const firstWholeMonth = firstDay.endsWith("-01") ? firstDay.slice(0, 7) : nextMonth(firstDay.slice(0, 7));
+  const firstMonth = [firstWholeMonth, lastMonth].sort()[0]!;
+  const monthly = bucketsOf(w.monthly, (r) => r.month, (r) => r.mau, firstMonth, thisMonth, nextMonth);
+
+  const dailyByVersion = splitDays(w.dailyByVersion, (r) => r.version, dayKeys);
+  const dailyByArch = splitDays(w.dailyByArch, (r) => r.arch, dayKeys);
+  const versions = [...new Set(w.dailyByVersion.map((r) => r.version))].sort(compareSemverDesc);
+
+  const day = (key: string) => daily.find((b) => b.key === key);
+  const latest = day(latestFullDay) ?? emptyBucket(latestFullDay);
+  const latestVersions = dailyByVersion.find((d) => d.day === latestFullDay)?.counts ?? {};
+  const latestArch = dailyByArch.find((d) => d.day === latestFullDay)?.counts ?? {};
+  const channelOrder = (a: string, b: string) =>
+    USAGE_CHANNELS.indexOf(a as UsageChannel) - USAGE_CHANNELS.indexOf(b as UsageChannel);
+
+  return {
+    days: w.days,
+    today: w.today,
+    daily,
+    weekly,
+    monthly,
+    versions,
+    dailyByVersion,
+    dailyByArch,
+    latestFullDay,
+    dau: latest.total,
+    dauWeekBefore: day(weekBefore)?.total ?? 0,
+    wauThisWeek: weekly.find((b) => b.key === thisWeek)?.total ?? 0,
+    wauLastWeek: weekly.find((b) => b.key === lastWeek)?.total ?? 0,
+    mauThisMonth: monthly.find((b) => b.key === thisMonth)?.total ?? 0,
+    mauLastMonth: monthly.find((b) => b.key === lastMonth)?.total ?? 0,
+    newInRange: daily.reduce((n, b) => n + b.newInstalls, 0),
+    byChannel: shares(latest.byChannel, channelOrder),
+    byVersion: shares(latestVersions, compareSemverDesc),
+    byArch: shares(latestArch, (a, b) => (a < b ? 1 : a > b ? -1 : 0)),
+  };
 }

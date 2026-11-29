@@ -22,7 +22,12 @@ public sealed record MixIngredientModel(string Key, string Label, string Value, 
 public sealed record MixLengthModel(string Label, bool CanLess, bool CanMore, Action Less, Action More);
 
 /// <summary>The editor's numbers: "Mix out 3:44.0", "In 0:08.2", "4.1 s · 8 beats". They follow a drag on every pointer move.</summary>
-public readonly record struct MixReadout(string Out, string In, string Length);
+public readonly record struct MixReadout(string Out, string In, string Length)
+{
+    /// <summary>The out-point and the in-point alone ("3:44.0", "0:08.2"), for a theme that heads each song with its own point.</summary>
+    public string OutClock { get; init; } = "";
+    public string InClock { get; init; } = "";
+}
 
 /// <summary>One song of the pair as the editor heads it (Spotify's "Unloving You • Anson Seabra  ! 122 BPM  2B").</summary>
 /// <param name="Tempo">"122 BPM", or "" when unknown.</param>
@@ -84,30 +89,6 @@ public sealed record MixTimelineModel
     /// <summary>The bend each side's handle shows (0 = the style's own curve).</summary>
     public required float BendOut { get; init; }
     public required float BendIn { get; init; }
-
-    // ── the layer view (MixLessonProps.cs: the lesson's teaching mode draws with these; the timeline draws the band and the curves without) ──
-
-    /// <summary>A fixed window in A's time (ms) instead of the span around the band: the view holds still while a value changes.</summary>
-    public MixTimelineWindow? Window { get; init; }
-    /// <summary>What you HEAR, in A's time: both songs' waveforms after every layer (the whole sound and its lows), and the echo's tail.
-    /// Null: the songs' own waveforms around the band.</summary>
-    public MixHeardLevels? Heard { get; init; }
-    /// <summary>One lane per layer under the songs (Volume, EQ, Filter, Effects, Beatmatching), each with its picture, its readout and its
-    /// one handle. Empty: none.</summary>
-    public System.Collections.Immutable.ImmutableArray<MixLayerLane> Layers { get; init; } = [];
-    /// <summary>The bar ruler under the lanes: each mark's time in A's ms and its label ("bar 4", "5", …). Empty: none.</summary>
-    public System.Collections.Immutable.ImmutableArray<MixRulerMark> Ruler { get; init; } = [];
-    /// <summary>A hard cut drawn across both songs at this time (ms in A's time; negative: none), with its label.</summary>
-    public long CutAtMs { get; init; } = -1;
-    public string CutLabel { get; init; } = "";
-    /// <summary>The playhead (ms in A's time; NaN: nothing plays), bound: it moves without a re-render.</summary>
-    public FluentGpu.Signals.FloatSignal? PlayheadMs { get; init; }
-    /// <summary>The section captions over the songs and over the layers ("What you hear", "Layers"); "" for none.</summary>
-    public string HeardCaption { get; init; } = "";
-    public string LayersCaption { get; init; } = "";
-    /// <summary>The song lanes' second lines ("124 BPM · 8A").</summary>
-    public string FactsA { get; init; } = "";
-    public string FactsB { get; init; } = "";
 }
 
 /// <summary>The props of <see cref="ViewKeys.MixEditor"/>.</summary>
@@ -130,6 +111,8 @@ public sealed record MixEditorProps
     public required MixTrackFacts B { get; init; }
     /// <summary>"118 → 120 BPM · 1A → 2A — these sit well together." (the tempo mark's tooltip).</summary>
     public required string Compat { get; init; }
+    /// <summary><see cref="Compat"/> warns (the tempos far apart or the keys clashing) rather than reassures.</summary>
+    public bool CompatWarning { get; init; }
 
     /// <summary>"Presets".</summary>
     public required string PresetsLabel { get; init; }
@@ -155,6 +138,8 @@ public sealed record MixEditorProps
     public required bool BeatmatchAvailable { get; init; }
     /// <summary>"" or "Beatmatch unavailable" (no grid or tempos too far apart).</summary>
     public required string BeatmatchNote { get; init; }
+    /// <summary>Why the pair can't be beatmatched, as a sentence ("Unavailable: 104 and 73 BPM are too far apart (more than 20%)."), or "".</summary>
+    public string BeatmatchReason { get; init; } = "";
     public required Action<bool> SetBeatmatch { get; init; }
     /// <summary>Clears every style and curve override (the preset's own styles again).</summary>
     public required Action ClearCustom { get; init; }
@@ -204,10 +189,10 @@ public sealed record MixEditorProps
     public Action? Learn { get; init; }
     public string LearnLabel { get; init; } = "";
 
-    /// <summary>The lesson's teaching mode (null: the editor as it edits a pair): the head shows the pair and what plays now instead of the
-    /// edit commands, the timeline shows its layer lanes, and the presets, the ingredient rows and the save foot rest (the guide beside the
-    /// editor holds every word and every button).</summary>
-    public MixTeachModel? Teach { get; init; }
+    /// <summary>The ⓘ beside the songs' tempo and key facts: opens the tempo and key sheet over the editor. Null: no button.</summary>
+    public Action? TempoKeyInfo { get; init; }
+    /// <summary>The ⓘ's name ("What are tempo and key?").</summary>
+    public string TempoKeyInfoLabel { get; init; } = "";
 }
 
 /// <summary>What a transition chip says (<see cref="MixSeamProps.Kind"/>): Spotify's "Auto" (a sparkle), a preset by name or "Custom" (a

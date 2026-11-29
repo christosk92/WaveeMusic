@@ -93,3 +93,24 @@ foreach($s in $sizes){ $bw.Write($png[$s]) }
 $bw.Flush(); $fs.Close()
 $srcSquare.Dispose()
 Write-Output ("wrote {0} ({1} bytes)" -f $icoPath,(Get-Item $icoPath).Length)
+
+# The small copy the app draws itself (the rate/star card's icon, Themes/Common/Rules/RateNudgeRules.IconFile): the source at the card's
+# decode size (IconDecodePx), its rounded corners kept transparent. The 1254-px source stays out of every build (Wavee.csproj).
+$cardSize = 160
+$cardPath = Join-Path $here 'appicon-card.png'
+$card = New-Object System.Drawing.Bitmap($cardSize,$cardSize,[System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+$cg = [System.Drawing.Graphics]::FromImage($card)
+$cg.CompositingQuality = [System.Drawing.Drawing2D.CompositingQuality]::HighQuality
+$cg.InterpolationMode  = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+$cg.SmoothingMode      = [System.Drawing.Drawing2D.SmoothingMode]::HighQuality
+$cg.PixelOffsetMode    = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+$cg.Clear([System.Drawing.Color]::Transparent)
+$cardSrc = [System.Drawing.Image]::FromFile($source)
+$cardAttr = New-Object System.Drawing.Imaging.ImageAttributes
+$cardAttr.SetWrapMode([System.Drawing.Drawing2D.WrapMode]::TileFlipXY)
+$cside = [Math]::Min($cardSrc.Width, $cardSrc.Height)
+$cg.DrawImage($cardSrc, (New-Object System.Drawing.Rectangle(0,0,$cardSize,$cardSize)), [int](($cardSrc.Width-$cside)/2), [int](($cardSrc.Height-$cside)/2), $cside, $cside, [System.Drawing.GraphicsUnit]::Pixel, $cardAttr)
+$cg.Dispose(); $cardAttr.Dispose(); $cardSrc.Dispose()
+$card.Save($cardPath, [System.Drawing.Imaging.ImageFormat]::Png)
+$card.Dispose()
+Write-Output ("wrote {0} ({1} bytes)" -f $cardPath,(Get-Item $cardPath).Length)

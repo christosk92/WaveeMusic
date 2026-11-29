@@ -3,6 +3,7 @@ import { discordSink, type AlertSink } from "./alerts.js";
 import { computeFingerprint, deriveTitle, fingerprintVersion, type GroupingInput } from "./grouping.js";
 import { purgeExpiredReports, reportObjectKeys, type PurgeResult } from "./retention.js";
 import { symbolicate } from "./symbolicate.js";
+import { clampUsageDays, queryUsage } from "./usage.js";
 import { D1Store, parseFramesJson, type Store } from "./store.js";
 import { collectionFacts, validateSummary } from "./validate.js";
 import { ISSUE_STATUSES, type Env, type IssueStatus } from "./types.js";
@@ -419,6 +420,18 @@ async function handleDeleteInstall(
   return json({ deleted: refs.length }, 200);
 }
 
+/** `GET /v1/usage?days=<n>` — the Users page: daily/weekly/monthly active installs from the usage ping's counter rows
+ *  in the `wavee-usage` D1 database, bound as `USAGE_DB` (src/usage.ts). `days` is clamped to 1–92 (the usage Worker
+ *  keeps 92 days). 502 when D1 refuses (logged without the error text). */
+async function handleUsage(url: URL, env: Env, nowMs: number): Promise<Response> {
+  try {
+    return json(await queryUsage(env.USAGE_DB, clampUsageDays(url.searchParams.get("days")), nowMs), 200);
+  } catch {
+    console.error("usage query failed");
+    return json({ error: "usage query failed" }, 502);
+  }
+}
+
 /** The retention purge (src/retention.ts) — run daily by `scheduled()` and on demand by `POST /v1/retention/run`.
  *  Logs counts only. */
 export async function runRetention(env: Env, nowMs: number, store: Store = new D1Store(env.DB)): Promise<PurgeResult> {
@@ -449,6 +462,9 @@ async function routeAccessGated(request: Request, url: URL, env: Env, store: Sto
   }
   if (url.pathname === "/v1/symbols" && request.method === "GET") {
     return handleSymbolsList(store);
+  }
+  if (url.pathname === "/v1/usage" && request.method === "GET") {
+    return handleUsage(url, env, deps.now());
   }
   if (url.pathname === "/v1/retention/run" && request.method === "POST") {
     return json(await runRetention(env, deps.now(), store), 200);

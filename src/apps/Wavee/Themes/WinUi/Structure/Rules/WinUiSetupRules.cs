@@ -24,6 +24,17 @@ public static class WinUiSetupRules
     public const float PillMinHeight = 22f;
     public static readonly Edges4 PillPadding = new(9f, 2f, 9f, 2f);
 
+    // ── the usage count's blocks on the Terms page ───────────────────────────────────────────────────────────────────────────
+
+    /// <summary>"What changed": its padding and hairline, and the Before / Now label lane.</summary>
+    public static readonly Edges4 UsageBlockPadding = new(16f, 14f, 16f, 14f);
+    public const float UsageBlockBorder = 1f, ChangeLabelWidth = 56f;
+
+    /// <summary>The exact JSON's well: padding, monospaced face and size.</summary>
+    public static readonly Edges4 UsageJsonPadding = new(12f, 10f, 12f, 10f);
+    public const string UsageJsonFont = "Cascadia Mono";
+    public const float UsageJsonSize = 13f;
+
     // ── the sign-in surfaces ──────────────────────────────────────────────────────────────────────────────────────────────
 
     /// <summary>The Busy rows' minimum height (the ring beside its sentence).</summary>

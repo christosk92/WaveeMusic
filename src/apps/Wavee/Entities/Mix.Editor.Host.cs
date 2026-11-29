@@ -39,6 +39,9 @@ internal sealed class MixEditorHost(int playlistSlot, int index, bool expanded) 
 
     // What the verbs act on: the render's own reads (the host re-renders on every change they depend on).
     MixEdit.Pair _pair;
+    /// <summary>The overlay the tempo and key sheet opens on (the ⓘ beside the songs' facts).</summary>
+    FluentGpu.Controls.IOverlayService? _overlay;
+    Action? _tempoKeyInfo;
     MixDraft _baseline, _current;
 
     // The waveform levels, re-read only when a song or its analysis changes (never per render).
@@ -90,6 +93,7 @@ internal sealed class MixEditorHost(int playlistSlot, int index, bool expanded) 
         }, FluentGpu.Hooks.DepKey.From(slotA, slotB));
 
         _pair = pair;
+        _overlay = UseContext(FluentGpu.Controls.Overlay.Service);
         Wire();
         if (!pair.Valid) return Slots.View(ViewKeys.MixEditor, Invalid());
         _baseline = MixEdit.DraftOf(in pair, _playlist);
@@ -172,14 +176,14 @@ internal sealed class MixEditorHost(int playlistSlot, int index, bool expanded) 
         bool apart = Playback.Mix.Tempo(pair.A.Tempo, pair.B.Tempo) == Playback.Mix.TempoRelation.Apart;
         var props = Frame() with
         {
-            A = Facts(pair.A, apart), B = Facts(pair.B, apart), Compat = MixEdit.Compatibility(in pair),
+            A = Facts(pair.A, apart), B = Facts(pair.B, apart), Compat = MixEdit.Compatibility(in pair), CompatWarning = MixEdit.CompatibilityWarns(in pair),
             Presets = presets.ToImmutable(), MorePresets = more.ToImmutable(), MoreLabel = moreLabel, MoreOn = moreOn,
             State = state, Sentence = MixEdit.Sentence(in d),
             Timeline = Timeline(in pair, in d, in timing),
             Length = new MixLengthModel(Loc.Get(Strings.Mix.Overlap), canLess, canMore, _less!, _more!),
             Ingredients = ingredients.ToImmutable(),
             Beatmatched = d.Beatmatched, BeatmatchAvailable = canBeatmatch && timed,
-            BeatmatchNote = canBeatmatch ? "" : Loc.Get(Strings.Mix.Editor.BeatmatchUnavailable),
+            BeatmatchNote = canBeatmatch ? "" : Loc.Get(Strings.Mix.Editor.BeatmatchUnavailable), BeatmatchReason = MixEdit.BeatmatchReason(in pair),
             Custom = d.Custom,
             CanUndo = MixEditSession.Undo.Count > 0, CanRedo = MixEditSession.Redo.Count > 0,
             PreviewLabel = Loc.Get(previewOn ? Strings.Mix.Editor.Stop : Strings.Mix.Editor.HearIt), PreviewAvailable = MixHearIt.Available,
@@ -190,6 +194,7 @@ internal sealed class MixEditorHost(int playlistSlot, int index, bool expanded) 
             PromptTitle = asking ? Loc.Get(Strings.Mix.CantEdit) : "", PromptBody = asking ? Loc.Get(Strings.Mix.Editor.DuplicateBody) : "",
             DuplicateLabel = Loc.Get(Strings.Mix.Duplicate), CanDuplicate = asking && !copying && Spotify.MixLists.Online, Duplicate = _duplicate,
             SaveHereLabel = Loc.Get(Strings.Mix.Editor.SaveHere), SaveHere = _saveHere,
+            TempoKeyInfo = _tempoKeyInfo, TempoKeyInfoLabel = Loc.Get(Strings.Mix.Lesson.Sheet.Title),
         };
         return Slots.View(ViewKeys.MixEditor, props);
     }
@@ -243,10 +248,12 @@ internal sealed class MixEditorHost(int playlistSlot, int index, bool expanded) 
     static MixReadout ReadoutOf(in MixEdit.Pair pair, in MixDraft d)
     {
         if (d.Mode == MixDraftMode.None)
-            return new MixReadout(Strings.Mix.Editor.MixOut(MixEdit.Clock(pair.A.DurationMs)), Strings.Mix.Editor.In(MixEdit.Clock(0)), "—");
-        return new MixReadout(Strings.Mix.Editor.MixOut(MixEdit.Clock(d.OutStartMs)), Strings.Mix.Editor.In(MixEdit.Clock(d.InStartMs)),
-            LengthText(in pair, d.OutStartMs, d.OverlapMs, d.Beatmatched));
+            return Readout(MixEdit.Clock(pair.A.DurationMs), MixEdit.Clock(0), "—");
+        return Readout(MixEdit.Clock(d.OutStartMs), MixEdit.Clock(d.InStartMs), LengthText(in pair, d.OutStartMs, d.OverlapMs, d.Beatmatched));
     }
+
+    static MixReadout Readout(string outClock, string inClock, string length)
+        => new(Strings.Mix.Editor.MixOut(outClock), Strings.Mix.Editor.In(inClock), length) { OutClock = outClock, InClock = inClock };
 
     static string LengthText(in MixEdit.Pair pair, long outStart, long ms, bool beatmatched)
     {
@@ -362,6 +369,7 @@ internal sealed class MixEditorHost(int playlistSlot, int index, bool expanded) 
     {
         if (_save is not null) return;
         _readoutRead = () => MixEditSession.LiveReadout.Value ?? _readout;
+        _tempoKeyInfo = () => { if (_overlay is { } o) MixTempoKey.OpenFromEditor(o, in _pair, 0); };
         _pickPreset = id => Apply(id < 0 ? MixEdit.DraftOfAuto(in _pair) : MixEdit.WithPreset(in _current, id));
         for (int i = 0; i < 5; i++)
         {

@@ -5,16 +5,18 @@
 // They are the concept's own scores, made to show each layer: a bassline in each song (the swap), bright tops (the filter), a hook on
 // Night Drive's last beat (the echo), two tempos four BPM apart (the beatmatch).
 //
-// A TAKE is one view of the lesson (which layers play, how the volume plays, lows only or not, the values) rendered through the ENGINE's
-// mixer and voice chain (FluentGpu.Media.OfflineMixer): Night Drive under its gain envelope with its automation (the 3-band EQ killing
-// its lows after the swap, the sweep low-pass closing over the overlap), its last beat sent pre-fader into the echo (a second voice of
-// Night Drive gated to that half beat, the echo's wet only, feedback set by the repeats), Sunrise from bar 5 under its envelope with its
-// lows coming in at the swap and, beatmatched, its rate plan (WSOLA at 124/128, gliding back to 1 over two bars after the overlap) — the
+// A TAKE is one view of the lesson (which layers play, their values, the overlap's length) rendered through the ENGINE's mixer and voice
+// chain (FluentGpu.Media.OfflineMixer): Night Drive under its gain envelope with its automation (the 3-band EQ killing its lows after the
+// swap, the sweep low-pass closing over the overlap), its last beat sent pre-fader into the echo (a second voice of Night Drive gated to
+// that half beat, the echo's wet only, feedback set by the repeats), Sunrise from the overlap's start under its envelope with its lows
+// coming in at the swap and, beatmatched, its rate plan (WSOLA at 124/128, gliding back to 1 over two bars after the overlap) — the
 // stages the pump's MixRender feeds. A take is cached by its view; a render runs on a worker and lands on the UI thread.
 //
-// THE PLAYER is the engine's ClipSwitchPlayer on an aux output (the music's endpoint; the paced silent one headless): a stretch plays
-// once or loops (a comparison), a flip switches takes at the playhead with a 50 ms crossfade, an edit while it plays re-renders and
-// crossfades into the new take where it is. The music pauses while the lesson plays and comes back when the lesson closes.
+// THE PLAYER is the engine's ClipSwitchPlayer on an aux output, opened by the music's own rule at every (re)open (the chosen output when it
+// opens, else the Windows default; the paced silent endpoint headless), through a peak tap the inspector reads. Every chapter has
+// one pair of takes in its two slots (with the chapter's layer, and without it: the hard cut at Done, the finished mix and the hard cut
+// in the take-apart); Play plays the view once, the switch selects a slot at the playhead (a 50 ms crossfade), a drag while it plays
+// re-renders and crossfades into the new take where it is. The music pauses while the lesson plays and comes back when it closes.
 
 using FluentGpu.Media;
 
@@ -24,7 +26,8 @@ namespace Wavee;
 public static class MixLessonAudio
 {
     public const int Rate = 48_000, Channels = 2;
-    const int TakeSlotWith = 0, TakeSlotOther = 1;
+    /// <summary>The player's slots: the version with the chapter's layer (or the finished mix) and the one without (the hard cut).</summary>
+    const int SlotWith = 0, SlotWithout = 1;
     const double Tail = 0.25;
 
     static float[]? s_a, s_b;
@@ -33,18 +36,27 @@ public static class MixLessonAudio
     static AuxAudioOutput? s_output;
     static readonly Dictionary<string, Task<AudioClip>> s_jobs = new(StringComparer.Ordinal);
     static readonly Queue<string> s_order = new();
-    static string s_act = "";
-    /// <summary>The comparison started on the version with the layer (slot 0 holds it).</summary>
-    static bool s_startedWith;
+    /// <summary>What the player holds now: the pair's keys and which of them sounds.</summary>
+    static string s_withKey = "", s_withoutKey = "";
+    static bool s_selectWith = true;
     static bool s_pausedMusic;
     static int s_request, s_pending;
 
-    /// <summary>A play waits for its take (tracked by the ticker through <see cref="Sounding"/>).</summary>
+    /// <summary>A play waits for its takes.</summary>
     public static bool Pending => s_pending > 0;
-    /// <summary>The player sounds (any thread).</summary>
-    public static bool Sounding => s_player?.Playing ?? false;
+    /// <summary>The player sounds: it plays a stretch AND its output runs, so the ticker ends a play no device carries (UI thread).</summary>
+    public static bool Sounding => s_player is { Playing: true } && s_output is { } o && o.State.Peek() == AudioDeviceState.Running;
     /// <summary>The playhead on the lesson's timeline (s).</summary>
     public static double Position => s_player?.PositionSeconds ?? 0;
+
+    /// <summary>What the output does (the inspector's `lesson` verb): its state and counters, and the loudest sample it was handed since the
+    /// last Play.</summary>
+    public readonly record struct OutputState(string State, AuxOutputStats Stats, float Peak);
+
+    /// <summary>The output now, or null when none is open.</summary>
+    public static OutputState? Output => s_output is { } o ? new(o.State.Peek().ToString(), o.Stats, s_meter?.Peak ?? 0f) : null;
+
+    static Meter? s_meter;
 
     /// <summary>Make the pair (once) and open the output, off the UI thread.</summary>
     public static void Prepare()
@@ -58,10 +70,11 @@ public static class MixLessonAudio
         });
         if (s_player is not null) return;
         s_player = new ClipSwitchPlayer { CrossfadeMs = MixLessonRules.CompareCrossfadeMs };
+        s_meter = new Meter(s_player);
         try
         {
-            s_output = Playback.Audio.OpenLessonOutput(s_player);
-            s_output?.Start();
+            s_output = Playback.Audio.OpenLessonOutput(s_meter);
+            s_output.Start();
         }
         catch (Exception e)
         {
@@ -75,71 +88,112 @@ public static class MixLessonAudio
     {
         Stop();
         var output = s_output;
+        if (output is not null) Log.Info("mix", "[lesson] output closed: " + Describe(output));
         s_output = null;
         s_player = null;
+        s_meter = null;
         if (output is not null) Task.Run(() => { try { output.Dispose(); } catch (Exception) { } });
         if (s_pausedMusic) { s_pausedMusic = false; Playback.Resume("mix-lesson"); }
     }
 
-    /// <summary>Play <paramref name="view"/>'s take from <paramref name="from"/> to <paramref name="to"/> (s), looping or once. A comparison
-    /// passes the other version as <paramref name="other"/> (rendered into the second slot, flipped to with <see cref="Flip"/>).</summary>
-    public static void Play(string act, MixLessonView view, MixLessonView other, double from, double to, bool loop)
+    /// <summary>The chapter's pair: what you hear with its layer (the finished mix in the take-apart) and without it (the hard cut), and
+    /// which one sounds now.</summary>
+    public static (MixLessonView With, MixLessonView Without, bool SelectWith) Pair(in MixLessonState s)
+    {
+        if (s.Stage == MixLessonStage.Apart)
+        {
+            var finished = s with { Phase = MixLessonPhase.Explode };
+            return (MixLesson.ViewOf(MixLesson.MixOf(in finished, false)), MixLesson.ViewOf(MixLesson.MixOf(in s, true)), s.Phase == MixLessonPhase.Explode);
+        }
+        var with = MixLesson.ViewOf(MixLesson.MixOf(in s, false));
+        if (!MixLesson.HasCompare(in s)) return (with, with, true);
+        return (with, MixLesson.ViewOf(MixLesson.MixOf(in s, true)), !s.Before);
+    }
+
+    /// <summary>Play the chapter's stretch once (the whole view), on the version the comparison shows.</summary>
+    public static void Play()
     {
         Prepare();
         if (Playback.IsPlaying.Peek()) { Playback.Pause("mix-lesson"); s_pausedMusic = true; }
-        s_act = act;
-        s_startedWith = act == "cmp" && MixLesson.Comparing == MixLesson.Compare.With;
-        MixLesson.Playing.Value = act;
+        var s = MixLesson.State.Peek();
+        var (with, without, selectWith) = Pair(in s);
+        (s_withKey, s_withoutKey, s_selectWith) = (with.TakeKey, without.TakeKey, selectWith);
+        s_meter?.Reset();
+        if (s_output is { } output && output.State.Peek() != AudioDeviceState.Running)
+            Log.Warn("mix", "[lesson] play while the output is not running: " + Describe(output));
+        MixLesson.Playing.Value = true;
         int request = ++s_request;
         s_pending++;
-        bool compare = act == "cmp";
-        Render(view, other, compare, (main, second) =>
+        Render(with, without, (a, b) =>
         {
             s_pending--;
             if (request != s_request || s_player is not { } player) return;
-            player.SetTake(TakeSlotWith, main);
-            if (second is not null) player.SetTake(TakeSlotOther, second);
-            player.Play(TakeSlotWith, from, to, loop);
+            player.SetTake(SlotWith, a);
+            player.SetTake(SlotWithout, b);
+            player.Play(s_selectWith ? SlotWith : SlotWithout, MixLesson.V0, MixLesson.V1, loop: false);
         });
     }
 
-    /// <summary>A comparison's flip at the playhead: slot 0 holds the version the comparison started on, slot 1 the other; the player keeps
-    /// the position and crossfades.</summary>
-    public static void Flip(bool with)
+    /// <summary>The lesson changed (a drag, the switch, a chapter's beat): while it plays, the new takes crossfade in at the playhead and the
+    /// switch flips there; at rest, the chapter's takes are rendered ahead so Play sounds at once.</summary>
+    public static void Sync()
     {
-        if (s_player is not { } player || s_act != "cmp") return;
-        player.Select(with == s_startedWith ? TakeSlotWith : TakeSlotOther);
-    }
-
-    /// <summary>A value changed while something plays: render the take (both, in a comparison) again and crossfade into it at the playhead.</summary>
-    public static void Edited()
-    {
-        if (s_player is not { Playing: true } || s_act.Length == 0) return;
-        var step = (MixLessonStep)MixLesson.Step.Peek();
-        var values = MixLesson.Values.Peek();
-        bool compare = s_act == "cmp";
-        MixLessonView view, other = default;
-        if (compare)
+        var s = MixLesson.State.Peek();
+        var (with, without, selectWith) = Pair(in s);
+        if (s_player is not { Playing: true } || !MixLesson.Playing.Peek())
         {
-            view = MixLesson.ViewOf(step, in values, s_startedWith ? MixLesson.Compare.With : MixLesson.Compare.Original);
-            other = MixLesson.ViewOf(step, in values, s_startedWith ? MixLesson.Compare.Original : MixLesson.Compare.With);
+            if (MixLesson.IsOpen.Peek()) { _ = Job(with); _ = Job(without); }
+            return;
         }
-        else view = MixLesson.ViewOf(step, in values, MixLesson.Compare.None);
-        int request = s_request;
-        Render(view, other, compare, (main, second) =>
+        if (with.TakeKey != s_withKey || without.TakeKey != s_withoutKey)
         {
-            if (request != s_request || s_player is not { } player) return;
-            player.SetTake(TakeSlotWith, main);
-            if (second is not null) player.SetTake(TakeSlotOther, second);
-        });
+            (s_withKey, s_withoutKey) = (with.TakeKey, without.TakeKey);
+            int request = s_request;
+            Render(with, without, (a, b) =>
+            {
+                if (request != s_request || s_player is not { } player) return;
+                player.SetTake(SlotWith, a);
+                player.SetTake(SlotWithout, b);
+            });
+        }
+        if (selectWith != s_selectWith)
+        {
+            s_selectWith = selectWith;
+            s_player.Select(selectWith ? SlotWith : SlotWithout);
+        }
+    }
+
+    static string Describe(AuxAudioOutput o)
+    {
+        var st = o.Stats;
+        return $"state={o.State.Peek()} opens={st.Opens} rate={st.SampleRate} ch={st.Channels} blocks={st.Blocks} underruns={st.Underruns} peak={(s_meter?.Peak ?? 0f):0.###}";
+    }
+
+    /// <summary>The output's tap: hands each block to the player and keeps the loudest sample since the last <see cref="Reset"/> (aux thread;
+    /// allocation-free).</summary>
+    sealed class Meter(ClipSwitchPlayer player) : IAuxAudioGenerator
+    {
+        int _peakBits;
+
+        public float Peak => BitConverter.Int32BitsToSingle(Volatile.Read(ref _peakBits));
+
+        public void Reset() => Volatile.Write(ref _peakBits, 0);
+
+        public void Render(Span<float> interleaved, int frames, in AuxBlock block)
+        {
+            player.Render(interleaved, frames, in block);
+            float peak = Peak;
+            foreach (float x in interleaved[..(frames * Math.Max(1, block.Channels))]) peak = MathF.Max(peak, MathF.Abs(x));
+            Volatile.Write(ref _peakBits, BitConverter.SingleToInt32Bits(peak));
+        }
     }
 
     public static void Stop()
     {
+        if (s_output is { } output && MixLesson.Playing.Peek()) Log.Info("mix", "[lesson] stop: " + Describe(output));
         s_request++;
-        s_act = "";
         s_player?.Stop();
-        if (MixLesson.Playing.Peek().Length > 0) MixLesson.Playing.Value = "";
+        if (MixLesson.Playing.Peek()) MixLesson.Playing.Value = false;
         MixLesson.Playhead.Value = float.NaN;
     }
 
@@ -180,9 +234,6 @@ public static class MixLessonAudio
         catch (AggregateException) { }
     }
 
-    /// <summary>Render a view's take ahead (a step's listens and comparison, before the learner presses them).</summary>
-    public static void Prefetch(MixLessonView view) => _ = Job(view);
-
     /// <summary>The take of <paramref name="view"/>: cached by its key, rendered once on a worker (a failed render is tried again next time).</summary>
     static Task<AudioClip> Job(MixLessonView view)
     {
@@ -206,16 +257,16 @@ public static class MixLessonAudio
         return job;
     }
 
-    static void Render(MixLessonView view, MixLessonView other, bool both, Action<AudioClip, AudioClip?> done)
+    static void Render(MixLessonView view, MixLessonView other, Action<AudioClip, AudioClip> done)
     {
         var first = Job(view);
-        var second = both ? Job(other) : null;
-        if (first.IsCompletedSuccessfully && (second is null || second.IsCompletedSuccessfully))
+        var second = Job(other);
+        if (first.IsCompletedSuccessfully && second.IsCompletedSuccessfully)
         {
-            done(first.Result, second?.Result);
+            done(first.Result, second.Result);
             return;
         }
-        Task all = second is null ? first : Task.WhenAll(first, second);
+        Task all = Task.WhenAll(first, second);
         all.ContinueWith(t => Playback.ToUi(() =>
         {
             if (t.IsFaulted || t.IsCanceled)
@@ -225,8 +276,16 @@ public static class MixLessonAudio
                 s_pending = Math.Max(0, s_pending - 1);
                 return;
             }
-            done(first.Result, second?.Result);
+            done(first.Result, second.Result);
         }), TaskScheduler.Default);
+    }
+
+    /// <summary>A view's take rendered now on the calling thread (the inspector's WAV export): null until the songs are made.</summary>
+    internal static AudioClip? RenderNow(MixLessonView view)
+    {
+        Prepare();
+        try { s_making?.Wait(10_000); } catch (AggregateException) { return null; }
+        return Volatile.Read(ref s_a) is { } a && Volatile.Read(ref s_b) is { } b ? Take(view, a, b) : null;
     }
 
     static long F(double seconds) => (long)Math.Round(seconds * Rate);
@@ -240,8 +299,9 @@ public static class MixLessonAudio
         long R(double t) => F(t - origin);
         const int n = MixLessonRules.TablePoints;
 
-        // Night Drive: its gain over its own length (it is over at bar 9), its EQ (the swap; lows only) and its closing filter.
-        double aEnd = MixLesson.Ov1;
+        double bars = v.Values.Bars, ov0 = MixLesson.Ov0(bars), ov1 = MixLesson.Ov1(bars), echoAt = MixLesson.EchoAt(bars);
+        // Night Drive: its gain over its own length (it is over when the overlap ends), its EQ (the swap) and its closing filter.
+        double aEnd = ov1;
         var gainA = Table(n, origin, aEnd, t => GainA(t, in v));
         var autoA = Automation(v, outgoing: true, origin, end, origin, echo: false);
         var a = new MemoryAudioSource(songA, Channels);
@@ -251,26 +311,26 @@ public static class MixLessonAudio
         // The echo: Night Drive's last half beat, pre-fader (filtered as the song is), into the echo's wet only.
         if (v.Has(MixLessonLayer.Echo))
         {
-            var gate = Table(n, origin, aEnd, t => t >= MixLesson.EchoAt && t < MixLesson.EchoAt + MixLesson.Beat * 0.5 ? 1f : 0f);
+            var gate = Table(n, origin, aEnd, t => t >= echoAt && t < echoAt + MixLesson.Beat * 0.5 ? 1f : 0f);
             var autoE = Automation(v, outgoing: true, origin, end, origin, echo: true);
             var e = new MemoryAudioSource(songA, Channels);
             e.SeekFrame(F(origin));
             mix.AddVoice(e, GainEnvelope.FromCurve(FadeKind.In, 0, (int)R(aEnd), gate), 0, autoE);
         }
 
-        // Sunrise: from bar 5, its gain, its lows coming in at the swap, and (beatmatched) Night Drive's tempo until the overlap ends.
-        if (v.Volume != MixLessonVolume.AOnly)
+        // Sunrise: from where the overlap starts, its gain, its lows coming in at the swap, and (beatmatched) Night Drive's tempo until the
+        // overlap ends.
         {
-            var gainB = Table(n, MixLesson.Ov0, end, t => GainB(t, in v));
-            var autoB = Automation(v, outgoing: false, MixLesson.Ov0, end, origin, echo: false);
+            var gainB = Table(n, ov0, end, t => GainB(t, in v));
+            var autoB = Automation(v, outgoing: false, ov0, end, origin, echo: false);
             VoiceRatePlan? rate = null;
             if (v.Has(MixLessonLayer.Tempo) && Math.Abs(v.Values.Bpm - MixLesson.BpmB) > 1e-3)
             {
                 double r = v.Values.Bpm / MixLesson.BpmB;
-                rate = VoiceRatePlan.Glide(r, R(MixLesson.Ov1), 1.0, Math.Abs(1 - r) / MixLessonRules.GlideSteps, F(MixLesson.Glide / MixLessonRules.GlideSteps));
+                rate = VoiceRatePlan.Glide(r, R(ov1), 1.0, Math.Abs(1 - r) / MixLessonRules.GlideSteps, F(MixLesson.Glide / MixLessonRules.GlideSteps));
             }
-            mix.AddVoice(new MemoryAudioSource(songB, Channels), GainEnvelope.FromCurve(FadeKind.In, R(MixLesson.Ov0), (int)F(end - MixLesson.Ov0), gainB),
-                R(MixLesson.Ov0), autoB, rate);
+            mix.AddVoice(new MemoryAudioSource(songB, Channels), GainEnvelope.FromCurve(FadeKind.In, R(ov0), (int)F(end - ov0), gainB),
+                R(ov0), autoB, rate);
         }
 
         var pcm = mix.Render((int)R(end));
@@ -286,29 +346,28 @@ public static class MixLessonAudio
         return t;
     }
 
-    /// <summary>A layer's automation on one side (null when nothing moves): the bass swap and "lows only" on the 3-band EQ, the closing
-    /// low-pass (Night Drive), the echo (its own voice).</summary>
+    /// <summary>A layer's automation on one side (null when nothing moves): the bass swap on the 3-band EQ, the closing low-pass (Night
+    /// Drive), the echo (its own voice).</summary>
     static VoiceAutomation? Automation(MixLessonView v, bool outgoing, double from, double to, double origin, bool echo)
     {
         const int n = MixLessonRules.TablePoints;
         var view = v;
         EqLaneSpec? eq = null;
-        bool swap = v.Has(MixLessonLayer.Bass);
-        if (swap || v.LowsOnly)
+        if (v.Has(MixLessonLayer.Bass))
         {
-            var low = swap ? Table(n, from, to, t => Db(outgoing ? 1f - MixLessonPicture.Swap(t, in view) : MixLessonPicture.Swap(t, in view))) : [];
-            float[] kill = v.LowsOnly ? [float.NegativeInfinity, float.NegativeInfinity] : [];
-            eq = new EqLaneSpec(low, kill, kill) { Slope = MixLessonRules.EqSlope };
+            var low = Table(n, from, to, t => Db(outgoing ? 1f - Swap(t, in view) : Swap(t, in view)));
+            eq = new EqLaneSpec(low, ReadOnlyMemory<float>.Empty, ReadOnlyMemory<float>.Empty) { Slope = MixLessonRules.EqSlope };
         }
         SweepPoint[]? sweep = null;
         if (outgoing && v.Has(MixLessonLayer.Filter))
         {
+            double ov0 = MixLesson.Ov0(v.Values.Bars);
             sweep = new SweepPoint[n];
             for (int i = 0; i < n; i++)
             {
                 double t = from + (to - from) * i / (n - 1);
-                sweep[i] = t <= MixLesson.Ov0 ? new SweepPoint(SweepPoint.Bypass, (float)MixLesson.FilterHigh, 0.707f)
-                    : new SweepPoint(SweepPoint.LowPass, (float)MixLessonPicture.Cutoff(t, in view), MixLessonRules.FilterQ);
+                sweep[i] = t <= ov0 ? new SweepPoint(SweepPoint.Bypass, (float)MixLesson.FilterHigh, 0.707f)
+                    : new SweepPoint(SweepPoint.LowPass, (float)Cutoff(t, in view), MixLessonRules.FilterQ);
             }
         }
         DelayLaneSpec? delay = null;
@@ -329,32 +388,35 @@ public static class MixLessonAudio
 
     static float Db(float g) => g <= 1e-4f ? float.NegativeInfinity : 20f * MathF.Log10(g);
 
-    /// <summary>Night Drive's level at <paramref name="t"/>: the fade, a hard cut, full (a solo).</summary>
+    static double Smooth(double x) => x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x);
+
+    /// <summary>The bass hand-over at <paramref name="t"/>: 0 (Night Drive's lows) → 1 (Sunrise's), over 120 ms around the swap.</summary>
+    static float Swap(double t, in MixLessonView v) => (float)Smooth((t - v.Values.SwapAt + 0.06) / 0.12);
+
+    /// <summary>Night Drive's low-pass at <paramref name="t"/> (Hz): open until the overlap, closing on a log scale to the value by its end.</summary>
+    static double Cutoff(double t, in MixLessonView v)
+    {
+        double ov0 = MixLesson.Ov0(v.Values.Bars), ov1 = MixLesson.Ov1(v.Values.Bars);
+        if (t <= ov0) return MixLesson.FilterHigh;
+        double x = Math.Clamp((t - ov0) / (ov1 - ov0), 0, 1);
+        return MixLesson.FilterHigh * Math.Pow(v.Values.Cutoff / MixLesson.FilterHigh, x);
+    }
+
+    /// <summary>Night Drive's level at <paramref name="t"/>: the equal-power fade, or (volume off, or no fade) a hard cut on bar 7.</summary>
     internal static float GainA(double t, in MixLessonView v)
     {
-        if (t >= MixLesson.Ov1) return 0f;
-        switch (v.Volume)
-        {
-            case MixLessonVolume.Cut: return t < MixLesson.Mid ? 1f : 0f;
-            case MixLessonVolume.Flat or MixLessonVolume.AOnly: return 1f;
-        }
+        if (t >= MixLesson.Ov1(v.Values.Bars)) return 0f;
         double s = v.Values.FadeStart, e = 2 * MixLesson.Mid - s;
-        if (e - s < 1e-3) return t < MixLesson.Mid ? 1f : 0f;
+        if (!v.Has(MixLessonLayer.Volume) || e - s < 1e-3) return t < MixLesson.Mid ? 1f : 0f;
         return t <= s ? 1f : t >= e ? 0f : (float)Math.Cos((t - s) / (e - s) * Math.PI / 2);
     }
 
     /// <summary>Sunrise's level at <paramref name="t"/>.</summary>
     internal static float GainB(double t, in MixLessonView v)
     {
-        if (t < MixLesson.Ov0) return 0f;
-        switch (v.Volume)
-        {
-            case MixLessonVolume.Cut: return t >= MixLesson.Mid ? 1f : 0f;
-            case MixLessonVolume.Flat: return 1f;
-            case MixLessonVolume.AOnly: return 0f;
-        }
+        if (t < MixLesson.Ov0(v.Values.Bars)) return 0f;
         double s = v.Values.FadeStart, e = 2 * MixLesson.Mid - s;
-        if (e - s < 1e-3) return t >= MixLesson.Mid ? 1f : 0f;
+        if (!v.Has(MixLessonLayer.Volume) || e - s < 1e-3) return t >= MixLesson.Mid ? 1f : 0f;
         return t <= s ? 0f : t >= e ? 1f : (float)Math.Sin((t - s) / (e - s) * Math.PI / 2);
     }
 }
@@ -363,16 +425,18 @@ public static partial class Playback
 {
     public static partial class Audio
     {
-        /// <summary>The lesson's aux output (Entities/Mix.Lesson.Audio.cs): on the music's endpoint (the Windows default when the music plays on
-        /// none, as under `--fake`); the paced silent endpoint headless. Null when no endpoint is known. Not started.</summary>
-        internal static AuxAudioOutput? OpenLessonOutput(IAuxAudioGenerator generator)
+        /// <summary>The lesson's aux output (Entities/Mix.Lesson.Audio.cs): opened by the music's own rule at every open and reopen (the chosen
+        /// output when it opens, else the Windows default), so it sounds wherever the music would: a chosen output that is unplugged or missing
+        /// falls back to the default as the music does, instead of waiting on an endpoint that never opens. Under `--fake` the outputs roster
+        /// is a fixture (its ids open nothing): the Windows default. The paced silent endpoint headless. Not started.</summary>
+        internal static AuxAudioOutput OpenLessonOutput(IAuxAudioGenerator generator)
         {
             if (s_forceSilent) return OpenAux("", generator);
-            string? id = MusicEndpointId();
-            if (id is null)
-                foreach (LocalAudioDevice d in Devices.Peek())
-                    if (d.IsDefault) { id = d.Id; break; }
-            return id is null ? null : OpenAux(id, generator);
+            return new AuxAudioOutput(static () => OpenByTheRule(LessonFormat, s_fakeOutputs ? null : s_outputTarget, "the lesson plays").Endpoint,
+                generator, new FluentGpu.Windows.Wasapi.MmcssProAudio());
         }
+
+        /// <summary>The format the lesson's output asks for (the device converts).</summary>
+        static readonly MixFormat LessonFormat = new(MixLessonAudio.Rate, MixLessonAudio.Channels);
     }
 }
