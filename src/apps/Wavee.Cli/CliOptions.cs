@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Wavee.Sdk.Host;
 
 namespace Wavee.Cli;
@@ -86,20 +85,16 @@ internal sealed record CliOptions(bool Json, string? Profile, bool Fake)
         string exe = InstalledHost ?? throw new HostApiException("HOST_IDENTITY_UNKNOWN", "The Wavee host executable is missing from this install.");
         if (!service && Path.GetFileName(exe).Equals("wavee-host.exe", StringComparison.OrdinalIgnoreCase))
             throw new HostApiException("UI_NOT_INSTALLED", "This Wavee install has no desktop app.");
-        var start = new ProcessStartInfo(exe)
-        {
-            UseShellExecute = false,
-            WindowStyle = service ? ProcessWindowStyle.Hidden : ProcessWindowStyle.Normal,
-        };
-        if (service) start.ArgumentList.Add("--host");
+        var args = new List<string>();
+        if (service) args.Add("--host");
         if (Profile is not null)
         {
-            start.ArgumentList.Add("--profile");
-            start.ArgumentList.Add(Profile);
+            args.Add("--profile");
+            args.Add(Profile);
         }
-        if (Fake) start.ArgumentList.Add("--fake");
-        if (uri is not null) start.ArgumentList.Add(uri);
-        Process.Start(start)?.Dispose();
+        if (Fake) args.Add("--fake");
+        if (uri is not null) args.Add(uri);
+        HostLaunch.Start(exe, args, background: service);
     }
 
 }
