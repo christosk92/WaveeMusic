@@ -34,3 +34,9 @@ Needs none: refactors, documentation, tooling, and a fix for a regression that n
 
 `contract: breaking` (a removed or changed member, or a new `required` one) needs the owner's agreement first; the
 release runner raises the contract version from these fields, so never edit `ContractVersion.cs` by hand.
+
+## Held changes
+
+A change whose feature ships switched off (a `WAVEE_FEATURES` flag, `src/apps/Wavee/Platform/Features.cs`) waits in
+`changes/held/`, which the release runner does not read. When the flag goes and the feature ships, move its files back
+into `changes/unreleased/`. Held now: timecode (#154: `154-timecode-ltc.md`, `154-timecode-clx.md`), off for 0.4.
