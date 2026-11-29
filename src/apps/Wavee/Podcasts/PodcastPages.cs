@@ -6,9 +6,11 @@
 //
 // Each host is a `[CoreHost]` in its own file: `PodcastPages.Show.cs`, `PodcastPages.Episode.cs`, `PodcastPages.Audiobook.cs`.
 //
-// ONE SCREEN PER SUBJECT (owner, 2026-11-18). The library's detail column mounts the SAME page (`LibraryPane`): a show or a book picked in the library
-// is the page its route opens, not a second design of it. The page is drawn in the tiers of the COLUMN (`PaneHost`): the content tier and the
-// content-line rungs resolved from the column's own width through the active policy, the window's and the height's tiers kept.
+// THE LIBRARY'S COLUMN (`LibraryPane`). A book picked in the library is the page its route opens (owner, 2026-11-18: one screen per subject). A podcast
+// picked there is a plain list of its episodes and nothing more (owner, 2026-11-29: "its great for the detail page but here just a simple list"):
+// `LibraryEpisodesScreen` (`PodcastPages.LibraryList.cs`); the show's own page stays its route's, reached from the show row's menu (Open). Either is
+// drawn in the tiers of the COLUMN (`PaneHost`): the content tier and the content-line rungs resolved from the column's own width through the active
+// policy, the window's and the height's tiers kept.
 
 using FluentGpu.Dsl;
 using FluentGpu.Foundation;
@@ -29,9 +31,9 @@ public static partial class PodcastPages
         return Embed.Comp(new RouteProps(route.Subject, routeKey, false), static () => new RouteHost()) with { Key = "show-page:" + routeKey };
     }
 
-    /// <summary>The library's detail column for the show or book <paramref name="show"/>: the page its route mounts, in the column's tiers. NO key: the
-    /// host stays mounted across a selection change (it keeps the column's measured width, so the next page mounts in its tier at once); the page inside
-    /// is keyed per subject, as a route's is.</summary>
+    /// <summary>The library's detail column for the show or book <paramref name="show"/>: a podcast's plain episode list, or the book's own page, in the
+    /// column's tiers. NO key: the host stays mounted across a selection change (it keeps the column's measured width, so the next list mounts in its
+    /// tier at once); what it holds is keyed per subject, as a route's page is.</summary>
     public static Element LibraryPane(Show show)
     {
         if (!show.IsValid) return new BoxEl { Grow = 1f, Basis = 0f, MinWidth = 0f, MinHeight = 0f };
@@ -46,7 +48,8 @@ public static partial class PodcastPages
         return Embed.Comp(new RouteProps(route.Subject, routeKey, true), static () => new RouteHost()) with { Key = "episode-page:" + routeKey };
     }
 
-    internal sealed record RouteProps(EntityUri Subject, string RouteKey, bool Episode);
+    /// <param name="List">The library's column: a podcast is its plain episode list (<see cref="LibraryEpisodesScreen"/>), not its page.</param>
+    internal sealed record RouteProps(EntityUri Subject, string RouteKey, bool Episode, bool List = false);
 
     internal sealed record PaneProps(EntityUri Subject, string RouteKey);
 
@@ -98,7 +101,7 @@ public static partial class PodcastPages
     /// <summary>The props every page host reads: the subject and the route key.</summary>
     internal sealed record HostProps(EntityUri Subject, string RouteKey);
 
-    /// <summary>Picks the page: for a show, whether it is an audiobook.</summary>
+    /// <summary>Picks the page: for a show, whether it is an audiobook; in the library's column a podcast is its plain list.</summary>
     sealed class RouteHost : Component
     {
         public override Element Render()
@@ -111,7 +114,9 @@ public static partial class PodcastPages
             // A single-child slot ignores its child's key: the keyed page sits in a plain column so that a show turning out to be a book swaps hosts.
             Element page = show.IsValid && show.IsAudiobook
                 ? Embed.Comp(host, static () => new AudiobookScreen()) with { Key = "podcast-audiobook" }
-                : Embed.Comp(host, static () => new PodcastShowScreen()) with { Key = "podcast-show" };
+                : p.List
+                    ? Embed.Comp(host, static () => new LibraryEpisodesScreen()) with { Key = "podcast-episodes" }
+                    : Embed.Comp(host, static () => new PodcastShowScreen()) with { Key = "podcast-show" };
             return new BoxEl { Direction = 1, Grow = 1f, Children = [page] };
         }
     }
@@ -119,10 +124,10 @@ public static partial class PodcastPages
     /// <summary>The measured-width step of the library's column: a resize re-resolves the column's tiers once per step, never per pixel.</summary>
     const float PaneWidthQuantum = 8f;
 
-    /// <summary>The library's detail column around a show or book page. It measures the column, resolves the tiers a page that wide is drawn in and
-    /// provides them to the page in place of the window's (<see cref="ThemeFactsContext.Signal"/>); the page's row-2 publications are dropped (the
-    /// library is the route, <see cref="PageChromeSink.None"/>). The page mounts once the column has a width: it is never drawn a frame in the
-    /// window's tiers first. Like <see cref="RouteHost"/> it builds no look: two bare boxes that hold the page's place.</summary>
+    /// <summary>The library's detail column around a podcast's list or a book's page. It measures the column, resolves the tiers a column that wide is
+    /// drawn in and provides them in place of the window's (<see cref="ThemeFactsContext.Signal"/>); a page's row-2 publications are dropped (the
+    /// library is the route, <see cref="PageChromeSink.None"/>). What it holds mounts once the column has a width: it is never drawn a frame in the
+    /// window's tiers first. Like <see cref="RouteHost"/> it builds no look: two bare boxes that hold the column's place.</summary>
     sealed class PaneHost : Component
     {
         IReadSignal<ThemeFacts> _window = ThemeHost.Facts;
@@ -157,7 +162,7 @@ public static partial class PodcastPages
                             new BoxEl
                             {
                                 Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, MinHeight = 0f,
-                                Children = [Embed.Comp(new RouteProps(p.Subject, p.RouteKey, false), static () => new RouteHost()) with { Key = "show-page:" + p.RouteKey }],
+                                Children = [Embed.Comp(new RouteProps(p.Subject, p.RouteKey, false, List: true), static () => new RouteHost()) with { Key = "show-page:" + p.RouteKey }],
                             })))),
                 ];
             return new BoxEl
@@ -167,7 +172,7 @@ public static partial class PodcastPages
             };
         }
 
-        /// <summary>The shown subject's own page (the stable verb the embedded page's head and its "View details" link call).</summary>
+        /// <summary>The shown book's own page (the stable verb the embedded page's head and its "View details" link call).</summary>
         void OpenFull()
         {
             if (_subject.IsValid) Shell.GoTo(Shell.For(_subject));

@@ -757,7 +757,9 @@ rows (`empty`: the tab's empty state), then opens the tab (`Entities.Fake.Shelve
 likes, Podcasts and Audiobooks share saved shows); `page=liked` does the same for Liked Songs (the account's likes: its loading band, or its
 empty state). `page=show` opens the pending show `spotify:show:shzzqx` (loading: header and rows on
 their skeleton) or the show with no episodes `sh8` (empty); `page=episode kind=loading` opens the pending episode `epzzqx` (an episode has
-no empty state). `loading` settles on the skeleton (`loops=skeletons`). The next `mount` (or `reset`) puts the account's rows back.
+no empty state). `page=podcast-pane` opens Library > Podcasts with that show (`shzzqx` loading, `sh8` empty) added to the saved shows,
+newest, so it lists first: click it (`click x= y=` on the first row) for the episode list's own state beside the shows. `loading` settles on
+the skeleton (`loops=skeletons`). The next `mount` (or `reset`) puts the account's rows back.
 
 ```text
 state kind=loading page=library      # W-SkeletonList: the Albums navigator's skeleton

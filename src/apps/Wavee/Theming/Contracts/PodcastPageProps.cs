@@ -14,9 +14,9 @@ using FluentGpu.Signals;
 
 namespace Wavee.Theming.Contracts;
 
-/// <summary>Where a podcast page is drawn. <see cref="Embedded"/> is true inside another page's column (the library's detail column mounts the show and
-/// book pages, <c>PodcastPages.LibraryPane</c>): the page there is not the route's page, so its head is not the page's title (a structure that keys its
-/// head as the page title for the lint guide keys it as itself there).</summary>
+/// <summary>Where a podcast page is drawn. <see cref="Embedded"/> is true inside another page's column (the library's detail column mounts the book
+/// page, <c>PodcastPages.LibraryPane</c>; a podcast there is its plain episode list, <see cref="ViewKeys.LibraryShowEpisodes"/>): the page there is not
+/// the route's page, so its head is not the page's title (a structure that keys its head as the page title for the lint guide keys it as itself there).</summary>
 public static class PodcastPagePlace
 {
     public static readonly FluentGpu.Hooks.Context<bool> Embedded = new(false);
@@ -274,6 +274,26 @@ public sealed record PodcastShowPageProps
     /// <summary>The hero cover's drag source (ONE per page, made by the host: the show as the house's show payload, read when the drag promotes):
     /// it pins onto the sidebar and drops onto a playlist or the queue as a show card does. Null: the cover carries no drag.</summary>
     public DragSource? CoverDrag { get; init; }
+}
+
+/// <summary>The props of <see cref="ViewKeys.LibraryShowEpisodes"/>: the library's plain list of one show's episodes. <see cref="View"/> is the show
+/// page's own snapshot with nothing filtered (every episode the membership has loaded, newest first, in <see cref="PodcastShowView.Episodes"/>); the
+/// list reads only its load state, its episodes and <see cref="PodcastShowView.HasMore"/>. A row's verbs are the show page's own: a click opens the
+/// episode (<see cref="Open"/>), the play button plays or pauses it (<see cref="Play"/>), the "…" and a right-click open <see cref="RowMenu"/>.</summary>
+public sealed record LibraryShowEpisodesProps
+{
+    /// <summary>Stable per show: key the list and its scroller under it.</summary>
+    public required string RouteKey { get; init; }
+    public required IReadSignal<PodcastShowView> View { get; init; }
+    /// <summary>The episode on the deck and playing (its row shows Pause), else null.</summary>
+    public required IReadSignal<string?> Playing { get; init; }
+    public required Action<string> Play { get; init; }
+    public required Action<string> Open { get; init; }
+    public required Func<string, ContextMenuModel?> RowMenu { get; init; }
+    /// <summary>The next page of the membership: the list asks for it as its end comes into view while <see cref="PodcastShowView.HasMore"/>.</summary>
+    public required Action LoadMore { get; init; }
+    /// <summary>A row's drag payload, built when a drag promotes (as <see cref="PodcastShowPageProps.RowDrag"/>). Null: the rows carry no drag.</summary>
+    public Func<string, object?>? RowDrag { get; init; }
 }
 
 /// <summary>One chapter of an episode: where it starts, its length and how far the listener is through it (0..1).</summary>

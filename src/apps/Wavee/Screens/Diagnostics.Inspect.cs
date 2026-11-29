@@ -808,7 +808,7 @@ public static partial class Diagnostics
         /// <summary>`state kind=loading|empty page=<p>`: a page's OWN loading or empty state, not the shared vacancy. A library tab (`library` is
         /// albums) or Liked Songs (`liked`) stages the account's relations behind it (Entities.Fake.Shelves.cs: Unknown, or Complete with no rows) and opens the tab; `show`
         /// and `episode` open a fixture in that state: the pending show and episode (`shzzqx`, `epzzqx`: the fake never answers them) and the show
-        /// with no episodes (`sh8`). The next mount puts the shelves back.</summary>
+        /// with no episodes (`sh8`); `podcast-pane` lists that show first in Library > Podcasts, for its episode list's state. The next mount puts the shelves back.</summary>
         string PageState(int id, string name, Inspect.Args a, string kind, Shell.HeadlessShell shell)
         {
             if (kind is not ("loading" or "empty")) return Inspect.Reply.Fail(id, name, "page= takes kind=loading or kind=empty, not '" + kind + "'");
@@ -826,12 +826,17 @@ public static partial class Diagnostics
                 case "show":
                     route = Wavee.Shell.For(EntityUri.Parse(loading ? "spotify:show:shzzqx" : "spotify:show:sh8"));
                     break;
+                case "podcast-pane":
+                    // Library > Podcasts with the pending show (loading) or the show with no episodes (empty) listed first: click it to see its episode list's state.
+                    if (Entities.StageShowPick(loading).Length == 0) return Inspect.Reply.Fail(id, name, "the account has no library rows to stage");
+                    route = Wavee.Shell.Parse("podcasts");
+                    break;
                 case "episode":
                     if (!loading) return Inspect.Reply.Fail(id, name, "an episode page has no empty state (kind=loading, or the shared kind=error)");
                     route = Wavee.Shell.For(EntityUri.Parse("spotify:episode:epzzqx"));
                     break;
                 default:
-                    return Inspect.Reply.Fail(id, name, "page is library|albums|artists|podcasts|audiobooks|liked|show|episode, not '" + page + "'");
+                    return Inspect.Reply.Fail(id, name, "page is library|albums|artists|podcasts|audiobooks|liked|show|episode|podcast-pane, not '" + page + "'");
             }
             Wavee.Shell.GoTo(route);
             RunFrames(30);
