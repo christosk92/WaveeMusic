@@ -895,16 +895,45 @@ Wavee, Wavee.Host and Wavee.Cli built in Debug. The app build reported the exist
 satellite-coverage warnings.
 
 The authorized scratch profile resumed its Spotify sign-in, resolved Daylist, read five Liked Songs and returned
-three catalog results. Playing a Spotify track reported `RuntimeMissing`. The verified vendor runtime then
-failed in native startup in that scratch profile. Spotify audio, browser-flow completion and a real phone
-skip or hand-off remain open. The disposable library and descriptor cases above still need a separate test account.
+three catalog results. After provisioning, a Spotify catalog track reached 1,596 ms in active playback and the
+headless host stopped cleanly. A separate first-install run identified a profile setting written from the download
+thread after verifier success. Moving that commit to the writer through the private key path let a fresh ARM64
+profile download, verify, bind and report `ready` in the same process. Browser-flow completion and a phone skip
+and transfer still need live verification.
 
 The developer-registered ARM64 and x64 lab MSIX packages resolved their console aliases and launched the
 service with the matching package identity on the ARM64 workstation. Claude Code connected to both aliases
 from an isolated configuration. A WinGet-style executable link to the portable layout also started its host and
 connected from Claude Code. WinGet validated the generated local manifest. Installation requires the
-administrator-enabled `LocalManifestFiles` setting on this machine. The Claude Desktop and VS Code spawn
-matrix, a second Windows user and a signed upgrade from 0.4.0 remain open.
+administrator-enabled `LocalManifestFiles` setting on this machine. The owner deferred the clean Windows session
+for live WinGet installation, the Claude Desktop and VS Code spawn matrix, the second-user pipe boundary and a
+signed upgrade from 0.4.0.
+
+### Evidence from slices 4–6
+
+The owner expanded 0.4.1 to include library edits and local approvals, the Liked Songs organizer and continuous
+maintenance of the local queue. The work is in [draft PR #371](https://github.com/christosk92/WaveeMusic/pull/371).
+Library edits and rule previews share the host writer and the same exact-revision approval flow in the desktop,
+CLI and MCP. The desktop manages pending reviews, rules and repair actions. The profile keeps the journal
+encrypted at rest. Read and submission scopes are independently grantable. MCP can request a review and poll its
+operation through the Tasks extension. Approval requires a local human.
+
+On the offline provider, redirected approval returned `PERMISSION_DENIED`, and a terminal approval created a
+folder that subsequent library search returned. A decade preview grouped 166 Liked Songs into groups of 20, 100
+and 46 tracks. A local approval reached 166 verified rows in three private playlists with no repair needed.
+The same settled rule and provider file hash survived a restart. Scripted shrink and unstable snapshots retained
+166 entries and required confirmation. A later independent read verified the 165-entry snapshot, and a complete
+empty collection verified zero entries.
+
+On a separate local audio profile, a changed playback revision invalidated an earlier queue preview. An approved
+1-minute threshold and 2-minute target appended three distinct files in one batch for 36,000 ms. Pool exhaustion
+settled the run. Removing one managed entry suspended it with `managed_entry_removed`. Restart expired the
+listening-session rule and no further append occurred.
+
+Large-library timings, disposable-account playlist privacy, item receipts, folder conflict recovery and live
+descriptor coverage are pending. The live transport rechecks playlist ownership and privacy before each tracked
+write and independently verifies the resulting row membership. The provider does not offer a single atomic
+precondition covering both privacy and item changes.
 
 Verification follows the repo’s rules: no test projects or harnesses. The scripted library transport is app code in the
 `--fake` layer, like `Entities.Fake.MixServer`. Evidence is a clean Debug build of
@@ -939,8 +968,8 @@ workload timings are implementation gates; this design review has not establishe
    applies is unclear, but it is the clearest statement of what Spotify objects to.
 2. **Headless flag name.** `--host` for the supported mode with the probe renamed to `--probe`, or keep `--headless` for
    the supported mode and rename the probe.
-3. **Scope of 0.4.1.** Recommended: slices 1–3 now (11–16 days) and the organizer in the next release, rather than all
-   seven slices (24–35 days).
+3. **Scope of 0.4.1.** The owner approved slices 1–6, including library edits and approvals, the Liked Songs organizer
+   and local queue maintenance.
 4. **Opening the UI from headless.** Accept the 0.4.1 hand-off (short audio gap) and schedule the fluent-gpu entry point
    for in-process attach after it, or block 0.4.1 on the engine work.
 5. **CLI download channel.** A winget package identifier and whether the zip also goes on the website; whether the CLI
