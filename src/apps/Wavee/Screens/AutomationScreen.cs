@@ -52,7 +52,7 @@ internal static partial class AutomationScreen
         else ShowDetails(uri);
     }
 
-    static OverlayHandle ShowSheet(OverlayBinding binding, string title, Element body)
+    static OverlayHandle ShowSheet(OverlayBinding binding, string title, Element body, Func<string?>? nextReview = null)
         => ContentDialog.Show(binding.Overlay, dialog =>
         {
             dialog.Title = title;
@@ -60,6 +60,12 @@ internal static partial class AutomationScreen
             dialog.CloseText = Loc.Get(Strings.Common.Close);
             dialog.DefaultButton = ContentDialog.DefaultBtn.Close;
             dialog.Content = body;
+            if (nextReview is not null)
+                dialog.Closed = _ =>
+                {
+                    if (nextReview() is { } uri && s_overlay.Value == binding)
+                        binding.Post(() => ShowDetails(uri, canSubmit: true));
+                };
             OverlayFit.Dialog(dialog, Controls.DialogWidthWide);
         });
 
@@ -67,6 +73,7 @@ internal static partial class AutomationScreen
     {
         if (s_overlay.Value is not { } binding) return;
         OverlayHandle? handle = null;
+        string? nextReview = null;
         var busy = new Signal<bool>(false);
         var error = new Signal<string?>(null);
         var props = new AutomationEditorProps(queue, HostAutomation.Epoch, busy, error, ReadFolders,
@@ -81,13 +88,13 @@ internal static partial class AutomationScreen
                 {
                     if (Text(reply, "reviewUri") is { } uri)
                     {
+                        nextReview = uri;
                         handle?.Close();
-                        ShowDetails(uri, canSubmit: true);
                     }
                 });
             });
         handle = ShowSheet(binding, Loc.Get(queue ? "automation.newQueue" : "automation.newOrganizer"),
-            Slots.View(ViewKeys.AutomationEditor, props));
+            Slots.View(ViewKeys.AutomationEditor, props), () => nextReview);
     }
 
     static bool TryDraft(AutomationDraft draft, out JsonObject args)
@@ -164,6 +171,7 @@ internal static partial class AutomationScreen
     static void ShowRepair(OverlayBinding binding, AutomationDetails details, AutomationRepairItem target, string action)
     {
         OverlayHandle? handle = null;
+        string? nextReview = null;
         var busy = new Signal<bool>(false);
         var error = new Signal<string?>(null);
         var replacements = new Signal<AutomationFolder[]?>(null);
@@ -188,12 +196,13 @@ internal static partial class AutomationScreen
                 {
                     if (Text(reply, "reviewUri") is { } uri)
                     {
+                        nextReview = uri;
                         handle?.Close();
-                        ShowDetails(uri, canSubmit: true);
                     }
                 });
             });
-        handle = ShowSheet(binding, Loc.Get("automation.repairReview"), Slots.View(ViewKeys.AutomationRepair, props));
+        handle = ShowSheet(binding, Loc.Get("automation.repairReview"), Slots.View(ViewKeys.AutomationRepair, props),
+            () => nextReview);
     }
 
     static JsonObject Versioned(AutomationDetails details)

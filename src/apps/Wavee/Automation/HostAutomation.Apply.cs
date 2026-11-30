@@ -47,6 +47,7 @@ internal static partial class HostAutomation
                 if (ready is not null)
                 {
                     await ApplyCommandAsync(state, ready, ct).ConfigureAwait(false);
+                    await ContinueAsync(state).ConfigureAwait(false);
                     return;
                 }
 
