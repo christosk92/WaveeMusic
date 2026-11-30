@@ -872,7 +872,7 @@ A burst of 2,052 shuffle changes over MCP in 1,812 ms overflowed retained histor
 1 ms p50, 2 ms p95 and 9 ms maximum from the committed timestamp to the CLI listener's change record.
 Large-library timings remain open.
 
-Both final public-only Debug NativeAOT ZIPs started with captured output, indexed a scratch music folder, played
+Both slices 1–3 public-only Debug NativeAOT ZIPs started with captured output, indexed a scratch music folder, played
 local audio and answered MCP 2026-07-28 discovery with a complete, private result. WinGet validation passed and the
 manifest hashes matched the archives. The x64 run used emulation on ARM64 Windows.
 
@@ -898,8 +898,8 @@ The authorized scratch profile resumed its Spotify sign-in, resolved Daylist, re
 three catalog results. After provisioning, a Spotify catalog track reached 1,596 ms in active playback and the
 headless host stopped cleanly. A separate first-install run identified a profile setting written from the download
 thread after verifier success. Moving that commit to the writer through the private key path let a fresh ARM64
-profile download, verify, bind and report `ready` in the same process. Browser-flow completion and a phone skip
-and transfer still need live verification.
+profile download, verify, bind and report `ready` in the same process. Browser-flow completion remains open.
+The owner deferred the phone skip and transfer check.
 
 The developer-registered ARM64 and x64 lab MSIX packages resolved their console aliases and launched the
 service with the matching package identity on the ARM64 workstation. Claude Code connected to both aliases
@@ -921,7 +921,9 @@ operation through the Tasks extension. Approval requires a local human.
 On the offline provider, redirected approval returned `PERMISSION_DENIED`, and a terminal approval created a
 folder that subsequent library search returned. A decade preview grouped 166 Liked Songs into groups of 20, 100
 and 46 tracks. A local approval reached 166 verified rows in three private playlists with no repair needed.
-The same settled rule and provider file hash survived a restart. Scripted shrink and unstable snapshots retained
+The same settled rule and provider file hash survived a restart. A separate continuous rule caught up with an
+unlike staged while the host was stopped. It reconciled to 165 tracks and removed the managed row while keeping
+the distinct manually added duplicate. Scripted shrink and unstable snapshots retained
 166 entries and required confirmation. A later independent read verified the 165-entry snapshot, and a complete
 empty collection verified zero entries.
 
@@ -930,8 +932,24 @@ On a separate local audio profile, a changed playback revision invalidated an ea
 settled the run. Removing one managed entry suspended it with `managed_entry_removed`. Restart expired the
 listening-session rule and no further append occurred.
 
-Large-library timings, disposable-account playlist privacy, item receipts, folder conflict recovery and live
-descriptor coverage are pending. The live transport rechecks playlist ownership and privacy before each tracked
+The updated public-only NativeAOT CLI archives passed the local WinGet manifest check. ARM64 and emulated x64
+started in 1,189 ms and 1,543 ms. Each played local audio with zero D3D or DXGI modules loaded. Both archived
+CLIs used MCP 2026-07-28 to preview and submit a rule, read its working task and cancel observation. The request
+remained pending for human approval. The Automations overview, organizer editor and preview passed the inspector
+error gate in Classic, WinUI and Zune at 1,440 × 960 and 420 × 840. The narrow review sheet was also captured
+after its transition and after submission to the local approval queue. Classic Liked Songs reports an overlap
+between the unavailable-track notice and the Title header. The same fingerprint appeared in the baseline build.
+
+The updated ARM64 dev and x64 Store-shaped public-only Debug lab MSIX files built and passed the packer's
+architecture and identity checks. The x64 pack succeeded in a fresh shell after the shared compiler shell hit
+the Windows command-line limit. The portable and MSIX lab builds precede the final source follow-ups for
+menu routing, modal sequencing and the scheduler wakeup.
+
+A synthetic 10,000-entry source produced its first preview in 384 ms. It reported 9,834 entries waiting for song
+metadata, since only the original 166 fixture tracks had metadata. The mixed-tag convergence and 100-change load
+case remains open. The disposable sign-in challenge expired. Playlist privacy, item receipts, folder conflict
+recovery and live descriptor coverage still require a disposable sign-in. The live transport rechecks playlist
+ownership and privacy before each tracked
 write and independently verifies the resulting row membership. The provider does not offer a single atomic
 precondition covering both privacy and item changes.
 
