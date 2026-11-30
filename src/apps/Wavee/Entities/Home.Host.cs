@@ -48,7 +48,13 @@ public readonly partial struct Home
         Shell.SetPage(Shell.RouteKind.Browse, Browse.DirectoryPageFor);
         Shell.SetPage(Shell.RouteKind.BrowseCategory, Browse.CategoryPageFor);
         Shell.SetPage(Shell.RouteKind.Recents, Recents.PageFor);
-        Shell.Omnibar.Source = Platform.Args.Fake ? Entities.FakeSuggestAsync : Spotify.Api.SuggestAsync;
+        Shell.Omnibar.Source = Platform.Args.Fake ? Entities.FakeSuggestAsync : async (query, ct) =>
+        {
+            CatalogSuggestions answer = await Spotify.Api.SuggestAsync(query, ct).ConfigureAwait(false);
+            return new Shell.Omnibar.Suggestions(answer.Queries,
+                answer.Items.Select(static item => new Shell.Omnibar.Item((Shell.Omnibar.ItemKind)item.Kind,
+                    item.Uri, item.Title, item.Subtitle, item.ImageUrl, item.ReleaseKind)).ToArray());
+        };
         Notify.RefreshFeeds = Feeds.Refresh;
         Feeds.Install();
     }

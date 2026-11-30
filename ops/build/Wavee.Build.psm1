@@ -589,4 +589,28 @@ function Resolve-EngineRoot {
     Join-Path $RepoRoot '..\fluent-gpu'
 }
 
+function Publish-WaveeCli {
+    param(
+        [Parameter(Mandatory = $true)][string]$RepoRoot,
+        [Parameter(Mandatory = $true)][ValidateSet('win-arm64', 'win-x64')][string]$Rid,
+        [Parameter(Mandatory = $true)][string]$Configuration,
+        [Parameter(Mandatory = $true)][string]$Destination,
+        [Parameter(Mandatory = $true)][string]$InformationalVersion,
+        [string]$ArtifactsPath = '',
+        [switch]$NoAot
+    )
+
+    $project = Join-Path $RepoRoot 'src\apps\Wavee.Cli\Wavee.Cli.csproj'
+    $publishArgs = @($project, '-c', $Configuration, '-r', $Rid, '-o', $Destination, '--nologo', '-v', 'm',
+        '-nodeReuse:false', '/p:NuGetAudit=false', "/p:InformationalVersion=$InformationalVersion")
+    if ($ArtifactsPath) { $publishArgs += @('--artifacts-path', $ArtifactsPath) }
+    if ($NoAot) { $publishArgs += @('-p:PublishAot=false', '--self-contained', 'true') }
+    else { $publishArgs += '/p:IlcUseEnvironmentalTools=true' }
+    & dotnet publish @publishArgs
+    if ($LASTEXITCODE -ne 0) { throw "Wavee.Cli publish failed ($LASTEXITCODE)." }
+    if (-not (Test-PeMachine (Join-Path $Destination 'wavee.exe') $Rid.Substring(4))) {
+        throw "Wavee CLI publish did not produce a $Rid executable."
+    }
+}
+
 Export-ModuleMember -Function *

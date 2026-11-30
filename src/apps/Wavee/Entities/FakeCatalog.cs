@@ -30,7 +30,7 @@ public static partial class FakeCatalog
         if (Present) return false;
         code = ExitCode;
         try { Console.Error.WriteLine(Message); } catch (IOException) { }
-        bool headless = inspect || Array.IndexOf(args, "--headless") >= 0 || Array.IndexOf(args, "--perf-bench") >= 0
+        bool headless = inspect || (Array.IndexOf(args, "--probe") >= 0 || Array.IndexOf(args, "--host") >= 0) || Array.IndexOf(args, "--perf-bench") >= 0
                         || Array.IndexOf(args, "--frame-bench") >= 0 || Array.Exists(args, a => a.StartsWith("--frame-bench=", StringComparison.Ordinal));
         if (!headless && OperatingSystem.IsWindows())
             try { _ = MessageBoxW(0, Message, "Wavee", 0x10 /* MB_ICONERROR */); } catch (Exception) { }

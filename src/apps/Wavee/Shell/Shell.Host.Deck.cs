@@ -47,9 +47,24 @@ public static partial class Shell
 
     /// <summary>Install the play log and the deck document into playback, then put the persisted deck back. UI thread,
     /// once, before the first frame (the restore's posts wait for the root's poster).</summary>
+    internal static void LoadServiceDocuments()
+    {
+        Session.Load();
+        PlayLog.Load();
+        AttachPlayback();
+    }
+
+    internal static void SaveServiceDocuments()
+    {
+        CaptureDeckForExit();
+        Session.Flush();
+        PlayLog.Flush();
+    }
+
     static void AttachPlayback()
     {
-        Playback.PlayStarted = static (track, context, unixMs) => RecordPlay(track, context, unixMs);
+        Playback.PlayStarted = RecordPlay;
+        CoreUiEvents.AccountCleared += PlayLog.Clear;
         if (Platform.Args.Fake) return;
         Playback.RestorePoint restore = SessionDeck.FromDto(Session.DeckSection);
         // No seed is needed for the first EMPTY point (a takeover, a sign-out) to clear the section: `CaptureDeck` gates
@@ -57,8 +72,41 @@ public static partial class Shell
         Playback.PersistDeck = static point => OnPersistDeck(point);
         if (restore.IsEmpty) return;
         Playback.Restore(in restore);
+        if (Platform.Args.Argv.Contains(HostRuntime.ResumeArgument, StringComparer.Ordinal)) ResumeHandoff(restore.Track);
         Log.Info("session", "deck restored paused at " + restore.PositionMs + " ms (cursor " + restore.CursorIndex
             + ", rows " + (restore.Rows?.Length ?? 0) + ")");
+    }
+
+    static void ResumeHandoff(EntityId track)
+    {
+        bool waitingForSpotify = new EntityUri(track).Provider == EntityProvider.Spotify && !Spotify.Current.IsOnline;
+        if (!waitingForSpotify)
+        {
+            Playback.ToUi(ResumeIfCurrent);
+            return;
+        }
+
+        var runtime = new FluentGpu.Signals.ReactiveRuntime();
+        runtime.FrameRequested = () => Playback.ToUi(() => runtime.Flush());
+        FluentGpu.Signals.Effect? effect = null;
+        effect = new FluentGpu.Signals.Effect(runtime, () =>
+        {
+            var phase = Spotify.Status.Value;
+            if (phase != Spotify.SessionPhase.Online) return;
+            Playback.ToUi(() =>
+            {
+                effect?.Dispose();
+                ResumeIfCurrent();
+            });
+        });
+
+        void ResumeIfCurrent()
+        {
+            var current = Playback.Snap();
+            if (current.CurrentId.Equals(track) && current.Owner != Playback.Owner.Foreign
+                && current.Phase == Playback.Phase.Paused)
+                Playback.Resume("host handoff");
+        }
     }
 
     /// <summary><c>Playback.PersistDeck</c>: UI thread, on every snapshot-worthy transition. The ONE equality gate is

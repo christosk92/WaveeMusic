@@ -80,6 +80,7 @@ public static partial class Modules
         host.MetadataChanged += OnModuleMetadata;
         Fetch.Register(new ModuleFetchProvider());
         Playback.Audio.ModuleOpen = OpenAudio;             // G-110 / G-021: the module arm of the audio routing table
+        Playback.Audio.LocalPath = LocalLibrary.PathOf;    // indexed files and paths handed to the player
         StartTimelineFanOut(host);                         // #154 G2c: `playback/timeline` to enabled observer modules
         InstallVideoTier();                                // G-148: a module `form: video` answer → `VideoSource.Clear`
         for (int i = 0; i < catalog.Rejections.Count; i++)

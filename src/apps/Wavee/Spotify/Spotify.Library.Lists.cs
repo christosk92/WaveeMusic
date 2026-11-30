@@ -415,6 +415,8 @@ public static partial class Spotify
             if (verdict == ListPush.Verdict.ApplyInPlace && !ApplyInPlace(scope, slot, uri, in push, out reason))
                 verdict = open ? ListPush.Verdict.RevalidateNow : ListPush.Verdict.MarkDirty;   // nothing changed
 
+            if (verdict != ListPush.Verdict.Drop) Automation.NoteDirty("playlist", id);
+
             switch (verdict)
             {
                 case ListPush.Verdict.MarkDirty:

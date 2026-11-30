@@ -113,6 +113,8 @@ public static partial class Diagnostics
             host.Invoke(() =>
             {
                 Shell.Headless.Boot(new Shell.ShellHostOptions(profileDir) { WhatsNew = whatsNew });
+                HostRuntime.AttachInspectionWriter(host._work.Add);
+                HostAutomation.Start();
                 InspectKit.InstallFixtureGrader();
                 InspectKit.InstallVideoJoinHold();
                 InspectKit.RememberBootQueue();   // what a mount after the first puts back (ClearLeaks)
@@ -156,7 +158,16 @@ public static partial class Diagnostics
 
         public void Dispose()
         {
-            try { Invoke(() => _session?.Dispose()); } catch (Exception ex) { Log.Warn("inspect", "the session did not close cleanly", ex); }
+            try
+            {
+                Invoke(() =>
+                {
+                    HostAutomation.Stop();
+                    HostRuntime.AttachInspectionWriter(null);
+                    _session?.Dispose();
+                });
+            }
+            catch (Exception ex) { Log.Warn("inspect", "the session did not close cleanly", ex); }
             _work.CompleteAdding();
             _thread.Join(TimeSpan.FromSeconds(10));
             if (_ownsProfile) { try { Directory.Delete(ProfileDir, recursive: true); } catch (Exception) { } }
@@ -473,6 +484,8 @@ public static partial class Diagnostics
             {
                 case Inspect.Verb.Transport:
                     return Transport(id, name, a);
+                case Inspect.Verb.Automation:
+                    return AutomationProvider(id, name, a);
                 case Inspect.Verb.Skeleton:
                     return Skeleton(id, name, a, shell);
                 case Inspect.Verb.GoTo:

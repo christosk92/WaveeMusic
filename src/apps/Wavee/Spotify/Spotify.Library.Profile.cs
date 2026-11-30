@@ -57,7 +57,7 @@ public static partial class Spotify
             {
                 UserFollowWrite.Revert(users, slot, in snap);
                 Log.Warn("library", "follow write refused (" + (follow ? "follow" : "unfollow") + ", status " + status + ")");
-                Notify.Say(Loc.Get(status == 0 ? "drag.libraryUnavailable" : "library.writeFailed"), InfoBarSeverity.Error,
+                CoreUiEvents.Say(Loc.Get(status == 0 ? "drag.libraryUnavailable" : "library.writeFailed"), InfoBarSeverity.Error,
                            dedupeKey: "library.write-failed");
             }
             Entities.Publish();

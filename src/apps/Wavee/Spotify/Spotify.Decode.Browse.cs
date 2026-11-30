@@ -982,16 +982,16 @@ public static partial class Spotify
         /// queries (deduped case-insensitively) and the typed rich rows (deduped by uri, then by kind + title + subtitle —
         /// the catalogue's relinked duplicates read as one song listed twice). Not table data: a plain value. UI THREAD —
         /// a row's uri parse interns a text-form identity (a genre, a profile).</summary>
-        public static Shell.Omnibar.Suggestions SearchSuggestions(ReadOnlySpan<byte> json)
+        public static CatalogSuggestions SearchSuggestions(ReadOnlySpan<byte> json)
         {
             var queries = new List<string>();
-            var items = new List<Shell.Omnibar.Item>();
+            var items = new List<CatalogSuggestion>();
             try
             {
                 using var doc = JsonDocument.Parse(json.ToArray());
                 if (!TryDig(doc.RootElement, out var list, "data", "searchV2", "topResultsV2", "itemsV2")
                     || list.ValueKind != JsonValueKind.Array)
-                    return Shell.Omnibar.Suggestions.Empty;
+                    return CatalogSuggestions.Empty;
                 var seenQueries = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 var seenItems = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 var seenDisplay = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -1012,81 +1012,81 @@ public static partial class Spotify
                     if (queries.Count >= 8 && items.Count >= 16) break;
                 }
             }
-            catch (JsonException) { return Shell.Omnibar.Suggestions.Empty; }
+            catch (JsonException) { return CatalogSuggestions.Empty; }
             return queries.Count == 0 && items.Count == 0
-                ? Shell.Omnibar.Suggestions.Empty
-                : new Shell.Omnibar.Suggestions(queries, items);
+                ? CatalogSuggestions.Empty
+                : new CatalogSuggestions(queries, items);
         }
 
-        static Shell.Omnibar.Item? SuggestionItem(string wrapperType, JsonElement data)
+        static CatalogSuggestion? SuggestionItem(string wrapperType, JsonElement data)
         {
             if (data.ValueKind != JsonValueKind.Object || StrOf(data, "uri") is not { Length: > 0 } uri) return null;
             string dataType = StrOf(data, "__typename") ?? "";
             string name = StrOf(data, "name") ?? "";
-            Shell.Omnibar.ItemKind kind;
+            CatalogSuggestionKind kind;
             string? subtitle, image;
             AlbumKind? release = null;
             if (Has(wrapperType, dataType, "Track"))
             {
-                kind = Shell.Omnibar.ItemKind.Track;
+                kind = CatalogSuggestionKind.Track;
                 subtitle = JoinArtists(data);
                 image = ImageAt(data, "albumOfTrack", "coverArt");
             }
             else if (Has(wrapperType, dataType, "Artist"))
             {
-                kind = Shell.Omnibar.ItemKind.Artist;
+                kind = CatalogSuggestionKind.Artist;
                 name = TryDig(data, out var p, "profile", "name") ? p.GetString() ?? name : name;
                 subtitle = null;
                 image = ImageAt(data, "visuals", "avatarImage");
             }
             else if (Has(wrapperType, dataType, "Album"))
             {
-                kind = Shell.Omnibar.ItemKind.Album;
+                kind = CatalogSuggestionKind.Album;
                 release = ReleaseKindOf(StrOf(data, "type"));
                 subtitle = JoinArtists(data);
                 image = ImageAt(data, "coverArt");
             }
             else if (Has(wrapperType, dataType, "Playlist"))
             {
-                kind = Shell.Omnibar.ItemKind.Playlist;
+                kind = CatalogSuggestionKind.Playlist;
                 subtitle = TryDig(data, out var o, "ownerV2", "data", "name") ? o.GetString() : null;
                 image = TryDig(data, out var images, "images", "items") && images.ValueKind == JsonValueKind.Array
                         && images.GetArrayLength() > 0 ? PickUrl(images[0]) : null;
             }
             else if (Has(wrapperType, dataType, "Genre"))
             {
-                kind = Shell.Omnibar.ItemKind.Genre;
+                kind = CatalogSuggestionKind.Genre;
                 subtitle = null;
                 image = ImageAt(data, "image");
             }
             else if (Has(wrapperType, dataType, "Episode"))
             {
-                kind = Shell.Omnibar.ItemKind.Episode;
+                kind = CatalogSuggestionKind.Episode;
                 subtitle = TryDig(data, out var show, "podcastV2", "data", "name") || TryDig(data, out show, "show", "name")
                         || TryDig(data, out show, "podcast", "name") ? show.GetString() : null;
                 image = ImageAt(data, "coverArt") ?? ImageAt(data, "podcastV2", "data", "coverArt");
             }
             else if (Has(wrapperType, dataType, "Podcast") || Has(wrapperType, dataType, "Show"))
             {
-                kind = Shell.Omnibar.ItemKind.Podcast;
+                kind = CatalogSuggestionKind.Podcast;
                 subtitle = TryDig(data, out var pub, "publisher", "name") ? pub.GetString() : null;
                 image = ImageAt(data, "coverArt");
             }
             else if (Has(wrapperType, dataType, "Audiobook"))
             {
-                kind = Shell.Omnibar.ItemKind.Audiobook;
+                kind = CatalogSuggestionKind.Audiobook;
                 subtitle = TryDig(data, out var authors, "authorsV2") ? FirstName(authors) : null;
                 image = ImageAt(data, "coverArt");
             }
             else if (Has(wrapperType, dataType, "User"))
             {
-                kind = Shell.Omnibar.ItemKind.User;
+                kind = CatalogSuggestionKind.User;
                 name = StrOf(data, "displayName") ?? StrOf(data, "username") ?? name;
                 subtitle = null;
                 image = ImageAt(data, "avatar") ?? ImageAt(data, "visuals", "avatarImage");
             }
             else return null;
-            return new Shell.Omnibar.Item(kind, EntityUri.Parse(uri.AsSpan()), name, subtitle, image, release);
+            return new CatalogSuggestion(kind, EntityUri.Parse(uri.AsSpan()), name, subtitle, image, release);
         }
 
         /// <summary>PURE: the wire's album <c>type</c> ("SINGLE" / "EP" / "ALBUM" / "COMPILATION", any case) → the release

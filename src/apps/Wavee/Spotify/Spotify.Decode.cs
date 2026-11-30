@@ -1622,6 +1622,7 @@ public static partial class Spotify
 
             tags.EndEvenIfEmpty(in id, tags.Count);
             s.Tracks.RowFor(id, Authority.Full, (uint)TrackFields.Tags);
+            GroupTracks.Stage(s, id, proto);
             MixGenres(proto, in id, s);   // #48: every descriptor's concept, for the beatmatched Auto (Spotify.Decode.Mix.cs)
         }
 

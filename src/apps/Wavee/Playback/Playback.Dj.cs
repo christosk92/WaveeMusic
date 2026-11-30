@@ -485,6 +485,7 @@ public static partial class Playback
         if (queued) return;
         Log.Warn("dj", "lexicon resolve refused: the api queue is full");
         Dj.NoteSessionAnswer("lexicon session resolve", 0, 0, 0);
+        CompleteLocalContext(seq, LocalPlayResult.NotAvailable);
         ClusterBuffer.Return(buffer);
         ReleaseHold(seq);
     }

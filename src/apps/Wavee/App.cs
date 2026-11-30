@@ -75,49 +75,47 @@ public static class App
         catch { FluentGpu.Dsl.Materials.EnergySaver = false; }
     }
 
-    /// <summary>The composition between <c>Platform.Boot</c> and the window: shapes, store, entities, session, playback,
-    /// modules, sidebar, the UI installs and the pages, in the ONE order both profiles share (the `boot.entities`,
-    /// `boot.playback` and `boot.pages` marks fall in the same places). <see cref="BootProfile.Gui"/> is <c>Main</c>'s;
-    /// <see cref="BootProfile.HeadlessFake"/> is the shell test host's (<c>Shell.Headless.Boot</c>), which skips the GUI
-    /// process's own steps: the marshallers and the single-instance gate (the host owns its posters and holds no
-    /// instance), the power-session subscription, the Modules idle timer, the diagnostics services, the updater and the
-    /// crash uploader. Returns false only when the single-instance gate handed this launch to a running instance — the
-    /// caller then leaves, having opened no store.</summary>
+    /// <summary>The desktop and inspector share page composition. The service uses the same core boot.</summary>
     public static bool BootCore(BootProfile profile)
     {
         bool gui = profile == BootProfile.Gui;
         if (gui)
         {
-            Shell.InstallMarshallers();  // FIRST of the GUI boot: every seam posts to the UI thread; posts queue until the root attaches (G-013)
-            // The single-instance gate (D1), BEFORE anything registers a shape, opens the store or writes a setting: the
-            // 2026-09-18 corruption was exactly this ordering inverted — a second launch's own boot ran ahead of the gate
-            // and could delete/recreate the running instance's cache file out from under it. A refused acquire means
-            // another instance already has this launch's activation payload; leave now, having touched no store.
+            Shell.InstallMarshallers();
             if (!Shell.AcquireInstance()) return false;
+            Shell.AttachHostRuntime();
         }
+        BootCommon(gui, InstallDesktopThemes, () => InstallPlaybackUi(gui), InstallDesktopVideo, InstallDesktopPages);
+        if (gui)
+        {
+            Diagnostics.InstallServices();
+            Shell.StartUpdater();
+            RateNudge.Boot(Platform.Settings);
+            Crash.Uploader.Install(Playback.ToUi);
+            Usage.Install(Playback.ToUi);
+        }
+        CompleteBoot();
+        return true;
+    }
+
+    internal static void BootServiceCore()
+    {
+        BootCommon(true, null, null, null, null);
+        Platform.Network.Install(Playback.ToUi);
+        Update.Host.IsMetered = static () => Platform.Network.IsMetered;
+        Spotify.Audio.MeteredConnection = static () => Platform.Network.IsMetered;
+        Update.Host.Start(Playback.ToUi);
+        Crash.Uploader.Install(Playback.ToUi);
+        CompleteBoot();
+    }
+
+    static void BootCommon(bool startIdleTimer, Action? installThemes, Action? installPlaybackUi, Action? installVideo, Action? installPages)
+    {
         RegisterShapes();                // the catalog's disk schema (G-007): before Store.Boot / Entities.Boot either way, so --fake and a real profile share one registration path
         // Fresh-install detection over the profile's disk witnesses (read-only probe), before any store opens (B5) AND before the themes install: a new
         // install's theme is the bootstrap's to store (ThemeCatalog.NewInstallId), and InstallThemes activates the stored id.
         if (!Platform.Args.Fake) Setup.BootstrapInstall();
-        // The compositions, once and before any surface mounts: it resolves the stored theme id and publishes the active theme's registry, options and facts. FULLY QUALIFIED because
-        // inside `namespace Wavee` the simple name `Themes` is the namespace `Wavee.Themes` (the theme packages), not the class.
-        // A Developer-only theme (none today) resolves to Classic with Developer mode off, the stored id kept for when it is on again.
-        // A `--screenshot` run's `--theme <id>` selects that theme for the run (a review capture in a --fake profile): Developer mode on and the id stored in the run's settings, which --fake keeps in memory. Ignored without --screenshot, so the
-        // owner's launches never see it.
-        string[] argv = Environment.GetCommandLineArgs();
-        int themeAt = Array.IndexOf(argv, "--theme");
-        // A `--fake --frame-bench` run takes it too (the bench's theme, e.g. the nav-gc scenario on Zune), and a `--fake --stage-demo` probe (the
-        // full-screen stage on real hardware in a given theme): --fake keeps the setting in memory.
-        bool fakeBench = Array.IndexOf(argv, "--fake") >= 0
-            && Array.Exists(argv, static a => a == "--frame-bench" || a == "--stage-demo" || a.StartsWith("--frame-bench=", StringComparison.Ordinal));
-        // Any other `--fake` demo takes it as well (a recorder rehearsal, Record-Feature.ps1 -Fake): its settings live in memory, so the
-        // theme is the run's from its first frame and never switched at run time.
-        bool fakeDemo = Array.IndexOf(argv, "--fake") >= 0;
-        if (themeAt >= 0 && themeAt + 1 < argv.Length && (Array.IndexOf(argv, "--screenshot") >= 0 || fakeBench || fakeDemo))
-        {
-            Wavee.Theming.ThemeHost.SelectForRun(argv[themeAt + 1]);
-        }
-        InstallThemes();
+        installThemes?.Invoke();
         if (!Platform.Args.Fake)
         {
             StoreFiles.Reap(Platform.LocalFolder, Store.FileName);   // stale schemas, the legacy library.db set, .dead-* leftovers — after the gate, before the open
@@ -132,9 +130,6 @@ public static class App
             // The music folders (#240): the local index loads off-thread beside audiofiles.tsv, then each folder is caught up and watched. No folder: nothing runs.
             LocalLibrary.Use(Platform.LocalFolder);
         }
-        Settings.ClearMetadataCache = Store.DropCatalog;   // Settings ▸ Storage ▸ Clear metadata cache — dead until now (never assigned); no-ops under --fake (store never opened)
-        Settings.LicenseKeyCount = Spotify.Audio.KeyStore.Count;   // Settings ▸ Storage ▸ Saved license keys: the count sub and the Clear button (G-123, G-272); both answer null / no-op while detached (--fake)
-        Settings.ClearLicenseKeys = Spotify.Audio.KeyStore.Clear;
         Entities.Boot(Platform.Scope);   // table set for the last scope, Store thread, Fetch
         Log.Event(WaveeLogLevel.Info, "app", "boot.entities", "", null, Log.SinceStartMs);
         StartupTimeline.Mark("entities");
@@ -155,28 +150,70 @@ public static class App
         // iconed by what it is and with its hands-free twin hidden (Playback.AudioDeviceNaming).
         Playback.Audio.EnumerateEndpoints = static () => Playback.Audio.Outputs(FluentGpu.Windows.Wasapi.WasapiPcm.EnumerateEndpoints());
         Playback.Boot();                 // state, host loop, audio pump, os bridges
+        installPlaybackUi?.Invoke();
+        if (Platform.Args.Fake) Playback.Audio.UseSilentEndpoint();              // --fake never opens a device
+        if (Platform.Args.Fake) Playback.Audio.UseFake(Entities.FakeOutputs());  // --fake: a stable outputs roster and a format echo for the device picker (audit B5b)
+        Modules.Boot(startIdleTimer);
+        installVideo?.Invoke();
+        Sidebar.Boot();                  // design, pane state, the layout document and pins; before its action seams and the UI (B6)
+        HomeBoardStore.Boot();           // the pinned Home's per-account document (home.acct-<hash>.json); after Sidebar.Boot: its folder and pins
+        Spotify.Books.Install();         // the audiobook-hours allowance's chapter-start PutConsumption (podcast pages data)
+        Spotify.Library.Install();       // library writes + sync on Online + the pin bridge; after Sidebar.Boot, before the pane mounts (B2)
+        Log.Event(WaveeLogLevel.Info, "app", "boot.playback", "", null, Log.SinceStartMs);
+        StartupTimeline.Mark("playback");
+        installPages?.Invoke();
+    }
+
+    static void InstallDesktopThemes()
+    {
+        // The compositions, once and before any surface mounts: it resolves the stored theme id and publishes the active theme's registry, options and facts. FULLY QUALIFIED because
+        // inside `namespace Wavee` the simple name `Themes` is the namespace `Wavee.Themes` (the theme packages), not the class.
+        // A Developer-only theme (none today) resolves to Classic with Developer mode off, the stored id kept for when it is on again.
+        // A `--screenshot` run's `--theme <id>` selects that theme for the run (a review capture in a --fake profile): Developer mode on and the id stored in the run's settings, which --fake keeps in memory. Ignored without --screenshot, so the
+        // owner's launches never see it.
+        string[] argv = Environment.GetCommandLineArgs();
+        int themeAt = Array.IndexOf(argv, "--theme");
+        // A `--fake --frame-bench` run takes it too (the bench's theme, e.g. the nav-gc scenario on Zune), and a `--fake --stage-demo` probe (the
+        // full-screen stage on real hardware in a given theme): --fake keeps the setting in memory.
+        bool fakeBench = Array.IndexOf(argv, "--fake") >= 0
+            && Array.Exists(argv, static a => a == "--frame-bench" || a == "--stage-demo" || a.StartsWith("--frame-bench=", StringComparison.Ordinal));
+        // Any other `--fake` demo takes it as well (a recorder rehearsal, Record-Feature.ps1 -Fake): its settings live in memory, so the
+        // theme is the run's from its first frame and never switched at run time.
+        bool fakeDemo = Array.IndexOf(argv, "--fake") >= 0;
+        if (themeAt >= 0 && themeAt + 1 < argv.Length && (Array.IndexOf(argv, "--screenshot") >= 0 || fakeBench || fakeDemo))
+        {
+            Wavee.Theming.ThemeHost.SelectForRun(argv[themeAt + 1]);
+        }
+        InstallThemes();
+    }
+
+    static void InstallPlaybackUi(bool gui)
+    {
+        Settings.ClearMetadataCache = Store.DropCatalog;   // Settings ▸ Storage ▸ Clear metadata cache — dead until now (never assigned); no-ops under --fake (store never opened)
+        Settings.LicenseKeyCount = Spotify.Audio.KeyStore.Count;   // Settings ▸ Storage ▸ Saved license keys: the count sub and the Clear button (G-123, G-272); both answer null / no-op while detached (--fake)
+        Settings.ClearLicenseKeys = Spotify.Audio.KeyStore.Clear;
         Playback.InstallCardSeam();      // Controls.NowPlaying: every media surface's equalizer pill and pause-on-own-card (#160)
         // #48 Mix: the transition editor's Hear it plays through the preview engine, looped until Stop; the engine's state lights the button.
         MixHearIt.Install((s, f, t, r, raw) => Playback.MixPreview.Start(s, f, t, r, raw, loop: true), () => Playback.MixPreview.Stop(),
             () => Playback.MixPreview.State.Value != Playback.MixPreview.Phase.Idle);
         if (gui) WireMaterialPolicy();   // Materials.EnergySaver ← PowerSession: AFTER Playback.Boot, which holds the live PowerSession.Subscribe()
-        if (Platform.Args.Fake) Playback.Audio.UseSilentEndpoint();              // --fake never opens a device
-        if (Platform.Args.Fake) Playback.Audio.UseFake(Entities.FakeOutputs());  // --fake: a stable outputs roster and a format echo for the device picker (audit B5b)
-        Modules.Boot(startIdleTimer: gui);   // the headless host sweeps nothing: its idle timer would outlive a test
-        Video.Install();                 // the video host: resolver tiers (chained after the module tier), demotion, engine log sink, attachments, placement preference (B7)
-        Video.LinkedVideoMirror.ApplyFakeClip();           // G-220: the roster's ONE subscriber — attachments mirrored onto Track.LinkedVideo/LocalVideo; after Install, which loads the roster
-        Sidebar.Boot();                  // design, pane state, the layout document and pins; before its action seams and the UI (B6)
-        HomeBoardStore.Boot();           // the pinned Home's per-account document (home.acct-<hash>.json); after Sidebar.Boot: its folder and pins
-        Sidebar.InstallActionSeams();    // Actions.Services.IsPinned / SetPinned (J1)
-        HomePinVerbs.InstallActionSeams();   // Actions.Services.IsHomePinned / SetHomePinned (pinned Home)
-        Spotify.Books.Install();         // the audiobook-hours allowance's chapter-start PutConsumption (podcast pages data)
-        Spotify.Library.Install();       // library writes + sync on Online + the pin bridge; after Sidebar.Boot, before the pane mounts (B2)
-        Log.Event(WaveeLogLevel.Info, "app", "boot.playback", "", null, Log.SinceStartMs);
-        StartupTimeline.Mark("playback");
+    }
+
+    static void InstallDesktopVideo()
+    {
+        Video.Install();
+        Video.LinkedVideoMirror.ApplyFakeClip();
+    }
+
+    static void InstallDesktopPages()
+    {
+        Shell.AttachCoreUiEvents();
+        Sidebar.InstallActionSeams();
+        HomePinVerbs.InstallActionSeams();
         Shell.InstallUi();               // RootFactory + the Wave-4 pages; must precede Run (I1)
         Shell.InstallLinkSeams();        // every rich-text anchor through the link door (Controls.RouteForUri / LinkOpener)
         FrameModel.UnknownRouteSink = static key => Log.Warn("nav", "route.unknown: " + key);   // the frame decides when (first sighting), the host says it
-        Modules.InstallUi();             // the module: page, ModuleOpen/LocalPath, PlayLinkRouter.Modules/Match (WP-6.T)
+        Modules.InstallUi();             // the module page and PlayLinkRouter.Modules/Match (WP-6.T)
         Queue.InstallUi();               // rail/stage queue bodies, the queue verbs and Shell.OnPlayContext; after Actions.Registry.Build (WP-5.Q)
         Track.InstallActions();          // the track row verbs; AFTER Queue.InstallUi, whose Play/PlayNext/AddToQueue registrations win (WP-4.5)
         // EAGER, deliberately — this was made lazy and then REVERTED (2026-09-15). `Shell.PageFor` still carries the
@@ -199,23 +236,19 @@ public static class App
         Playlist.InstallPages();         // playlist, liked, library + the window's file-drop play target (WP-5.O)
         Artist.InstallPages();           // artist + discography + concerts (hub, schedule, detail), ConcertHost (WP-5.N)
         Settings.InstallScreens();       // the Settings page, What's new, the report dialog and the setup wizard (WP-6.R)
+        AutomationScreen.InstallPages();
         Diagnostics.InstallPages();      // the diagnostics pages and the screens' diagnostics seams (WP-6.S)
-        if (gui) Diagnostics.InstallServices();   // run marker, frame watch, network cost host, the GUI probe arms (WP-6.S)
         Log.Event(WaveeLogLevel.Info, "app", "boot.pages", "", null, Log.SinceStartMs);
         StartupTimeline.Mark("pages");
-        if (gui)
-        {
-            Shell.StartUpdater();        // AFTER Diagnostics.InstallServices: the updater reads Update.Host.IsMetered at start (WP-6.R)
-            RateNudge.Boot(Platform.Settings);   // AFTER StartUpdater (UpdatedFrom / PreviousRunVersion are known) and Crash.Host.BeginGuiRun, BEFORE the shell mounts; the headless inspect boot resets it itself
-            Crash.Uploader.Install(Playback.ToUi);   // the outbox drains on connectivity edges; after the updater, same UI poster as Platform.Network (crash-diagnostics plan B.5)
-            Usage.Install(Playback.ToUi);            // the anonymous daily count (docs/guide/usage-count.md): never in --fake, --inspect or a dev build; waits for the policy to be accepted
-        }
+    }
+
+    static void CompleteBoot()
+    {
         if (!Platform.Args.Fake)         // --fake stays providerless; its tracks answer from the word-synced fixture instead
             Lyrics.Boot(Lyrics.ResolveRequest, Spotify.Api.GetTextAsync, Spotify.SpclientBaseUrl);   // G-008: compose the lyrics stack once
         else Lyrics.Store.Fixture = Lyrics.Fixtures.For;
         if (Platform.Args.Fake) Spotify.BootFake();                        // --fake: the session presents Online over the seeded account, no network (G-065)
         else if (Platform.HasStoredCredential()) Spotify.Login();         // resume the stored credential at launch (G-002); its posts wait for the root's poster
-        return true;
     }
 
     /// <summary>The seams that need the REAL overlay service, input hooks and UI poster, filled once from inside the overlay
@@ -234,8 +267,10 @@ public static class App
         Shell.OnPlayLink ??= PlayLinkRouter.Direct;
         Track.DrawerOverlay = overlay;
         Shell.OnReportRequested ??= arg => Shell.ReportDialogOpener?.Invoke(overlay, arg);
+        var unbindAutomation = AutomationScreen.BindOverlay(overlay, post);
         return () =>
         {
+            unbindAutomation();
             s.CanConfirm = null;
             s.Confirm = null;
         };
@@ -277,6 +312,26 @@ public static class App
         // runs here, before `Platform.Boot` would open the user's profile, and never reaches the single-instance gate.
         if (Diagnostics.Probe.TryRunInspect(args, out int inspectCode)) return inspectCode;
         Platform.ProfileRoot = Diagnostics.Probe.ProfileArg(args);   // "" = the default profile folder; read by LocalFolder (headless plan §3.6)
+        if (args.Contains(HostRuntime.ServiceArgument, StringComparer.Ordinal))
+            return RunService(args, uiInstalled: true, startupMarked: true);
+        if (args.Contains(HostRuntime.ProbeArgument, StringComparer.Ordinal))
+            return RunProbe(args);
+
+        // Acquire before Platform opens settings, loads credentials or applies a queued reset.
+        if (!Diagnostics.Probe.IsCommandLineArm(args))
+        {
+            Platform.Args.Use(Environment.GetCommandLineArgs());
+            if (!Shell.AcquireInstance()) return 0;
+        }
+        int result;
+        try { result = RunDesktopStartup(args); }
+        finally { Shell.ReleaseInstance(); }
+        HostRuntime.StartSuccessor();
+        return result;
+    }
+
+    static int RunDesktopStartup(string[] args)
+    {
         bool bootThrew = false;
         try
         {
@@ -337,18 +392,62 @@ public static class App
             }
         }
 
+        if (!bootThrew && HostRuntime.IsStartup(args) && HostRuntime.StartupSelection() == "headless")
+        {
+            return HostRuntime.RunService(Environment.GetCommandLineArgs(), uiInstalled: true, platformReady: true,
+                instanceHeld: Shell.HasInstance);
+        }
+
         if (!BootCore(BootProfile.Gui)) { Platform.Shutdown(); return 0; }
-        Shell.Run();                     // window + engine loop; never returns until exit
+        Shell.Run();
+        ShutdownCore(BootProfile.Gui);
+        return 0;
+    }
+
+    /// <summary>Entry point shared by Wavee --host and the console-download host.</summary>
+    public static int RunService(string[] args, bool uiInstalled) => RunService(args, uiInstalled, startupMarked: false);
+
+    static int RunService(string[] args, bool uiInstalled, bool startupMarked)
+    {
+        if (!startupMarked)
+        {
+            StartupTimeline.Mark("main");
+            if (Crash.Handler.TryRun(args, out int crashCode)) return crashCode;
+            if (FakeCatalog.TryRefuse(args, out int fakeCode)) return fakeCode;
+        }
+        Platform.ProfileRoot = Diagnostics.Probe.ProfileArg(args);
+        GCSettings.LatencyMode = GCLatencyMode.SustainedLowLatency;
+        int result = HostRuntime.RunService(Environment.GetCommandLineArgs(), uiInstalled);
+        HostRuntime.StartSuccessor();
+        return result;
+    }
+
+    static int RunProbe(string[] args)
+    {
+        using var gate = new FluentGpu.WindowsApi.Activation.SingleInstanceGate();
+        string instance = InstanceIdRules.For(Platform.ProfileRoot);
+        if (!gate.TryAcquire(instance, HostWindow.ClassName, HostRuntime.ProbeRequest))
+            return HostRuntime.AlreadyRunning;
+        using var lease = HostProcessLease.TryAcquire(instance);
+        if (lease is null) return HostRuntime.AlreadyRunning;
+        Platform.Boot(Environment.GetCommandLineArgs());
+        try { return Diagnostics.Probe.TryRun(args, out int result) ? result : 64; }
+        finally { Platform.Shutdown(); }
+    }
+
+    internal static void ShutdownCore(BootProfile profile)
+    {
+        bool gui = profile == BootProfile.Gui;
         // The loop is gone — no more beats reach the crash handler from here on, and the exit tail below can run for
         // up to 10 minutes (Update.Host.ApplyOnExit); without this the watchdog would eventually read that as a hang.
         Crash.Host.NoteShutdownPhase(Crash.ShutdownPhase.LoopReturned);
         Crash.Host.NoteExiting();
-        Platform.UiThreadId = null;      // the loop and its SettingsChanged subscribers are gone: the exit tail writes settings from Main
+        if (gui) Platform.UiThreadId = null;
 
         // The exit tail (G-012), after the loop and while the log is still alive: layout write, telemetry batch, audio,
         // video, the graph store, the stream caches, then the platform (whose log sink flushes last).
         Crash.Host.NoteShutdownPhase(Crash.ShutdownPhase.Library);
-        RateNudge.Flush();               // a session that ends mid-track still counts its listening; settings are still open here
+        if (gui) RateNudge.Flush();               // a session that ends mid-track still counts its listening; settings are still open here
         Spotify.Library.Shutdown();      // its watches and settle timers, and the pin store's hook, before the sidebar's layout write
         Crash.Host.NoteShutdownPhase(Crash.ShutdownPhase.Sidebar);
         Sidebar.Shutdown();
@@ -370,14 +469,15 @@ public static class App
         Crash.Host.NoteShutdownPhase(Crash.ShutdownPhase.Fetcher);
         Spotify.Audio.Fetcher.Shared.Dispose();
         Crash.Host.NoteShutdownPhase(Crash.ShutdownPhase.UpdateApply);
-        Update.Host.ApplyOnExit();       // a staged update applies on the way out (the policy is Notify.ShutdownUpdatePolicy's), then the timers stop
+        if (!HostRuntime.HandoffPending) Update.Host.ApplyOnExit();       // a staged update applies on the way out (the policy is Notify.ShutdownUpdatePolicy's), then the timers stop
         Crash.Host.NoteShutdownPhase(Crash.ShutdownPhase.UpdateStop);
         Update.Host.Shutdown();
         Crash.Host.NoteShutdownPhase(Crash.ShutdownPhase.Diagnostics);
-        Diagnostics.Shutdown();          // the last frame/memory lines, the clean run marker, the cost subscriptions
+        if (gui) Diagnostics.Shutdown();
+        else Platform.Network.Shutdown();
+        Crash.Host.Shutdown();
         Crash.Host.NoteShutdownPhase(Crash.ShutdownPhase.Platform);
         Platform.Shutdown();             // the log's file sink writes on a pool thread: without this the exit tail never reaches wavee-yyyyMMdd.log
-        return 0;
     }
 }
 

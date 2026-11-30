@@ -1055,7 +1055,7 @@ public sealed partial class Staging
 public enum TraitRelation : byte
 {
     TrackCredits, TrackVersions, TrackWaveform, AlbumRecommendations, TrackBeats, TrackCues, TrackBeatsId, TrackCueCandidates,
-    TrackVocals, TrackMixGenres,
+    TrackVocals, TrackMixGenres, TrackOrganizerDescriptors,
 }
 
 /// <summary>One staged trait member: a credit row, a version, a recommended playlist. A union read by the run's
@@ -1244,6 +1244,12 @@ public static partial class Entities
                         var g = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, Playback.MixGenres>(s.Utf8(run.Bytes));
                         if (parent == Table.None || g.Length != 1) break;
                         edges.TrackMixGenres.Replace(parent, s_waveTargets.AsSpan(0, 1), g, EdgeState.Complete, 1);
+                        break;
+                    }
+                case TraitRelation.TrackOrganizerDescriptors:
+                    {
+                        int parent = s.Slot(Current.Tracks, in run.Parent);
+                        if (parent != Table.None) GroupTracks.Land(Current, parent, s.Utf8(run.Bytes));
                         break;
                     }
                 case TraitRelation.TrackBeatsId:

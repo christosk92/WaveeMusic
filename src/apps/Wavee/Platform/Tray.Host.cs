@@ -293,6 +293,12 @@ public static partial class Tray
         {
             var cause = reason == FluentGpu.Pal.CloseReason.SessionEnding ? CloseCause.SessionEnding : CloseCause.User;
             CloseVerdict verdict = OnCloseRequested(Platform.Settings.Get(Platform.Keys.TrayCloseToTray), s_quitRequested, Mode(), cause);
+            if (cause == CloseCause.User && !s_quitRequested && !s_retiring
+                && Platform.Settings.Get(HostRuntime.CloseToService) && HostRuntime.PrepareHeadlessHandoff())
+            {
+                Shell.SaveServiceDocuments();
+                verdict = CloseVerdict.Quit;
+            }
             if (verdict == CloseVerdict.Hide && !EnsureWayBack()) verdict = CloseVerdict.Quit;   // §11: no way back ⇒ quit
             Log.Info("tray", "close requested reason=" + reason + " verdict=" + verdict);
             if (verdict == CloseVerdict.Quit)
@@ -334,6 +340,7 @@ public static partial class Tray
             if (change.Hidden || change.Shown)
             {
                 s_windowVisible = change.Current.Visible;
+                HostRuntime.SetWindowShown(s_windowVisible);
                 SyncPresence();
             }
         }
@@ -346,6 +353,7 @@ public static partial class Tray
                 return;
             }
             s_windowVisible = false;
+            HostRuntime.SetWindowShown(false);
             FluentApp.SetWindowVisible(false);   // E2: the host parks exactly as minimized
             Log.Info("tray", "window hidden");
             SyncPresence();
@@ -363,6 +371,7 @@ public static partial class Tray
         static void ShowWindowCore()
         {
             s_windowVisible = true;
+            HostRuntime.SetWindowShown(true);
             s_shownAtMs = Environment.TickCount64;
             FluentApp.SetWindowVisible(true);
             nint hwnd = FluentApp.WindowHandle;

@@ -1,5 +1,5 @@
 // ── Screens/Diagnostics.Probe.cs ───────────────────────────────────────────────────────────────────────────────────
-// the CLI probe arms: --headless (the headless host, below). Owner S's Wave-6 arms — --perf-bench, --startup-bench,
+// the CLI probe arms: --probe (the headless host, below). Owner S's Wave-6 arms — --perf-bench, --startup-bench,
 // --crash-probe, --lyrics-advance-probe (ch 22 (a) — the env-var switch is deleted), --qr-dump (ch 28 §1.5),
 // --relaunch-after, NotificationSimulator (ch 14) — are the named partial `Diagnostics.Probe.Arms.cs` (G-016: this
 // file's 800 is spent by the headless arm)
@@ -42,6 +42,10 @@ public static partial class Diagnostics
 {
     public static partial class Probe
     {
+        internal static bool IsCommandLineArm(string[] args) => Array.Exists(args, static arg => arg is
+            "--relaunch-after" or "--qr-dump" or "--log-sessions" or "--local-scan" or "--stress-audio"
+            or "--mix-bench" or "--mix-bench-fx" or "--mix-bench-rate");
+
         /// <summary>The arm table. First match runs; the rest of Main never does. Every arm attaches the parent console
         /// first (a WinExe has none) — 0.2.9's Program.cs:28-40, in spirit.</summary>
         public static bool TryRun(string[] args, out int code)
@@ -55,7 +59,7 @@ public static partial class Diagnostics
             if (MixBenchHost.TryRun(args, out code)) return true;     // #48: one boundary through the real pump (Diagnostics.MixBench.cs)   // the load-test runner (§ --stress-audio, below)
             if (MixFxBench.TryRun(args, out code)) return true;       // #48 M4: the EQ / noise / effect lanes, offline (Diagnostics.MixBench.Fx.cs)
             if (MixRateBench.TryRun(args, out code)) return true;     // #48 M4: E4 voice rate + glide, E8 beat loop, offline (Diagnostics.MixBench.Rate.cs)
-            if (Array.IndexOf(args, "--headless") < 0) return false;
+            if (Array.IndexOf(args, "--probe") < 0) return false;
             AttachParentConsole();
             if (!HeadlessOptions.TryParse(args, out HeadlessOptions options, out string usage))
             {
@@ -63,7 +67,7 @@ public static partial class Diagnostics
                 code = Headless.ExitCode.Usage;
                 return true;
             }
-            code = HeadlessHost.Run(options);
+            code = ProbeHost.Run(options);
             return true;
         }
 
@@ -77,7 +81,7 @@ public static partial class Diagnostics
             return Array.IndexOf(args, "--local-scan") >= 0 ? Path.Combine(Path.GetTempPath(), "wavee-localscan-profile") : "";
         }
 
-        /// <summary>`--stress-audio ...` (playback-smoothness plan §4.18): the on-box load test. Windowless like `--headless`; the
+        /// <summary>`--stress-audio ...` (playback-smoothness plan §4.18): the on-box load test. Windowless like `--probe`; the
         /// parse is pure (<see cref="StressOptions.TryParse"/>), the run is <see cref="StressAudioHost"/>. Exit 0 = no incidents
         /// (or one under `--allow-one`), 2 = incidents, 1 = the run could not be completed, 64 = usage.</summary>
         static int StressAudio(string[] args)
@@ -110,7 +114,7 @@ public static partial class Diagnostics
         }
     }
 
-    /// <summary>`--headless [--script f | --pipe name] [--profile dir] [--store] [--silent] [--no-login] [--connect]
+    /// <summary>`--probe [--script f | --pipe name] [--profile dir] [--store] [--silent] [--no-login] [--connect]
     /// [--login-timeout ms] [--timeout ms] [--echo-log]`. Pure parse; tested.</summary>
     public readonly record struct HeadlessOptions(string Script, string Pipe, bool Store, bool Silent, bool NoLogin, bool Connect,
                                                   int LoginTimeoutMs, int RunTimeoutMs, bool EchoLog, string Profile = "")
@@ -118,7 +122,7 @@ public static partial class Diagnostics
         public const int DefaultLoginTimeoutMs = 60_000;
 
         public const string Usage =
-            "usage: Wavee.exe --headless [--script <file.wh> | --pipe <name>] [--profile <dir>] [--store] [--silent]\n" +
+            "usage: Wavee.exe --probe [--script <file.wh> | --pipe <name>] [--profile <dir>] [--store] [--silent]\n" +
             "                 [--no-login] [--connect] [--login-timeout <ms>] [--timeout <ms>] [--echo-log]\n" +
             "  --script        run a command script; the exit code is its verdict (0 ok, 1 fault, 2 assertion)\n" +
             "  --pipe          read commands from \\\\.\\pipe\\<name> (one client); default: read commands from stdin\n" +
@@ -143,7 +147,7 @@ public static partial class Diagnostics
                 string a = args[i];
                 switch (a)
                 {
-                    case "--headless": break;
+                    case "--probe": break;
                     case "--store": store = true; break;
                     case "--silent": silent = true; break;
                     case "--no-login": noLogin = true; break;
@@ -222,7 +226,7 @@ public static partial class Diagnostics
         }
     }
 
-    public static class HeadlessHost
+    public static class ProbeHost
     {
         const int TickMs = 100;
         const int EndpointGraceMs = 5_000;
@@ -887,7 +891,7 @@ public static partial class Diagnostics
         }
 
         /// <summary>stdin (or the named pipe) → parsed commands → the loop. EOF closes the input: the runner finishes once
-        /// what was queued has run, so `Get-Content x.wh | Wavee.exe --headless` runs a whole script. A reader that dies
+        /// what was queued has run, so `Get-Content x.wh | Wavee.exe --probe` runs a whole script. A reader that dies
         /// is a host error (3).</summary>
         static void ReaderLoop(string pipe)
         {
@@ -924,7 +928,7 @@ public static partial class Diagnostics
         {
             const string prefix = @"\\.\pipe\";
             if (name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) name = name[prefix.Length..];
-            var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+            var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
             Log.Info("headless", "waiting for a client on " + prefix + name);
             server.WaitForConnection();
             Volatile.Write(ref s_pipeOut, new StreamWriter(server, new UTF8Encoding(false), 4096, leaveOpen: true) { AutoFlush = true });

@@ -15,17 +15,12 @@ public static partial class SettingsSpec
         Strings.Settings.Categories.System.Strip, Strings.Settings.Categories.System.Subtitle, "ThisPc",
     [
         Group("startup", Strings.Settings.Groups.System.Startup, null,
-            Make("system.startOnLogin", K.Toggle, Strings.Settings.General.StartOnLogin,
-                SettingsWriter.OfToggle("tray.startOnLogin", SettingsVerbs.SetStartOnLogin), legacy: ["startOnLogin"], glyph: "Contact",
-                captionKey: Strings.Settings.General.StartOnLoginSub, value: BoolOf(Platform.Keys.StartOnLogin), aliases: ["autostart"]),
-            Make("system.startHidden", K.Toggle, Strings.Settings.General.Tray.StartHidden,
-                SettingsWriter.OfToggle("tray.startHidden", on => SettingsVerbs.SetTrayFlag(Platform.Keys.TrayStartHidden, on)),
-                legacy: ["startHidden"], glyph: "RevealPassword",
-                captionKey: Strings.Settings.General.Tray.StartHiddenSub, value: BoolOf(Platform.Keys.TrayStartHidden),
-                enabled: f => Tray.StartHiddenAvailable(f.StartOnLogin, f.TrayMode)
-                    ? SettingsEnablement.On
-                    : SettingsEnablement.Off(!Tray.HideModesAllowed(f.TrayMode)
-                        ? Strings.Settings.General.Tray.NeedsIcon : Strings.Settings.General.Tray.NeedsStartOnLogin))),
+            Make("system.startupSettings", K.Action, "hostClients.startupMode",
+                SettingsWriter.OfAction("system.startupSettings", static () =>
+                {
+                    Settings.Open("clients-and-agents/agents.startupMode");
+                    return false;
+                }), glyph: "Link")),
 
         Group("window", Strings.Settings.Groups.System.Window, Strings.Settings.General.Tray.Subtitle,
             Make("system.tray.icon", K.Choice, Strings.Settings.General.Tray.IconMode,
@@ -112,10 +107,16 @@ public static partial class SettingsVerbs
     /// called directly too so the Run value follows even before the tray host has booted.</summary>
     public static bool SetStartOnLogin(bool on)
     {
-        Platform.Settings.Set(Platform.Keys.StartOnLogin, on);
-        Shell.SyncStartupRegistration();
-        Tray.Host.OnSettingsChanged();
-        return true;
+        _ = ApplyStartupSettingAsync(on);
+        return false;
+    }
+
+    static async Task ApplyStartupSettingAsync(bool enabled)
+    {
+        var result = await HostStartup.AutostartAsync(enabled, CancellationToken.None).ConfigureAwait(false);
+        if (result["code"] is null) return;
+        SettingsContext.Post(() => Notify.Say(FluentGpu.Localization.Loc.Get("hostClients.startupError"),
+            FluentGpu.Controls.InfoBarSeverity.Warning));
     }
 
     /// <summary>Pick the render GPU: index 0 (or out of range) is Automatic; otherwise the adapter the card enumerated at mount.

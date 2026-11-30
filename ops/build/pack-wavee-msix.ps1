@@ -147,6 +147,7 @@ $csproj = Join-Path $root 'src\apps\Wavee\Wavee.csproj'
 $iconSource = Join-Path $root 'src\apps\Wavee\assets\AppIcon\appicon-source.png'
 $manifestTemplate = Join-Path $buildDir 'Wavee.AppxManifest.xml'
 $rid = "win-$Arch"
+$cliAlias = if ($IdentityName -eq 'cproducts.Wavee') { 'wavee.exe' } else { "$IdentityName.exe" }
 $stamp = "Wavee_${Quad}_${Arch}"
 $work = Join-Path $root ".msix-build\wavee-$Arch"
 $pubDir = Join-Path $work 'publish'
@@ -329,6 +330,13 @@ $modulePublish = @{ OutDir = $pubDir; Rid = $rid; Configuration = $Configuration
 if (-not $useAot) { $modulePublish['NoAot'] = $true }
 & (Join-Path $PSScriptRoot 'publish-wavee-modules.ps1') @modulePublish
 
+# Both manifests use the same package-relative CLI location. Match the package's architecture and AOT mode.
+$cliPublish = @{
+  RepoRoot = $root; Rid = $rid; Configuration = $Configuration; Destination = (Join-Path $pubDir 'Cli')
+  InformationalVersion = $infoVersion; NoAot = $NoAot
+}
+Publish-WaveeCli @cliPublish
+
 # Third-party notices next to Wavee.exe (Settings > About reads it from AppContext.BaseDirectory). Generated AFTER the
 # modules so a module package reference is in scope; staged before the recursive layout copy below so it ships.
 # -EngineRoot resolved like the build itself (G-237): -Override, then this worktree's EngineRoot.local.props pin,
@@ -412,7 +420,8 @@ $mf = [IO.File]::ReadAllText($manifestTemplate, [Text.Encoding]::UTF8).
         Replace('__ARCH__', $Arch).
         Replace('__IDENTITY__', $IdentityName).
         Replace('__DISPLAY__', $DisplayName).
-        Replace('__PROTOCOL__', $Protocol)
+        Replace('__PROTOCOL__', $Protocol).
+        Replace('__CLI_ALIAS__', $cliAlias)
 if ($Channel -eq 'store') {
   # packageManagement exists for the feed's in-app 'Update now' (PackageManager.AddPackageByAppInstallerFileAsync). It
   # is a RESTRICTED capability the Store would have to approve per submission, and the Store owns updates there.

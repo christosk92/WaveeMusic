@@ -18,17 +18,18 @@ public readonly record struct BinaryPayload(ReadOnlyMemory<byte> Bytes, bool Eof
 /// </summary>
 public sealed class JsonRpcConnection : IAsyncDisposable
 {
-    private delegate Task RequestDispatch(long id, JsonElement? rawParams, CancellationToken ct);
+    private delegate Task RequestDispatch(RpcId id, JsonElement? rawParams, CancellationToken ct);
 
     private readonly Stream _output;
-    private readonly JsonRpcFramer _framer;
+    private readonly JsonRpcFramer? _framer;
+    private readonly JsonRpcLineFramer? _lines;
     private readonly bool _negativeIds;
     private readonly Lock _writeLock = new();
     private readonly ArrayBufferWriter<byte> _writeBuffer = new(8 * 1024);
     private readonly Utf8JsonWriter _writer;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly ConcurrentDictionary<long, IPending> _pending = new();
-    private readonly ConcurrentDictionary<long, CancellationTokenSource> _inbound = new();
+    private readonly ConcurrentDictionary<RpcId, CancellationTokenSource> _inbound = new();
     private readonly ConcurrentDictionary<string, RequestDispatch> _requestHandlers = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, Action<JsonElement?>> _notificationHandlers = new(StringComparer.Ordinal);
 
@@ -39,15 +40,17 @@ public sealed class JsonRpcConnection : IAsyncDisposable
     /// <summary>Creates a peer over an input (read) and an output (write) stream.</summary>
     /// <param name="input">Where frames arrive (the module's stdin, the host's read side of the pipe).</param>
     /// <param name="output">Where frames are written (the module's stdout, the host's write side).</param>
+    /// <param name="newlineDelimited">Use bounded UTF-8 line framing for the Host API.</param>
     /// <param name="negativeIds">
     /// True on the module side: its outbound request ids are negative so they never collide with the host's.
     /// </param>
-    public JsonRpcConnection(Stream input, Stream output, bool negativeIds = false)
+    public JsonRpcConnection(Stream input, Stream output, bool negativeIds = false, bool newlineDelimited = false)
     {
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(output);
         _output = output;
-        _framer = new JsonRpcFramer(input);
+        if (newlineDelimited) _lines = new JsonRpcLineFramer(input);
+        else _framer = new JsonRpcFramer(input);
         _negativeIds = negativeIds;
         _writer = new Utf8JsonWriter(_writeBuffer, new JsonWriterOptions { SkipValidation = true });
     }
@@ -159,7 +162,8 @@ public sealed class JsonRpcConnection : IAsyncDisposable
     /// <param name="resultInfo">Source-generated type info for the result.</param>
     /// <param name="handler">The handler; its <see cref="CancellationToken"/> fires on <c>$/cancelRequest</c>.</param>
     public void OnRequest<TParams, TResult>(string method, JsonTypeInfo<TParams> paramsInfo,
-        JsonTypeInfo<TResult> resultInfo, Func<TParams, CancellationToken, ValueTask<TResult>> handler)
+        JsonTypeInfo<TResult> resultInfo, Func<TParams, CancellationToken, ValueTask<TResult>> handler,
+        Action<TResult>? replySent = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(method);
         ArgumentNullException.ThrowIfNull(handler);
@@ -167,7 +171,7 @@ public sealed class JsonRpcConnection : IAsyncDisposable
         {
             TParams p = Read(raw, paramsInfo);
             TResult r = await handler(p, ct).ConfigureAwait(false);
-            SendResult(id, r, resultInfo);
+            if (SendResult(id, r, resultInfo)) replySent?.Invoke(r);
         };
     }
 
@@ -185,7 +189,7 @@ public sealed class JsonRpcConnection : IAsyncDisposable
         {
             TParams p = Read(raw, paramsInfo);
             BinaryPayload r = await handler(p, ct).ConfigureAwait(false);
-            SendBinary(id, r);
+            SendBinary(id.Number, r);
         };
     }
 
@@ -230,7 +234,9 @@ public sealed class JsonRpcConnection : IAsyncDisposable
                 JsonRpcFrame? frame;
                 try
                 {
-                    frame = await _framer.ReadAsync(linked.Token).ConfigureAwait(false);
+                    frame = _lines is not null
+                        ? await _lines.ReadAsync(linked.Token).ConfigureAwait(false)
+                        : await _framer!.ReadAsync(linked.Token).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
                 {
@@ -244,11 +250,13 @@ public sealed class JsonRpcConnection : IAsyncDisposable
 
                 if (frame is null) break;
                 if (frame.IsBinary) CompleteBinary(frame);
+                else if (_lines is not null) HandleLine(frame, linked.Token);
                 else HandleJsonFrame(frame, linked.Token);
             }
         }
         finally
         {
+            if (_lines is not null) await linked.CancelAsync().ConfigureAwait(false);
             FailAllPending(failure ?? new IOException("The JSON-RPC connection was closed."));
         }
     }
@@ -259,7 +267,7 @@ public sealed class JsonRpcConnection : IAsyncDisposable
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         await _lifetime.CancelAsync().ConfigureAwait(false);
         FailAllPending(new ObjectDisposedException(nameof(JsonRpcConnection)));
-        foreach (KeyValuePair<long, CancellationTokenSource> entry in _inbound)
+        foreach (KeyValuePair<RpcId, CancellationTokenSource> entry in _inbound)
         {
             try { await entry.Value.CancelAsync().ConfigureAwait(false); }
             catch (ObjectDisposedException) { /* already finished */ }
@@ -300,16 +308,88 @@ public sealed class JsonRpcConnection : IAsyncDisposable
         else pending.Complete(msg.Result);
     }
 
-    private void DispatchRequest(long id, string method, JsonElement? rawParams, CancellationToken ct)
+    private void HandleLine(JsonRpcFrame frame, CancellationToken ct)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(frame.Payload);
+            JsonElement root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object ||
+                !root.TryGetProperty("jsonrpc", out var version) ||
+                version.ValueKind != JsonValueKind.String || !version.ValueEquals("2.0"))
+            {
+                SendError(default(RpcId), JsonRpcErrorCodes.InvalidRequest, "Expected a JSON-RPC 2.0 object.", null);
+                return;
+            }
+
+            bool hasId = root.TryGetProperty("id", out var idElement);
+            if (root.TryGetProperty("method", out var methodElement))
+            {
+                if (methodElement.ValueKind != JsonValueKind.String || methodElement.GetString() is not { Length: > 0 and <= 128 } method ||
+                    root.TryGetProperty("result", out _) || root.TryGetProperty("error", out _) ||
+                    (hasId && !RpcId.TryRead(idElement, out _)))
+                {
+                    SendError(default(RpcId), JsonRpcErrorCodes.InvalidRequest, "Invalid JSON-RPC request.", null);
+                    return;
+                }
+
+                JsonElement? args = root.TryGetProperty("params", out var p) ? p.Clone() : null;
+                if (!hasId)
+                {
+                    DispatchNotification(method, args);
+                    return;
+                }
+
+                RpcId.TryRead(idElement, out var requestId);
+                DispatchRequest(requestId, method, args, ct);
+                return;
+            }
+
+            if (!root.TryGetProperty("result", out _) && !root.TryGetProperty("error", out _))
+            {
+                SendError(default(RpcId), JsonRpcErrorCodes.InvalidRequest, "Invalid JSON-RPC envelope.", null);
+                return;
+            }
+            if (idElement.ValueKind != JsonValueKind.Number || !idElement.TryGetInt64(out long responseId) ||
+                !_pending.TryRemove(responseId, out var pending)) return;
+            if (root.TryGetProperty("error", out var error))
+            {
+                try
+                {
+                    JsonRpcError? value = error.Deserialize(SdkJsonContext.Default.JsonRpcError);
+                    pending.Fail(value is null ? new IOException("The peer returned an invalid error.") : ToException(value));
+                }
+                catch (JsonException)
+                {
+                    pending.Fail(new IOException("The peer returned an invalid error."));
+                }
+            }
+            else if (root.TryGetProperty("result", out var result)) pending.Complete(result);
+            else pending.Fail(new IOException("The peer returned an invalid result."));
+        }
+        catch (JsonException)
+        {
+            SendError(default(RpcId), JsonRpcErrorCodes.ParseError, "Malformed JSON.", null);
+        }
+    }
+
+    private void DispatchRequest(RpcId id, string method, JsonElement? rawParams, CancellationToken ct)
     {
         if (!_requestHandlers.TryGetValue(method, out RequestDispatch? handler))
         {
-            SendError(id, JsonRpcErrorCodes.MethodNotFound, $"Unknown method '{method}'.", null);
+            SendError(id, JsonRpcErrorCodes.MethodNotFound,
+                _lines is null ? $"Unknown method '{method}'." : "Unknown method.", null);
             return;
         }
 
         var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        _inbound[id] = cts;
+        if (_lines is not null && (_inbound.Count >= 16 || !_inbound.TryAdd(id, cts)))
+        {
+            cts.Dispose();
+            SendError(id, JsonRpcErrorCodes.InvalidRequest, "Duplicate request ID or too many pending requests.", null);
+            return;
+        }
+        if (_lines is null) _inbound[id] = cts;
         _ = Task.Run(async () =>
         {
             try
@@ -318,20 +398,27 @@ public sealed class JsonRpcConnection : IAsyncDisposable
             }
             catch (ModuleException ex)
             {
-                SendError(id, (int)ex.Code, ex.Message, new JsonRpcErrorData(ex.Code, ex.RetryAfterMs, ex.Detail));
+                if (_lines is null)
+                    ReplyError(id, (int)ex.Code, ex.Message, new JsonRpcErrorData(ex.Code, ex.RetryAfterMs, ex.Detail));
+                else ReplyError(id, JsonRpcErrorCodes.InternalError, "The request failed.", null);
             }
             catch (OperationCanceledException)
             {
-                SendError(id, JsonRpcErrorCodes.RequestCancelled, "The request was cancelled.", null);
+                ReplyError(id, JsonRpcErrorCodes.RequestCancelled, "The request was cancelled.", null);
             }
             catch (JsonException ex)
             {
-                SendError(id, JsonRpcErrorCodes.InvalidParams, ex.Message, null);
+                ReplyError(id, JsonRpcErrorCodes.InvalidParams, _lines is null ? ex.Message : "Invalid request parameters.", null);
+            }
+            catch (Exception ex) when (_lines is not null && ex is IOException or ObjectDisposedException)
+            {
+                CloseLineConnection();
             }
             catch (Exception ex)
             {
-                SendError(id, JsonRpcErrorCodes.InternalError, ex.Message,
-                    new JsonRpcErrorData(ModuleErrorCode.Transient, null, ex.GetType().Name));
+                ReplyError(id, JsonRpcErrorCodes.InternalError,
+                    _lines is null ? ex.Message : "The request failed.",
+                    _lines is null ? new JsonRpcErrorData(ModuleErrorCode.Transient, null, ex.GetType().Name) : null);
             }
             finally
             {
@@ -341,8 +428,35 @@ public sealed class JsonRpcConnection : IAsyncDisposable
         }, CancellationToken.None);
     }
 
+    private void CloseLineConnection()
+    {
+        try { _lifetime.Cancel(); }
+        catch (ObjectDisposedException) { }
+    }
+
+    private void ReplyError(RpcId id, int code, string message, JsonRpcErrorData? data = null)
+    {
+        try { SendError(id, code, message, data); }
+        catch (Exception ex) when (_lines is not null && (ex is IOException or ObjectDisposedException))
+        {
+            CloseLineConnection();
+        }
+    }
+
     private void DispatchNotification(string method, JsonElement? rawParams)
     {
+        if (_lines is not null && method == ModuleMethods.CancelRequest)
+        {
+            if (rawParams is { ValueKind: JsonValueKind.Object } args &&
+                args.TryGetProperty("id", out var idElement) && RpcId.TryRead(idElement, out var id) &&
+                _inbound.TryGetValue(id, out var request))
+            {
+                try { request.Cancel(); }
+                catch (ObjectDisposedException) { /* request already ended */ }
+            }
+            return;
+        }
+
         if (string.Equals(method, ModuleMethods.CancelRequest, StringComparison.Ordinal))
         {
             try
@@ -396,26 +510,27 @@ public sealed class JsonRpcConnection : IAsyncDisposable
         }
     }
 
-    private void SendResult<TResult>(long id, TResult result, JsonTypeInfo<TResult> resultInfo)
+    private bool SendResult<TResult>(RpcId id, TResult result, JsonTypeInfo<TResult> resultInfo)
     {
         lock (_writeLock)
         {
-            if (_disposed != 0) return;
+            if (_disposed != 0) return false;
             BeginMessage();
-            _writer.WriteNumber("id", id);
+            id.Write(_writer);
             _writer.WritePropertyName("result");
             JsonSerializer.Serialize(_writer, result, resultInfo);
             EndMessage();
+            return true;
         }
     }
 
-    private void SendError(long id, int code, string message, JsonRpcErrorData? data)
+    private void SendError(RpcId id, int code, string message, JsonRpcErrorData? data)
     {
         lock (_writeLock)
         {
             if (_disposed != 0) return;
             BeginMessage();
-            _writer.WriteNumber("id", id);
+            id.Write(_writer);
             _writer.WritePropertyName("error");
             JsonSerializer.Serialize(_writer, new JsonRpcError(code, message, data),
                 SdkJsonContext.Default.JsonRpcError);
@@ -445,7 +560,11 @@ public sealed class JsonRpcConnection : IAsyncDisposable
     {
         _writer.WriteEndObject();
         _writer.Flush();
-        if (_disposed == 0) JsonRpcFramer.WriteJson(_output, _writeBuffer.WrittenSpan);
+        if (_disposed == 0)
+        {
+            if (_lines is null) JsonRpcFramer.WriteJson(_output, _writeBuffer.WrittenSpan);
+            else JsonRpcLineFramer.WriteJson(_output, _writeBuffer.WrittenMemory);
+        }
         AfterWrite();
     }
 
@@ -516,6 +635,27 @@ public sealed class JsonRpcConnection : IAsyncDisposable
         }
 
         return new JsonRpcException(error.Code, error.Message) { ErrorData = error.Data };
+    }
+
+    private readonly record struct RpcId(long Number, string? Text, bool HasValue)
+    {
+        public static implicit operator RpcId(long id) => new(id, null, true);
+
+        public static bool TryRead(JsonElement json, out RpcId id)
+        {
+            id = default;
+            if (json.ValueKind == JsonValueKind.Number && json.TryGetInt64(out long number)) id = number;
+            else if (json.ValueKind == JsonValueKind.String && json.GetString() is { Length: <= 128 } text)
+                id = new(0, text, true);
+            return id.HasValue;
+        }
+
+        public void Write(Utf8JsonWriter writer)
+        {
+            if (!HasValue) writer.WriteNull("id");
+            else if (Text is not null) writer.WriteString("id", Text);
+            else writer.WriteNumber("id", Number);
+        }
     }
 
     private interface IPending

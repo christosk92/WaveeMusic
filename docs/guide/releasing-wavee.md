@@ -22,6 +22,10 @@ manifest is what makes `wavee://` deep links, toast activation and `packageManag
 against a *registered* identity rather than the HKCU shim the unpackaged build falls back to — so the packaged build
 is the one that must be smoke-tested, never just `dotnet run`.
 
+The feed and Store MSIX layouts include the console CLI at `Cli\wavee.exe`. The package registers `wavee.exe`
+as a console app execution alias, so an agent host can use stdio and the same packaged profile as the desktop UI.
+MSIX packages with a custom identity use an identity-specific alias for local upgrade checks.
+
 Signing (Azure Trusted Signing) is shared with the gallery — see the `releasing` skill
 (`.claude/skills/releasing/SKILL.md`) for the config table and every signing gotcha.
 
@@ -213,6 +217,29 @@ Then, on a **clean VM** (a machine that has never had Wavee installed) — the o
 and watch a real client move. An update that never arrives is indistinguishable from no release at all.
 
 ---
+
+## 5a. CLI-only download
+
+Build the ARM64 and x64 NativeAOT portable downloads and their WinGet manifests locally. `-Version` selects the
+release tag and ZIP names. `-PublicOnly` makes a development build without the private key path.
+
+```powershell
+powershell -File ops/build/pack-wavee-cli.ps1 -Version 0.4.1 -Configuration Debug -PublicOnly -OutputDir C:\WAVEE\scratch\wavee-cli-0.4.1
+winget validate --manifest C:\WAVEE\scratch\wavee-cli-0.4.1\winget\cproducts.Wavee.Cli\0.4.1
+```
+
+The ZIP contains `wavee.exe`, `wavee-host.exe`, the native database dependency, bundled playback modules and
+localization. WinGet registers the `wavee` command and keeps it alongside the rest of the extracted files.
+The manifests list the exact archive names and digests produced by this invocation. For local installation from
+a machine that permits local manifests, pass `-DownloadBaseUrl` pointing to a loopback directory serving the ZIPs
+and validate the newly generated manifests.
+
+The feed and Store packers both include the CLI. For unsigned local packaging checks:
+
+```powershell
+powershell -File ops/build/pack-wavee-msix.ps1 -Arch arm64 -Channel dev -Configuration Debug -PublicOnly -NoSign -IdentityName WaveeLab.Host041 -Protocol wavee-host-lab -OutputDir C:\WAVEE\scratch\wavee-msix-0.4.1\arm64
+powershell -File ops/build/pack-wavee-msix.ps1 -Arch x64 -Channel store -Configuration Debug -PublicOnly -NoSign -IdentityName WaveeLab.Host041 -Protocol wavee-host-lab -OutputDir C:\WAVEE\scratch\wavee-msix-0.4.1\x64
+```
 
 ## 5b. Symbolicating a crash report
 

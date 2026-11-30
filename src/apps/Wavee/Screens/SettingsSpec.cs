@@ -338,11 +338,11 @@ public static partial class SettingsSpec
 {
     static IReadOnlyList<SettingsCategory>? s_categories;
 
-    /// <summary>The ten categories, in list order: the home, then the nine of owner decision 1. Built once.</summary>
+    /// <summary>The categories, in list order, with Home first. Built once.</summary>
     public static IReadOnlyList<SettingsCategory> Categories => s_categories ??=
     [
         HomeCategory(), AppearanceCategory(), SoundCategory(), PlaybackCategory(), LyricsCategory(), NotificationsCategory(),
-        SystemCategory(), StorageCategory(), AccountCategory(), HelpCategory(),
+        SystemCategory(), HostClientsCategory(), StorageCategory(), AccountCategory(), HelpCategory(),
     ];
 
     /// <summary>Every dial the registry declares, in list order (the live theme options are not among them: <see cref="LiveDials"/>).</summary>

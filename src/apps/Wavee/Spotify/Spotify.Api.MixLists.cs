@@ -385,7 +385,7 @@ public static partial class Spotify
 
             void Said(Outcome outcome)
             {
-                Notify.Say(FluentGpu.Localization.Loc.Get(outcome == Outcome.Offline ? Strings.Mix.DuplicateOffline : Strings.Mix.DuplicateFailed),
+                CoreUiEvents.Say(FluentGpu.Localization.Loc.Get(outcome == Outcome.Offline ? Strings.Mix.DuplicateOffline : Strings.Mix.DuplicateFailed),
                     FluentGpu.Controls.InfoBarSeverity.Warning, dedupeKey: "mix.duplicate");
                 settled?.Invoke(outcome);
             }

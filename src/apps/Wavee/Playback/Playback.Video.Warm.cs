@@ -146,6 +146,7 @@ public static partial class Playback
         /// token goes back. UI thread.</summary>
         public static void WarmForClaim()
         {
+            if (HostRuntime.IsService) return;
             int epoch;
             lock (s_warmGate)
             {

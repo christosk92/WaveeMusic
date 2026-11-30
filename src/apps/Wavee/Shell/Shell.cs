@@ -85,6 +85,7 @@ public static partial class Shell
         // #48 Mix: the transition editor full-page (`transition:<playlist uri>`; the pair is the editor session's), the panel editor's
         // expand. Appended before NotFound like the rows above it.
         MixTransition,
+        Automation,
         // the fall-through `PageFor` paints when nothing above claims the key
         NotFound,
     }
@@ -212,6 +213,7 @@ public static partial class Shell
         new(RouteKind.Logs,                "logs",                 false, Strings.Nav.Logs,             Icons.List,        false, false, false),
         // The Mix transition editor full-page (#48): a playlist's pair, the session's (Entities/Mix.Editor.Session.cs); claims no material.
         new(RouteKind.MixTransition,       "transition:",          true,  Strings.Mix.Editor.Title,     Icons.Equalizer,   false, false, false),
+        new(RouteKind.Automation,         "automations",          false, "automation.title",           Icons.Equalizer,   false, false, false),
         new(RouteKind.NotFound,           "",                     false, Strings.Nav.PageNotFound,     Icons.MusicNote,   false, false, false),
     ];
 
@@ -1644,7 +1646,8 @@ public static partial class Shell
             // page — its own kind, so the chips and the row label stay truthful.
             RouteKind.Show => "show",
             RouteKind.LibraryAlbums or RouteKind.LibraryArtists or RouteKind.Liked
-                or RouteKind.LibraryPodcasts or RouteKind.LibraryAudiobooks or RouteKind.LibraryPlaylists or RouteKind.Local => "library",
+                or RouteKind.LibraryPodcasts or RouteKind.LibraryAudiobooks or RouteKind.LibraryPlaylists
+                or RouteKind.Local or RouteKind.Automation => "library",
             RouteKind.Search => "search",
             RouteKind.Browse or RouteKind.BrowseCategory or RouteKind.BrowseSection => "browse",
             _ => "page",

@@ -135,7 +135,9 @@ public static partial class Playback
             if (Dj.ListMetadataJson(context) is { Length: > 0 } attributes)
                 load.ContextMetadata = buffer.AddText(System.Text.Encoding.UTF8.GetBytes(attributes));
         }
-        ResolveContext(++s_contextSeq, context.Text, load, buffer, ClaimCause.UserPlay);
+        long sequence = ++s_contextSeq;
+        GuardLocalContext(sequence);
+        ResolveContext(sequence, context.Text, load, buffer, ClaimCause.UserPlay);
     }
 
     /// <summary>While another device owns playback (<see cref="Queue.LocalQueueWritable"/>), hand a play to IT — the
@@ -415,18 +417,19 @@ public static partial class Playback
             s_orderRows = null;
             FillQueueIds(context, packed.AsSpan(0, n), laid.AsSpan(0, n));
             if (UserShuffle) deck = RelayContext(packed.AsSpan(0, n), laid.AsSpan(0, n), deck, contextStart: 0, shuffle: true);
+            MaintainQueue.LocalQueueReplacement();
             Queue.Replace(packed.AsSpan(0, n), laid.AsSpan(0, n));
             Entities.Publish();
             EntityRef row = rows[start];
             long now = FrameNowMs();
             // A video-first list (PlaylistVideo) starts in video mode; the reducer's wish then carries it to the rows after.
             PlayableKind kind = PlaylistVideo.IsVideoFirst(context) && RowMayHaveVideo(row) ? PlayableKind.Video : PlayableKind.Audio;
-            Post(Input.PlayFrom(row, row.Id, context, Queue.CursorOf(deck), kind, Math.Max(0, fromMs), now,
+            PostTransport(Input.PlayFrom(row, row.Id, context, Queue.CursorOf(deck), kind, Math.Max(0, fromMs), now,
                 ClaimCause.UserPlay, paused: false, explicitPosition: fromMs >= 0, here: here));
             s_pageUrl = "";                                // the caller's rows ARE the context: nothing to page (G-242)
             if (!sameContext) ForgetAutoplayPage();
             Dj.Leave(context);
-            Post(Input.ContextPages(context, morePages: false, now));
+            PostTransport(Input.ContextPages(context, morePages: false, now));
         }
         finally
         {
@@ -508,6 +511,7 @@ public static partial class Playback
         });
         if (queued) return;
         Log.Warn("playback", "context resolve refused: the api queue is full");
+        CompleteLocalContext(seq, LocalPlayResult.NotAvailable);
         ClusterBuffer.Return(buffer);
         ReleaseHold(seq);
     }
@@ -557,8 +561,20 @@ public static partial class Playback
         s_resolvedPageUrl = "";
         Dj.Resolve? dj = s_resolvedDj;
         s_resolvedDj = null;
-        try { StartContext(seq, in load, buffer, s_resolvedStart, s_resolvedCount, s_resolvedCause, now, pageUrl, dj); }
-        finally { ClusterBuffer.Return(buffer); }
+        LocalPlayResult result = LocalPlayResult.NotAvailable;
+        try
+        {
+            result = CheckContext(seq);
+            if (result != LocalPlayResult.Applied) return;
+            uint before = s_state.LoadEpoch;
+            StartContext(seq, in load, buffer, s_resolvedStart, s_resolvedCount, s_resolvedCause, now, pageUrl, dj);
+            result = s_state.LoadEpoch == before ? LocalPlayResult.NotAvailable : LocalPlayResult.Applied;
+        }
+        finally
+        {
+            CompleteLocalContext(seq, result);
+            ClusterBuffer.Return(buffer);
+        }
     }
 
     /// <summary>UI thread: the rows are known — build the queue in reading order and fold the start. Dropped when a newer
@@ -686,6 +702,7 @@ public static partial class Playback
                 s_orderRows = null;
                 FillQueueIds(contextId, packed.AsSpan(0, n), rows.AsSpan(0, n));
                 if (shuffle) at = RelayContext(packed.AsSpan(0, n), rows.AsSpan(0, n), at, contextStart: 0, shuffle: true);
+                if (!transfer) MaintainQueue.LocalQueueReplacement();
                 Queue.Replace(packed.AsSpan(0, n), rows.AsSpan(0, n));
                 s_uids.Retain(Queue.Rows);
             }

@@ -204,10 +204,13 @@ public static class SettingsPageModel
     /// <summary>The dials <paramref name="group"/> lists right now, in the order its page draws them; returns the group's heading.</summary>
     static string Entries(SettingsGroup group, ISettingsFacts facts, List<Entry> into)
     {
-        if (group.Live is null)
+        if (group.Live is null || group.Id != "options")
         {
             foreach (SettingsDial dial in group.Dials)
                 if (dial.Visible(facts)) into.Add(new Entry(dial, null, null, null, null));
+            if (group.Live is { } live)
+                foreach (SettingsDial dial in live())
+                    if (dial.Visible(facts)) into.Add(new Entry(dial, null, null, null, null));
             return Text(group.TitleKey)!;
         }
         // The "‹Theme› options" group: the active theme's options as its expander groups them (generated rows, then the legacy rows its
