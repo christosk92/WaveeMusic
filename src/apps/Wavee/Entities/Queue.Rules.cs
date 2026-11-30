@@ -306,6 +306,8 @@ public static class QueueOrder
 
 public static partial class Queue
 {
+    internal const int MaxHostUserRows = 500;
+
     /// <summary>The row the upcoming list starts after: <paramref name="cursorIndex"/> when it names a row (a local
     /// session), else the NowPlaying row (a mirrored remote list, a session nothing has played yet), else −1.</summary>
     public static int Divider(ReadOnlySpan<QueueEdge> rows, int cursorIndex)
@@ -630,10 +632,14 @@ public static partial class Queue
     /// <summary>Insert rows into the USER QUEUE at queue-relative <paramref name="userIndex"/> (clamped; 0 is play-next,
     /// <c>int.MaxValue</c> appends), in the order given. Returns the rows inserted.</summary>
     public static int InsertUser(ReadOnlySpan<EntityRef> refs, in QueueCursor cursor, int userIndex)
+        => InsertUser(refs, cursor, userIndex, []);
+
+    static int InsertUser(ReadOnlySpan<EntityRef> refs, in QueueCursor cursor, int userIndex, Span<ulong> itemIds)
     {
         int valid = 0;
         for (int i = 0; i < refs.Length; i++) if (Pack(refs[i]) != 0) valid++;
         if (valid == 0) return 0;
+        if (!itemIds.IsEmpty && itemIds.Length < valid) throw new ArgumentException("Insufficient queue entry storage.", nameof(itemIds));
         var run = Copy(valid);
         try
         {
@@ -647,12 +653,14 @@ public static partial class Queue
                 int packed = Pack(refs[i]);
                 if (packed == 0) continue;
                 run.Targets[w] = packed;
-                run.Rows[w] = new QueueEdge(Playback.MintQueuedItemId(), (byte)QueueProvider.Queue, (byte)QueueBucket.UserQueue);   // a q<n> uid each
+                ulong itemId = Playback.MintQueuedItemId();
+                run.Rows[w] = new QueueEdge(itemId, (byte)QueueProvider.Queue, (byte)QueueBucket.UserQueue);
+                if (!itemIds.IsEmpty) itemIds[w - at] = itemId;
                 w++;
             }
             Land(in run);
             Capture.Point(CaptureKind.QueueMutation, Capture.AmbientUiCauseId,
-                a: userIndex == 0 ? "play-next" : "add-to-queue", n0: at, n1: valid);
+                a: !itemIds.IsEmpty ? "maintain-queue" : userIndex == 0 ? "play-next" : "add-to-queue", n0: at, n1: valid);
             return valid;
         }
         finally { Return(in run); }
@@ -664,13 +672,18 @@ public static partial class Queue
     /// <summary>"Add to queue": after everything already queued.</summary>
     public static int AddToQueue(ReadOnlySpan<EntityRef> refs, in QueueCursor cursor) => InsertUser(refs, cursor, int.MaxValue);
 
+    internal static int AppendMaintained(ReadOnlySpan<EntityRef> refs, in QueueCursor cursor, Span<ulong> itemIds)
+        => InsertUser(refs, cursor, int.MaxValue, itemIds);
+
     /// <summary>Take an UPCOMING row out (✕, swipe, the menu). History and the deck's own row are refused: removing one
     /// would shift the reducer's cursor under it.</summary>
     public static bool RemoveUpcoming(int index, in QueueCursor cursor)
     {
         var rows = Rows;
         if (!IsUpcoming(rows, Divider(rows, cursor.Index), index)) return false;
+        ulong itemId = rows[index].ItemId;
         Q.RemoveAt(Session, index);
+        MaintainQueue.EntryRemoved(itemId);
         Capture.Point(CaptureKind.QueueMutation, Capture.AmbientUiCauseId, a: "remove", n0: index);
         return true;
     }
@@ -681,6 +694,7 @@ public static partial class Queue
     /// <summary>"Clear": drop every row still waiting in the user queue. Returns how many went.</summary>
     public static int ClearUserQueue(in QueueCursor cursor)
     {
+        MaintainQueue.UserCleared();
         var run = Copy(0);
         try
         {

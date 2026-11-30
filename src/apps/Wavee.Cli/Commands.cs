@@ -17,6 +17,11 @@ internal static partial class Program
         {
             case ["setup"]:
                 return await SetupAsync(options, ct).ConfigureAwait(false);
+            case ["runtime", "install"]:
+                return await InstallRuntimeAsync(options, ct).ConfigureAwait(false);
+            case ["runtime", "status"]:
+                await using (var host = await options.ConnectOnlyAsync(agent: false, ct).ConfigureAwait(false))
+                    return Report(await host.CallAsync("host.runtime_status", cancellationToken: ct).ConfigureAwait(false), json, RenderRuntime);
             case ["host", "start"]:
                 await using (var started = await options.StartHostAsync(ct).ConfigureAwait(false))
                     return Report(await started.CallAsync("host.status", cancellationToken: ct).ConfigureAwait(false), json, RenderHost);
@@ -38,6 +43,14 @@ internal static partial class Program
                 return await LoginAsync(options, tail, ct).ConfigureAwait(false);
             case ["logout"]:
                 return await InvokeAsync(options, "auth.logout", new JsonObject(), ct).ConfigureAwait(false);
+            case ["library", .. var tail]:
+                return await LibraryAsync(options, tail, ct).ConfigureAwait(false);
+            case ["rules", .. var tail]:
+                return await RulesAsync(options, tail, ct).ConfigureAwait(false);
+            case ["approve" or "reject", var id]:
+                return await DecideApprovalAsync(options, args[0], id, ct).ConfigureAwait(false);
+            case ["approvals", "list"]:
+                return await InvokeAsync(options, "approvals.list", new JsonObject(), ct, RenderAutomation).ConfigureAwait(false);
             case ["clients", .. var tail]:
                 return await ClientsAsync(options, tail, ct).ConfigureAwait(false);
             case ["search", .. var tail]:

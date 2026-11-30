@@ -1,4 +1,4 @@
-﻿using System.Text.Json.Nodes;
+using System.Text.Json.Nodes;
 
 namespace Wavee.Sdk.Host;
 
@@ -14,12 +14,15 @@ public enum HostScope
     Queue = 1 << 4,
     Approve = 1 << 5,
     ManageClients = 1 << 6,
+    LibraryEdits = 1 << 7,
+    AutomationRules = 1 << 8,
 }
 
 public static class HostScopes
 {
     public const HostScope Pairable = HostScope.ReadState | HostScope.SongDetails | HostScope.LocalSearch |
-        HostScope.Playback | HostScope.Queue | HostScope.Approve | HostScope.ManageClients;
+        HostScope.Playback | HostScope.Queue | HostScope.Approve | HostScope.ManageClients |
+        HostScope.LibraryEdits | HostScope.AutomationRules;
     public const HostScope Agent = Pairable & ~(HostScope.Approve | HostScope.ManageClients);
 
     public static IReadOnlyList<(string Name, HostScope Value)> All { get; } = Array.AsReadOnly(new[]
@@ -29,6 +32,8 @@ public static class HostScopes
         ("local_search", HostScope.LocalSearch),
         ("playback", HostScope.Playback),
         ("queue", HostScope.Queue),
+        ("library_edits", HostScope.LibraryEdits),
+        ("automation_rules", HostScope.AutomationRules),
         ("approve", HostScope.Approve),
         ("manage_clients", HostScope.ManageClients),
     });

@@ -41,6 +41,8 @@ internal static class HostRuntime
         UiInstalled = true;
     }
 
+    internal static void AttachInspectionWriter(Action<Action>? post) => s_post = post;
+
     internal static void SetWindowShown(bool shown)
     {
         if (s_windowShown == shown) return;

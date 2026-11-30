@@ -11,6 +11,10 @@ namespace Wavee;
 /// <summary>Local Host API listener. Pipe I/O lives on workers and all grants and operation dispatch use the writer.</summary>
 internal sealed class HostApi : IDisposable
 {
+    internal static bool IsAutomationMethod(string method) =>
+        method.StartsWith("library.", StringComparison.Ordinal) || method.StartsWith("rules.", StringComparison.Ordinal) ||
+        method.StartsWith("approvals.", StringComparison.Ordinal);
+
     private const int ConnectedLimit = HostPipeEndpoint.MaxInstances - 1;
     private readonly string _name;
     private readonly CancellationTokenSource _stop = new();
@@ -41,7 +45,6 @@ internal sealed class HostApi : IDisposable
     {
         _ = HostOperations.SchemaHash;
         HostGrants.Initialize();
-        HostApiAuth.Initialize();
     }
 
     internal static HostApi? Start(string instanceId)
@@ -164,6 +167,7 @@ internal sealed class HostApi : IDisposable
             new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
         private readonly JsonRpcConnection _rpc;
         private readonly bool _installCli;
+        private readonly CancellationToken _hostLifetime;
         private Credential? _credential;
         private Grant _lastGrant;
         private CancellationTokenSource? _listenStop;
@@ -173,6 +177,7 @@ internal sealed class HostApi : IDisposable
         public Peer(NamedPipeServerStream pipe, CancellationToken host)
         {
             _pipe = pipe;
+            _hostLifetime = host;
             _lifetime = CancellationTokenSource.CreateLinkedTokenSource(host);
             _lifetime.CancelAfter(TimeSpan.FromSeconds(8));
             _installCli = HostPipeEndpoint.IsInstallCli(HostPipeEndpoint.ClientImage(pipe), Environment.ProcessPath);
@@ -271,9 +276,8 @@ internal sealed class HostApi : IDisposable
                     return new Dispatch(null, default, default, Task.FromResult(Denied()));
                 var grant = GrantFor(credential);
                 var account = Account.Current();
-                var scope = HostOperations.RequiredScope(operation, args);
 
-                if (!grant.Valid || !grant.Scopes.HasFlag(scope))
+                if (!grant.Valid || !HostOperations.Allows(operation, args, grant.Scopes))
                     return new Dispatch(credential, grant, account, Task.FromResult(Denied()));
                 if (HostOperations.InvalidArgument(operation, args) is { } invalid)
                     return new Dispatch(credential, grant, account,
@@ -292,9 +296,8 @@ internal sealed class HostApi : IDisposable
 
             return await HostRuntime.OnWriterAsync(() =>
             {
-                var scope = HostOperations.RequiredScope(operation, args);
                 var current = GrantFor(actor);
-                if (!current.Valid || !current.Scopes.HasFlag(scope) || current.Display != start.Grant.Display)
+                if (!current.Valid || !HostOperations.Allows(operation, args, current.Scopes) || current.Display != start.Grant.Display)
                     result = Denied();
                 else if (!operation.Method.StartsWith("auth.", StringComparison.Ordinal)
                     && !operation.Method.StartsWith("host.", StringComparison.Ordinal)
@@ -318,16 +321,29 @@ internal sealed class HostApi : IDisposable
                 return HostSearch.RunAsync(method, args, grant.Display, ct);
             if (method.StartsWith("playback.", StringComparison.Ordinal) || method.StartsWith("queue.", StringComparison.Ordinal))
                 return HostPlayback.RunAsync(method, args, grant.Display, ct, canCommit);
+            var actor = HostAutomationActor.Restore(credential.Kind, credential.Id, credential.Label, grant.Display);
             if (method.StartsWith("state.", StringComparison.Ordinal))
-                return HostState.RunAsync(method, args, grant.Display, ct);
+                return HostState.RunAsync(method, args, grant.Display, ct, actor);
+            if (IsAutomationMethod(method))
+            {
+                if (!HostAutomation.Supports(method))
+                    return ValueTask.FromResult(HostApiError.Create("NOT_AVAILABLE", "This automation operation is unavailable."));
+                if (method is "approvals.approve" or "approvals.reject" &&
+                    (credential.Kind == "agent" || (credential.Kind == "cli" && HostWire.Boolean(args, "interactive") != true)))
+                    return ValueTask.FromResult(Denied());
+                return HostAutomation.RunAsync(method, args, actor, ct);
+            }
 
             return ValueTask.FromResult(method switch
             {
                 "host.discover" => Discover(credential, grant),
                 "host.status" => Status(),
+                "host.runtime_status" when credential.Kind == "cli" => HostRuntimeProvisioning.Status(HostWire.String(args, "operationId")),
+                "host.runtime_install" when credential.Kind == "cli" => HostRuntimeProvisioning.Start(_hostLifetime),
+                "host.runtime_status" or "host.runtime_install" => Denied(),
                 "host.quit" when credential.Kind == "cli" => new JsonObject { ["accepted"] = true },
                 "host.quit" or "host.autostart" => Denied(),
-                "host.open" => OpenRequest(args),
+                "host.open" => OpenRequest(args, actor),
                 "clients.list" => ListClients(),
                 "clients.add" when credential.Kind == "cli" => Pair(args),
                 "clients.add" => Denied(),
@@ -351,8 +367,9 @@ internal sealed class HostApi : IDisposable
             result["grant"] = grant.Describe(credential);
             result["operations"] = HostOperations.StringsArray(HostOperations.All
                 .Where(op => HostOperations.CanAdvertise(op, grant.Scopes) &&
-                    (credential.Kind == "cli" || (op.Method != "host.quit" && op.Method != "host.autostart" && op.Method != "clients.add" &&
-                        !op.Method.StartsWith("auth.", StringComparison.Ordinal))))
+                    (!IsAutomationMethod(op.Method) || HostAutomation.Supports(op.Method)) &&
+                    (credential.Kind == "cli" || (op.Method is not ("host.quit" or "host.autostart" or "clients.add" or
+                        "host.runtime_status" or "host.runtime_install") && !op.Method.StartsWith("auth.", StringComparison.Ordinal))))
                 .Select(op => op.Method));
             return result;
         }
@@ -366,11 +383,10 @@ internal sealed class HostApi : IDisposable
             ["windowShown"] = HostRuntime.WindowShown,
             ["uiInstalled"] = HostRuntime.UiInstalled,
             ["backgroundStart"] = Platform.Settings.Get(HostRuntime.AllowBackgroundStart),
-            ["playbackRuntime"] = Setup.Runtime.Status.Peek().IsReady ? "ready"
-                : Setup.Runtime.Host?.Install is null ? "unavailable" : "required",
+            ["playbackRuntime"] = HostRuntimeProvisioning.State(),
         };
 
-        private static JsonObject OpenRequest(JsonObject args)
+        private static JsonObject OpenRequest(JsonObject args, HostAutomationActor actor)
         {
             if (!HostRuntime.UiInstalled)
                 return HostApiError.Create("UI_NOT_INSTALLED", "This Wavee install has no desktop app.");
@@ -378,16 +394,32 @@ internal sealed class HostApi : IDisposable
             string? uri = HostWire.String(args, "uri");
             if (!HostRuntime.CanOpen(uri))
                 return HostApiError.Create("INVALID_ARGUMENTS", "The Wavee desktop cannot open this address now.");
+            if (OpenAddressError(uri, actor) is { } error) return error;
 
             return new JsonObject { ["accepted"] = true, ["uri"] = uri };
+        }
+
+        private static JsonObject? OpenAddressError(string? uri, HostAutomationActor actor)
+        {
+            if (!HostOperations.IsAutomationAddress(uri)) return null;
+            var resource = HostAutomation.Read(uri!, actor);
+            if (HostWire.String(resource, "code") is not null) return resource;
+            return HostWire.String(resource, "status") == "loading"
+                ? HostApiError.Create("SOURCE_INCOMPLETE", "The automation journal is loading.") : null;
         }
 
         private void OpenAfterReply(JsonObject result)
         {
             if (HostWire.Boolean(result, "accepted") != true) return;
             _ = HostRuntime.OnWriterAsync(() =>
-                _credential is { } credential && GrantFor(credential).Scopes.HasFlag(HostScope.Playback) &&
-                    HostRuntime.Open(HostWire.String(result, "uri")), CancellationToken.None);
+            {
+                string? uri = HostWire.String(result, "uri");
+                if (_credential is not { } credential || GrantFor(credential) is not { Valid: true } grant ||
+                    !HostOperations.Allows(HostOperations.Find("host.open")!, result, grant.Scopes)) return false;
+                var actor = HostAutomationActor.Restore(credential.Kind, credential.Id, credential.Label, grant.Display);
+                if (OpenAddressError(uri, actor) is not null) return false;
+                return HostRuntime.Open(uri);
+            }, CancellationToken.None);
         }
 
         private void QuitAfterReply(JsonObject result)
@@ -432,7 +464,7 @@ internal sealed class HostApi : IDisposable
             {
                 ct.ThrowIfCancellationRequested();
                 if (_credential is not { } credential || GrantFor(credential) is not { Valid: true } grant ||
-                    !grant.Scopes.HasFlag(operation.Scope))
+                    !HostOperations.Allows(operation, args, grant.Scopes))
                     return new ListenStart(Denied(), null, default, default);
                 if (HostOperations.InvalidArgument(operation, args) is { } invalid)
                     return new ListenStart(HostApiError.Create("INVALID_ARGUMENTS", invalid), null, default, default);
@@ -440,7 +472,7 @@ internal sealed class HostApi : IDisposable
                     return new ListenStart(HostApiError.Create("LISTENER_LIMIT", "One listener per connection is supported."), null, default, default);
 
                 args["subscriptionId"] ??= Guid.NewGuid().ToString("N");
-                var listener = HostState.Listen(args, grant.Display);
+                var listener = HostState.Listen(args, grant.Scopes);
                 var account = Account.Current();
                 _listening = true;
                 _listenStop = listenStop;

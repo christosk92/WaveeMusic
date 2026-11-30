@@ -1,11 +1,12 @@
-﻿using System.Security.Cryptography;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 
 namespace Wavee.Sdk.Host;
 
 public sealed record HostArgument(string Name, string Type, bool Required = false, int? Minimum = null,
-    int? Maximum = null, string[]? Values = null, int? MaxItems = null, string? Description = null);
+    int? Maximum = null, string[]? Values = null, int? MaxItems = null, string? Description = null,
+    HostArgument[]? Properties = null);
 
 public sealed record HostOperation(string Method, string Summary, HostScope Scope, string Cli, string Mcp,
     bool Mutates, string Target, string Idempotency, string[] Results, HostArgument[] Arguments);
@@ -26,6 +27,9 @@ public static class HostOperations
 
     private static HostArgument Strings(string name, int maximum, bool required = false) =>
         new(name, "array", required, MaxItems: maximum);
+
+    private static HostArgument Object(string name, bool required, params HostArgument[] properties) =>
+        new(name, "object", required, Properties: properties);
 
     private static HostOperation Read(string method, string summary, HostScope scope, string cli, string mcp,
         params HostArgument[] args) =>
@@ -53,20 +57,42 @@ public static class HostOperations
         Text("cursor"), Number("limit", 1, 100),
     ];
 
+    private static readonly string[] Topics = HostWire.Resources.Select(static resource => resource.Topic).ToArray();
+    private static readonly string[] RuntimeInstallResults =
+        ["ok", "RUNTIME_CATALOG_UNAVAILABLE", "RUNTIME_PACK_UNAVAILABLE", "RUNTIME_UNTRUSTED",
+            "RUNTIME_VERIFY_FAILED", "RUNTIME_INSTALL_TIMEOUT", "RUNTIME_INSTALL_FAILED", "PERMISSION_DENIED", "INVALID_ARGUMENTS"];
+    private const HostScope ReviewScopes = HostScope.LibraryEdits | HostScope.AutomationRules | HostScope.Approve;
+
+    private static HostOperation RuleControl(string verb, string summary) =>
+        new("rules." + verb, summary, HostScope.AutomationRules, "rules " + verb, "wavee_rules", true,
+            "owned_rule", "durable_mutation_id", ["ok", "STALE_REVISION", "PERMISSION_DENIED", "INVALID_ARGUMENTS"],
+            [Text("id", true, 128), Text("expectedRevision", true), Text("mutationId", true, 128)]);
+
+    private static HostOperation Submit(string method, string cli, HostScope scope) =>
+        new(method, "Request local approval for a preview.", scope, cli, "wavee_submit", true,
+            "preview", "durable_mutation_id", ["awaiting_approval", "PERMISSION_DENIED", "STALE_REVISION", "INVALID_ARGUMENTS"],
+            [Text("previewId", true, 128), Text("mutationId", true, 128)]);
+
     public static IReadOnlyList<HostOperation> All { get; } = Array.AsReadOnly(new HostOperation[]
     {
         Read("host.discover", "Discover available Host API operations.", HostScope.None, "api schema", ""),
         Read("host.status", "Read the host mode and sign-in state.", HostScope.ReadState, "host status", ""),
+        new("host.runtime_status", "Read trusted playback runtime readiness or one installation attempt.",
+            HostScope.ManageClients, "runtime status", "", false, "profile", "read",
+            [.. RuntimeInstallResults, "OUTCOME_UNKNOWN"], [Text("operationId", maximum: 32)]),
+        new("host.runtime_install", "Install the compatible trusted playback runtime.", HostScope.ManageClients,
+            "runtime install", "", true, "profile", "target_state",
+            [.. RuntimeInstallResults, "NOT_AVAILABLE", "APP_CLOSED", "RUNTIME_BUSY"], []),
         Control("host.open", "Open the desktop UI or hand off the session to it.", HostScope.Playback, "open", "wavee_open", Text("uri", maximum: 1024)),
         Control("host.autostart", "Read or set whether Wavee starts at sign-in.", HostScope.ManageClients, "host autostart", "", Boolean("enabled")),
         Control("host.quit", "Shut down the host.", HostScope.ManageClients, "host stop", ""),
-        Read("state.read", "Read one addressable state snapshot.", HostScope.ReadState, "status", "wavee_read",
+        Read("state.read", "Read one addressable state snapshot.", HostScope.None, "status", "wavee_read",
             Text("uri", true, 1024), Text("pageCursor"), Number("limit", 1, 100)),
-        Read("state.changes", "Read committed changes after a cursor.", HostScope.ReadState, "events", "wavee_changes",
-            Choice("topic", true, "playback", "output", "queue", "host", "local"), Text("after", true), Text("through"),
+        Read("state.changes", "Read committed changes after a cursor.", HostScope.None, "events", "wavee_changes",
+            Choice("topic", true, Topics), Text("after", true), Text("through"),
             Number("limit", 1, 100), Number("waitMs", 0, 50_000)),
-        Read("state.listen", "Follow invalidations for selected state topics.", HostScope.ReadState, "events --follow", "",
-            Strings("topics", 5, true), Text("subscriptionId", maximum: 128)),
+        Read("state.listen", "Follow invalidations for selected state topics.", HostScope.None, "events --follow", "",
+            Strings("topics", Topics.Length, true), Text("subscriptionId", maximum: 128)),
         Read("search.resolve", "Resolve a name or shortcut to ranked playable handles.", HostScope.ReadState, "play", "wavee_search",
             Text("text", true), Text("cursor"), Number("limit", 1, 100)),
         Read("search.tracks", "Find tracks in one typed source.", HostScope.None, "search tracks", "wavee_search",
@@ -88,9 +114,38 @@ public static class HostOperations
         Queue("append", "Append an ordered batch of track handles.", "queue add", Strings("handles", 100, true), Boolean("skipAlreadyUpcoming")),
         Queue("move", "Move one upcoming queue entry.", "queue move", Text("entry", true), Text("before")),
         Queue("remove", "Remove one upcoming queue entry.", "queue rm", Text("entry", true)),
+        Read("library.preview", "Review one proposed Spotify library edit.", HostScope.LibraryEdits, "library preview", "wavee_preview",
+            Choice("action", true, "create_folder", "create_playlist", "file_playlists", "add_playlist_items",
+                "remove_playlist_items", "save_tracks", "unsave_tracks"),
+            Text("expectedRevision"), Text("name", maximum: 120), Text("parent"), Text("playlist"),
+            Strings("playlists", 100), Strings("handles", 100), Strings("rows", 100)),
+        Submit("library.submit", "library submit", HostScope.LibraryEdits),
+        Read("rules.preview", "Review an organizer or listening-session rule.", HostScope.AutomationRules, "rules preview", "wavee_preview",
+            Choice("template", true, "group_tracks", "maintain_queue"),
+            Object("source", true, Choice("kind", true, "liked_tracks", "local_tracks")),
+            Choice("groupBy", false, "liked_filters", "release_decade"), Boolean("genreOnly"),
+            Object("destination", false, Choice("kind", true, "new_managed_folder", "existing_folder"),
+                Text("name", maximum: 120), Text("folder")),
+            Choice("mode", false, "once", "continuous"), Choice("target", false, "this_device"),
+            Number("belowMinutes", 1, int.MaxValue / 60_000 - 1), Number("fillToMinutes", 2, int.MaxValue / 60_000),
+            Choice("lifetime", false, "this_listening_session")),
+        Read("rules.repair_preview", "Review a repair or coverage change for an automation rule.", HostScope.AutomationRules,
+            "rules repair", "wavee_preview", Text("id", true, 128), Text("expectedRevision", true),
+            Text("targetId", true, 128), Choice("repair", true, "refile", "rebind", "replace", "adopt_filters", "include_again"),
+            Text("replacement")),
+        Submit("rules.submit", "rules submit", HostScope.AutomationRules),
+        RuleControl("pause", "Pause a rule and fence its unsent work."),
+        RuleControl("resume", "Resume an approved rule in its original scope."),
+        RuleControl("stop", "Stop a rule and retain its playlists."),
+        RuleControl("reconcile", "Request one catch-up pass for an approved rule."),
+        Read("approvals.list", "List outstanding requests for local review.", HostScope.Approve, "approvals list", ""),
+        Control("approvals.approve", "Approve the exact revision reviewed by the listener.", HostScope.Approve, "approve", "",
+            Text("id", true, 128), Text("expectedRevision", true), Boolean("interactive")),
+        Control("approvals.reject", "Decline the exact request reviewed by the listener.", HostScope.Approve, "reject", "",
+            Text("id", true, 128), Text("expectedRevision", true), Boolean("interactive")),
         Read("clients.list", "List paired clients and grants.", HostScope.ManageClients, "clients list", ""),
         Control("clients.add", "Pair an app and issue a token once.", HostScope.ManageClients, "clients add", "",
-            Text("name", true, 80), Strings("scopes", 8, true), Boolean("interactive", true)),
+            Text("name", true, 80), Strings("scopes", HostScopes.All.Count, true), Boolean("interactive", true)),
         Control("clients.revoke", "Revoke a paired client.", HostScope.ManageClients, "clients revoke", "", Text("id", true, 64)),
         Read("auth.status", "Read sign-in progress.", HostScope.ManageClients, "login", ""),
         Control("auth.login", "Start browser or device-code sign-in.", HostScope.ManageClients, "login", "", Boolean("browser")),
@@ -106,16 +161,54 @@ public static class HostOperations
         operation.Method == "search.tracks" ? HostWire.String(arguments, "source") == "local"
             ? HostScope.LocalSearch : HostScope.ReadState : operation.Scope;
 
-    public static bool CanAdvertise(HostOperation operation, HostScope scopes) =>
-        operation.Method == "search.tracks" ? (scopes & (HostScope.LocalSearch | HostScope.ReadState)) != 0
-            : scopes.HasFlag(operation.Scope);
+    public static bool Allows(HostOperation operation, JsonObject args, HostScope scopes)
+    {
+        if (operation.Method == "state.read")
+            return HostWire.Resource(HostWire.String(args, "uri")) is not { } resource ||
+                HostWire.CanRead(resource, scopes);
+        if (operation.Method == "state.changes")
+            return HostWire.Topic(HostWire.String(args, "topic")) is not { } topic ||
+                HostWire.CanRead(topic, scopes);
+        if (operation.Method == "state.listen")
+            return HostWire.Resources.Any(resource => HostWire.CanRead(resource, scopes));
+        if (operation.Method == "host.open")
+        {
+            string? uri = HostWire.String(args, "uri");
+            if (uri == HostWire.ReviewUri) return scopes.HasFlag(HostScope.Approve);
+            if (IsReviewUri(uri)) return (scopes & ReviewScopes) != 0;
+            if (HostWire.Resource(uri) is { Topic: "rules" or "operations" } automation)
+                return HostWire.CanRead(automation, scopes);
+        }
+        if (operation.Method == "rules.preview" && HostWire.String(args, "template") == "maintain_queue")
+            return scopes.HasFlag(HostScope.AutomationRules | HostScope.LocalSearch | HostScope.Queue);
+        return scopes.HasFlag(RequiredScope(operation, args));
+    }
 
-    public static string? InvalidArgument(HostOperation operation, JsonObject args)
+    public static bool CanAdvertise(HostOperation operation, HostScope scopes)
+    {
+        if (operation.Method == "search.tracks") return (scopes & (HostScope.LocalSearch | HostScope.ReadState)) != 0;
+        if (operation.Method == "host.open") return (scopes & (HostScope.Playback | ReviewScopes)) != 0;
+        if (operation.Method.StartsWith("state.", StringComparison.Ordinal))
+            return HostWire.Resources.Any(resource => HostWire.CanRead(resource, scopes));
+        return scopes.HasFlag(operation.Scope);
+    }
+
+    public static bool IsReviewUri(string? uri) =>
+        uri is not null && uri.StartsWith(HostWire.ReviewUri + "/", StringComparison.Ordinal) &&
+        HostWire.IsResourceId(uri.AsSpan(HostWire.ReviewUri.Length + 1));
+
+    public static bool IsAutomationAddress(string? uri) =>
+        uri == HostWire.ReviewUri || IsReviewUri(uri) ||
+        uri != HostWire.OperationsUri && HostWire.Resource(uri) is { Topic: "rules" or "operations" };
+
+    public static string? InvalidArgument(HostOperation operation, JsonObject args) => InvalidArgument(operation.Arguments, args);
+
+    private static string? InvalidArgument(HostArgument[] arguments, JsonObject args)
     {
         foreach (var (key, _) in args)
-            if (Array.FindIndex(operation.Arguments, argument => argument.Name == key) < 0)
+            if (Array.FindIndex(arguments, argument => argument.Name == key) < 0)
                 return $"Unknown argument '{key}'.";
-        foreach (var argument in operation.Arguments)
+        foreach (var argument in arguments)
         {
             if (!args.TryGetPropertyValue(argument.Name, out var node))
             {
@@ -131,6 +224,8 @@ public static class HostOperations
 
     private static bool Valid(HostArgument argument, JsonNode? node)
     {
+        if (argument.Type == "object")
+            return node is JsonObject obj && argument.Properties is { } props && InvalidArgument(props, obj) is null;
         if (argument.Type == "array")
         {
             if (node is not JsonArray array || array.Count == 0 || array.Count > argument.MaxItems) return false;
@@ -166,6 +261,15 @@ public static class HostOperations
             schema["items"] = new JsonObject { ["type"] = "string", ["maxLength"] = 256 };
             schema["minItems"] = 1;
             schema["maxItems"] = argument.MaxItems;
+        }
+
+        if (argument.Properties is { } properties)
+        {
+            var schemas = new JsonObject();
+            foreach (var property in properties) schemas[property.Name] = ArgumentSchema(property);
+            schema["properties"] = schemas;
+            schema["required"] = StringsArray(properties.Where(static property => property.Required).Select(static property => property.Name));
+            schema["additionalProperties"] = false;
         }
 
         if (argument.Values is { } values) schema["enum"] = StringsArray(values);

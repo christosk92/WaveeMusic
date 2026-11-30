@@ -112,7 +112,7 @@ public readonly partial struct User
             Func<float, Element> facts = width => _source is { } src ? FactsPanel(src, DetailKind.Liked, _lens, width, false) : new BoxEl();
             _slotsWithFacts = new Detail.FrameSlots { Cover = cover, CompactCover = compactCover, LikedFacts = facts };
             _slotsWithoutFacts = new Detail.FrameSlots { Cover = cover, CompactCover = compactCover };
-            _actions = new Detail.FrameActions { Shuffle = Shuffle, CoverDrag = CoverDragPayload };
+            _actions = new Detail.FrameActions { Shuffle = Shuffle, More = AutomationScreen.LikedMenu, CoverDrag = CoverDragPayload };
         }
 
         public override Element Render()

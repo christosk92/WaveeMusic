@@ -80,7 +80,9 @@ internal static partial class HostSearch
                     break;
                 case RootlistKind.FolderStart when kind is Kind.Any or Kind.Folder:
                     StringId text = entry.FolderId.IsEmpty
-                        ? Entities.Strings.Intern("wavee:folder:position:" + entry.Position.ToString(CultureInfo.InvariantCulture))
+                        ? Entities.Strings.Intern(Platform.Args.Fake
+                            ? Spotify.Library.Automation.FakeFolderIdAt(entry.Position)
+                            : "wavee:folder:position:" + entry.Position.ToString(CultureInfo.InvariantCulture))
                         : entry.FolderId;
                     EntityId id = EntityId.ForText(EntityKind.List, EntityProvider.Spotify, text);
                     view.Items.Add(new Candidate(id, Kind.Folder, Source.Library, "library_title",

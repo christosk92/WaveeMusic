@@ -373,7 +373,12 @@ public static partial class Spotify
                     int status = r.Status;
                     Post(() =>
                     {
-                        if (r.Ok) { settled?.Invoke(true); return; }
+                        if (r.Ok)
+                        {
+                            if (ReferenceEquals(scope, Entities.Current)) Library.Automation.NoteDirty("playlist", id);
+                            settled?.Invoke(true);
+                            return;
+                        }
                         if (ReferenceEquals(scope, Entities.Current)) WritePublic(p, !isPublic);
                         settled?.Invoke(false);
                         Fail(PlaylistEditErrorKinds.KindOfStatus(status), PlaylistEditVerb.Generic);
@@ -727,7 +732,11 @@ public static partial class Spotify
                         if (final is >= 200 and < 300)
                         {
                             ok?.Invoke();
-                            if (refreshRows && ReferenceEquals(scope, Entities.Current)) Entities.RefreshEdge(FetchEdge.PlaylistTracks, slot);
+                            if (ReferenceEquals(scope, Entities.Current))
+                            {
+                                if (refreshRows) Entities.RefreshEdge(FetchEdge.PlaylistTracks, slot);
+                                Library.Automation.NoteDirty("playlist", id);
+                            }
                         }
                         else failed(PlaylistEditErrorKinds.KindOfStatus(final));
                     });

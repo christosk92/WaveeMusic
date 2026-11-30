@@ -9,6 +9,7 @@ namespace Wavee.Cli;
 internal sealed partial class WaveeMcp
 {
     private const string SubscriptionId = "io.modelcontextprotocol/subscriptionId";
+    private sealed record SubscribedUri(string Uri, HostResource Resource);
 
     private async ValueTask<EmptyResult> ListenAsync(RequestContext<SubscriptionsListenRequestParams> request, CancellationToken ct)
     {
@@ -33,10 +34,8 @@ internal sealed partial class WaveeMcp
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(ct);
         bool wantsTools = requested.ToolsListChanged == true;
         bool wantsResources = requested.ResourcesListChanged == true;
-        bool resourceRights = HasReadState(client.Grant);
-        var accepted = resourceRights && requested.ResourceSubscriptions is { } uris
-            ? HostWire.Resources.Where(resource => uris.Contains(resource.Uri, StringComparer.Ordinal)).ToArray()
-            : [];
+        HostScope scopes = GrantedScopes(client.Grant);
+        var accepted = await AcceptResourcesAsync(client, requested.ResourceSubscriptions, scopes, ct).ConfigureAwait(false);
         var subscriptions = new ChannelEvents(lifetime);
         client.GrantsChanged += subscriptions.GrantChanged;
         var producer = accepted.Length == 0 ? Task.CompletedTask : ProduceAsync(client, accepted, subscriptions, lifetime.Token);
@@ -50,7 +49,7 @@ internal sealed partial class WaveeMcp
             {
                 var ack = await subscriptions.Acknowledged.Task.WaitAsync(lifetime.Token).ConfigureAwait(false);
                 var allowed = ack is null ? Array.Empty<string>() : accepted
-                    .Where(r => ack.Contains(r.Topic, StringComparer.Ordinal)).Select(r => r.Uri).ToArray();
+                    .Where(r => ack.Contains(r.Resource.Topic, StringComparer.Ordinal)).Select(r => r.Uri).ToArray();
                 if (allowed.Length > 0) notifications["resourceSubscriptions"] = HostOperations.StringsArray(allowed);
             }
 
@@ -68,21 +67,27 @@ internal sealed partial class WaveeMcp
                     if (update is null)
                     {
                         subscriptions.GrantReceived();
-                        bool nextRights = HasReadState(client.Grant);
+                        HostScope nextScopes = GrantedScopes(client.Grant);
                         if (wantsTools)
                             await SendAsync("notifications/tools/list_changed", new JsonObject(), request, requestId, lifetime.Token)
                                 .ConfigureAwait(false);
-                        if (wantsResources && resourceRights != nextRights)
+                        if (wantsResources && HostWire.Resources.Any(resource => HostWire.CanRead(resource, scopes) != HostWire.CanRead(resource, nextScopes)))
                             await SendAsync("notifications/resources/list_changed", new JsonObject(), request, requestId, lifetime.Token)
                                 .ConfigureAwait(false);
-                        resourceRights = nextRights;
+                        scopes = nextScopes;
                         continue;
                     }
                     if (update.Count == 0 && !wantsTools && !wantsResources) return new EmptyResult();
-                    if (!HasReadState(client.Grant) || HostWire.String(update, "uri") is not { } uri ||
-                        !accepted.Any(resource => resource.Uri == uri)) continue;
-                    await SendAsync("notifications/resources/updated", new JsonObject { ["uri"] = uri }, request, requestId, lifetime.Token)
-                        .ConfigureAwait(false);
+                    string? topic = HostWire.String(update, "topic");
+                    HostScope current = GrantedScopes(client.Grant);
+                    foreach (var subscription in accepted)
+                    {
+                        if (subscription.Resource.Topic != topic || !HostWire.CanRead(subscription.Resource, current)) continue;
+                        if (subscription.Uri != subscription.Resource.Uri &&
+                            !await AvailableAsync(client, subscription.Uri, lifetime.Token).ConfigureAwait(false)) continue;
+                        await SendAsync("notifications/resources/updated", new JsonObject { ["uri"] = subscription.Uri },
+                            request, requestId, lifetime.Token).ConfigureAwait(false);
+                    }
                 }
 
             }
@@ -100,11 +105,38 @@ internal sealed partial class WaveeMcp
         return new EmptyResult();
     }
 
-    private static async Task ProduceAsync(HostApiClient client, HostResource[] accepted, ChannelEvents events, CancellationToken ct)
+    private static async Task<SubscribedUri[]> AcceptResourcesAsync(HostApiClient client, IEnumerable<string>? requested,
+        HostScope scopes, CancellationToken ct)
+    {
+        if (requested is null) return [];
+        var accepted = new List<SubscribedUri>();
+        foreach (var uri in requested.Distinct(StringComparer.Ordinal).Take(32))
+        {
+            if (HostWire.Resource(uri) is not { } resource || !HostWire.CanRead(resource, scopes) ||
+                (resource.Template && resource.Uri == uri)) continue;
+            if (resource.Uri != uri && !await AvailableAsync(client, uri, ct).ConfigureAwait(false)) continue;
+            accepted.Add(new(uri, resource));
+        }
+        return accepted.ToArray();
+    }
+
+    private static async Task<bool> AvailableAsync(HostApiClient client, string uri, CancellationToken ct)
     {
         try
         {
-            await client.ListenAsync(new JsonObject { ["topics"] = HostOperations.StringsArray(accepted.Select(resource => resource.Topic)) },
+            var view = await client.CallAsync("state.read", new JsonObject { ["uri"] = uri }, ct).ConfigureAwait(false);
+            return HostWire.String(view, "code") is null &&
+                HostWire.String(view["data"] as JsonObject ?? view, "status") != "loading";
+        }
+        catch (Exception ex) when (ex is IOException or Wavee.Sdk.Protocol.JsonRpcException) { return false; }
+    }
+
+    private static async Task ProduceAsync(HostApiClient client, SubscribedUri[] accepted, ChannelEvents events, CancellationToken ct)
+    {
+        try
+        {
+            var topics = accepted.Select(subscription => subscription.Resource.Topic).Distinct(StringComparer.Ordinal);
+            await client.ListenAsync(new JsonObject { ["topics"] = HostOperations.StringsArray(topics) },
                 (message, _) =>
                 {
                     if (message["topics"] is JsonArray topics)

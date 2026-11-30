@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
@@ -16,7 +16,7 @@ internal static partial class HostState
     const int MaxListeners = 32;
     static readonly string s_boot = Guid.NewGuid().ToString("N");
 
-    enum Topic : byte { Playback, Output, Queue, Host, Local }
+    enum Topic : byte { Playback, Output, Queue, Host, Local, Liked, Folders, Playlist, Rules, Operations }
 
     static readonly HostResource[] s_resources = Enum.GetValues<Topic>().Select(static topic =>
         HostWire.Resources.Single(resource => resource.Topic == topic.ToString().ToLowerInvariant())).ToArray();
@@ -47,7 +47,7 @@ internal static partial class HostState
         static TaskCompletionSource NewWake() => new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
-    static readonly Feed[] s_feeds = [new(), new(), new(), new(), new()];
+    static readonly Feed[] s_feeds = s_names.Select(static _ => new Feed()).ToArray();
     static readonly HashSet<Listener> s_listeners = [];
     readonly record struct Account(uint Scope, bool SignedIn, int User)
     {
@@ -82,6 +82,7 @@ internal static partial class HostState
             Refresh();
         });
         Refresh();
+        HostAutomation.Start();
     }
 
     static void ScheduleRefresh()
@@ -97,6 +98,7 @@ internal static partial class HostState
 
     internal static void Stop()
     {
+        HostAutomation.Stop();
         s_watch?.Dispose();
         s_watch = null;
         s_runtime = null;
@@ -145,10 +147,29 @@ internal static partial class HostState
             listener.Mark((int)topic);
     }
 
-    internal static async ValueTask<JsonObject> RunAsync(string method, JsonObject args, bool display, CancellationToken ct)
+    /// <summary>Commit a sanitized automation/library invalidation on the host writer.</summary>
+    internal static void AutomationChanged(string topic, string kind = "updated")
+    {
+        if (s_watch is null) return;
+        int index = Array.IndexOf(s_names, topic);
+        if (index < (int)Topic.Liked) return;
+        Refresh();
+        CommitChange((Topic)index, kind);
+    }
+
+    internal static async ValueTask<JsonObject> RunAsync(string method, JsonObject args, bool display, CancellationToken ct,
+        HostAutomationActor? actor = null)
     {
         Refresh();
-        if (method == "state.read") return Read(args, display);
+        if (method == "state.read")
+        {
+            string? uri = HostWire.String(args, "uri");
+            var resource = HostWire.Resource(uri);
+            int index = resource is null ? -1 : Array.IndexOf(s_names, resource.Topic);
+            if (uri is not null && index >= (int)Topic.Liked)
+                return ReadAutomation(uri, (Topic)index, actor ?? HostAutomationActor.Desktop);
+            return Read(args, display);
+        }
         if (method != "state.changes") return HostApiError.Create("METHOD_NOT_FOUND", "Unknown state operation.");
 
         int topicIndex = Array.IndexOf(s_names, Arg<string>(args, "topic"));
@@ -180,6 +201,28 @@ internal static partial class HostState
         {
             Interlocked.Decrement(ref s_waiters);
         }
+    }
+
+    static JsonObject ReadAutomation(string uri, Topic topic, HostAutomationActor actor)
+    {
+        var value = HostAutomation.Read(uri, actor);
+        if (HostWire.String(value, "code") is not null)
+        {
+            // Dynamic-resource topics still have an aggregate cursor for CLI feeds.
+            if (topic is not (Topic.Playlist or Topic.Operations) || uri != s_uris[(int)topic])
+                return value;
+            value = new JsonObject { ["topic"] = s_names[(int)topic] };
+        }
+
+        string cursor = Cursor(topic, s_feeds[(int)topic].Head);
+        string revision = HostWire.String(value, "revision") ?? cursor;
+        string freshness = HostWire.String(value, "freshness") ?? "committed";
+        JsonNode? data = value["data"]?.DeepClone() ?? value;
+        return new JsonObject
+        {
+            ["uri"] = uri, ["viewVersion"] = 1, ["epoch"] = Epoch, ["revision"] = revision,
+            ["cursor"] = cursor, ["freshness"] = freshness, ["data"] = data,
+        };
     }
 
     static JsonObject ChangePage(Topic topic, string after, string? through, int limit, out bool mayWait)
@@ -247,7 +290,7 @@ internal static partial class HostState
     internal static T Arg<T>(JsonObject args, string name, T fallback = default!) =>
         args[name] is JsonValue value && value.TryGetValue(out T? parsed) ? parsed : fallback;
 
-    internal static Listener Listen(JsonObject args, bool display)
+    internal static Listener Listen(JsonObject args, HostScope scopes)
     {
         Refresh();
         string id = Arg<string>(args, "subscriptionId") ?? Guid.NewGuid().ToString("N");
@@ -258,11 +301,11 @@ internal static partial class HostState
         foreach (JsonNode? node in topics)
         {
             int index = node is JsonValue j && j.TryGetValue(out string? name) ? Array.IndexOf(s_names, name) : -1;
-            if (index < 0 || (mask & (1 << index)) != 0) continue;
+            if (index < 0 || (mask & (1 << index)) != 0 || !HostWire.CanRead(s_resources[index], scopes)) continue;
             accepted.Add((JsonNode?)JsonValue.Create(s_names[index]));
             mask |= 1 << index;
         }
-        if (mask == 0) return Listener.Refused(HostApiError.Create("INVALID_ARGUMENTS", "No supported state topic was requested."));
+        if (mask == 0) return Listener.Refused(HostApiError.Create("PERMISSION_DENIED", "No requested state topic is available to this client."));
         if (s_listeners.Count >= MaxListeners)
             return Listener.Refused(HostApiError.Create("LIMIT_EXCEEDED", "Too many active state listeners."));
         var listener = new Listener(id, mask, new JsonObject

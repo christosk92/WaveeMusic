@@ -6,7 +6,6 @@ namespace Wavee;
 internal static class HostPlayback
 {
     const int MaxInteractiveItems = 100;
-    const int MaxQueuedItems = 500;
 
     internal static async ValueTask<JsonObject> RunAsync(string method, JsonObject args, bool display, CancellationToken ct,
         Func<bool>? canCommit = null)
@@ -311,7 +310,7 @@ internal static class HostPlayback
             if (ms > 0) duration += ms;
             else unknownDuration++;
         }
-        if (count > 0 && queued + count > MaxQueuedItems)
+        if (count > 0 && queued + count > Queue.MaxHostUserRows)
             return Fail("LIMIT_EXCEEDED", "The requested batch would exceed 500 explicitly queued entries.", out error);
         if (count > 0)
         {

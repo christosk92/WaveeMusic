@@ -101,7 +101,7 @@ public static partial class Diagnostics
             None, Help, Status, Mount, Unmount, GoTo, Resize, Frames, Settle, Reset,
             Click, Hover, Key, Type, Scroll, Play, Option, Theme, Find, Dump, Render, Tiers, Lint, Crossing, Trace, State, Dialog,
             Views, Crossings, Setting, Settings, Hint, Recent, Drag, Skeleton, Window, Transport, Home, Hold, Focus, Said, Perf, Film, Pointer, PodcastPages, Nudge, Mix, Dj, Timecode, Drop, LocalScan, LocalIndex, Decode, Friends,
-            MixStyles, DjTts, Lesson, Usage, Quit,   // Quit stays last: the spec table is sized by it
+            MixStyles, DjTts, Lesson, Usage, Automation, Quit,   // Quit stays last: the spec table is sized by it
         }
 
         // ── the verb table ──────────────────────────────────────────────────────────────────────────────────────────
@@ -704,6 +704,13 @@ public static partial class Diagnostics
                              Arg("floor", ArgType.Int, "set the scene slab's trim floor (SceneStore.CapacityFloor; a mount starts at the app's Shell.SceneCapacity, 8192)") with { Min = 0 },
                              IntArg("frames", "frames to run after the change when not restoring (parked frames while parked)", "2", 0, 100_000)], s_settleArgs),
             },
+            new(Verb.Automation, "automation", "Read or stage the offline automation provider on the fake profile", "automation do=stage fault=timeout_after_success")
+            {
+                NeedsMount = true,
+                Args = [Arg("do", ArgType.Enum, "Read provider counts, verify liked membership, or stage an outcome", "snapshot", "snapshot|read|stage"),
+                        Arg("fault", ArgType.Enum, "Outcome for the next relevant provider operation", null,
+                            "expired_token|incomplete_walk|wrong_kind|duplicate_delta|out_of_order|rootlist_conflict|missing_parent|timeout_after_success|unstable_walk|same_count_swap|empty_likes|shrink")],
+            },
             new(Verb.Transport, "transport", "Drive the playback sequencer as the transport and the queue verbs do (next, prev, a natural end, shuffle, repeat, add/playnext, a track ruled unavailable) and read back the deck, the modes, the queue rows and the panel's up-next list; then settle", "transport do=next")
             {
                 Positional = ["do", "value"], NeedsMount = true, Acts = true,
@@ -972,7 +979,7 @@ public static partial class Diagnostics
             "djtts" => Verb.DjTts,
             "quit" or "exit" => Verb.Quit,
             "mixstyles" => Verb.MixStyles, "lesson" => Verb.Lesson, "usage" => Verb.Usage,
-            "friends" => Verb.Friends,
+            "friends" => Verb.Friends, "automation" => Verb.Automation,
             _ => Verb.None,
         };
 

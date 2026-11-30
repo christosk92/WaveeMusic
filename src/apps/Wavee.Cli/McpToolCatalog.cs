@@ -1,4 +1,4 @@
-﻿using System.Runtime.Versioning;
+using System.Runtime.Versioning;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ModelContextProtocol.Protocol;
@@ -16,10 +16,22 @@ internal static class McpToolCatalog
 
         private bool HasActions => Operations.Length > 1;
 
-        private static string Action(HostOperation op) => op.Method[(op.Method.IndexOf('.') + 1)..];
+        private string Action(HostOperation op)
+        {
+            int dot = op.Method.IndexOf('.');
+            if (op.Method == "rules.repair_preview") return "repair";
+            return name is "wavee_preview" or "wavee_submit" ? op.Method[..dot] : op.Method[(dot + 1)..];
+        }
 
-        private string DisplayArg(HostArgument argument) =>
-            name == "wavee_changes" && argument.Name == "waitMs" ? "waitSeconds" : argument.Name;
+        private IEnumerable<HostArgument> InputArgs(HostOperation operation) =>
+            operation.Arguments.Where(arg => arg.Name != "target" || operation.Target != "this_device");
+
+        private string DisplayArg(HostArgument argument) => name switch
+        {
+            "wavee_changes" when argument.Name == "waitMs" => "waitSeconds",
+            "wavee_preview" when argument.Name == "action" => "edit",
+            _ => argument.Name,
+        };
 
         internal Tool? Describe(HashSet<string> granted)
         {
@@ -34,7 +46,7 @@ internal static class McpToolCatalog
                 required.Add((JsonNode?)JsonValue.Create("action"));
             }
 
-            var supplied = visible.SelectMany(op => op.Arguments).Where(arg => arg.Name != "target").GroupBy(arg => arg.Name);
+            var supplied = visible.SelectMany(InputArgs).GroupBy(arg => arg.Name);
             foreach (var arguments in supplied)
             {
                 var first = arguments.First();
@@ -74,7 +86,7 @@ internal static class McpToolCatalog
                 Annotations = new ToolAnnotations
                 {
                     ReadOnlyHint = readOnly,
-                    DestructiveHint = readOnly ? null : false,
+                    DestructiveHint = readOnly ? null : name == "wavee_submit",
                     IdempotentHint = readOnly ? null : true,
                     OpenWorldHint = false,
                 },
@@ -83,7 +95,7 @@ internal static class McpToolCatalog
 
         private string RequiredText(HostOperation operation)
         {
-            var required = operation.Arguments.Where(arg => arg.Required && arg.Name != "target").Select(DisplayArg).ToArray();
+            var required = InputArgs(operation).Where(arg => arg.Required).Select(DisplayArg).ToArray();
             return required.Length == 0 ? "" : " Required: " + string.Join(", ", required) + ".";
         }
 
@@ -101,6 +113,11 @@ internal static class McpToolCatalog
                 return false;
             }
             if (HasActions) args.Remove("action");
+            if (operation.Method == "library.preview" && args.TryGetPropertyValue("edit", out var edit))
+            {
+                args.Remove("edit");
+                args["action"] = edit;
+            }
             if (operation.Target == "this_device")
             {
                 if (args.ContainsKey("target"))
@@ -139,8 +156,11 @@ internal static class McpToolCatalog
         new("wavee_read", "Read a Wavee state URI, including wavee://state/playback, wavee://state/output and wavee://state/queue.", true),
         new("wavee_changes", "Read changes after a saved cursor. Use waitSeconds to wait for the next committed update.", true),
         new("wavee_search", "Find Wavee handles. Use resolve for a name or shortcut such as daylist.", true),
+        new("wavee_preview", "Preview a library edit or automation without applying it. Pick action library with an edit, rules with a template, or repair for a managed destination.", true),
         new("wavee_playback", "Control playback on this device using the latest controlRevision from playback data, or the output revision for volume. Play accepts exactly one handle or link.", false),
         new("wavee_queue", "Edit the user queue against the latest queue revision. Append preserves input order.", false),
+        new("wavee_submit", "Submit a preview for local human approval. Use the same mutation ID to retry that submission. This tool cannot approve its request.", false),
+        new("wavee_rules", "Pause, resume, stop or reconcile an approved rule under its current revision.", false),
         new("wavee_open", "Show Wavee or hand off a headless session to the desktop app.", false),
     ];
 

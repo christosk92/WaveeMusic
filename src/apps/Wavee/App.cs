@@ -236,6 +236,7 @@ public static class App
         Playlist.InstallPages();         // playlist, liked, library + the window's file-drop play target (WP-5.O)
         Artist.InstallPages();           // artist + discography + concerts (hub, schedule, detail), ConcertHost (WP-5.N)
         Settings.InstallScreens();       // the Settings page, What's new, the report dialog and the setup wizard (WP-6.R)
+        AutomationScreen.InstallPages();
         Diagnostics.InstallPages();      // the diagnostics pages and the screens' diagnostics seams (WP-6.S)
         Log.Event(WaveeLogLevel.Info, "app", "boot.pages", "", null, Log.SinceStartMs);
         StartupTimeline.Mark("pages");
@@ -266,8 +267,10 @@ public static class App
         Shell.OnPlayLink ??= PlayLinkRouter.Direct;
         Track.DrawerOverlay = overlay;
         Shell.OnReportRequested ??= arg => Shell.ReportDialogOpener?.Invoke(overlay, arg);
+        var unbindAutomation = AutomationScreen.BindOverlay(overlay, post);
         return () =>
         {
+            unbindAutomation();
             s.CanConfirm = null;
             s.Confirm = null;
         };

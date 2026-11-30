@@ -143,6 +143,7 @@ public static partial class Spotify
         public sealed class Transport
         {
             public Func<Action, bool> Run = Api.Run;
+            internal Func<Automation.Account, Automation.IAutomationTransport> AutomationSource = Automation.MakeProvider;
             public Func<string, LibraryEdgeKind, string, Api.Result> CollectionAdd =
                 static (username, set, uri) => Api.CollectionAdd(username, set, [uri], CancellationToken.None);
             public Func<string, LibraryEdgeKind, string, Api.Result> CollectionRemove =
@@ -457,8 +458,16 @@ public static partial class Spotify
             var scope = Entities.Current;
             if (push == LibraryPush.None || !IsAccountScope(scope)) return;
             int me = scope.MeSlot;
-            if ((push & LibraryPush.Rootlist) != 0) FlushRootlistPush(scope, me);
-            if ((push & (LibraryPush.Liked | LibraryPush.SavedAlbums)) != 0) Entities.RefreshEdge(FetchEdge.Liked, me);
+            if ((push & LibraryPush.Rootlist) != 0)
+            {
+                FlushRootlistPush(scope, me);
+                Automation.NoteDirty("folders");
+            }
+            if ((push & (LibraryPush.Liked | LibraryPush.SavedAlbums)) != 0)
+            {
+                Entities.RefreshEdge(FetchEdge.Liked, me);
+                Automation.NoteDirty("liked");
+            }
             if ((push & LibraryPush.FollowedArtists) != 0) Entities.RefreshEdge(FetchEdge.FollowedArtists, me);
             if ((push & LibraryPush.SavedShows) != 0) Entities.RefreshEdge(FetchEdge.SavedShows, me);
             if ((push & LibraryPush.Pins) != 0) Entities.RefreshEdge(FetchEdge.Pins, me);
@@ -518,6 +527,7 @@ public static partial class Spotify
                     Notify.ReleaseDrops.OnSavedChanged(in link, add);
                 }
                 Entities.Publish();
+                if (kind == LibraryEdgeKind.Liked) Automation.NoteDirty("liked");
                 return;
             }
             Entities.Publish();
@@ -840,6 +850,7 @@ public static partial class Spotify
         {
             if (!ReferenceEquals(scope, Entities.Current)) return;
             AdoptRootlistHead(scope, landed, head);
+            Automation.NoteDirty("folders");
             confirmed?.Invoke();
         }
 
@@ -1119,6 +1130,7 @@ public static partial class Spotify
                 CoreUiEvents.Say(Loc.Get(status == 409 ? "library.conflict" : "library.moveFailed"), InfoBarSeverity.Error);
             }
             Entities.Publish();
+            if (inLibrary) Automation.NoteDirty("folders");
             Announce(Loc.Get("detail.newPlaylist") + ": " + name);
             then?.Invoke(uri, name);
         }
@@ -1215,7 +1227,9 @@ public static partial class Spotify
             if (ReferenceEquals(scope, Entities.Current) && slot > Table.None)
             {
                 Entities.RefreshEdge(FetchEdge.PlaylistTracks, slot);
-                Playlist.RememberDeposit(new Playlist(slot).Uri.Text);
+                string uri = new Playlist(slot).Uri.Text;
+                Playlist.RememberDeposit(uri);
+                Automation.NoteDirty("playlist", new string(EntityUri.IdOf(uri.AsSpan())));
             }
             CoreUiEvents.Say(Loc.Format("detail.addedToPlaylist", ("name", name)), InfoBarSeverity.Success);
         }

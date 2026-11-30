@@ -9,5 +9,6 @@
   <ItemGroup>
     <ProjectReference Include="..\Wavee.Sdk\Wavee.Sdk.csproj" />
     <PackageReference Include="ModelContextProtocol.Core" Version="2.4.0" />
+    <PackageReference Include="ModelContextProtocol.Extensions.Tasks" Version="2.4.0" />
   </ItemGroup>
 </Project>

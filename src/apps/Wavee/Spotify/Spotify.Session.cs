@@ -2449,18 +2449,39 @@ public static partial class Spotify
         const int RequestHeadBytes = 8192, RequestReadTimeoutMs = 2_000;
 
         static readonly Lock Gate = new();
-        static CancellationTokenSource? s_browser, s_code;
+        static BrowserAttempt? s_browser;
+        static CancellationTokenSource? s_code;
+
+        internal readonly record struct BrowserChallenge(string Url, bool Opened);
+
+        sealed class BrowserAttempt(CancellationTokenSource cancellation, bool operatorMode)
+        {
+            internal CancellationTokenSource Cancellation { get; } = cancellation;
+            internal bool OperatorMode { get; } = operatorMode;
+            internal BrowserChallenge? Challenge { get; set; }
+        }
+
+        internal static BrowserChallenge? ReadOperatorBrowser()
+        {
+            lock (Gate) return s_browser?.Challenge;
+        }
 
         /// <summary>Start (or restart) one flow. Returns immediately (C9). A restart cancels that flow's previous attempt; the
         /// other flow is left alone.</summary>
-        public static void Start(SignInMethod method)
+        public static void Start(SignInMethod method) => Start(method, operatorMode: false);
+
+        /// <summary>An operator can use the current authorization link when the shell cannot launch a browser.</summary>
+        internal static void StartOperator(SignInMethod method) => Start(method, operatorMode: true);
+
+        static void Start(SignInMethod method, bool operatorMode)
         {
             Spotify.Boot();
             var cts = new CancellationTokenSource();
+            BrowserAttempt? browser = method == SignInMethod.Browser ? new BrowserAttempt(cts, operatorMode) : null;
             CancellationTokenSource? previous;
             lock (Gate)
             {
-                if (method == SignInMethod.Browser) { previous = s_browser; s_browser = cts; }
+                if (browser is not null) { previous = s_browser?.Cancellation; s_browser = browser; }
                 else { previous = s_code; s_code = cts; }
             }
             previous?.Cancel();
@@ -2469,8 +2490,8 @@ public static partial class Spotify
                 if (IsCurrent(method, cts))
                     State.Value = State.Peek().With(method, SignInStage.Starting) with { Handed = false };
             });
-            var thread = method == SignInMethod.Browser
-                ? new Thread(() => BrowserFlow(cts)) { Name = "wavee-signin-browser" }
+            var thread = browser is not null
+                ? new Thread(() => BrowserFlow(browser)) { Name = "wavee-signin-browser" }
                 : new Thread(() => DeviceFlow(cts)) { Name = "wavee-signin-code" };
             thread.IsBackground = true;
             thread.Start();
@@ -2483,7 +2504,7 @@ public static partial class Spotify
             CancellationTokenSource? cts;
             lock (Gate)
             {
-                if (method == SignInMethod.Browser) { cts = s_browser; s_browser = null; }
+                if (method == SignInMethod.Browser) { cts = s_browser?.Cancellation; s_browser = null; }
                 else { cts = s_code; s_code = null; }
             }
             cts?.Cancel();
@@ -2495,7 +2516,7 @@ public static partial class Spotify
         public static void Reset()
         {
             CancellationTokenSource? browser, code;
-            lock (Gate) { browser = s_browser; code = s_code; s_browser = null; s_code = null; }
+            lock (Gate) { browser = s_browser?.Cancellation; code = s_code; s_browser = null; s_code = null; }
             browser?.Cancel();
             code?.Cancel();
             Post(static () => State.Value = SignInState.Idle);
@@ -2503,29 +2524,40 @@ public static partial class Spotify
 
         static bool IsCurrent(SignInMethod method, CancellationTokenSource cts)
         {
-            lock (Gate) return ReferenceEquals(method == SignInMethod.Browser ? s_browser : s_code, cts);
+            lock (Gate) return ReferenceEquals(method == SignInMethod.Browser ? s_browser?.Cancellation : s_code, cts);
         }
 
         static void Report(SignInMethod method, CancellationTokenSource cts, SignInStage stage, SignInError error = SignInError.None)
-            => Post(() => { if (IsCurrent(method, cts)) State.Value = State.Peek().With(method, stage, error); });
+            => Post(() =>
+            {
+                lock (Gate)
+                {
+                    BrowserAttempt? browser = method == SignInMethod.Browser ? s_browser : null;
+                    if (!ReferenceEquals(method == SignInMethod.Browser ? browser?.Cancellation : s_code, cts)) return;
+                    if (browser is not null) browser.Challenge = null;
+                }
+                State.Value = State.Peek().With(method, stage, error);
+            });
 
         /// <summary>A flow holds a token: on the UI thread, if that attempt is still the current one, cancel the sibling and
         /// log in with it.</summary>
         static void Handoff(SignInMethod method, CancellationTokenSource cts, string accessToken)
         {
-            Log.Info("spotify", "sign-in: authorized (" + (method == SignInMethod.Browser ? "browser" : "device code") + ") — logging in");
             Post(() =>
             {
-                if (!IsCurrent(method, cts)) return;          // cancelled while the exchange was in flight
                 CancellationTokenSource? sibling;
                 lock (Gate)
                 {
-                    if (method == SignInMethod.Browser) { sibling = s_code; s_code = null; }
-                    else { sibling = s_browser; s_browser = null; }
+                    bool browser = method == SignInMethod.Browser;
+                    if (!ReferenceEquals(browser ? s_browser?.Cancellation : s_code, cts)) return;
+                    sibling = browser ? s_code : s_browser?.Cancellation;
+                    s_browser = null;
+                    s_code = null;
                 }
                 sibling?.Cancel();
                 // Both rungs rest: the sibling's pairing code died with its flow, and from here the session's phase is the
                 // progress. A code the user wants after a failed login is a fresh one.
+                Log.Info("spotify", "sign-in: authorized (" + (method == SignInMethod.Browser ? "browser" : "device code") + ") — logging in");
                 State.Value = SignInState.Idle with { Handed = true };
                 LoginWithToken(accessToken);
             });
@@ -2533,8 +2565,9 @@ public static partial class Spotify
 
         // ── the browser: authorization code + PKCE over a 127.0.0.1 loopback redirect ─────────────────────────────────
 
-        static void BrowserFlow(CancellationTokenSource cts)
+        static void BrowserFlow(BrowserAttempt attempt)
         {
+            CancellationTokenSource cts = attempt.Cancellation;
             CancellationToken ct = cts.Token;
             using var window = CancellationTokenSource.CreateLinkedTokenSource(ct);
             window.CancelAfter(BrowserWindowMs);
@@ -2557,15 +2590,31 @@ public static partial class Spotify
                 string redirect = OAuth.RedirectUri(port);
                 using var stop = window.Token.Register(static l => { try { ((TcpListener)l!).Stop(); } catch (SocketException) { } }, listener);
 
-                try { OpenBrowser(OAuth.AuthorizeUrl(Identity.ClientId, redirect, challenge, state)); }
-                catch (Exception ex)                                      // a host-swappable seam: whatever it throws means "no browser"
+                if (!IsCurrent(SignInMethod.Browser, cts)) return;
+                string url = OAuth.AuthorizeUrl(Identity.ClientId, redirect, challenge, state);
+                bool opened = true;
+                try { OpenBrowser(url); }
+                catch (Exception ex)                                      // the launcher exception can contain the authorization URL
                 {
-                    Log.Warn("spotify", "sign-in: no browser could be opened", ex);
-                    Report(SignInMethod.Browser, cts, SignInStage.Failed, SignInError.BrowserUnavailable);
-                    return;
+                    opened = false;
+                    Log.Warn("spotify", "sign-in: no browser could be opened (" + ex.GetType().Name + ")");
+                    if (!attempt.OperatorMode)
+                    {
+                        Report(SignInMethod.Browser, cts, SignInStage.Failed, SignInError.BrowserUnavailable);
+                        return;
+                    }
                 }
-                Report(SignInMethod.Browser, cts, SignInStage.Waiting);
-                Log.Info("spotify", "sign-in: browser opened (loopback port " + port + ")");
+                Post(() =>
+                {
+                    lock (Gate)
+                    {
+                        if (!ReferenceEquals(s_browser, attempt)) return;
+                        if (attempt.OperatorMode) attempt.Challenge = new BrowserChallenge(url, opened);
+                    }
+                    State.Value = State.Peek().With(SignInMethod.Browser, SignInStage.Waiting);
+                });
+                Log.Info("spotify", "sign-in: " + (opened ? "browser opened" : "waiting for the operator to open the link")
+                    + " (loopback port " + port + ")");
 
                 byte[] head = new byte[RequestHeadBytes];
                 string code;
@@ -2581,15 +2630,15 @@ public static partial class Spotify
                     ReadOnlySpan<byte> target = OAuth.RequestTarget(head.AsSpan(0, length));
                     if (target.IsEmpty) continue;
                     OAuth.Redirect outcome = OAuth.ParseRedirect(target, state, out code);
-                    if (outcome == OAuth.Redirect.Code) { Respond(stream, 200, signedIn: true); break; }
+                    if (outcome == OAuth.Redirect.Code) { Respond(stream, 200, authorized: true); break; }
                     if (outcome == OAuth.Redirect.Denied)
                     {
-                        Respond(stream, 200, signedIn: false);
+                        Respond(stream, 200, authorized: false);
                         Log.Info("spotify", "sign-in: the browser sign-in was declined");
                         Report(SignInMethod.Browser, cts, SignInStage.Denied);
                         return;
                     }
-                    Respond(stream, outcome == OAuth.Redirect.NotOurs ? 404 : 400, signedIn: false);
+                    Respond(stream, outcome == OAuth.Redirect.NotOurs ? 404 : 400, authorized: false);
                 }
 
                 Report(SignInMethod.Browser, cts, SignInStage.Exchanging);
@@ -2634,20 +2683,20 @@ public static partial class Spotify
 
         /// <summary>The one page the browser shows before its tab is closed. English on purpose: it is served before, and
         /// independently of, the app's localization, and it carries no data.</summary>
-        static void Respond(NetworkStream stream, int status, bool signedIn)
+        static void Respond(NetworkStream stream, int status, bool authorized)
         {
             string html = status != 200 ? ""
                 : "<!doctype html><meta charset=utf-8><title>Wavee</title>"
                 + "<body style=\"font:16px Segoe UI,system-ui,sans-serif;text-align:center;padding:56px;background:#0b0b0c;color:#f5f5f4\">"
-                + (signedIn
-                    ? "<h2>You're signed in to Wavee.</h2><p style=\"color:#a8a29e\">You can close this tab and return to the app.</p>"
+                + (authorized
+                    ? "<h2>Authorization received.</h2><p style=\"color:#a8a29e\">Wavee is connecting to Spotify. Return to Wavee or the terminal to see when sign-in completes.</p>"
                     : "<h2>Sign-in was cancelled.</h2><p style=\"color:#a8a29e\">You can close this tab and try again in the app.</p>")
                 + "</body>";
             byte[] body = Encoding.UTF8.GetBytes(html);
             string reason = status switch { 200 => "OK", 404 => "Not Found", _ => "Bad Request" };
             byte[] header = Encoding.ASCII.GetBytes("HTTP/1.1 " + status + " " + reason
                 + "\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: " + body.Length
-                + "\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n");
+                + "\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n");
             try
             {
                 stream.Write(header, 0, header.Length);

@@ -43,6 +43,11 @@ public static class CommonBlocks
         ViewTemplate<LocalFindProps>? localFilesFind = null, string localFilesFindTemplateId = "common.local-files.find")
     {
         views.Add(ViewKeys.HistoryPage, history ?? CommonHistory.Template, historyTemplateId);
+        views.Add(ViewKeys.AutomationPage, CommonAutomation.Page, "common.automation.page");
+        views.Add(ViewKeys.AutomationEditor, CommonAutomation.Editor, "common.automation.editor");
+        views.Add(ViewKeys.AutomationDetails, CommonAutomation.Details, "common.automation.details");
+        views.Add(ViewKeys.AutomationEffects, CommonAutomation.Effects, "common.automation.effects");
+        views.Add(ViewKeys.AutomationRepair, CommonAutomation.Repair, "common.automation.repair");
         views.Add(ViewKeys.ShellFps, CommonFps.Template, "common.fps");
         CommonDiagnostics.Register(views);
         CommonLogs.Register(views);

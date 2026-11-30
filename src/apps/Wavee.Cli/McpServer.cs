@@ -1,4 +1,4 @@
-﻿using System.Runtime.Versioning;
+using System.Runtime.Versioning;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ModelContextProtocol;
@@ -25,12 +25,20 @@ internal sealed partial class WaveeMcp(Func<CancellationToken, Task<HostApiClien
             {
                 Tools = new ToolsCapability { ListChanged = true },
                 Resources = new ResourcesCapability { Subscribe = true, ListChanged = true },
+                Extensions = new Dictionary<string, object> { [TasksExtension] = new JsonObject() },
             },
+#pragma warning disable MCPEXP002
+            RequestHandlers = adapter.TaskHandlers(),
+#pragma warning restore MCPEXP002
             Handlers = new McpServerHandlers
             {
                 ListToolsHandler = adapter.ListToolsAsync,
-                CallToolHandler = adapter.CallToolAsync,
+                // This SDK version exposes alternate tool results through an experimental API.
+#pragma warning disable MCPEXP002
+                CallToolWithAlternateHandler = adapter.CallToolAsync,
+#pragma warning restore MCPEXP002
                 ListResourcesHandler = adapter.ListResourcesAsync,
+                ListResourceTemplatesHandler = adapter.ListResourceTemplatesAsync,
                 ReadResourceHandler = adapter.ReadResourceAsync,
                 SubscriptionsListenHandler = adapter.ListenAsync,
             },
@@ -41,6 +49,7 @@ internal sealed partial class WaveeMcp(Func<CancellationToken, Task<HostApiClien
             if (message.JsonRpcMessage is JsonRpcResponse { Result: JsonObject result } && result.ContainsKey("protocolVersion") &&
                 result["capabilities"] is JsonObject capabilities)
             {
+                if (capabilities["extensions"] is JsonObject extensions) extensions.Remove(TasksExtension);
                 if (capabilities["tools"] is JsonObject tools) tools.Remove("listChanged");
                 if (capabilities["resources"] is JsonObject resources)
                 {
@@ -82,7 +91,9 @@ internal sealed partial class WaveeMcp(Func<CancellationToken, Task<HostApiClien
         }
     }
 
-    private async ValueTask<CallToolResult> CallToolAsync(RequestContext<CallToolRequestParams> request, CancellationToken ct)
+#pragma warning disable MCPEXP002
+    private async ValueTask<ResultOrAlternate<CallToolResult>> CallToolAsync(RequestContext<CallToolRequestParams> request, CancellationToken ct)
+#pragma warning restore MCPEXP002
     {
         var parameters = request.Params;
         var tool = McpToolCatalog.Find(parameters?.Name);
@@ -98,6 +109,10 @@ internal sealed partial class WaveeMcp(Func<CancellationToken, Task<HostApiClien
                 (parameters.RequestState == ResolutionState || HostWire.String(result, "status") == "ambiguous"))
                 result = ElicitResolution(request, result);
 
+            if (operation.Method is "library.submit" or "rules.submit" && WantsTasks(request) &&
+                HostWire.String(result, "status") == "awaiting_approval" &&
+                HostWire.String(result, "operationId") is { } operationId)
+                return CreateTask(operationId, result);
             return ToolResult(result);
         }
         catch (HostApiException ex)
@@ -140,28 +155,56 @@ internal sealed partial class WaveeMcp(Func<CancellationToken, Task<HostApiClien
         try
         {
             await using var client = await connectAgent(ct).ConfigureAwait(false);
-            if (HasReadState(client.Grant))
-                return new ListResourcesResult
-                {
-                    Resources = HostWire.Resources.Select(resource => new Resource
+            HostScope scopes = GrantedScopes(client.Grant);
+            return new ListResourcesResult
+            {
+                Resources = HostWire.Resources.Where(resource => !resource.Template && HostWire.CanRead(resource, scopes))
+                    .Select(resource => new Resource
                     {
                         Uri = resource.Uri,
                         Name = resource.Name,
                         MimeType = "application/json",
                     }).ToList(),
-                    TimeToLive = TimeSpan.Zero,
-                    CacheScope = CacheScope.Private,
-                };
+                TimeToLive = TimeSpan.Zero,
+                CacheScope = CacheScope.Private,
+            };
         }
         catch (IOException) { }
 
         return new ListResourcesResult { TimeToLive = TimeSpan.Zero, CacheScope = CacheScope.Private };
     }
 
+    private async ValueTask<ListResourceTemplatesResult> ListResourceTemplatesAsync(
+        RequestContext<ListResourceTemplatesRequestParams> request, CancellationToken ct)
+    {
+        try
+        {
+            await using var client = await connectAgent(ct).ConfigureAwait(false);
+            HostScope scopes = GrantedScopes(client.Grant);
+            return new ListResourceTemplatesResult
+            {
+                ResourceTemplates = HostWire.Resources.Where(resource =>
+                    (resource.Template || resource.Topic == "rules") && HostWire.CanRead(resource, scopes))
+                    .Select(resource => new ResourceTemplate
+                    {
+                        UriTemplate = resource.Uri + "/{id}",
+                        Name = resource.Name + " by ID",
+                        MimeType = "application/json",
+                    }).ToList(),
+                TimeToLive = TimeSpan.Zero,
+                CacheScope = CacheScope.Private,
+            };
+        }
+        catch (IOException)
+        {
+            return new ListResourceTemplatesResult { TimeToLive = TimeSpan.Zero, CacheScope = CacheScope.Private };
+        }
+    }
+
     private async ValueTask<ReadResourceResult> ReadResourceAsync(RequestContext<ReadResourceRequestParams> request, CancellationToken ct)
     {
         string? uri = request.Params?.Uri;
-        if (uri is null || !HostWire.Resources.Any(resource => resource.Uri == uri))
+        if (uri is null || HostWire.Resource(uri) is not { } resource || (resource.Template && resource.Uri == uri))
             throw new McpProtocolException("Unknown Wavee resource.", McpErrorCode.InvalidParams);
 
         try
@@ -183,6 +226,6 @@ internal sealed partial class WaveeMcp(Func<CancellationToken, Task<HostApiClien
         }
     }
 
-    private static bool HasReadState(JsonObject grant) => HostScopes.TryParse(grant["scopes"] as JsonArray, out var scopes) &&
-        scopes.HasFlag(HostScope.ReadState);
+    private static HostScope GrantedScopes(JsonObject grant) =>
+        HostScopes.TryParse(grant["scopes"] as JsonArray, out var scopes) ? scopes : HostScope.None;
 }

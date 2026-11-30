@@ -677,6 +677,10 @@ public static partial class Playback
         if (i.Kind == InputKind.Next) HintFacts.Skipped();   // a local Next, read before the step moves the position (hints #4)
         Step(ref s_state, in i, ref s_fx);
         if (ownerBefore != s_state.Owner || deviceBefore != s_state.Own.Device) s_localOwnershipGeneration++;
+        if (ownerBefore == Owner.Us && s_state.Owner != Owner.Us)
+            MaintainQueue.OwnershipLost(i.Kind == InputKind.Transfer || s_state.Owner == Owner.Foreign);
+        if (i.Kind is InputKind.Release && (ReleaseCause)i.IntArg != ReleaseCause.TransferAway || i.Kind == InputKind.Stop)
+            MaintainQueue.SessionReleased();
         if (i.Kind == InputKind.Release && (ReleaseCause)i.IntArg == ReleaseCause.Logout && Entities.Current is not null)
         {
             ++s_contextSeq;
@@ -1443,6 +1447,7 @@ public static partial class Playback
         FlushRowEnsures();       // D4: the one span ask per kind every EnsureRow call this drain made owes
         SleepTimer.ObserveOwner(in s_state);
         HostState.PlaybackPublished(in s_state);
+        MaintainQueue.PlaybackCommitted(in s_state);
     }
 
     // ── 9a. the row on the deck, watched (G-084 late hydration, G-143 the video offer) ──────────────────────────────

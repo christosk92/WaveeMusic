@@ -262,6 +262,7 @@ public static partial class Playback
             if (ReshufflesAfter(body.Kind, s_state.Shuffle))
                 Reorder(packed.AsSpan(0, written), laid.AsSpan(0, written), deck, shuffle: true);
             Queue.Replace(packed.AsSpan(0, written), laid.AsSpan(0, written), Math.Min(Queue.ContextStart, deck + 1));
+            if (body.Kind == RemoteCmd.SetQueue) MaintainQueue.ExternalQueueReplacement();
             s_uids.Retain(Queue.Rows);
             EnsureQueueIdentities(deck);                  // a controller's body names rows by uri alone
             WatchQueue(now);                              // re-arm the next row (and announce the queue) inside this drain

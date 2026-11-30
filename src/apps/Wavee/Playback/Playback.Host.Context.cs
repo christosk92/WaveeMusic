@@ -417,6 +417,7 @@ public static partial class Playback
             s_orderRows = null;
             FillQueueIds(context, packed.AsSpan(0, n), laid.AsSpan(0, n));
             if (UserShuffle) deck = RelayContext(packed.AsSpan(0, n), laid.AsSpan(0, n), deck, contextStart: 0, shuffle: true);
+            MaintainQueue.LocalQueueReplacement();
             Queue.Replace(packed.AsSpan(0, n), laid.AsSpan(0, n));
             Entities.Publish();
             EntityRef row = rows[start];
@@ -701,6 +702,7 @@ public static partial class Playback
                 s_orderRows = null;
                 FillQueueIds(contextId, packed.AsSpan(0, n), rows.AsSpan(0, n));
                 if (shuffle) at = RelayContext(packed.AsSpan(0, n), rows.AsSpan(0, n), at, contextStart: 0, shuffle: true);
+                if (!transfer) MaintainQueue.LocalQueueReplacement();
                 Queue.Replace(packed.AsSpan(0, n), rows.AsSpan(0, n));
                 s_uids.Retain(Queue.Rows);
             }

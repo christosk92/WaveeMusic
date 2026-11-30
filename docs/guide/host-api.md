@@ -25,6 +25,9 @@ and restores it in the window. Playback may briefly pause during this transition
 per-user startup entry. Desktop users can choose window, tray or headless mode under **Settings > Clients and agents**.
 
 For a CLI-only install, `wavee setup --json` reports local Spotify playback readiness separately from sign-in.
+When it reports `required`, run `wavee runtime install` to download and verify the compatible pack from the
+Wavee runtime catalog. Use `wavee runtime status` to check progress or readiness. If it reports
+`restart_required`, stop and start the host for the same profile.
 Indexed local music works without the Spotify playback runtime.
 Headless mode plays the audio stream when a local video has one. It uses cached or embedded artwork for video
 files and defers generating new video stills until the desktop opens.
@@ -72,6 +75,46 @@ print one JSON object per line.
 | 4 | Stale revision, conflict, or unknown outcome after a restart |
 | 5 | Permission denied |
 | 6 | Approval required |
+
+## Preview and approve automation
+
+Preview the change, review the proposed effects, then submit its ID for local approval. Submission returns
+`awaiting_approval` and an operation ID while the request is waiting for a decision. Use the original
+`mutationId` for an identical retry. An expired preview or a changed revision needs a fresh review.
+
+```powershell
+wavee rules preview group-tracks --group-by liked-filters --genre-only --mode continuous
+wavee rules submit <preview-id>
+wavee approvals list
+wavee approve <operation-id>
+wavee rules list
+wavee rules show <rule-id>
+```
+
+The same preview and submit flow applies to one-off library edits and listening-session queue rules.
+
+```powershell
+wavee library preview file-playlists <playlist-handle> --parent <folder-handle>
+wavee library submit <preview-id>
+wavee rules preview maintain-queue --below-minutes 10 --fill-to-minutes 30
+wavee rules submit <preview-id>
+```
+
+The approval prompt shows the proposal being approved. `wavee approve` and `wavee reject` require a console
+for both input and output. Agents can prepare and submit changes within their grants. Review in Wavee, use
+the approval prompt, or use a paired local client with the explicit `approve` grant to decide a request.
+A new review is required when an approval no longer matches the current effects.
+
+Read `wavee://automation/rules`, `wavee://automation/rules/{id}` or `wavee://operations/{id}` through
+`state.read` or `wavee_read`. Use `wavee rules pause|resume|stop|reconcile <id>` to control an approved
+rule. Open **Manage automations** from Liked Songs to create a rule, review requests, or see recent operations.
+Rule details list available repairs and the IDs used by `wavee rules repair <rule-id> <target-id> <repair>`.
+Rebinding takes `--replacement <playlist-handle>`. New filters and previously excluded tracks use the repair
+preview and the same local approval flow.
+
+The rules and operations feeds report committed updates. The MCP submit tool returns a task to clients
+that declare the Tasks extension. Cancelling that task cancels the observation and leaves the local approval
+or job available in Wavee.
 
 ## Connect a local app
 

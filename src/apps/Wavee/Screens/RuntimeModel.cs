@@ -76,6 +76,20 @@ public static partial class Setup
         /// <summary>The host. Installed once by the SHELL half.</summary>
         public static RuntimeHost? Host { get; set; }
 
+        static ProvisioningLease? s_provisioning;
+        internal static bool ProvisioningInProgress => Volatile.Read(ref s_provisioning) is not null;
+
+        internal static ProvisioningLease? TryBeginProvisioning()
+        {
+            var lease = new ProvisioningLease();
+            return Interlocked.CompareExchange(ref s_provisioning, lease, null) is null ? lease : null;
+        }
+
+        internal sealed class ProvisioningLease : IDisposable
+        {
+            public void Dispose() => Interlocked.CompareExchange(ref s_provisioning, null, this);
+        }
+
         public static void BumpBanner() => BannerEpoch.Value = BannerEpoch.Peek() + 1;
 
         public static void RequestOpen() => OpenRequest.Value = OpenRequest.Peek() + 1;
@@ -243,17 +257,35 @@ public static partial class Setup
 
         async Task DownloadAsync(RuntimeHost host, RuntimePack entry, CancellationTokenSource cts)
         {
-            _post(() =>
+            var lease = Runtime.TryBeginProvisioning();
+            if (lease is null)
             {
-                Received.Value = 0;
-                Total.Value = entry.SizeBytes;
-                DownloadLabel.Value = Strings.Runtime.Sig.PackLabel(entry.Version, entry.Arch);
-                ActiveEntry = entry;
-                SetPhase(RuntimePhase.Downloading, "download-entry");
-            });
-            var verify = await host.Install!(entry, false, p => _post(() => OnProgress(p)), cts.Token).ConfigureAwait(false);
-            if (cts.IsCancellationRequested) return;
-            _post(() => ApplyVerify(verify, "download"));
+                _post(ProvisioningBusy);
+                return;
+            }
+
+            try
+            {
+                _post(() =>
+                {
+                    Received.Value = 0;
+                    Total.Value = entry.SizeBytes;
+                    DownloadLabel.Value = Strings.Runtime.Sig.PackLabel(entry.Version, entry.Arch);
+                    ActiveEntry = entry;
+                    SetPhase(RuntimePhase.Downloading, "download-entry");
+                });
+                var verify = await host.Install!(entry, false, p => _post(() => OnProgress(p)), cts.Token).ConfigureAwait(false);
+                _post(() =>
+                {
+                    using var held = lease;
+                    if (!cts.IsCancellationRequested) ApplyVerify(verify, "download");
+                });
+            }
+            catch
+            {
+                lease.Dispose();
+                throw;
+            }
         }
 
         void OnProgress(RuntimeProgress p)
@@ -363,6 +395,8 @@ public static partial class Setup
         void RegisterDir(string dir, bool allowUntrusted)
         {
             if (Runtime.Host?.RegisterDirectory is not { } register) { Fail(Loc.Get(Strings.Playback.Runtime.NotActive), "no-host"); return; }
+            using var lease = Runtime.TryBeginProvisioning();
+            if (lease is null) { ProvisioningBusy(); return; }
             Log(WaveeLogLevel.Info, "runtime.setup.register_dir", "Registering the selected runtime directory",
                 WaveeLogField.Of("dir", dir), WaveeLogField.Of("allowUntrusted", allowUntrusted));
             Error.Value = null;
@@ -379,13 +413,27 @@ public static partial class Setup
         {
             if (Runtime.Host?.RegisterDirectory is not { } register || _untrustedDir is not { } dir)
             { SetPhase(RuntimeRules.CancelTarget(RuntimeCancel.Untrusted), "confirm-untrusted-missing"); return; }
+            var lease = Runtime.TryBeginProvisioning();
+            if (lease is null) { ProvisioningBusy(); return; }
             Log(WaveeLogLevel.Warning, "runtime.setup.untrusted.confirm", "User confirmed an untrusted runtime",
                 WaveeLogField.Of("dir", dir));
             SetPhase(RuntimePhase.Verifying, "confirm-untrusted");
             _ = Task.Run(() =>
             {
-                var verify = register(dir, true);
-                _post(() => ApplyVerify(verify with { NeedsUntrustedConfirmation = false }, "confirm-untrusted"));
+                try
+                {
+                    var verify = register(dir, true);
+                    _post(() =>
+                    {
+                        using var held = lease;
+                        ApplyVerify(verify with { NeedsUntrustedConfirmation = false }, "confirm-untrusted");
+                    });
+                }
+                catch (Exception ex)
+                {
+                    lease.Dispose();
+                    _post(() => Fail(ex.Message, "confirm-untrusted-exception"));
+                }
             });
         }
 
@@ -395,6 +443,8 @@ public static partial class Setup
 
         public void Remove()
         {
+            using var lease = Runtime.TryBeginProvisioning();
+            if (lease is null) { ProvisioningBusy(); return; }
             Log(WaveeLogLevel.Warning, "runtime.setup.remove", "Removing the active runtime pointer");
             Runtime.Host?.ClearActive?.Invoke();
             Platform.Settings.Set(Platform.Keys.PlaybackRuntimeSetupDismissed, false);   // re-enable the banner
@@ -449,6 +499,8 @@ public static partial class Setup
                 WaveeLogField.Of("reason", reason), WaveeLogField.Of("detail", message));
             SetPhase(RuntimePhase.Failed, reason);
         }
+
+        void ProvisioningBusy() => Fail(Loc.Get(Strings.Playback.Runtime.DownloadFailed), "provisioning-busy");
 
         void SetPhase(RuntimePhase phase, string reason)
         {

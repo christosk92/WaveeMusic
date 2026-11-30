@@ -28,8 +28,23 @@ internal static partial class Program
         ("search tracks [text] [--source SOURCE|--local] [--sort SORT] [--min-duration D] [--max-duration D] [--artist TEXT] [--album TEXT] [--min-year Y] [--max-year Y] [--limit N] [--cursor CURSOR]", "search.tracks", "Search tracks with metadata and duration filters."),
         ("search playlists [text] [--source SOURCE] [--sort SORT] [--limit N] [--cursor CURSOR]", "search.playlists", "Search playlists."),
         ("search folders [text] [--sort SORT] [--limit N] [--cursor CURSOR]", "search.folders", "Search library folders."),
-        ("events --follow [--topic playback,output,queue,host,local]", "state.listen", "Read current snapshots and follow committed changes."),
+        ("events --follow [--topic TOPICS]", "state.listen", "Read current snapshots and follow committed changes."),
+        ("library preview create-folder|create-playlist <name> [--parent HANDLE]", "library.preview", "Preview a folder or private playlist creation."),
+        ("library preview file-playlists <handles...> --parent HANDLE", "library.preview", "Preview filing playlists under a selected folder."),
+        ("library preview add-playlist-items|remove-playlist-items <playlist> <handles-or-rows...>", "library.preview", "Preview a membership edit against a playlist head."),
+        ("library preview save-tracks|unsave-tracks <handles...>", "library.preview", "Preview a Liked Songs edit."),
+        ("library submit <preview-id> [--mutation-id ID]", "library.submit", "Request local approval for a library edit."),
+        ("rules list | rules show <id>", "state.read", "Read committed rules and operation state."),
+        ("rules preview group-tracks [--group-by GROUP] [--genre-only|--all-filters] [--folder HANDLE|--name NAME] [--mode once|continuous]", "rules.preview", "Preview a Liked Songs organizer."),
+        ("rules preview maintain-queue --below-minutes N --fill-to-minutes N", "rules.preview", "Preview one listening-session queue rule."),
+        ("rules repair <rule-id> <target-id> <refile|rebind|replace|adopt_filters|include_again> [--replacement HANDLE]", "rules.repair_preview", "Preview a repair or coverage change."),
+        ("rules submit <preview-id> [--mutation-id ID]", "rules.submit", "Request local approval for a rule."),
+        ("rules pause|resume|stop|reconcile <id> [--expected-revision REVISION] [--mutation-id ID]", "rules.pause", "Control an approved rule."),
+        ("approvals list", "approvals.list", "Read proposed changes waiting for an operator."),
+        ("approve <id> | reject <id>", "approvals.approve", "Decide an exact reviewed revision in an interactive console."),
         ("setup", "", "Report setup status and next commands."),
+        ("runtime install", "host.runtime_install", "Install the trusted playback runtime for this device."),
+        ("runtime status", "host.runtime_status", "Read playback runtime readiness and installation progress."),
         ("host start", "", "Start the headless host."),
         ("host status", "host.status", "Read host mode and sign-in state."),
         ("host stop", "host.quit", "Stop the host."),
@@ -99,8 +114,14 @@ internal static partial class Program
         var next = new List<string>();
         if (!installed) next.Add("winget install --id cproducts.Wavee.Cli --exact");
         if (host == "not_running") next.Add("wavee host start");
-        if (!signedIn && installed) next.Add("wavee login");
+        if (!signedIn && installed && (host == "not_running" || state == "sign_in_required")) next.Add("wavee login");
         string playbackRuntime = HostWire.String(status, "playbackRuntime") ?? "unknown";
+        if (playbackRuntime == "required") next.Add("wavee runtime install");
+        if (playbackRuntime == "restart_required")
+        {
+            next.Add("wavee host stop");
+            next.Add("wavee host start");
+        }
         foreach (string agent in agents) next.Add("wavee mcp config --client " + agent);
         var report = new JsonObject
         {
@@ -111,6 +132,7 @@ internal static partial class Program
         {
             Console.WriteLine("Host " + host.Replace('_', ' '));
             Console.WriteLine("Account " + state.Replace('_', ' '));
+            Console.WriteLine("Playback runtime " + playbackRuntime.Replace('_', ' '));
             foreach (string command in next) Console.WriteLine(command);
         });
     }
@@ -155,11 +177,13 @@ internal static partial class Program
         await using var client = await options.ConnectAsync(agent: false, ct).ConfigureAwait(false);
         var result = await client.CallAsync("auth.login", new JsonObject { ["browser"] = browser }, ct).ConfigureAwait(false);
         string? lastResult = null, lastChallenge = null;
+        bool reportedConnect = false;
         long deadline = Environment.TickCount64 + 11 * 60_000;
         while (true)
         {
             if (HostWire.String(result, "code") is not null) return Report(result, options.Json);
-            bool ready = HostWire.Boolean(result, "signedIn") == true;
+            string? accountState = HostWire.String(result, "accountState");
+            bool ready = HostWire.Boolean(result, "online") ?? accountState == "signed_in";
             string fingerprint = result.ToJsonString();
             if (options.Json && fingerprint != lastResult)
             {
@@ -182,13 +206,25 @@ internal static partial class Program
             string? challenge = browser ? browserUrl : userCode;
             if (!options.Json && challenge is not null && challenge != lastChallenge)
             {
-                if (browser) Console.WriteLine("Complete sign-in in the browser at " + browserUrl);
+                if (browser)
+                {
+                    string prompt = HostWire.Boolean(result, "browserOpened") == false
+                        ? "Open this link on this PC to complete sign-in: "
+                        : "Complete sign-in in the browser at ";
+                    Console.WriteLine(prompt + browserUrl);
+                }
                 else Console.WriteLine($"Open {verify} and enter {userCode}. Waiting for sign-in.");
                 lastChallenge = challenge;
             }
+            if (!options.Json && !reportedConnect && (HostWire.Boolean(result, "authorizationReceived") == true ||
+                accountState is "connecting" or "reconnecting"))
+            {
+                Console.WriteLine("Waiting for Wavee to connect to Spotify.");
+                reportedConnect = true;
+            }
 
             string? stage = HostWire.String(result, browser ? "browserStage" : "deviceCodeStage");
-            if (stage is "failed" or "denied" or "expired")
+            if (accountState is not ("connecting" or "reconnecting") && stage is ("failed" or "denied" or "expired"))
                 return Failure("SIGN_IN_FAILED", "Wavee could not sign in. Start a new sign-in to retry.", options.Json);
             if (Environment.TickCount64 >= deadline)
                 return Failure("SIGN_IN_TIMEOUT", "Wavee is still waiting for sign-in.", options.Json);

@@ -26,6 +26,8 @@ public static partial class SettingsSpec
             ScopeDial(HostScope.LocalSearch, "localSearch"),
             ScopeDial(HostScope.Playback, "playback"),
             ScopeDial(HostScope.Queue, "queue"),
+            ScopeDial(HostScope.LibraryEdits, "libraryEdits"),
+            ScopeDial(HostScope.AutomationRules, "automationRules"),
             Make("agents.config", K.Action, "hostClients.copyConfig", SettingsWriter.OfAction("agents.config",
                 SettingsVerbs.OpenAgentConfiguration))),
         Group("paired-apps", "hostClients.pairedApps", null,
@@ -192,6 +194,8 @@ public static partial class SettingsVerbs
         HostScope.LocalSearch => "hostClients.scope.localSearch",
         HostScope.Playback => "hostClients.scope.playback",
         HostScope.Queue => "hostClients.scope.queue",
+        HostScope.LibraryEdits => "hostClients.scope.libraryEdits",
+        HostScope.AutomationRules => "hostClients.scope.automationRules",
         HostScope.Approve => "hostClients.scope.approve",
         _ => "hostClients.scope.manageClients",
     });

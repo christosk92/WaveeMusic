@@ -1,3 +1,5 @@
+using Wavee.Sdk.Host;
+
 namespace Wavee;
 
 internal static class HostResourceLinks
@@ -7,6 +9,7 @@ internal static class HostResourceLinks
     internal static bool IsSupported(string raw)
         => raw is Prefix + "host" or Prefix + "playback" or Prefix + "output" or Prefix + "queue"
             or Prefix + "library/liked" or Prefix + "library/folders" or Prefix + "library/local"
+            || HostOperations.IsAutomationAddress(raw)
             || raw.StartsWith(Prefix + "playlist/", StringComparison.Ordinal) && raw.Length <= 256
                 && HostHandles.TryEntity(raw[(Prefix.Length + "playlist/".Length)..], out EntityId id)
                 && id.Kind == EntityKind.Playlist;
@@ -16,11 +19,17 @@ internal static class HostResourceLinks
         if (!raw.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase)
             && !raw.StartsWith("wavee://automation/", StringComparison.OrdinalIgnoreCase)
             && !raw.StartsWith("wavee://operations/", StringComparison.OrdinalIgnoreCase)
-            && !raw.StartsWith("wavee://review/", StringComparison.OrdinalIgnoreCase)) return false;
+            && !raw.StartsWith("wavee://review/", StringComparison.OrdinalIgnoreCase)
+            && !raw.Equals(HostWire.ReviewUri, StringComparison.OrdinalIgnoreCase)) return false;
 
         string uri = raw.ToString();
         if (!IsSupported(uri)) return true;
         Tray.Host.ShowWindow();
+        if (HostOperations.IsAutomationAddress(uri))
+        {
+            AutomationScreen.OpenResource(uri);
+            return true;
+        }
         switch (uri)
         {
             case Prefix + "host":

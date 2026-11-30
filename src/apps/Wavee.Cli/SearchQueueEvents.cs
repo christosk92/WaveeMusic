@@ -6,7 +6,7 @@ namespace Wavee.Cli;
 
 internal static partial class Program
 {
-    static readonly string[] Topics = ["playback", "output", "queue", "host", "local"];
+    static readonly string[] DefaultTopics = ["playback", "output", "queue", "host", "local"];
 
     static async Task<int> SearchAsync(CliOptions options, string[] tail, CancellationToken ct)
     {
@@ -189,9 +189,9 @@ internal static partial class Program
         if (!parsed.Has("--follow")) throw new CliUsageException("Use wavee events --follow.");
         string[] names = parsed.Value("--topic") is { } input
             ? input.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Distinct(StringComparer.Ordinal).ToArray()
-            : Topics;
-        if (names.Length == 0 || names.Any(name => !Topics.Contains(name, StringComparer.Ordinal)))
-            throw new CliUsageException("Choose playback, output, queue, host or local topics.");
+            : DefaultTopics;
+        if (names.Length == 0 || names.Any(name => HostWire.Topic(name) is null))
+            throw new CliUsageException("Choose from " + string.Join(", ", HostWire.Resources.Select(resource => resource.Topic)) + ".");
 
         bool reconnect = false;
         while (true)
@@ -261,7 +261,7 @@ internal static partial class Program
         static string cursorText(JsonObject snapshot) => HostWire.String(snapshot, "cursor") ?? "current";
     }
 
-    static string UriOfTopic(string topic) => topic == "local" ? "wavee://state/library/local" : "wavee://state/" + topic;
+    static string UriOfTopic(string topic) => HostWire.Topic(topic)?.Uri ?? throw new CliUsageException("Unknown state topic.");
 
     static async Task<HostApiClient> ReconnectEventsAsync(CliOptions options, CancellationToken ct)
     {
