@@ -156,6 +156,8 @@ internal static class McpToolCatalog
         new("wavee_read", "Read a Wavee state URI, including wavee://state/playback, wavee://state/output and wavee://state/queue.", true),
         new("wavee_changes", "Read changes after a saved cursor. Use waitSeconds to wait for the next committed update.", true),
         new("wavee_search", "Find Wavee handles. Use resolve for a name or shortcut such as daylist.", true),
+        new("wavee_artwork", "Read one item's artwork as an image for clients that cannot load its HTTPS artwork URL. " +
+            "Pass an entity handle from playback, queue or search data, and optionally size: the wanted edge in pixels, up to 300.", true),
         new("wavee_preview", "Preview a library edit or automation without applying it. Pick action library with an edit, rules with a template, or repair for a managed destination.", true),
         new("wavee_playback", "Control playback on this device using the latest controlRevision from playback data, or the output revision for volume. Play accepts exactly one handle or link.", false),
         new("wavee_queue", "Edit the user queue against the latest queue revision. Append preserves input order.", false),

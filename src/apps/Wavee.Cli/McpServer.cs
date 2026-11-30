@@ -1,4 +1,5 @@
 using System.Runtime.Versioning;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ModelContextProtocol;
@@ -113,6 +114,8 @@ internal sealed partial class WaveeMcp(Func<CancellationToken, Task<HostApiClien
                 HostWire.String(result, "status") == "awaiting_approval" &&
                 HostWire.String(result, "operationId") is { } operationId)
                 return CreateTask(operationId, result);
+            if (operation.Method == "artwork.read" && HostWire.String(result, "code") is null)
+                return ImageResult(result);
             return ToolResult(result);
         }
         catch (HostApiException ex)
@@ -141,6 +144,22 @@ internal sealed partial class WaveeMcp(Func<CancellationToken, Task<HostApiClien
             StructuredContent = AsElement(text),
             Content = [new TextContentBlock { Text = text }],
             IsError = HostWire.String(result, "code") is not null,
+        };
+    }
+
+    /// <summary>The artwork travels once, as an image block; the structured result keeps only its type and size.</summary>
+    private static CallToolResult ImageResult(JsonObject result)
+    {
+        string mimeType = HostWire.String(result, "mimeType")!;
+        string text = new JsonObject { ["mimeType"] = mimeType, ["bytes"] = HostWire.Integer(result, "bytes") }.ToJsonString();
+        return new CallToolResult
+        {
+            StructuredContent = AsElement(text),
+            Content =
+            [
+                new ImageContentBlock { Data = Encoding.UTF8.GetBytes(HostWire.String(result, "data")!), MimeType = mimeType },
+                new TextContentBlock { Text = text },
+            ],
         };
     }
 

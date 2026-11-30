@@ -180,6 +180,12 @@ handles, durations, counts and state. The `display` projection may add titles, a
 HTTPS artwork or a thumbnail path relative to the host cache. Profile and media file paths, Spotify credentials,
 lyrics and audio are private to the host.
 
+A client that cannot load the HTTPS artwork, such as a page whose content policy blocks external images, can send
+`artwork.read` with an entity handle and an optional `size` (the wanted edge in pixels, 1 to 300, default 300).
+It returns `mimeType`, `bytes` and base64 `data`, read through the host's image cache. Spotify album and artist
+covers come at the smallest rendition that covers `size`; other artwork comes as stored and is refused with
+`ARTWORK_UNAVAILABLE` when it exceeds 160 KiB. It needs the display grant, like the `display` projection.
+
 ## Snapshots and changes
 
 | Address | Contents |
@@ -242,3 +248,5 @@ wavee skill
 granted scopes. An agent host can use `wavee_changes` with a bounded wait when it needs live observations
 through tools. A host that supports resource subscriptions can listen for invalidations and read the affected
 resources. Add `--absolute` to the configuration command if the agent host needs the full executable path.
+The read-only `wavee_artwork` tool returns an item's artwork as an MCP image block, for a client that cannot load
+artwork URLs.

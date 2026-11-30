@@ -321,6 +321,8 @@ internal sealed class HostApi : IDisposable
                 return HostSearch.RunAsync(method, args, grant.Display, ct);
             if (method.StartsWith("playback.", StringComparison.Ordinal) || method.StartsWith("queue.", StringComparison.Ordinal))
                 return HostPlayback.RunAsync(method, args, grant.Display, ct, canCommit);
+            if (method == "artwork.read")
+                return grant.Display ? HostArtwork.RunAsync(args, ct) : ValueTask.FromResult(Denied());
             var actor = HostAutomationActor.Restore(credential.Kind, credential.Id, credential.Label, grant.Display);
             if (method.StartsWith("state.", StringComparison.Ordinal))
                 return HostState.RunAsync(method, args, grant.Display, ct, actor);
