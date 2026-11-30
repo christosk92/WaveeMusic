@@ -54,7 +54,8 @@ internal static partial class CommonAutomation
         fields.Add(CommonTouch.Button(Copy("preview"), () => props.Preview(new AutomationDraft(props.Queue,
             grouping.Peek() == 1, genreOnly.Peek(), schedule.Peek() == 1,
             destination.Peek() == 1 ? folderHandle.Peek() : null, name.Peek(), below.Peek(), fill.Peek())),
-            target, accent: true, enabled: enabled && (props.Queue || destination.Value == 0 || hasFolder)));
+            target, accent: true, enabled: enabled && (props.Queue || destination.Value == 0 || hasFolder))
+            with { Key = "automation-preview" });
         return Dialog(fields);
     }
 

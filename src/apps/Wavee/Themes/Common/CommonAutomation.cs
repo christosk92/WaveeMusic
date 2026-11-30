@@ -20,8 +20,10 @@ internal static partial class CommonAutomation
         var entries = new List<Element>
         {
             Ui.Title(Copy("title")),
-            Actions(CommonTouch.Button(Copy("newOrganizer"), props.NewOrganizer, target, accent: true, enabled: !model.Unavailable),
-                CommonTouch.Button(Copy("newQueue"), props.NewQueue, target, enabled: !model.Unavailable)),
+            Actions(CommonTouch.Button(Copy("newOrganizer"), props.NewOrganizer, target, accent: true,
+                    enabled: !model.Unavailable) with { Key = "automation-new-organizer" },
+                CommonTouch.Button(Copy("newQueue"), props.NewQueue, target,
+                    enabled: !model.Unavailable) with { Key = "automation-new-queue" }),
         };
         if (model.Loading) entries.Add(Ui.Body(Copy("status.loading")));
         else if (model.Unavailable) entries.Add(Ui.Body(Copy("status.unavailable")));
@@ -37,7 +39,8 @@ internal static partial class CommonAutomation
             Grow = 1f, Shrink = 1f, Basis = 0f, MaxWidth = CommonTiers.ColumnMax,
             Padding = new Edges4(gutter, Spacing.M, gutter, Spacing.XXL),
         };
-        return Ui.ScrollView(new BoxEl { Direction = 0, Children = [column] }) with { Grow = 1f, MinHeight = 0f };
+        return Ui.ScrollView(new BoxEl { Direction = 0, Children = [column] }) with
+            { Key = "automation-page", Grow = 1f, MinHeight = 0f };
     }
 
     static Element Section(string title, AutomationListItem[] items, Action<string> open, float target, string? empty = null)
@@ -68,7 +71,8 @@ internal static partial class CommonAutomation
         if (props.Error.Value is { } error) fields.Add(Ui.Body(error));
         var decisions = new List<Element>();
         if (model.CanSubmit)
-            decisions.Add(CommonTouch.Button(Copy("submit"), () => props.Submit(model), target, accent: true, enabled: enabled));
+            decisions.Add(CommonTouch.Button(Copy("submit"), () => props.Submit(model), target, accent: true,
+                enabled: enabled) with { Key = "automation-submit" });
         if (model.CanDecide)
         {
             decisions.Add(CommonTouch.Button(Copy("approve"), () => props.Decide(model, true), target, accent: true, enabled: enabled));
@@ -114,7 +118,7 @@ internal static partial class CommonAutomation
     static BoxEl Stack(float gap, List<Element> children)
         => new() { Direction = 1, Gap = gap, MinWidth = 0f, Children = children.ToArray() };
 
-    static Element Dialog(List<Element> fields) => Ui.ScrollView(Stack(Spacing.M, fields)) with { Shrink = 1f, MinHeight = 0f };
+    static Element Dialog(List<Element> fields) => Stack(Spacing.M, fields) with { Key = "automation-fields" };
 
     static Element Actions(params Element[] children)
         => new BoxEl { Direction = 0, Wrap = true, Gap = Spacing.S, MinWidth = 0f, Children = children };
