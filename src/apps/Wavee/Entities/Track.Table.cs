@@ -418,6 +418,8 @@ public readonly partial struct Track
         /// <summary>Where the page's ONE "…" meets the list options when a tier gives the page one (audit B8 r2): the table publishes its list options here
         /// for the columns form's rail. Stable per frame host.</summary>
         public Detail.PageMenuBridge? MenuBridge { get; init; }
+        /// <summary>The page actions for a list whose layout has no hero or rail menu.</summary>
+        public Func<ContextMenuModel?>? ListPageMenu { get; init; }
         /// <summary>The page's head has not answered yet: the frame's own flag (tracked; stable per frame host). While it holds, the list bar shimmers
         /// with the page in its own place and size, and the head's landing turns it live (owner 2026-10-25). Null: a bar that is never pending.</summary>
         public Func<bool>? HeadPending { get; init; }
@@ -431,6 +433,7 @@ public readonly partial struct Track
                    && ReferenceEquals(Insights, other.Insights) && ReferenceEquals(ListCount, other.ListCount)
                    && WidthSeed == other.WidthSeed && string.Equals(ScrollKey, other.ScrollKey, StringComparison.Ordinal)
                    && Form == other.Form && ReferenceEquals(Columns, other.Columns) && ReferenceEquals(MenuBridge, other.MenuBridge)
+                   && ReferenceEquals(ListPageMenu, other.ListPageMenu)
                    && ReferenceEquals(HeadPending, other.HeadPending)));
 
         public override int GetHashCode()

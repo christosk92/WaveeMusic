@@ -1049,6 +1049,7 @@ public static partial class Detail
                 Form = form,
                 Columns = columns,
                 MenuBridge = _menuBridge,
+                ListPageMenu = form == Contracts.DetailForm.Columns && !cfg.Rail ? TrampolineActions(spec.Actions).More : null,
                 HeadPending = _railPending,
             };
             // A route is a new scroll/hero identity. A ONE-TREE page's table is the same at every width (audit B9): its key is the route alone, and

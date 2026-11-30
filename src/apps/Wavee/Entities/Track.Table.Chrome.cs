@@ -877,7 +877,8 @@ public readonly partial struct Track
                 List<MenuFlyoutItem> Items()
                 {
                     var items = h.ListMenuItems(overflow, overlay, OpenFilter);
-                    if (h.PageMenuNow() == global::Wavee.Theming.DetailPageMenu.ListBar) h.AppendPageMenu(items);
+                    if (h._latest.ListPageMenu is not null || h.PageMenuNow() == global::Wavee.Theming.DetailPageMenu.ListBar)
+                        h.AppendPageMenu(items);
                     return items;
                 }
 
@@ -950,7 +951,8 @@ public readonly partial struct Track
         /// there (C-Album-Compact's "More list options" carries both groups).</summary>
         void AppendPageMenu(List<MenuFlyoutItem> items)
         {
-            if (_latest.Vertical?.Actions.More?.Invoke() is not { } page || page.Rows.Count == 0) return;
+            var more = _latest.ListPageMenu ?? _latest.Vertical?.Actions.More;
+            if (more?.Invoke() is not { } page || page.Rows.Count == 0) return;
             // The page's own "Add to playlist" says what the list's deposit says (an album's tracks): one row of it, the page's.
             DropSaidBy(items, page.Rows);
             items.Add(MenuFlyoutItem.Separator);
