@@ -36,13 +36,17 @@
 // the records under the lock and writes them off it. The index is a cache, outside the entity store (which is reaped on every
 // schema change).
 //
+// Failed compaction leaves the previous bin and journal available for replay. Log the failure and defer the next size-based
+// attempt so a scan does not try to write the entire index after every folder.
+//
 // FORMAT CHANGES (#240, LocalId safety). A bump never throws the index away: every reader takes the version it read
 // (`ReadEntry(…, version)`) and defaults a field an older version lacks there (`version >= 3 ? str() : ""`). A bin or log from
 // `OldestReadable` up to `FormatVersion` loads whole and is compacted into the current version at once; only an older one, or a
 // corrupt one, starts empty. Even then no LocalId is handed out twice: the load starts `NextId` at `IdFloor` at the least, which
 // LocalLibrary takes from the high-water mark it keeps outside the bin (a setting `HighWaterMoved` moves) and from the highest id
 // `locallinks.tsv` names (its renames, links and Play-by-default are keyed by LocalId). To bump: raise `FormatVersion`, write the
-// new field, read it behind `version >= N` with a default, and leave `OldestReadable` where it is.
+// new field, read it behind `version >= N` with a default, and leave `OldestReadable` where it is. A new STRING field needs
+// nothing more: the bin's string table is built by the writers themselves (`WriteBin`), not listed beside them.
 //
 // MATCH LOG. Every `Match` writes one always-on `local.match` line: the tier that answered (or none), the candidate count, and
 // the matched FILE NAME only, never its folder (paths hold the account name).
@@ -294,6 +298,7 @@ public sealed class LocalIndex
     string? _binPath, _logPath;
     FileStream? _log;
     ulong _generation;
+    long _compactAbove = CompactLogBytes;   // a commit compacts once the log is longer than this; a failed compaction moves it up (under _fileGate)
 
     // ── reading ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -900,6 +905,8 @@ public sealed class LocalIndex
         {
             _binPath = binPath;
             _logPath = logPath;
+            _compactAbove = CompactLogBytes;
+            ReapTemps(binPath);
             var store = new Store();
             ulong generation = 0;
             int version = 0;
@@ -943,8 +950,8 @@ public sealed class LocalIndex
         return Count;
     }
 
-    /// <summary>Write the whole index to the bin (temp file + move) and start an empty log. The records are copied under the
-    /// lock; the file is written off it. Any background thread.</summary>
+    /// <summary>Write a snapshot to a temporary file before replacing the bin and starting a new log.
+    /// A snapshot or write failure is logged and returns false, preserving the previous bin and log.</summary>
     public bool Compact()
     {
         lock (_fileGate)
@@ -952,48 +959,94 @@ public sealed class LocalIndex
             if (_binPath is not { } binPath) return false;
             ulong generation = _generation + 1;
             string tmp = binPath + "." + Environment.ProcessId + ".tmp";
-            LocalEntry[] entries;
-            LocalFolder[] folders;
-            LocalRoot[] roots;
-            long nextId;
-            lock (_gate)
-            {
-                Store s = _s;
-                entries = new LocalEntry[s.Entries];
-                int n = 0;
-                for (int slot = 0; slot < s.RowCount; slot++) if (s.Rows[slot].Name is not null) entries[n++] = Materialize(s, slot);
-                var fs = new List<LocalFolder>();
-                foreach (FolderSlot f in s.Folders) if (f.Record is { } rec) fs.Add(rec);
-                folders = fs.ToArray();
-                roots = new LocalRoot[s.Roots.Count];
-                s.Roots.Values.CopyTo(roots, 0);
-                nextId = s.NextId;
-            }
+            long logBytes = 0;
             try
             {
+                logBytes = _log?.Length ?? 0;
+                LocalEntry[] entries;
+                LocalFolder[] folders;
+                LocalRoot[] roots;
+                long nextId;
+                lock (_gate)
+                {
+                    Store s = _s;
+                    entries = new LocalEntry[s.Entries];
+                    int n = 0;
+                    for (int slot = 0; slot < s.RowCount; slot++) if (s.Rows[slot].Name is not null) entries[n++] = Materialize(s, slot);
+                    var fs = new List<LocalFolder>();
+                    foreach (FolderSlot f in s.Folders) if (f.Record is { } rec) fs.Add(rec);
+                    folders = fs.ToArray();
+                    roots = new LocalRoot[s.Roots.Count];
+                    s.Roots.Values.CopyTo(roots, 0);
+                    nextId = s.NextId;
+                }
                 Directory.CreateDirectory(Path.GetDirectoryName(binPath)!);
                 using (var stream = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16))
                 using (var w = new BinaryWriter(stream, new UTF8Encoding(false)))
                     WriteBin(w, generation, nextId, roots, folders, entries);
                 File.Move(tmp, binPath, overwrite: true);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex)
             {
                 try { File.Delete(tmp); } catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
-                Log.Warn("local", "local.index.compact failed (the log keeps every change)", ex);
+                _compactAbove = Math.Max(logBytes, CompactLogBytes) + CompactLogBytes;
+                if (ex is IOException or UnauthorizedAccessException) Log.Warn("local", "local.index.compact failed (the log keeps every change)", ex);
+                else Log.Error("local", "local.index.compact failed: a bug in the bin writer (the log keeps every change)", ex);
                 return false;
             }
             _generation = generation;
-            _log?.Dispose();
+            try { _log?.Dispose(); }
+            catch (IOException ex) { Log.Warn("local", "local.index.compact could not close the previous journal", ex); }
             _log = null;
             OpenLogLocked(null, replay: false);
+            _compactAbove = CompactLogBytes;
             return true;
         }
     }
 
+    /// <summary>After a commit: compact once the log has passed the threshold. Checked and done under the one file lock (it is
+    /// re-entrant), so the workers of a scan that pass the threshold together compact once, not once each.</summary>
     void CompactIfLarge()
     {
-        if (LogBytes > CompactLogBytes) Compact();
+        lock (_fileGate)
+            if ((_log?.Length ?? 0) > _compactAbove) Compact();
+    }
+
+    /// <summary>Clean up incomplete compactions left beside the bin by earlier runs.</summary>
+    static void ReapTemps(string binPath)
+    {
+        try
+        {
+            if (Path.GetDirectoryName(binPath) is not { } dir || !Directory.Exists(dir)) return;
+            int reaped = 0;
+            long bytes = 0;
+            string prefix = Path.GetFileName(binPath) + ".";
+            foreach (string tmp in Directory.EnumerateFiles(dir, prefix + "*.tmp"))
+            {
+                ReadOnlySpan<char> name = Path.GetFileName(tmp).AsSpan();
+                if (name.Length <= prefix.Length + 4 || !int.TryParse(name[prefix.Length..^4], out int pid) || pid <= 0) continue;
+                try
+                {
+                    // A writer may have closed its temp file and still be about to move it into place.
+                    using var owner = System.Diagnostics.Process.GetProcessById(pid);
+                    continue;
+                }
+                catch (ArgumentException) { }   // the process exited
+                try
+                {
+                    long length = new FileInfo(tmp).Length;
+                    File.Delete(tmp);
+                    reaped++;
+                    bytes += length;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
+            if (reaped > 0) Log.Info("local", "local.index.temps reaped=" + reaped + " bytes=" + bytes);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Warn("local", "local.index.temps not reaped", ex);
+        }
     }
 
     /// <summary>Close the log (the process is ending, or a fixture takes over).</summary>
@@ -1110,28 +1163,38 @@ public sealed class LocalIndex
 
     static void WriteBin(BinaryWriter w, ulong generation, long nextId, LocalRoot[] roots, LocalFolder[] folders, LocalEntry[] entries)
     {
-        // One string table for every string the records hold: artist and album names repeat across a library.
-        var table = new Dictionary<string, int>(StringComparer.Ordinal);
-        var order = new List<string>();
-        void Intern(string s) { if (!table.ContainsKey(s)) { table[s] = order.Count; order.Add(s); } }
-        foreach (LocalEntry e in entries)
+        // Run the same serializer to collect the strings and to write the records. New string fields automatically enter
+        // the table, and the first pass discards the record bytes.
+        var numbers = new Dictionary<string, int>(StringComparer.Ordinal);
+        var table = new List<string>();
+        bool collecting = true;
+        Func<string, int> index = s =>
         {
-            Intern(e.RelativePath); Intern(e.Tags.Title); Intern(e.Tags.Album); Intern(e.Tags.AlbumArtist); Intern(e.MatchTitle); Intern(e.Why);
-            foreach (string a in e.Tags.Artists) Intern(a);
-        }
-        foreach (LocalFolder f in folders) { Intern(f.RelativePath); foreach (string i in f.Images) Intern(i); }
+            if (numbers.TryGetValue(s, out int n)) return n;
+            if (!collecting) throw new InvalidDataException("local index: a record named a string after the string table was written");
+            numbers[s] = n = table.Count;
+            table.Add(s);
+            return n;
+        };
+        using (var nowhere = new BinaryWriter(Stream.Null, Encoding.UTF8, leaveOpen: true)) WriteRecords(nowhere, folders, entries, index);
+        collecting = false;
 
         w.Write(BinMagic); w.Write(FormatVersion); w.Write(generation); w.Write(nextId);
         w.Write(roots.Length);
         foreach (LocalRoot root in roots) WriteRoot(w, root);
-        w.Write(order.Count);
-        foreach (string s in order) w.Write(s);
-        Func<string, int> index = s => table[s];
+        w.Write(table.Count);
+        foreach (string s in table) w.Write(s);
+        WriteRecords(w, folders, entries, index);
+        w.Write(BinMagic);   // a trailer: a truncated bin is refused whole
+    }
+
+    /// <summary>The bin's folders and entries, their strings as numbers from <paramref name="index"/> (see <see cref="WriteBin"/>).</summary>
+    static void WriteRecords(BinaryWriter w, LocalFolder[] folders, LocalEntry[] entries, Func<string, int> index)
+    {
         w.Write(folders.Length);
         foreach (LocalFolder f in folders) WriteFolder(w, f, index);
         w.Write(entries.Length);
         foreach (LocalEntry e in entries) WriteEntry(w, e, index);
-        w.Write(BinMagic);   // a trailer: a truncated bin is refused whole
     }
 
     static bool ReadBin(Store s, BinaryReader r, out ulong generation, out int version)
