@@ -439,27 +439,23 @@ public static partial class Spotify
             var entries = new List<RootlistEntry>();
             Encode.RootlistEntries(me, entries);
             string uri = p.Uri.Text;
-            if (Encode.RootlistRemove(entries, uri) is not { } op) { Fail(PlaylistMutationFailure.Deleted, PlaylistEditVerb.Generic); return; }
-            // The optimistic tree lands and the held head is forgotten with it; the head it was computed over is the base.
-            string revisionText = Library.LandRootlistTree(scope, Encode.ApplyLocally(entries, [op])).Base;
-            Entities.Publish();
+            var removal = Encode.RootlistRemove(entries, uri);
+            string revisionText = "";
+            if (removal is { } optimistic)
+            {
+                revisionText = Library.LandRootlistTree(scope, Encode.ApplyLocally(entries, [optimistic])).Base;
+                Entities.Publish();
+            }
             Actions.Services.Go?.Invoke(new Shell.Route(Shell.RouteKind.Home));
 
             var net = Net;
             long now = NowMs();
             if (!net.Run(() =>
                 {
-                    Span<byte> head = stackalloc byte[Encode.MaxRevisionBytes];
-                    int length = Encode.RevisionBytes(revisionText, head);
-                    if (length == 0)
-                    {
-                        Api.Result read = net.Rootlist(username);
-                        length = read.Ok ? Encode.ResultingRevision(read.Bytes, head) : 0;
-                    }
-                    Api.Result r = length == 0 ? Api.Result.Transport
-                        : net.RootlistChanges(username, Encode.RootlistChanges(head[..length], [op], username, now, Encode.NewNonce()));
+                    Api.Result r = DeleteRootlistEntry(net, username, uri, removal, revisionText, now);
                     int status = r.Status;
                     bool ok = r.Ok;
+                    if (!ok) Log.Warn("library", "playlist delete refused (status " + status + ")");
                     Post(() =>
                     {
                         if (!ReferenceEquals(scope, Entities.Current)) return;
@@ -467,7 +463,38 @@ public static partial class Spotify
                         if (!ok) Fail(PlaylistEditErrorKinds.KindOfStatus(status), PlaylistEditVerb.Generic);
                     });
                 }))
+            {
                 Library.ReadRootlistBack(scope);
+                Fail(PlaylistMutationFailure.Offline, PlaylistEditVerb.Generic);
+            }
+        }
+
+        static Api.Result DeleteRootlistEntry(Library.Transport net, string username, string uri, PlaylistOp? removal, string revisionText, long now)
+        {
+            Span<byte> head = stackalloc byte[Encode.MaxRevisionBytes];
+            int length = Encode.RevisionBytes(revisionText, head);
+            Api.Result result = Api.Result.Transport;
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                if (attempt != 0 || length == 0 || removal is null)
+                {
+                    // The index and revision must describe the same server list.
+                    Api.Result read = net.Rootlist(username);
+                    if (!read.Ok) return read;
+                    length = Encode.ResultingRevision(read.Bytes, head);
+                    if (length == 0 || Pl.SelectedListContent.Parser.ParseFrom(read.Bytes).Contents is not { } contents)
+                        return Api.Result.Transport;
+
+                    int at = 0;
+                    while (at < contents.Items.Count && !string.Equals(contents.Items[at].Uri, uri, StringComparison.Ordinal)) at++;
+                    if (at == contents.Items.Count) return read; // already absent
+                    removal = new PlaylistOp(PlaylistOpKind.Remove, FromIndex: at, Length: 1, Items: [new PlaylistMember(uri)]);
+                }
+
+                result = net.RootlistChanges(username, Encode.RootlistChanges(head[..length], [removal.Value], username, now, Encode.NewNonce()));
+                if (result.Status != 409) break;
+            }
+            return result;
         }
 
         // ── tune (W24): POST /signals, the reply IS the rebuilt list ──────────────────────────────────────────────

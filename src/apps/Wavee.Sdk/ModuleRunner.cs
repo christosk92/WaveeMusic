@@ -198,6 +198,29 @@ public static class ModuleRunner
                 return doc!;
             });
 
+        connection.OnRequest(ModuleMethods.RadioSearch, SdkJsonContext.Default.RadioSearchRequest,
+            SdkJsonContext.Default.RadioSearchResult,
+            (RadioSearchRequest p, CancellationToken ct) => module.RadioSearchAsync(
+                p ?? throw new JsonException("Radio search parameters are required."), ct));
+
+        connection.OnRequest(ModuleMethods.RadioStation, SdkJsonContext.Default.RadioStationRequest,
+            SdkJsonContext.Default.RadioStationLookupResult,
+            (RadioStationRequest p, CancellationToken ct) => module.RadioStationAsync(
+                p ?? throw new JsonException("Radio station parameters are required."), ct));
+
+        connection.OnRequest(ModuleMethods.RadioTune, SdkJsonContext.Default.RadioTuneRequest, SdkJsonContext.Default.RpcUnit,
+            async (RadioTuneRequest p, CancellationToken ct) =>
+            {
+                if (p is null) throw new JsonException("Radio tune parameters are required.");
+                await module.RadioTuneAsync(p, ct).ConfigureAwait(false);
+                return RpcUnit.Value;
+            });
+
+        connection.OnRequest(ModuleMethods.RadioCue, SdkJsonContext.Default.RadioCueRequest,
+            SdkJsonContext.Default.RadioCueResult, async (RadioCueRequest p, CancellationToken ct) =>
+            (await module.RadioCueAsync(p ?? throw new JsonException("Radio cue parameters are required."), ct)
+                .ConfigureAwait(false))!);
+
         connection.OnRequest(ModuleMethods.Diagnostics, SdkJsonContext.Default.RpcUnit,
             SdkJsonContext.Default.DiagnosticsReport,
             (RpcUnit _, CancellationToken ct) => module.GetDiagnosticsAsync(ct));

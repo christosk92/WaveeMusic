@@ -73,6 +73,9 @@ public sealed record ChromeBudget(
     /// evenly by the two drag bands either side), so a widened field never covers a tab or the avatar.</summary>
     public float SearchFocusClearW { get; init; }
 
+    /// <summary>Reserve search space from the window budget. The tab viewport scrolls when its labels exceed the remaining width.</summary>
+    public bool ReserveSearchSpace { get; init; }
+
     /// <summary>The tabs island is ONE tab-count button instead of the tab strip (a Compact title bar: the count opens the open tabs as
     /// a menu). The allocator then budgets the island at <see cref="NavButtonW"/> and reserves no "+" slot. False (the default) keeps
     /// the strip.</summary>

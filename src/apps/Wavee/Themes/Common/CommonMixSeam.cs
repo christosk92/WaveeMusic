@@ -22,7 +22,8 @@ public static class MixSeamTimeline
     /// at <paramref name="stroke"/> DIP; none for "No transition" (the timeline breaks there).</summary>
     public static Element[] Segments(MixSeamProps p, float chipH, ColorF ink, float stroke)
     {
-        if (p.Kind == MixSeamKind.None) return [];
+        // The cover's centre and leading edge coincide when the row has no cover.
+        if (p.Kind == MixSeamKind.None || p.Indent <= p.Lead) return [];
         float chipTop = MathF.Max(0f, (p.LaneHeight - chipH) * 0.5f);
         float upper = p.Reach + chipTop;
         float lower = MathF.Max(0f, p.LaneHeight + p.Reach - chipTop - chipH);

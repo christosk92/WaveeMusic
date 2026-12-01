@@ -57,7 +57,9 @@ internal static class ClassicTitleBar
             PaneToggleEnabledSignal = props.PaneToggleEnabled, PaneToggleToolTip = props.PaneToggleTip,
             ShowRailBaseline = false,          // the seam below is the content region's own stroke
             Tabs = () => TabsIsland(props), TabsVersion = props.TabsVersion,
-            TabsElasticLane = true,            // tabs absorb the overrun; the omnibar keeps its allocation
+            TabsElasticLane = true,
+            TabsFill = static () => true,
+            TabsHugClientRegion = true,
             Trailing = () => TrailingIsland(props), CaptionLeading = () => CaptionLeadingIsland(props),
             ContentVersion = props.ContentVersion,
             RowSpacing = () => ClassicChromeLayout.SpacingFor(tiers().Window),
@@ -96,8 +98,7 @@ internal static class ClassicTitleBar
 
     // ── the tabs island ──────────────────────────────────────────────────────────────────────────────────────────────
 
-    /// <summary>The tabs island takes a RESERVED, quantised width (issue #88): hugging the strip shoved the centred search by half of
-    /// every title swing.</summary>
+    /// <summary>The title bar reserves the lane. The occupied part hugs the tabs and carries the client hit region.</summary>
     private static Element TabsIsland(ShellTitleBarProps props)
     {
         var l = props.Layout();
@@ -127,10 +128,10 @@ internal static class ClassicTitleBar
         }
         return new BoxEl
         {
-            Key = "chrome-tabs-lane", Animate = ClassicChromeLayout.TabLaneMotion,
+            Key = "chrome-tabs-lane",
             DropTarget = props.NewTabDrop,   // the tab lane: what is dropped on it opens in a new tab
-            Direction = 0, AlignItems = FlexAlign.Center, Height = TitleBar.ExpandedHeight,
-            Width = l.TabIslandWidth, Shrink = 0f, ClipToBounds = true, Children = kids.ToArray(),
+            Direction = 0, AlignItems = FlexAlign.Center, Height = TitleBar.ExpandedHeight, MinWidth = 0f,
+            Shrink = 1f, ClipToBounds = true, Children = kids.ToArray(),
         };
     }
 
@@ -141,14 +142,13 @@ internal static class ClassicTitleBar
     {
         var strip = new TabStrip
         {
-            // TEXT-FIRST tabs: weight + opacity carry selection, one sliding 2-DIP accent underline marks it.
+            // Text-first tabs pair the selected label with its own underline.
             Appearance = TabStripAppearance.Text,
             OverflowMode = TabStripOverflowMode.Scroll,
             TextFontSize = ClassicChromeLayout.TabTextSize,
             TabWidthMotion = ClassicChromeLayout.TabWidthMotion,
-            // The "+" is hover-only, but its 32-DIP slot is reserved at all times so the reported client rect never moves.
             IsAddTabButtonVisible = props.PeekLayout().ShowNewTab,
-            AddButtonVisibility = TabStripAddButtonVisibility.OnStripPointerOver,
+            AddButtonVisibility = TabStripAddButtonVisibility.Always,
             OnAddTabButtonClick = () => { props.OnNewTab(); return null; },
             IndicatorFill = Prop.Of(static () => Tok.AccentDefault),
             MinTabWidth = ShellPolicy.Now.Chrome.Budget.TabMinW,
@@ -160,7 +160,6 @@ internal static class ClassicTitleBar
             SelectedIndex = props.TabSelection(),
             OnSelectionChanged = props.OnActivateTab,
             OnTabCloseRequested = props.OnCloseTab,
-            ScrollMetricsChanged = m => props.OnTabExtent(m.ContentExtent),
         };
         s_strip = strip;   // the factory runs once per mount, so the newest instance IS the mounted one
         return strip;

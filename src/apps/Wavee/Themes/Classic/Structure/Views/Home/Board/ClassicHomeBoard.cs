@@ -213,6 +213,7 @@ internal static class ClassicHomeBoard
                 KeyOf = static it => it.Key,
                 EntryOf = it => EntryOf(it),
                 Metrics = () => _metrics!.Value,
+                SnapColumnChanges = true,
                 Controller = board.Grid,
                 Scroll = board.Scroll,
                 Reorder = _reorder,

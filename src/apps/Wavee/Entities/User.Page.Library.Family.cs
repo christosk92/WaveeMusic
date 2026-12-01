@@ -50,7 +50,8 @@ public readonly partial struct User
     internal static class LibraryKinds
     {
         static readonly Shell.RouteKind[] s_routes =
-            [Shell.RouteKind.LibraryAlbums, Shell.RouteKind.LibraryArtists, Shell.RouteKind.LibraryPodcasts, Shell.RouteKind.LibraryAudiobooks, Shell.RouteKind.Liked];
+            [Shell.RouteKind.LibraryAlbums, Shell.RouteKind.LibraryArtists, Shell.RouteKind.LibraryPodcasts,
+                Shell.RouteKind.LibraryAudiobooks, Shell.RouteKind.Liked, Shell.RouteKind.LibraryStations];
 
         static readonly Action[] s_open = Array.ConvertAll(s_routes, static kind => (Action)(() => Shell.GoTo(new Shell.Route(kind))));
 

@@ -265,7 +265,7 @@ internal static partial class ClassicPlayerBar
             // "Full screen" row is the bar's door; the flight captures this TAGGED art wherever the click lands. A morph-tagged slot
             // mounts no shimmer and a frozen placeholder — accepted for a 48-DIP thumbnail.
             Children = [Controls.Artwork(v.ArtUrl, artBox, artBox, mini ? ClassicPlayerTiers.MiniArtCorner : ClassicPlayerBarLayout.ArtCorner,
-                morphKey: props.ArtMorphKey, scale: artScale, keepWhileHidden: true)],
+                morphKey: props.ArtMorphKey, scale: artScale, keepWhileHidden: true) with { Key = v.ArtKey }],
         };
         // The heart's SLOT is the level's; an idle bar shows no face in it (and the face cannot be hit or focused). The mini bar's is 40 x 40.
         float likeBox = mini ? ClassicPlayerTiers.MiniButton : box, likeGlyph = mini ? ClassicPlayerTiers.MiniGlyph : glyph;
@@ -364,7 +364,11 @@ internal static partial class ClassicPlayerBar
                 Children = [props.SeekBar()],
             });
         if (!mini && v.OwnsTransport && v.ShowTimesRemaining)
-            seekKids.Add(new BoxEl { Key = "remaining", Animate = ClassicPlayerBarLayout.ItemMotion, Children = [props.TimeText(true)] });
+            seekKids.Add(new BoxEl
+            {
+                Key = "remaining", Animate = ClassicPlayerBarLayout.ItemMotion,
+                Children = [props.RemainingClock?.Invoke() ?? props.TimeText(true)],
+            });
 
         // SHUFFLE AND REPEAT. At Huge they flank the transport (C-PlayerBar huge); below it they lead the right cluster. Both places are in the
         // CENTRE COLUMN, so the 1920 crossing moves them inside one parent: they keep their nodes and glide (two parents remounted them). Below
@@ -421,9 +425,30 @@ internal static partial class ClassicPlayerBar
             if (mini) return [transport];
             var seekRow = new BoxEl
             {
-                Key = "seek-row", Direction = 0, Grow = 1f, Shrink = 1f, MinWidth = 0f, AlignItems = FlexAlign.Center,
+                Key = "seek-row", ZStack = true, Grow = 1f, Shrink = 1f, Basis = 0f, MinWidth = 0f,
+                Height = v.OwnsTransport ? m.PrimaryBox : float.NaN,
                 Margin = new Edges4(m.ClusterGap, 0f, 0f, 0f),
-                Gap = m.SeekGap, Animate = seekFormMotion, Children = seekKids.ToArray(),
+                Animate = seekFormMotion,
+                Children =
+                [
+                    new BoxEl { Direction = 0, AlignSelf = FlexAlign.Center, AlignItems = FlexAlign.Center, Gap = m.SeekGap,
+                        MinWidth = 0f, Children = seekKids.ToArray() },
+                    v.OwnsTransport && props.MixStatus is { } mixStatus
+                        ? new BoxEl
+                        {
+                            Key = "seek-mix-status", AlignSelf = FlexAlign.End, MinWidth = 0f,
+                            ClipToBounds = true, HitTestVisible = false,
+                            Children =
+                            [
+                                Ui.Caption("") with
+                                {
+                                    Text = Prop.Of(mixStatus), Color = Tok.TextSecondary, TextAlign = TextAlign.Center,
+                                    Grow = 1f, Shrink = 1f, MinWidth = 0f, MaxLines = 1, Trim = TextTrim.CharacterEllipsis,
+                                },
+                            ],
+                        }
+                        : new BoxEl { HitTestVisible = false },
+                ],
             };
             var kids = new List<Element>(5);
             if (huge)

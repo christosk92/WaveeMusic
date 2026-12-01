@@ -31,13 +31,14 @@
 //
 // Reduced motion ("Animation effects" off): a quick cross-fade (ControlFaster each way), no slide, no scale, no stagger.
 //
-// THE ARTIST PAGE'S TABS scroll (SectionJump): a section within two viewports glides there; a farther one cuts to a lead short of it on the side the
+// THE ARTIST PAGE'S TABS scroll (SectionJump): a section within one viewport glides there; a farther one cuts to a lead short of it on the side the
 // user comes from and decelerates in, while what the page shows fades in from 40 % over 100 ms (the same-kind swap's numbers). The pinned pivot
 // neither moves nor fades. Reduced motion jumps and keeps the fade. (They used to jump and slide the section in sideways: the owner, 2026-11-15:
 // "things just randomly scroll and appear. i would expect scrolls".)
 //
 // Literal numbers are allowed in this file (WVTH003 exempts `Rules\**`).
 
+using FluentGpu.Dsl;
 using FluentGpu.Foundation;
 using Wavee.Theming;
 using Wavee.Theming.Contracts;
@@ -135,6 +136,8 @@ public static class WinUiPageMotion
     static readonly EntranceCascade s_fromLeftUnits = Units(new EnterExit(Dx: -SlideInDx, Opacity: 0f), InDelayMs) with { KeepInRoot = true };
     static readonly EntranceCascade s_drillUnits = Units(new EnterExit(Dy: DrillUnitDy, Opacity: 0f), DrillUnitDelayMs);
     static readonly EntranceCascade s_drillBackUnits = Units(new EnterExit(Opacity: 0f), DrillUnitDelayMs);
+    // Artist pages fade in at their destination. Only their content units take a small rise.
+    static readonly EntranceCascade s_artistUnits = Units(new EnterExit(Dy: Expressive.DistBase), 0f);
 
     /// <summary>The page root's recipe for a kind; null (Neutral) keeps the core's fade.</summary>
     public static LayoutTransition? RecipeFor(PageSwap kind) => kind switch
@@ -145,6 +148,7 @@ public static class WinUiPageMotion
         PageSwap.DrillBack => s_drillBack,
         PageSwap.SlideFromRight => s_slideFromRight,
         PageSwap.SlideFromLeft => s_slideFromLeft,
+        PageSwap.ArtistEntrance or PageSwap.ArtistExit => Design.Nav.SameKindSwap,
         _ => null,
     };
 
@@ -157,16 +161,17 @@ public static class WinUiPageMotion
         PageSwap.DrillBack => s_drillBackUnits,
         PageSwap.SlideFromRight => s_fromRightUnits,
         PageSwap.SlideFromLeft => s_fromLeftUnits,
+        PageSwap.ArtistEntrance => s_artistUnits,
         _ => null,
     };
 
     // ── the artist page's tabs (SectionJump; see the header) ────────────────────────────────────────────────────────────
-    /// <summary>A section at most this many viewport heights away glides there: Overview to Albums is about 1.6 in the owner's session.</summary>
-    public const float SectionNearViewports = 2f;
+    /// <summary>A section at most one viewport away glides the full distance.</summary>
+    public const float SectionNearViewports = 1f;
     /// <summary>A farther section arrives from this share of the viewport's height, clamped to [<see cref="SectionLeadMin"/>,
     /// <see cref="SectionLeadMax"/>]: the tail of a real scroll, long enough to read as one.</summary>
-    public const float SectionLeadViewports = 0.4f;
-    public const float SectionLeadMin = 160f, SectionLeadMax = 320f;
+    public const float SectionLeadViewports = 0.2f;
+    public const float SectionLeadMin = 80f, SectionLeadMax = 144f;
 
     static readonly SectionJump s_sectionJump = new(SectionNearViewports, SectionLeadViewports, SectionLeadMin, SectionLeadMax);
 
@@ -217,7 +222,7 @@ public static class WinUiPageMotion
 
     // ── THE CONNECTED NAVIGATION FLIGHT (a picture into the header of the page it opens, and back) ──────────────────────────────
     // A card's, a row's or a tile's cover into an album's, a playlist's, a show's or an episode's header cover; a generated cover (Liked
-    // Songs, a playlist with no image) as one whole picture. Not the artist: its page grows out of the item instead (GrowInto, below). WinUI's ConnectedAnimation runs 300 ms on
+    // Songs, a playlist with no image) as one whole picture. Artists have a separate anchored entrance. WinUI's ConnectedAnimation runs 300 ms on
     // (0.8, 0, 0.2, 1), its Back (Direct) configuration 150-200 ms on (0.1, 0.9, 0.2, 1). Here a critically damped spring whose
     // response grows with the distance (a turn-around keeps its velocity): 90 % of the way at 0.62 x the response, 99 % at 1.06 x,
     // so forward reads as 250-340 ms and Back 15 % quicker. No arc, no dip, no overshoot.
@@ -245,28 +250,6 @@ public static class WinUiPageMotion
         ConnectedBackScale, ConnectedMinVisible, ConnectedPendingMs, ConnectedAbandonFadeMs, ConnectedHandOffWaitMs,
         HandOffFadeMs: 0f, MinSourceEdge: ConnectedMinSourceEdge);
 
-    // ── THE ARTIST GROWS (nothing flies) ─────────────────────────────────────────────────────────────────────────────────────
-    // The owner, 2026-11-16, after the artist's round photo flew and morphed into the 1088x260 header photograph: "please think of something
-    // for artist navigation, maybe just scale. dont copy the image". So no picture leaves the card: the artist page grows out of the item that
-    // opened it (a top result, a circle card, a row, a tile). It scales from GrowEnterScale to 1 about that item's centre and fades in from 0,
-    // on the flights' spring family (critically damped, GrowResponse: 90 % in ~175 ms, settled to the pixel by ~300 ms), while the old page
-    // keeps only its recipe's fade (the quiet swap). The page's sections keep their rise (the owner: "keep blur rise"). Back shrinks the page
-    // to GrowBackScale toward the same item and fades it out on the spring x ConnectedBackScale while the restored page fades in; an item no
-    // longer half on screen (or a page box that changed size since) gives the page's centre: WinUI's own drill back, a page receding, which
-    // stays calm and never points at something the user cannot see. Mouse Forward after Back grows from the remembered item again.
-    // Material's container transform and iOS's zoom transition grow a page from its card the same way; WinUI's drill in scales 0.94 -> 1.
-    /// <summary>The artist page's scale as it starts to grow (WinUI's drill in is 0.94; a little more travel reads as coming out of the item).</summary>
-    public const float GrowEnterScale = 0.92f;
-    /// <summary>Where the artist page shrinks to on Back.</summary>
-    public const float GrowBackScale = 0.94f;
-    /// <summary>The grow's spring response (s): the flights' mid response for a half-window hop.</summary>
-    public const float GrowResponse = 0.28f;
-
-    static readonly GrowNav s_grow = new(GrowEnterScale, GrowBackScale, EnterOpacity: 0f, GrowResponse, ConnectedBackScale, ConnectedMinVisible);
-
-    /// <summary>The kinds whose page grows out of its item instead of flying a picture (<see cref="PageMotionPolicy.GrowInto"/>): the artist.</summary>
-    static GrowNav? GrowInto(EntityKind kind) => kind == EntityKind.Artist ? s_grow : null;
-
     // ── A SECTION'S "SEE ALL" GROWS OUT OF THE SECTION ─────────────────────────────────────────────────────────────────────
     // The owner, 2026-11-18, on a recording of "See all": "a LOT more smooth and less out of body experience, something with connected or
     // expanding. now it feels too heavy and like we are leaving the page". The swap was the drill-in of any other page: Home left, a page
@@ -287,6 +270,6 @@ public static class WinUiPageMotion
     public static PageMotionPolicy Policy { get; } = new(RecipeFor, CascadeFor)
     {
         ReducedFade = s_reduced, SectionJump = s_sectionJump, LibraryPivot = LibraryPivot, Connected = s_connected,
-        GrowInto = GrowInto, GrowIntoSection = s_sectionGrow,
+        GrowIntoSection = s_sectionGrow,
     };
 }
