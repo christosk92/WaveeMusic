@@ -138,6 +138,8 @@ internal static class CommonModulePage
         PageHero? hero = Pages.HeroFor(doc, routeArg, Loc.Get(Strings.ModulePage.Title));
         if (hero is not null) kids.Add(Hero(hero, moduleId));
         if (ActionRow(doc.Actions, moduleId, target) is { } actions) kids.Add(actions);
+        if (moduleId == "wavee.radio" && doc.Actions.FirstOrDefault(a => a.Kind == PageAction.KindPlay)?.PlayableId is { } source
+            && RadioUi.OnAir(ModuleUri.Encode(moduleId, source)) is { } onAir) kids.Add(onAir);
 
         // The budgets are the module's contract; re-applied here because a page arrives over a pipe and this is the last
         // place that can refuse to draw 4,000 rows. Items are spent in document order.

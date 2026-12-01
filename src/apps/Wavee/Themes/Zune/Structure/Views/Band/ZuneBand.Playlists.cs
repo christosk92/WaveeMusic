@@ -7,10 +7,10 @@
 //              moves; off, the reverse. Beside it (Small and up), while the word is hovered or focused, the jump layer's key, spelled from its
 //              binding (`BandPlaylists.JumpKey`), in the search pill's "ctrl f" chip (its slot reserved, so it moves nothing); under it the pins' playing dot while a playlist is the playing context. A click opens the playlist played
 //              last; a track drag resting on it springs the pivot open (`BandPlaylists.Spring`); its menu hides the pivot.
-//   ROW 2      lit (the page on screen is a playlist), the playlists in the "lead with" order, as many as the tier holds, scrolling under the edge
-//              fade (never wrapping); the lit one at the selected weight. The order is TAKEN WHEN THE PIVOT LIGHTS and kept while it stays lit (a
+//   ROW 2      lit (the page on screen is a playlist), the playlists in the "lead with" order, as many as the tier holds, scrolling on one line;
+//              the lit one at the selected weight. The order is TAKEN WHEN THE PIVOT LIGHTS and kept while it stays lit (a
 //              playlist played or renamed never reshuffles the row under the pointer; one added joins at the end). Then "all N" (the jump layer, only
-//              when the row does not hold them all), "edit" (the tray) and the page's actions. A name opens its playlist (the pivot slide: one to
+//              when the row does not hold them all), "new playlist", "edit" (the tray) and the page's actions. A name opens its playlist (the pivot slide: one to
 //              the right comes in from the right); Left / Right flick to the neighbour, the focus following; Home / End reach the first name and
 //              "all"; a letter moves the focus to the next name it starts. A song dropped on a name is added to that playlist.
 //   THE TRAY   "edit" folds a tray down under the band (no dialog): the pinned playlists, then the recent ones, each with its pin toggle; the pivot's
@@ -22,6 +22,7 @@ using FluentGpu.Foundation;
 using FluentGpu.Hooks;
 using FluentGpu.Input;
 using FluentGpu.Localization;
+using FluentGpu.Scroll.Runtime;
 using FluentGpu.Signals;
 using FluentGpu.Theming;
 using Wavee.Theming;
@@ -49,6 +50,7 @@ internal sealed partial class ZuneBand
     bool _snapLit;
     readonly List<BandPlaylist> _row = new(32);
     readonly Dictionary<string, BandPlaylist> _byUri = new(StringComparer.Ordinal);
+    readonly ScrollHandle _playlistNamesScroll = new();
 
     /// <summary>The last actions a playlist page published on the pivot (held as a shimmer while the next page's are coming).</summary>
     IReadOnlyList<PageAction>? _heldActions;
@@ -120,7 +122,7 @@ internal sealed partial class ZuneBand
             DropTarget = pl.Spring,
             Children = [row, dot],
         };
-        if (!Controls.IsNullOverlay(overlay)) box = box.WithContextMenu(overlay, HideMenu);
+        if (!Controls.IsNullOverlay(overlay)) box = box.WithContextMenu(overlay, () => PivotMenu(pl.Create));
         return box;
     }
 
@@ -138,9 +140,13 @@ internal sealed partial class ZuneBand
         ],
     };
 
-    /// <summary>The word's menu: "hide the playlists pivot" (the option, written as Settings writes it).</summary>
-    static ContextMenuModel? HideMenu()
-        => new ContextMenuModel([new MenuFlyoutItem(Loc.Get(Strings.Theme.Zune.Band.HidePivot), Icons.Remove, true, static () => WritePivot(false))]);
+    static ContextMenuModel PivotMenu(Action? create)
+    {
+        var hide = new MenuFlyoutItem(Loc.Get(Strings.Theme.Zune.Band.HidePivot), Icons.Remove, true, static () => WritePivot(false));
+        return new ContextMenuModel(create is null
+            ? [hide]
+            : [new MenuFlyoutItem(Loc.Get(Strings.Detail.NewPlaylist), Icons.Add, true, create), hide]);
+    }
 
     /// <summary>The pivot's option, written from the band (its in-place home).</summary>
     static void WritePivot(bool on)
@@ -199,10 +205,10 @@ internal sealed partial class ZuneBand
         return _row;
     }
 
-    /// <summary>Row 2 on the pivot: the playlists (a tab list under the edge fade), "all N", "edit", then the page's actions. The same row element and
+    /// <summary>Row 2 on the pivot: the scrolling playlist tabs, "new playlist", "all N", "edit", then the page's actions. The same row element and
     /// keys as the page's own row 2, so the band's entrance, exit and page-synced swap apply; its swap layer is keyed by the pivot alone, so a flick
     /// from one playlist to the next keeps the row and moves only the weight.</summary>
-    Element PlaylistsRow2(BandPlaylists pl, string litUri, IReadOnlyList<PageAction> actions, ZuneBandLayout rec, ZuneBandType type, float edgeFade,
+    Element PlaylistsRow2(BandPlaylists pl, string litUri, IReadOnlyList<PageAction> actions, ZuneBandLayout rec, ZuneBandType type,
         bool actionsPending, bool pagePending, WidthTier window, InputHooks hooks)
     {
         IReadOnlyList<BandPlaylist> row = RowOf(pl, litUri, window, out int total);
@@ -267,13 +273,18 @@ internal sealed partial class ZuneBand
             }
         }
 
-        // After the flick has landed (the name is lit and realized), the focus follows it.
+        // Reveal a selected tab beyond the visible names, then follow keyboard navigation with focus.
         UseLayoutEffect(() =>
         {
+            if (rec.Rotate)
+                _playlistNamesScroll.ScrollTo(0, ScrollMove.Immediate);
+            else if (Context.Scene is { } scene && nodes.HandleOf(P.NameKeyPrefix + litUri) is { IsNull: false } selected
+                && scene.IsLive(selected))
+                scene.BringIntoView(selected, move: Design.Reduced ? ScrollMove.Immediate : ScrollMove.Glide);
             if (_refocus is not { } want || !string.Equals(want, litUri, StringComparison.Ordinal)) return;
             _refocus = null;
             Focus(P.NameKeyPrefix + want);
-        }, (DepKey)litUri);
+        }, DepKey.Combine(litUri, DepKey.From((int)window, total)));
 
         var run = new Element[row.Count];
         for (int i = 0; i < row.Count; i++)
@@ -320,8 +331,7 @@ internal sealed partial class ZuneBand
         {
             Horizontal = true, Height = rec.Row2H, Grow = 1f, Shrink = 1f, Basis = 0f, MinWidth = 0f,
             Margin = new Edges4(-ZuneBandRules.Row2SlopRoom, 0f, 0f, 0f),
-            // The row bleeds off under the edge fade at every tier and never wraps (owner: Zune pivots are one line).
-            AutoEdgeFade = true, AutoEdgeFadeBand = edgeFade, SuppressScrollBar = true,
+            Handle = _playlistNamesScroll, EdgeCues = ScrollEdgeCues.None, SuppressScrollBar = true,
             Content = new BoxEl
             {
                 Direction = 0, AlignItems = FlexAlign.Center, Gap = rec.Row2Gap, Height = rec.Row2H, Shrink = 0f,
@@ -331,6 +341,21 @@ internal sealed partial class ZuneBand
         };
 
         var tail = new List<Element>(3);
+        if (pl.Create is { } create)
+        {
+            string label = Loc.Get(Strings.Detail.NewPlaylist);
+            if (rec.Narrow)
+                tail.Add(ToolTip.Wrap(new BoxEl
+                {
+                    Key = P.CreateKey, Width = rec.Row2H, Height = rec.Row2H, Shrink = 0f,
+                    AlignItems = FlexAlign.Center, Justify = FlexJustify.Center,
+                    Role = AutomationRole.Button, AutomationName = label, Focusable = true, Cursor = CursorId.Hand,
+                    OnClick = create,
+                    Children = [Ui.Icon(Icons.Add, P.PinGlyph, Tok.TextSecondary)],
+                }.Interactive(Interaction.Subtle), label));
+            else
+                tail.Add(RowWord(P.CreateKey, label, lit: false, accent: false, create, rec, type, nodes) with { TabStop = true });
+        }
         if (all)
         {
             nodes.Add(P.AllKey);
@@ -385,7 +410,7 @@ internal sealed partial class ZuneBand
     }
 
     /// <summary>One word of row 2's tail ("all N"): a button in the views' voice.</summary>
-    static Element RowWord(string key, string label, bool lit, bool accent, Action go, ZuneBandLayout rec, ZuneBandType type, BandTabRow nodes)
+    static BoxEl RowWord(string key, string label, bool lit, bool accent, Action go, ZuneBandLayout rec, ZuneBandType type, BandTabRow nodes)
     {
         var text = SubText(R.Type.SubPivot(label), type) with
         {

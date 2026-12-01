@@ -106,6 +106,8 @@ internal static partial class WinUiPlayerBar
 
         // ── the identity ──────────────────────────────────────────────────────────────────────────────────────────────
         var meta = MetaColumn(props, v, mini, look.MetaW, titleLinkHover, metaNode, marquees.Value, anchors.OnLossless);
+        var cover = Controls.Artwork(v.ArtUrl, look.Art, look.Art, PL.ArtCorner, morphKey: props.ArtMorphKey, scale: artScale,
+            keepWhileHidden: true) with { Key = v.ArtKey };
         var art = new BoxEl
         {
             Key = "art", Width = look.Art, Height = look.Art, Shrink = 0f, ZStack = true, Animate = PL.MoveMotion,
@@ -114,9 +116,7 @@ internal static partial class WinUiPlayerBar
             Role = !mini && v.ArtNav ? AutomationRole.Hyperlink : AutomationRole.None,
             Focusable = !mini && v.ArtNav,
             HitTestVisible = !mini,
-            Children = v.HasVideo
-                ? [Controls.Artwork(v.ArtUrl, look.Art, look.Art, PL.ArtCorner, morphKey: props.ArtMorphKey, scale: artScale, keepWhileHidden: true), FilmBadge()]
-                : [Controls.Artwork(v.ArtUrl, look.Art, look.Art, PL.ArtCorner, morphKey: props.ArtMorphKey, scale: artScale, keepWhileHidden: true)],
+            Children = v.HasVideo ? [cover, FilmBadge()] : [cover],
         };
 
         Element heart = HeartSlot(props, v, likeNode);

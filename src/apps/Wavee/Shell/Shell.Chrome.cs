@@ -183,16 +183,14 @@ public static partial class Shell
     /// <summary>Which shape the merged row's search takes at this width.</summary>
     public enum MergedSearchMode : byte { Field, Icon }
 
-    /// <summary>Pure pressure allocator for the single 48-DIP chrome row. Tabs are never projected out: their measured
-    /// natural extent only decides whether the centred search may occupy a full field or must yield to the
-    /// caption-adjacent icon. Structural promotions carry the standard 40-DIP reserve; demotions are immediate.
+    /// <summary>Pure pressure allocator for the single 48-DIP chrome row. Themes can reserve search space before
+    /// laying out scrolling tabs. Structural promotions carry the standard 40-DIP reserve; demotions are immediate.
     /// <para><b>Do not replace this with an <c>if (width &lt; X)</c> ladder.</b> Every threshold that remains
     /// (1360 / 1200 / 520) is a COST INPUT to the budget, not a layout branch.</para>
     /// <para><b>The seating invariant (#88).</b> Whenever <see cref="SearchMode"/> is
-    /// <see cref="MergedSearchMode.Field"/>, <c>FixedBudgetFor() + SearchWidth + RequiredTabExtent(extent) ≤ width</c>
-    /// and <c>ChromeSearchMinW ≤ SearchWidth ≤ ChromeSearchMaxW</c>. The row can therefore always seat what this
-    /// allocation published, and a view that measures itself smaller has measured wrong — see
-    /// <see cref="FieldWidthFor"/>.</para>
+    /// <see cref="MergedSearchMode.Field"/>, the fixed islands, field width, and required tab room fit in the row.
+    /// A reserved search prices one readable tab, leaving the full extent to the scrolling viewport.
+    /// <see cref="FieldWidthFor"/> keeps the published width between the field's own minimum and maximum.</para>
     /// <para><b>Monotonicity (#88).</b> For a fixed tab extent and chip form, WIDENING the window can never demote the
     /// search. Every stage promotion is budget-checked, so it is entered only when the row still seats
     /// <see cref="Layout.ChromeSearchMinW"/> and the tabs beside its own new cost — a threshold is a PERMISSION, not a
@@ -365,8 +363,13 @@ public static partial class Shell
             var b = ShellPolicy.BudgetOr(budget);
             return width
                  - FixedBudget(name, actionsInRow, forward, back, newTab, trailing, chip, b)
-                 - RequiredTabExtent(naturalTabExtent, b);
+                 - SearchTabBudget(naturalTabExtent, b);
         }
+
+        static float SearchTabBudget(float naturalTabExtent, ChromeBudget b)
+            => b.ReserveSearchSpace && !b.TabsAsCount
+                ? MathF.Max(b.TabMinW, b.TabViewportMinW)
+                : RequiredTabExtent(naturalTabExtent, b);
 
         /// <summary>The width a FIELD is actually laid out at (at rest; <see cref="FocusedFieldWidth"/> while focused). This is the
         /// ONLY width computation a mounted field view may call — it never reads <see cref="SearchMode"/> and so it
@@ -508,10 +511,11 @@ public static partial class Shell
         {
             float searchWidth = SearchWidthFor(width, naturalTabExtent, in stage, chip, b);
             float lead = LeadClusterFor(width, naturalTabExtent, in stage, chip, searchWidth, previousLeadClusterW, b);
+            float focusTabRoom = b.ReserveSearchSpace ? SearchTabBudget(naturalTabExtent, b) : lead;
+            float expand = stage.Field ? ExpandWidthFor(width, in stage, chip, searchWidth, focusTabRoom, b) : searchWidth;
             return new Chrome(stage.Name, stage.Actions, stage.Forward, stage.Back, stage.NewTab, stage.Trailing, chip,
-                stage.Field ? MergedSearchMode.Field : MergedSearchMode.Icon, searchWidth, lead,
-                stage.Field ? ExpandWidthFor(width, in stage, chip, searchWidth, lead, b) : searchWidth, b.TabsAsCount, b.TabMaxW, !stage.Tabs,
-                b.ProfileNameW);
+                stage.Field ? MergedSearchMode.Field : MergedSearchMode.Icon, searchWidth, lead, expand,
+                b.TabsAsCount, b.TabMaxW, !stage.Tabs, b.ProfileNameW);
         }
 
         /// <summary>The focused field's width (tuned F6): <c>min(rest + grow, room − clear)</c>, quantised down, never below the
@@ -549,6 +553,7 @@ public static partial class Shell
             if (b.TabsAsCount) return stage.Tabs ? b.NavButtonW : 0f;
             float fixedBudget = FixedBudget(stage.Name, stage.Actions, stage.Forward, stage.Back, stage.NewTab, stage.Trailing, chip, b);
             float available = MathF.Max(b.TabViewportMinW, width - fixedBudget - searchWidth);
+            if (b.ReserveSearchSpace) return available;
             float desired = MathF.Max(b.TabViewportMinW,
                 MathF.Min(RequiredTabExtent(naturalTabExtent, b), available));
             float candidate = QuantiseDown(desired, b);
@@ -859,7 +864,8 @@ public static partial class Shell
         {
             int index = ActiveIndex;
             var tab = _tabs[index];
-            if (!SameSlot(tab.Route, route)) _tabs[index] = tab with { Route = route };
+            if (!SameSlot(tab.Route, route) || tab.Route.ArtistVisit != route.ArtistVisit)
+                _tabs[index] = tab with { Route = route };
             if (tab.Pinned) PinnedRevision++;
             return tab.Pinned;
         }

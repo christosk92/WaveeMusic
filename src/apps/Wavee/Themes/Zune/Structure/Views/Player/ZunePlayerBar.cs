@@ -127,7 +127,8 @@ internal static partial class ZunePlayerBar
             Role = !mini && v.ArtNav ? AutomationRole.Hyperlink : AutomationRole.None,
             Focusable = !mini && v.ArtNav,
             HitTestVisible = !mini,
-            Children = [Controls.Artwork(v.ArtUrl, look.Art, look.Art, R.Shape.For(ShapeRole.Cover), morphKey: props.ArtMorphKey, scale: artScale, keepWhileHidden: true)],
+            Children = [Controls.Artwork(v.ArtUrl, look.Art, look.Art, R.Shape.For(ShapeRole.Cover), morphKey: props.ArtMorphKey,
+                scale: artScale, keepWhileHidden: true) with { Key = v.ArtKey }],
         };
 
         var leftKids = new List<Element>(3) { art };

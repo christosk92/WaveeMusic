@@ -183,7 +183,8 @@ internal static partial class ClassicHomeZones
     static Element CappedShelf(Zone zone, IOverlayService? overlay, ClassicHomeLayout layout)
     {
         var host = HostOf(overlay);
+        // A capped shelf refits as a unit. Sliding individual cards diagonally between rows lets them cross and cover one another.
         return CappedGrid(zone, layout.Capped, Spacing.M, float.NaN,
-            c => CoverCard(c, "capped:", CappedShape, host, circular: c.Kind == HomeCardKind.Artist, caption: true));
+            c => CoverCard(c, "capped:", CappedShape, host, circular: c.Kind == HomeCardKind.Artist, caption: true) with { Layout = null });
     }
 }

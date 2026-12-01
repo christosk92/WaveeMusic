@@ -24,6 +24,7 @@ using FluentGpu.Foundation;
 using FluentGpu.Hooks;
 using FluentGpu.Localization;
 using FluentGpu.Signals;
+using Wavee.HomeUi;
 using Wavee.Theming.Contracts;
 
 using Wavee.Theming;
@@ -87,6 +88,7 @@ public static partial class Shell
         MixTransition,
         // the fall-through `PageFor` paints when nothing above claims the key
         NotFound,
+        LiveRadio, LibraryStations, RadioStation,
     }
 
     /// <summary>The route's identity. <paramref name="Subject"/> is the entity a prefix family addresses (default for
@@ -97,6 +99,9 @@ public static partial class Shell
     /// <paramref name="Tab"/> is the workspace tab the slot belongs to (0 = none).</summary>
     public readonly record struct Route(RouteKind Kind, EntityUri Subject = default, StringId Arg = default, int Tab = 0)
     {
+        /// <summary>The artist visit's scroll identity. History keeps the visit, while the page cache keeps the artist.</summary>
+        internal uint ArtistVisit { get; init; }
+
         /// <summary>The route that addresses NOTHING. Spelled out because <c>default(Route)</c> is NOT it: §4.11
         /// declares <see cref="RouteKind.Home"/> first, so a defaulted route is Home — and a "no destination" that
         /// silently means Home is how a dead span navigates somewhere.</summary>
@@ -213,6 +218,9 @@ public static partial class Shell
         // The Mix transition editor full-page (#48): a playlist's pair, the session's (Entities/Mix.Editor.Session.cs); claims no material.
         new(RouteKind.MixTransition,       "transition:",          true,  Strings.Mix.Editor.Title,     Icons.Equalizer,   false, false, false),
         new(RouteKind.NotFound,           "",                     false, Strings.Nav.PageNotFound,     Icons.MusicNote,   false, false, false),
+        new(RouteKind.LiveRadio,          "radio",                false, Strings.LiveRadio.Title,     Icons.RadioTower,  false, false, false),
+        new(RouteKind.LibraryStations,    "radio-stations",       false, Strings.LiveRadio.Stations,  Icons.RadioTower,  false, false, false),
+        new(RouteKind.RadioStation,       "radio-station",        false, Strings.LiveRadio.Station,   Icons.RadioTower,  false, false, true, PlaceByArg: true),
     ];
 
     /// <summary>The page factories, parallel to <see cref="s_routes"/> and indexed by the SAME kind — the third read
@@ -283,6 +291,9 @@ public static partial class Shell
                 if (s_homeGroupInstalled) return;
                 s_homeGroupInstalled = true;
                 Home.InstallPages();
+                break;
+            case RouteKind.LiveRadio or RouteKind.LibraryStations or RouteKind.RadioStation:
+                RadioUi.Install();
                 break;
             // RouteKind.Episode joined this group in the podcast rework's wave P2 (plan §5.11): Album.InstallPages()
             // registers its placeholder page the same way it registers Show's real one, so a miss on EITHER must
@@ -365,6 +376,8 @@ public static partial class Shell
     {
         ref readonly var row = ref Row(route.Kind);
         if (!liveTitle.IsWhiteSpace()) return (liveTitle.Trim().ToString(), row.Glyph);
+        if (route.Kind == RouteKind.RadioStation && RadioLibrary.Find(Entities.Strings.Resolve(route.Arg)) is { } station)
+            return (station.Name, row.Glyph);
         if (CarriesDisplayName(route.Kind) && !route.Arg.IsEmpty)
         {
             string arg = Entities.Strings.Resolve(route.Arg);
@@ -382,6 +395,7 @@ public static partial class Shell
     static bool CarriesDisplayName(RouteKind k) => k is not (RouteKind.Discography or RouteKind.ProfileList or RouteKind.WhatsNew
         or RouteKind.Home   // Home's arg is a facet id
         or RouteKind.Browse   // Browse's arg is a band id (BrowseBands), never a title
+        or RouteKind.RadioStation
         or RouteKind.Settings);   // Settings' arg, when present, is a tab slug (`route=settings&arg=privacy`), never a display name; it is also the Compact section page (PlaceByArg)
 
     // ── 1.2 the key codec: (name, arg) ⇄ Route ──────────────────────────────────────────────────────────────────────
@@ -524,6 +538,7 @@ public static partial class Shell
         public Route Current;
         public readonly List<Route> Back, Forward;
         public int Tab;
+        internal uint ArtistVisits;
 
         public Nav(Route home)
         {
@@ -552,7 +567,7 @@ public static partial class Shell
         n.Back.Add(n.Current);
         if (n.Back.Count > MaxBackStack) n.Back.RemoveAt(0);
         n.Forward.Clear();
-        n.Current = r;
+        n.Current = r.Kind == RouteKind.Artist ? r with { ArtistVisit = ++n.ArtistVisits } : r;
         return true;
     }
 
@@ -905,9 +920,7 @@ public static partial class Shell
     /// <para>The floor: no label ⇒ an EMPTY trail.</para></summary>
     public static IReadOnlyList<Crumb> Trail(in Route route, ReadOnlySpan<char> liveTitle, NavOrigin? origin = null)
     {
-        string? label = !liveTitle.IsWhiteSpace() ? liveTitle.Trim().ToString()
-                      : ArgOf(route) is { Length: > 0 } a && !string.IsNullOrWhiteSpace(a) ? a.Trim()
-                      : null;
+        string? label = !liveTitle.IsWhiteSpace() ? liveTitle.Trim().ToString() : MastheadArg(route);
 
         if (route.Kind is RouteKind.Concerts or RouteKind.ArtistConcerts or RouteKind.Concert)
             return ConcertTrail(route, label, origin);
@@ -1044,10 +1057,17 @@ public static partial class Shell
         if (route.Kind == RouteKind.Browse) return Loc.Get(Strings.Browse.Title);
         if (route.Kind is RouteKind.Concerts or RouteKind.ArtistConcerts or RouteKind.Concert)
             return ArgOf(route) is { Length: > 0 } a ? a : Loc.Get(Strings.Concerts.Title);
-        if (ArgOf(route) is { Length: > 0 } arg) return arg.Trim();
+        if (MastheadArg(route) is { } arg) return arg;
         if (route.Kind is RouteKind.BrowseCategory or RouteKind.BrowseSection) return Loc.Get(Strings.Browse.HomeTitle);
         if (route.Kind == RouteKind.HomeSection) return Loc.Get(Strings.Nav.Home);
         return null;
+    }
+
+    static string? MastheadArg(in Route route)
+    {
+        string? arg = ArgOf(route);
+        if (IsSectionDrill(in route)) arg = SectionScreenTitle.Of(arg, null);
+        return string.IsNullOrWhiteSpace(arg) ? null : arg.Trim();
     }
 
     // ══ 5. THE PAGE-SWAP POLICY ═════════════════════════════════════════════════════════════════════════════════════
@@ -1147,9 +1167,11 @@ public static partial class Shell
     /// drills back; any other Forward refreshes, any other Back refreshes back; a tab switch is neutral.</summary>
     public static PageSwap SwapOf(in Route from, in Route to, NavTransitionKind motion)
     {
+        if (to.Kind == RouteKind.Artist) return PageSwap.ArtistEntrance;
         if (motion == NavTransitionKind.Neutral) return PageSwap.Neutral;
         if (motion == NavTransitionKind.PivotNext) return PageSwap.PivotFromRight;
         if (motion == NavTransitionKind.PivotPrevious) return PageSwap.PivotFromLeft;
+        if (motion == NavTransitionKind.Back && from.Kind == RouteKind.Artist) return PageSwap.ArtistExit;
         int a = SiblingOrder(from.Kind), b = SiblingOrder(to.Kind);
         if (a >= 0 && b >= 0 && a != b) return b > a ? PageSwap.SlideFromRight : PageSwap.SlideFromLeft;
         if (motion == NavTransitionKind.Back) return IsDetail(from.Kind) ? PageSwap.DrillBack : PageSwap.RefreshBack;

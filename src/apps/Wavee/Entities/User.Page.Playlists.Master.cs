@@ -6,7 +6,7 @@
 // active style's roles, like the flat page. A structure that does not ask (Classic) keeps the flat list exactly as it was.
 //
 // THE PANE is a small core host (`PlaylistPane`): it asks for the playlist's identity, opens its list through the one open rule (`ListOpen.Open`, the surface the page uses), asks
-// for the rows it shows, and hands the embedded table a plain playlist source. It owns no editing: "open playlist" goes to the page, where the whole model lives.
+// for the rows it shows, and hands the embedded table a playlist source with the same deposit and reorder actions as the detail page.
 
 using System.Runtime.InteropServices;
 using FluentGpu.Animation;
@@ -443,6 +443,7 @@ public readonly partial struct User
                 Cursor = CursorId.Hand, Role = AutomationRole.Button, Focusable = true,
                 OnClick = folder ? () => model.ToggleFolder(folderId) : pick,
                 OnPointerPressed = press is null ? null : args => { if (args.Button == 0) press(); },
+                DropTarget = e.CanEdit ? Shell.PlaylistList.DropOf(e.Uri, name) : null,
                 Children = kids.ToArray(),
             }.Interactive(Interaction.Subtle);
         }
@@ -462,6 +463,17 @@ public readonly partial struct User
         static readonly Track.TableProfile s_profile = Track.TableProfile.From(Detail.Config.Playlist with { Heart = HeartMode.None, Recommendations = false });
 
         int _slot = Table.None;
+        readonly Track.TableProfile _profile;
+
+        public PlaylistPane()
+        {
+            _profile = s_profile with
+            {
+                Editable = () => new Playlist(_slot) is { IsValid: true, Editable: true },
+                Deposit = (payload, at) => Playlist.DepositTracks(new Playlist(_slot), payload, at),
+                MoveRows = (rows, at) => Spotify.PlaylistEdits.MoveRows(new Playlist(_slot), rows, at),
+            };
+        }
 
         public override Element Render()
         {
@@ -519,13 +531,14 @@ public readonly partial struct User
             Element rows = pl.IsValid && !pl.IsDj
                 ? Track.Table(new Track.TableArgs
                 {
-                    Source = Track.TableSource.ForPlaylist(pl), Profile = s_profile, ShowToolbar = false, Embedded = true,
+                    Source = Track.TableSource.ForPlaylist(pl), Profile = _profile, ShowToolbar = false, Embedded = true,
                     ScrollKey = "library-playlists-pane:" + e.Id,
                 })
                 : new BoxEl();
             return new BoxEl
             {
                 Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, MinHeight = 0f,
+                DropTarget = pl.IsValid && !pl.IsDj && pl.Editable ? Shell.PlaylistList.DropOf(e.Uri, name) : null,
                 Children = [header, new BoxEl { Direction = 1, Grow = 1f, Basis = 0f, MinHeight = 0f, MinWidth = 0f, Children = [rows] }],
             };
         }

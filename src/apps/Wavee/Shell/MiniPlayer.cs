@@ -345,7 +345,9 @@ public static partial class MiniPlayer
             {
                 _ = Entities.Current.Tracks.Changed.Value;
                 var t = new Track(r.Slot);
-                return t.IsValid && t.Knows(TrackFields.Image) ? Controls.ArtUrl(t.ImageId) : null;
+                if (!t.IsValid) return null;
+                return Modules.RadioSongFor(t.Uri.Text)?.ArtworkUrl
+                    ?? (t.Knows(TrackFields.Image) ? Controls.ArtUrl(t.ImageId) : null);
             }
             case EntityKind.Episode:
             {
@@ -670,7 +672,13 @@ public static partial class MiniPlayer
         LyricsView = static v => Lyrics.MiniView(v.OnMedia, v.TypeScale, v.Band, v.Gutter, v.Accent, s_lyricsVisible),
         ToggleDevicePicker = static (overlay, anchor, handle) => Shell.EscapedToggleDevicePicker(overlay, anchor, handle, ScreenRoomDip()),
         VolumeHud = s_volumeHud,
-        CanSave = static () => Playback.Current.Value is { IsNone: false } c && c.Kind is EntityKind.Track or EntityKind.Episode,
+        CanSave = static () =>
+        {
+            if (Playback.Current.Value is not { IsNone: false, Kind: EntityKind.Track or EntityKind.Episode } current)
+                return false;
+            string? uri = Shell.NowPlayingFace.UriOf(current);
+            return !Modules.IsRadioPlayable(uri) || Modules.RadioSongFor(uri)?.MatchedTrack is { IsValid: true };
+        },
         Roomy = s_roomy,
     };
 
