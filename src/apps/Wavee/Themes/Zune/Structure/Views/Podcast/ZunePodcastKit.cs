@@ -74,35 +74,43 @@ internal static class ZunePodcastKit
     // ══ 2. THE NAME ═════════════════════════════════════════════════════════════════════════════════════════════════════════
 
     /// <summary>The page's name (see the file header). <paramref name="gutter"/> is how far it runs past the column (the window's edge).</summary>
-    public static Element Title(string text, ZunePodcastLayout lay, float gutter)
+    public static Element Title(string text, ZunePodcastLayout lay, float gutter, bool embedded = false)
     {
         var voice = R.Type.Panorama(text) with
         {
             Size = lay.TitleSize, LineHeight = lay.TitleLine, LineStacking = LineStacking.BlockLineHeight, Color = Tok.TextPrimary,
             Case = R.Case.For(LabelKind.Heading), MinWidth = 0f,
         };
-        float nudge = ZuneDetailTiers.For(lay.Tier).PanoramaNudgeX;
-        TextEl title = lay.TitleWraps
-            ? voice with { Wrap = TextWrap.WrapWholeWords, MaxLines = 0, Shrink = 1f }
+        bool wraps = embedded || lay.TitleWraps;
+        float nudge = embedded ? 0f : ZuneDetailTiers.For(lay.Tier).PanoramaNudgeX;
+        TextEl title = wraps
+            ? voice with { Wrap = embedded ? TextWrap.Wrap : TextWrap.WrapWholeWords, MaxLines = 0, Shrink = 1f }
             : voice with { Wrap = TextWrap.NoWrap, MaxLines = 1, Shrink = 0f };
         return new BoxEl
         {
-            Key = ZuneDetailRules.PanoramaKey, Direction = 0, MinWidth = 0f, ClipToBounds = !lay.TitleWraps, Opacity = Z.TitleOpacity,
+            Key = ZuneDetailRules.PanoramaKey, Direction = 0, MinWidth = 0f, ClipToBounds = !wraps, Opacity = Z.TitleOpacity,
             // The descenders hang a few DIP under the exact line: the box holds them (the pivots' air above them is that much less).
             Padding = new Edges4(0f, 0f, 0f, Z.TitleDescent),
-            Margin = new Edges4(nudge, 0f, lay.TitleWraps ? 0f : -gutter, Z.TitleBottom),
-            EdgeFade = lay.TitleWraps ? default : new EdgeFadeSpec(EdgeMask.Right, 0f, 0f, Z.TitleFade, 0f),
+            Margin = new Edges4(nudge, 0f, wraps ? 0f : -gutter, Z.TitleBottom),
+            EdgeFade = wraps ? default : new EdgeFadeSpec(EdgeMask.Right, 0f, 0f, Z.TitleFade, 0f),
             Animate = ZuneMotion.TitleScale,
             Children = [title],
         };
     }
 
-    /// <summary>The book's subtitle under the name: the pivot voice (28/36 light) in the tertiary ink, lowercase, on one line bleeding under the fade.</summary>
-    public static Element Sub(string text, float gutter) => new BoxEl
+    /// <summary>The book's subtitle wraps in the library pane and bleeds under a fade on its own page.</summary>
+    public static Element Sub(string text, float gutter, bool embedded) => new BoxEl
     {
-        Key = "zp-sub", Direction = 0, MinWidth = 0f, ClipToBounds = true, Margin = new Edges4(0f, 0f, -gutter, Z.SubBottom),
-        EdgeFade = new EdgeFadeSpec(EdgeMask.Right, 0f, 0f, Z.PivotFade, 0f),
-        Children = [R.Type.Pivot(text) with { Color = Tok.TextTertiary, Case = R.Case.For(LabelKind.Heading), Wrap = TextWrap.NoWrap, MaxLines = 1, Shrink = 0f }],
+        Key = "zp-sub", Direction = 0, MinWidth = 0f, ClipToBounds = !embedded, Margin = new Edges4(0f, 0f, -gutter, Z.SubBottom),
+        EdgeFade = embedded ? default : new EdgeFadeSpec(EdgeMask.Right, 0f, 0f, Z.PivotFade, 0f),
+        Children =
+        [
+            R.Type.Pivot(text) with
+            {
+                Color = Tok.TextTertiary, Case = R.Case.For(LabelKind.Heading), Wrap = embedded ? TextWrap.Wrap : TextWrap.NoWrap,
+                MaxLines = embedded ? 0 : 1, Shrink = embedded ? 1f : 0f, MinWidth = 0f,
+            },
+        ],
     };
 
     // ══ 3. THE PIVOTS ═══════════════════════════════════════════════════════════════════════════════════════════════════════
