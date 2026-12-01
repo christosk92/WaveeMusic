@@ -277,8 +277,8 @@ public static partial class Spotify
         }
 
         /// <summary>A band the server says is not there (a <c>GenericError</c> / <c>NotFound</c> first page): a KNOWN section
-        /// row with no cards, its cursor at the end, and an empty, Complete card list — an answer the planner seals, never a
-        /// miss it re-asks. "Nothing here" is the whole list, so it answers <see cref="SectionFields.Whole"/> too.
+        /// row with its cursor at the end. Browse replaces its card run with an empty list. Home can still have a valid
+        /// feed preview, so only its drill request settles and the decoder leaves that edge untouched.
         /// <paramref name="kind"/> keeps the row in its family (a Home band must keep routing to <c>homeSection</c>).</summary>
         public static StagedId UnavailableSection(ReadOnlySpan<byte> sectionUri, SectionKind kind, Staging s)
         {
@@ -288,8 +288,10 @@ public static partial class Spotify
             row.Kind = (byte)kind;
             row.NextOffset = SectionPaging.Complete;
             if (IsChartSection(s, in id)) row.Flags |= (byte)SectionFlags.Chart;
+            bool home = kind == SectionKind.HomeGeneric;
+            if (home) row.Flags |= (byte)SectionFlags.DrillUnavailable;
             s.Sections.Settle();
-            s.Edges.Close(Relation.SectionCards, in id, s.Edges.PendingMark);
+            if (!home) s.Edges.Close(Relation.SectionCards, in id, s.Edges.PendingMark);
             return id;
         }
 

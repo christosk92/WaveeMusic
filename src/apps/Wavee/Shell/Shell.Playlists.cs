@@ -275,14 +275,17 @@ public static partial class Shell
         }
 
         /// <summary>A song (a track set) dropped on the playlist's name is added to it: the sidebar row's deposit, through the library seam.</summary>
-        static DropTargetSpec DropOf(string uri, string name)
-            => FluentGpu.Controls.Drop.Target<DragPayload>(Drag.Resource,
-                accepts: static p => p.CanCopyTracks,
+        internal static DropTargetSpec DropOf(string uri, string name)
+        {
+            string caption = Drag.AddTo(name);
+            return FluentGpu.Controls.Drop.Target<DragPayload>(Drag.Resource,
+                accepts: p => Drag.TabAcceptsDeposit(uri, targetEditable: true, p.CanCopyTracks, p.SourcePlaylistUri, p.Uri),
                 onDrop: (p, _) => Sidebar.Model.Drop(p, NavDropTarget.Playlist(uri, name)),
-                caption: _ => Drag.AddTo(name),
+                caption: _ => caption,
                 transparent: static p => !p.CanCopyTracks,
                 visualPolicy: DropTargetVisualPolicy.Spotlight,
                 spotlightWhen: static s => Drag.Unwrap(s.Payload) is { CanCopyTracks: true });
+        }
 
         /// <summary>Open a playlist: a step to the next (<paramref name="step"/> &gt; 0) or previous one slides by the pivot's order; 0 is a top-level open.</summary>
         public static void Open(string uri, string name, int step)
@@ -304,7 +307,7 @@ public static partial class Shell
             => Sidebar.Model.ReadPlaying().Active && Playback.ContextUri.Value is { IsEmpty: false } c && c.Kind == EntityKind.Playlist;
 
         /// <summary>The pivot word's click: the playlist the user played last (the playing context when it is one), else the first pinned, else the
-        /// first of the tree; nothing while there is none.</summary>
+        /// first of the tree. An empty tree opens Library's Playlists page, which has the create action.</summary>
         public static void OpenLast()
         {
             var context = Playback.ContextUri.Peek();
@@ -316,7 +319,7 @@ public static partial class Shell
                 return;
             }
             var list = Sorted(BandPlaylistOrder.Recent);
-            if (list.Count == 0) return;
+            if (list.Count == 0) { GoTo(new Route(RouteKind.LibraryPlaylists)); return; }
             Entry pick = list[0];
             if (pick.Played == 0)
             {
@@ -366,6 +369,7 @@ public static partial class Shell
             Playing = PlayingAny,
             OpenLast = OpenLast,
             OpenAll = OpenPlaylistJump,
+            Create = static () => Sidebar.Model.CreatePlaylist(),
             JumpKey = JumpKeyWords,
             SetPinned = SetPinned,
             OtherPins = static () => Sidebar.Model.OtherBandPins(ShellCaps.PinCap(ShellCaps.Tracked), Source),

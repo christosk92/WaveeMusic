@@ -537,8 +537,6 @@ public static partial class Shell
             UseSignalEffect(() =>
             {
                 float w = vp.Value.Width;
-                _ = TabsVersion.Value;
-                float extent = s_tabExtent.Value;
                 var old = ChromeLayout.Peek();
                 // The identity chip's FORM is a budget input, not a decoration: "Connecting" and "Reconnect" are 58-68
                 // DIP wider than the avatar, well past the 16-DIP gutter cushion (#88). Reading it here also subscribes
@@ -554,8 +552,10 @@ public static partial class Shell
                 // The first resolve is not a resize either: the seed it would hold against was never on screen.
                 bool resized = !float.IsNaN(s_chromeResolvedW) && w != s_chromeResolvedW;
                 s_chromeResolvedW = w;
+                var budget = ShellCaps.Budget(ShellPolicy.Tracked.Chrome.BudgetFor(tiers.Window), caps);
+                float extent = budget.ReserveSearchSpace ? budget.TabMinW : s_tabExtent.Value;
                 var next = Chrome.Resolve(w, extent, old, FrameRules.ChipFor(Auth.Value),
-                    PriceName(ShellCaps.Budget(ShellPolicy.Tracked.Chrome.BudgetFor(tiers.Window), caps)), caps.ShowsTabStrip, resized);
+                    PriceName(budget), caps.ShowsTabStrip, resized);
                 if (FrameRules.ReissueSearchFocus(old.SearchMode, next.SearchMode, s_omnibar.SearchFocused.Peek(), s_omnibar.FlyoutOpen.Peek()))
                     s_omnibar.Focus();
                 ChromeLayout.SetIfChanged(next);
@@ -1002,7 +1002,12 @@ public static partial class Shell
         var pageMotion = Theming.ThemeHost.Facts.Peek().Policies.PageMotion;
         // Reduced motion: the structure's quick fade (no slide, no scale, no stagger), else the cut the shell always made. A fade
         // would wash out a composited video hole, so a video-safe swap cuts.
-        if (FgMotion.ReducedMotion) return videoSafe ? null : pageMotion.ReducedFade;
+        bool sectionSwap = IsSectionSwap(oldToken, in next);
+        if (FgMotion.ReducedMotion)
+        {
+            if (videoSafe) return null;
+            return sectionSwap && pageMotion.ReducedFade is { } fade ? Design.Nav.NoOverlap(in fade) : pageMotion.ReducedFade;
+        }
         if (videoSafe) return RecipeForVideoSafe(motion);
         // An artist from an artist grows out of its card without the overlap (Shell.Connected.cs, GrowTransition); Back keeps the plain fade.
         if (IsSameKindSwap(oldToken, next)) return GrowTransition(in next, Design.Nav.SameKindSwap, sameKind: true) ?? Design.Nav.SameKindSwap;
@@ -1013,7 +1018,7 @@ public static partial class Shell
         // flight the page keeps its recipe's fades and loses its travel: the cover is the only thing that moves.
         if (oldToken is Route && GrowTransition(in next, in chosen, sameKind: false) is { } grown) chosen = grown;
         else if (oldToken is Route && SwapsUnderFlight(in next)) chosen = Design.Nav.Quiet(in chosen);
-        return SwapsWithoutOverlap(oldToken) ? Design.Nav.NoOverlap(in chosen) : chosen;
+        return sectionSwap || SwapsWithoutOverlap(oldToken) ? Design.Nav.NoOverlap(in chosen) : chosen;
     }
 
     /// <summary>Does this swap take <see cref="Design.Nav.NoOverlap(in LayoutTransition)"/>: only with Fast navigation on (Settings ▸ Appearance ▸
@@ -1022,6 +1027,10 @@ public static partial class Shell
     /// swap never overlapped). Read at the swap, untracked.</summary>
     static bool SwapsWithoutOverlap(object oldToken)
         => oldToken is Route && !ShellCaps.Now.DefersPageMount && Platform.Settings.Get(Platform.Keys.FastNavigation);
+
+    // Section lists cover the same area as the shelf they drill from. Keep one readable grid on screen during the handoff.
+    static bool IsSectionSwap(object oldToken, in Route next)
+        => oldToken is Route previous && !ShellCaps.Now.DefersPageMount && (IsSectionDrill(in previous) || IsSectionDrill(in next));
 
     /// <summary>The incoming page's staggered entrance (<see cref="Theming.PageMotionPolicy.Cascade"/>), asked on the same edges as
     /// <see cref="PageTransition"/>: none for a facet switch inside Home, a video-safe swap, under reduced motion, or under a structure
@@ -1035,6 +1044,7 @@ public static partial class Shell
         Route from = oldToken is Route r ? r : Route.None;
         if (oldToken is Route ? NeedsVideoSafe(from, next) : next.Kind == RouteKind.Module) return null;
         if (IsSameKindSwap(oldToken, next)) return null;   // the same-kind swap is one quick fade: no stagger
+        if (IsSectionSwap(oldToken, in next)) return null;
         if (oldToken is Route && SwapsUnderFlight(in next)) return null;   // the quiet swap under a flight: no staggered rise
         if (oldToken is Route && GrowsAsOneBlock(in next)) return null;    // a section's drill grows as one block (Shell.Connected.cs)
         if (Theming.ThemeHost.Facts.Peek().Policies.PageMotion.Cascade is not { } cascade || cascade(SwapOf(from, next, Motion.Peek())) is not { } units)

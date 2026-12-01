@@ -131,6 +131,12 @@ public static partial class Shell
             // the bar is the page's: under the full-screen stage it holds its last state and does no work (PageShown)
             SeekBar = static () => SeekBar(reveal: PageShown),
             TimeText = static remaining => TimeText(remaining, reveal: PageShown, door: TimeDoor.Bar),
+            RemainingClock = static () => TimeText(true, reveal: PageShown, door: TimeDoor.Bar, includeMix: false),
+            MixStatus = HeldUnderStage(static () =>
+                Playback.Live.Value.IsLive || Playback.Dj.VoiceCurrent()
+                || Playback.ScrubPositionMs.Value >= 0L || ScrubController.KeyPreviewMs.Value >= 0L
+                    ? ""
+                    : Playback.Mix.LabelAt(Playback.PositionMs.Value) ?? ""),
             // the credits line's stamp holds under the full-screen stage too (a track change behind it re-renders no credits row)
             CreditsStamp = HeldUnderStage(static () => BarCreditsStamp()),
             Credits = static () => BarCredits(),
@@ -250,6 +256,10 @@ public static partial class Shell
             // track's savedness (and is inert — see `likeEnabled`), so it cannot flicker off and back on a skip.
             bool faceIsEpisode = faceRef.Kind == EntityKind.Episode;
             string? playingUri = NowPlayingFace.UriOf(faceRef);
+            bool radio = Modules.IsRadioPlayable(playingUri);
+            if (radio)
+                playingUri = Modules.RadioSongFor(playingUri)?.MatchedTrack is { IsValid: true } matched
+                    ? matched.Uri.Text : null;
             var episode = faceIsEpisode ? new Episode(faceRef.Slot) : default;
             // An AI DJ narration is nothing to save or drag (its clip is not a catalogue item): the heart's slot stays, unlit.
             bool narration = Playback.Dj.IsNarrationRow(faceRef);
@@ -261,7 +271,8 @@ public static partial class Shell
             {
                 if (isEpisode) PlayerVerbs.Default.DemandSaved();   // the saved-episodes read, once, if nobody has asked
             }, DepKey.From((int)savedEpoch, isEpisode ? 1 : 0));
-            bool likeLit = PlayerBarRules.LikeFaceVisible(L, facts.State, identityShowing) && !narration;
+            bool likeLit = PlayerBarRules.LikeFaceVisible(L, facts.State, identityShowing) && !narration
+                && (!radio || playingUri is not null);
             // Lit but INERT while held: the held row is no longer the deck row, and `IPlayerVerbs.ToggleLike` saves the DECK.
             // The slot is reserved either way, so this costs no geometry.
             bool likeEnabled = likeLit && saveReady && !holding;
@@ -366,9 +377,10 @@ public static partial class Shell
                 VolumePopup = !L.ShowVolumeSlider,
                 Face = faceRef,
                 ArtUrl = artUrl,
+                ArtKey = radio ? artUrl ?? "radio-no-art" : null,
                 ArtNav = artNav,
                 TitleNav = titleNav,
-                Draggable = isTrack && !narration,
+                Draggable = isTrack && !narration && (!radio || !holding && playingUri is not null),
                 FaceIsEpisode = faceIsEpisode,
                 Liked = liked,
                 LikeLit = likeLit,

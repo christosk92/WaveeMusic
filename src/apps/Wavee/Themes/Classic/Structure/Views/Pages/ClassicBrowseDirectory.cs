@@ -63,7 +63,7 @@ internal static class ClassicBrowseDirectory
             Padding = page.Pad(0f, R.Space.DockReserve + Spacing.XXL),
             // Feathered exactly while the clip is engaged, on the render turn that poses it (RCA 2026-09-25 F(ii)).
             EdgeFade = new EdgeFadeSpec(EdgeMask.Top, BrowseMastheadMetrics.ClipFadeBand) { WhileStuck = true },
-            Children = [region],
+            Children = [RadioUi.BrowseEntry(), region],
         }.StickyClip(BrowseMastheadMetrics.ClipInset);
 
         return ScrollView(new BoxEl

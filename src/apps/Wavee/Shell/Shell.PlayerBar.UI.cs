@@ -127,8 +127,9 @@ public static partial class Shell
     /// <see cref="SeekBar"/> signal of the same name: a concealed label holds its last text and stops following the
     /// position, and the reveal brings it current. <paramref name="alone"/>: the elapsed label with no "/ total" beside it
     /// (<see cref="TimeLabelProps.Alone"/>).</summary>
-    public static Element TimeText(bool remaining, ColorF? ink = null, IReadSignal<bool>? reveal = null, bool alone = false, TimeDoor door = TimeDoor.None)
-        => Embed.Comp(() => new BarTimeText(remaining, ink, reveal, alone, door));
+    public static Element TimeText(bool remaining, ColorF? ink = null, IReadSignal<bool>? reveal = null, bool alone = false,
+                                   TimeDoor door = TimeDoor.None, bool includeMix = true)
+        => Embed.Comp(() => new BarTimeText(remaining, ink, reveal, alone, door, includeMix));
 
     /// <summary>Which remaining-time label takes the Settings "Also in: Player bar" door: the bar's, else (none mounted) the now-playing panel's.</summary>
     public enum TimeDoor : byte { None, Bar, Panel }
@@ -190,7 +191,7 @@ public static partial class Shell
     static string BarTitleText()
     {
         var (arm, r) = BarFaceNow();
-        string title = NowPlayingFace.TitleOf(r);
+        string title = Modules.RadioSongFor(NowPlayingFace.UriOf(r))?.Title ?? NowPlayingFace.TitleOf(r);
         // A HELD face states the outgoing title verbatim — never "Loading…", which is the placeholder's word and
         // was the loudest of the six things a 150 ms skip used to change.
         if (arm == FaceArm.Hold) return title;
@@ -213,6 +214,7 @@ public static partial class Shell
     static string? BarArtUrl(EntityRef r)
     {
         if (r.IsNone) return null;
+        if (Modules.RadioSongFor(NowPlayingFace.UriOf(r)) is { } song) return song.ArtworkUrl;
         return r.Kind switch
         {
             EntityKind.Track when new Track(r.Slot) is { IsValid: true } t && t.Knows(TrackFields.Image) => Controls.ArtUrl(t.ImageId) ?? WantLocalCover(t),
@@ -241,7 +243,8 @@ public static partial class Shell
             return e.IsValid && e.Show.IsValid ? For(e.Show.Uri, e.Show.Title) : Route.None;
         }
         var t = new Track(r.Slot);
-        return t.IsValid ? LinkFor(t, LinkSlot.Title) : Route.None;
+        if (!t.IsValid) return Route.None;
+        return Modules.RadioSongFor(t.Uri.Text) is { } song ? BarRadioAlbumRoute(song) : LinkFor(t, LinkSlot.Title);
     }
 
     /// <summary>Art → the playback CONTEXT (a playlist, Liked Songs, an album) — not derivable from the track, so the
@@ -250,16 +253,25 @@ public static partial class Shell
     {
         var (arm, r) = BarFaceNow();
         var t = r.Kind == EntityKind.Track ? new Track(r.Slot) : default;
+        if (t.IsValid && Modules.RadioSongFor(t.Uri.Text) is { } song) return BarRadioAlbumRoute(song);
         if (t.IsValid && LinkFor(t, LinkSlot.Art) is { IsNone: false } module) return module;
         // Held: the context the held row was RESOLVED under, not the one being loaded into.
         var context = arm == FaceArm.Hold ? NowPlayingFace.Shared.HeldContext : Playback.ContextUri.Peek();
         return context.IsEmpty ? Route.None : For(new EntityUri(context));
     }
 
+    static Route BarRadioAlbumRoute(Modules.RadioSongFace song)
+        => song.MatchedTrack is { IsValid: true } track ? LinkFor(track, LinkSlot.Title) : Route.None;
+
     static object? BarDragPayload()
     {
         var t = NowPlayingFace.TrackPeek();
         if (!t.IsValid) return null;
+        if (Modules.IsRadioPlayable(t.Uri.Text))
+        {
+            t = Modules.RadioSongFor(t.Uri.Text)?.MatchedTrack ?? default;
+            if (!t.IsValid) return null;
+        }
         string uri = t.Uri.Text;
         return new DragPayload(DragKind.Track, uri, uri, t.Title, new EntityRef(EntityKind.Track, t.Slot),
             Tracks: [t], ArtUrl: Controls.ArtUrl(t.ImageId));
@@ -287,6 +299,18 @@ public static partial class Shell
 
         var t = new Track(r.Slot);
         if (!t.IsValid) return PlayerCredits.None;
+        if (Modules.IsRadioPlayable(t.Uri.Text))
+        {
+            if (Modules.RadioSongFor(t.Uri.Text) is not { } song) return PlayerCredits.None;
+            if (song.MatchedTrack is { IsValid: true } matched && BarTrackCredits(matched) is { Artists.Length: > 0 } credits)
+                return credits;
+            string text = song.StationName;
+            if (song.Artist is { Length: > 0 } artist)
+                text = string.IsNullOrEmpty(text) || artist.Equals(text, StringComparison.OrdinalIgnoreCase)
+                    ? artist : artist + " · " + text;
+            if (text.Length == 0) return PlayerCredits.None;
+            return new PlayerCredits { Show = CreditLink(text, Route.None, "radio:" + r.Slot) };
+        }
         // An AI DJ narration credits the DJ's NAME (its `narration.<slot>.artist`, the row's credit line): one inert entry, no artist row.
         if (Playback.Dj.IsNarrationRow(r))
             return t.CreditLine is { Length: > 0 } dj ? new PlayerCredits { Artists = [CreditLink(dj, Route.None, "dj:" + r.Slot)] } : PlayerCredits.None;
@@ -294,9 +318,13 @@ public static partial class Shell
         // artist edge to wait for (a spotify:local: item never knows Artists), so it is answered before the partial-list gate.
         if (t.IsLocalRow && t.ArtistSlots.Length == 0)
             return new PlayerCredits { Artists = [CreditLink(t.LocalCredit, Route.None, "local:" + r.Slot)] };
-        if (!t.Knows(TrackFields.Artists)) return PlayerCredits.None;
-        var slots = t.ArtistSlots.ToArray();
-        if (slots.Length == 0) return PlayerCredits.None;
+        return BarTrackCredits(t);
+    }
+
+    static PlayerCredits BarTrackCredits(Track track)
+    {
+        if (!track.Knows(TrackFields.Artists) || track.ArtistSlots.Length == 0) return PlayerCredits.None;
+        var slots = track.ArtistSlots.ToArray();
 
         var links = new PlayerCreditLink[slots.Length];
         for (int i = 0; i < slots.Length; i++)
@@ -351,6 +379,13 @@ public static partial class Shell
         var t = new Track(r.Slot);
         if (!t.IsValid) return 0L;
         long h = ((long)r.Slot << 32) ^ t.Version;
+        if (Modules.RadioSongFor(t.Uri.Text) is { } song)
+        {
+            h = h * 31 + HashCode.Combine(song.Artist, song.StationName);
+            if (song.MatchedTrack is not { IsValid: true } matched) return h;
+            t = matched;
+            h = h * 31 + t.Slot + t.Version;
+        }
         var slots = t.ArtistSlots;
         for (int i = 0; i < slots.Length; i++) h = h * 31 + new Artist(slots[i]).Version + slots[i];
         return h;
@@ -843,7 +878,10 @@ public static partial class Shell
 
         readonly bool _alone;
 
-        public BarTimeText(bool remaining, ColorF? ink, IReadSignal<bool>? reveal = null, bool alone = false, TimeDoor door = TimeDoor.None)
+        readonly bool _includeMix;
+
+        public BarTimeText(bool remaining, ColorF? ink, IReadSignal<bool>? reveal = null, bool alone = false,
+                           TimeDoor door = TimeDoor.None, bool includeMix = true)
         {
             _remaining = remaining;
             _alone = alone && !remaining;
@@ -852,6 +890,7 @@ public static partial class Shell
             _label = Label;
             _widest = Widest;
             _door = remaining ? door : TimeDoor.None;
+            _includeMix = remaining && includeMix;
             _asked = PlayerBarFocusRequest.Peek();
             _focusOnAsk = FocusOnAsk;
             _mounted = Mounted;
@@ -904,7 +943,7 @@ public static partial class Shell
             if (Playback.Live.Value.IsLive || duration <= 0L) return _remaining ? "-0:00" : "0:00";
             // #48 Mix: while a join is planned the right slot may read "Mixing into …": its width is reserved from the plan on, so the
             // swap during the overlap moves nothing (Playback.Mix.cs).
-            if (_remaining && Playback.Mix.LabelWhilePlanned() is { } mixing)
+            if (_includeMix && Playback.Mix.LabelWhilePlanned() is { } mixing)
             {
                 string digits = (_remaining ? "-" : "") + ZeroClock(duration);
                 return mixing.Length > digits.Length ? mixing : digits;
@@ -946,7 +985,7 @@ public static partial class Shell
             long key = ScrubController.KeyPreviewMs.Value;
             if (!isLive) position = scrub >= 0L ? scrub : key >= 0L ? key : position;
             // #48 Mix: inside the planned overlap the right slot says what is coming instead of the digits (decision D14 (b)).
-            if (_remaining && !isLive && scrub < 0L && key < 0L && Playback.Mix.LabelAt(position) is { } mixing) return _shown = mixing;
+            if (_includeMix && !isLive && scrub < 0L && key < 0L && Playback.Mix.LabelAt(position) is { } mixing) return _shown = mixing;
             var (ms, minus) = TimeLabel.Of(_remaining, Prefs.PlayerBar.ShowRemaining(), position, duration, isLive, tunedIn,
                 isLive ? Playback.UnixNowMs() : 0L);
             long seconds = ms / 1000L;

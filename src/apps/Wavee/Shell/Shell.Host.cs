@@ -986,6 +986,7 @@ public static partial class Shell
         var normalized = Redirected(route) with { Tab = Tabs.ActiveId };
         RouteKind before = s_nav.Current.Kind;
         if (!Go(ref s_nav, normalized)) return;
+        normalized = s_nav.Current;
 
         ArmForward(normalized);                   // the connected flight (Shell.Connected.cs): the card's cover into the page's hero, before the route
         Motion.Value = motion;                    // BEFORE the route, in the same flush

@@ -281,6 +281,7 @@ public readonly partial struct User
                 Padding = new Edges4(e.Depth * LibraryPlaylistsRules.Indent, 0f, 8f, 0f),
                 Cursor = CursorId.Hand, Role = AutomationRole.Button, Focusable = true,
                 OnClick = folder ? () => model.ToggleFolder(folderId) : () => { if (route.Length > 0) model.Navigate(route, name); },
+                DropTarget = e.CanEdit ? Shell.PlaylistList.DropOf(e.Uri, name) : null,
                 Children = kids.ToArray(),
             }.Interactive(Interaction.Subtle);
         }

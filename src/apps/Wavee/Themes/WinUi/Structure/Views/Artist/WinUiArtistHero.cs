@@ -1,10 +1,8 @@
 // ── Themes/WinUi/Structure/Views/Artist/WinUiArtistHero.cs — WinUI's artist hero card (themes plan 6.2; P6 W6a) ───────────────────────────────────────
 //
 // Board W-Artist (and -Compact / -Small / -Huge / -Huge4K): a r8 CARD inside the page's inset, 200 / 220 / 260 / 420 tall (the tier record, `WinUiArtistRules`), not a
-// full-bleed banner: the photograph under a 180-tall veil, the copy at the bottom-left (the Verified line, the name in Display 68, the meta "20,577,457 monthly
-// listeners · #112 in the world") and, right-aligned on the same baseline, the actions: Play (accent), Follow, Shuffle, Artist radio and "..." on a 70 % dark
-// plate. Shuffle and radio are glyphs alone below Huge; at Compact the actions are a row UNDER the card at the 40 targets. The hero scrolls away with the page (the
-// sticky piece of this page is the pivot, `WinUiArtistPage`), so there is no collapse arithmetic and no band.
+// full-bleed banner. The photograph has a veil, a stable title line and a separate row for Play, Follow, Shuffle, Artist radio and the menu.
+// At Compact the actions stand under the card. Only the pivot is sticky, so the hero scrolls with the page.
 //
 // The page view builds the card for the live page AND for the derived shimmer (the skeleton deriver cannot run a view slot): a null `play` is the skeleton arm, whose
 // text runs are bars at their line boxes and whose actions are shapes.
@@ -16,6 +14,7 @@ using FluentGpu.Foundation;
 using Wavee.Theming.Contracts;
 using FluentGpu.Hooks;
 using FluentGpu.Localization;
+using FluentGpu.Scene;
 using FluentGpu.Signals;
 using Wavee.Theming;
 using static FluentGpu.Dsl.Ui;
@@ -40,49 +39,24 @@ internal static class WinUiArtistHero
         bool shimmer = acts.Play is null;
         float w = MathF.Max(1f, cardW);
 
-        // A photograph with faces places them in the band above the copy (lane B10); the photograph waits for its subject (it always settles), so its
-        // crop never changes once it shows. Without faces the centred crop stands.
-        PhotoSubject? subject = shimmer || photoUrl is not { Length: > 0 } measured ? null : Palette.Subject(measured);
-        var crop = subject is { Faces: true } faces
-            ? new MediaScrim.Crop(faces.X, faces.Y, WinUiArtistRules.PhotoFacesAtX, CopyTop(in text, form) * WinUiArtistRules.PhotoFacesAboveCopy / height)
-            : default;
-        // The layers stretch with the card (no width or height of their own: the card's height eases across a crossing, its width follows the page's
-        // easing inset), so the photograph fills it and the copy rides its foot frame by frame.
-        Element photo = photoUrl is { Length: > 0 } src && (shimmer || subject is not null)
-            ? Controls.Artwork(src, w, height, WinUiArtistRules.HeroRadius, decodePx: WinUiArtistRules.PhotoDecode, crop: crop).As<BoxEl>() with
-            {
-                Key = "heroart:" + uri, Width = float.NaN, Height = float.NaN,
-            }
-            // The skeleton arm states the card's size: the deriver makes a plate only of a SIZED childless box, so the stretching placeholder derived to
-            // nothing and the loading page drew the copy's bars alone, a small block where the 260-tall card lands (owner video 2026-10-25).
-            : shimmer
-                ? new BoxEl { Width = w, Height = height, Corners = CornerRadius4.All(WinUiArtistRules.HeroRadius) }
-                : new BoxEl { Fill = Design.WatchedPlaceholder(photoUrl) };
-        Element veil = new BoxEl
-        {
-            Height = form.Veil, AlignSelf = FlexAlign.End, HitTestVisible = false, Layout = WinUiArtistMotion.HeroHeight,
-            Gradient = GradientDown(new GradientStop(0f, WinUiArtistRules.VeilClear), new GradientStop(1f, WinUiArtistRules.VeilEdge)),
-        };
-
-        // Over the photograph the copy is on-media ink in light AND dark; on a bright photograph the veil is not enough, so the adaptive boost darkens it
-        // until every line reads (MediaScrim: the meta and the Verified line at 4.5 : 1, the name at 3 : 1, against the photograph's p90 under each line).
-        Element boost = shimmer || photoUrl is not { Length: > 0 } boostSrc
-            ? new BoxEl { HitTestVisible = false }
-            : Controls.ScrimBoost(BoostOf(in text, boostSrc, form, w, crop));
-        Element copy = Copy(in text, uri, form, shimmer);
-        var bottom = new List<Element>(2) { new BoxEl { Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, Children = [copy] } };
+        float actionsHeight = compact ? 0f : WinUiDetailRules.Target + WinUiArtistRules.ActionsTop;
+        Element media = shimmer
+            ? new BoxEl { Width = w, Height = height, Corners = CornerRadius4.All(WinUiArtistRules.HeroRadius) }
+            : photoUrl is { Length: > 0 } source
+                ? Embed.Comp(new PhotoProps(source, text, form, w, actionsHeight), static () => new PhotoHost()) with { Key = "heroart:" + uri }
+                : Veil(form);
+        var bottom = new List<Element>(2) { Copy(in text, form, shimmer) };
         if (!compact)
             bottom.Add(new BoxEl
             {
-                Key = "artist-hero-actions:card", Shrink = 0f, Margin = new Edges4(0f, 0f, 0f, WinUiArtistRules.ActionsBottom),
-                // Leaving (into Compact) it closes its width as it fades (a wipe from its end), so less of it lies over the copy, which the engine
-                // widens at once (a leaving flex sibling gives its room back on the commit).
+                Key = "artist-hero-actions:card", Shrink = 0f, AlignSelf = FlexAlign.Start,
+                Margin = new Edges4(0f, WinUiArtistRules.ActionsTop, 0f, 0f),
                 Layout = latch is { HeroLive: true } ? WinUiArtistMotion.CardActions : WinUiArtistMotion.CardActionsLanding,
                 Children = [Actions(text.Name, uri, acts, WinUiDetailRules.Target, words: tier >= WidthTier.Huge, plated: true)],
             });
         Element overlay = new BoxEl
         {
-            Direction = 0, AlignItems = FlexAlign.End, Justify = FlexJustify.Start, Gap = WinUiArtistRules.ActionsGap,
+            Direction = 1, Justify = FlexJustify.End,
             Padding = new Edges4(form.InsetX, 0f, form.InsetX, form.Bottom),
             Children = bottom.ToArray(),
         };
@@ -90,18 +64,63 @@ internal static class WinUiArtistHero
         {
             Key = "artist-hero", Height = height, ZStack = true, ClipToBounds = true, Animate = WinUiArtistMotion.HeroHeight, OnRealized = latch?.MarkHeroLive,
             Corners = CornerRadius4.All(WinUiArtistRules.HeroRadius), Fill = Prop.Of(static () => Tok.FillCardDefault),
-            Children = [photo, veil, boost, overlay],
+            Children = [media, overlay],
         };
+    }
+
+    static Element Veil(WinUiArtistHeroForm form) => new BoxEl
+    {
+        Height = form.Veil, AlignSelf = FlexAlign.End, HitTestVisible = false, Layout = WinUiArtistMotion.HeroHeight,
+        Gradient = GradientDown(new GradientStop(0f, WinUiArtistRules.VeilClear), new GradientStop(1f, WinUiArtistRules.VeilEdge)),
+    };
+
+    sealed record PhotoProps(string Url, Artist.HeroText Text, WinUiArtistHeroForm Form, float Width, float ActionsHeight);
+
+    // The bitmap and tone analysis run independently. Keep the chosen crop when the bitmap lands so late face analysis cannot move it.
+    sealed class PhotoHost : Component
+    {
+        string? _url;
+        bool _latched;
+        PhotoSubject? _subject;
+
+        public override Element Render()
+        {
+            var p = UseProps<PhotoProps>();
+            if (_url != p.Url)
+            {
+                _url = p.Url;
+                _latched = false;
+                _subject = null;
+            }
+            var image = UseImage(p.Url, WinUiArtistRules.PhotoDecode);
+            if (!_latched)
+            {
+                _subject = Palette.Subject(p.Url);
+                _latched = image.State is ImageState.Ready or ImageState.Failed;
+            }
+            var form = p.Form;
+            var crop = _subject is { Faces: true } faces
+                ? new MediaScrim.Crop(faces.X, faces.Y, WinUiArtistRules.PhotoFacesAtX,
+                    CopyTop(p.Text, form, p.ActionsHeight) * WinUiArtistRules.PhotoFacesAboveCopy / form.Height)
+                : default;
+            crop = crop.OrCentred;
+            Element photo = Image(p.Url, ImageFit.Cover, aspect: 1f, decodePx: WinUiArtistRules.PhotoDecode, placeholder: ColorF.Transparent) with
+            {
+                FocusX = crop.FocusX, FocusY = crop.FocusY, FocusFrameX = crop.FrameX, FocusFrameY = crop.FrameY,
+            };
+            return ZStack(photo, Veil(form), Controls.ScrimBoost(BoostOf(p.Text, p.Url, form, p.Width, p.ActionsHeight, crop)))
+                with { HitTestVisible = false };
+        }
     }
 
     /// <summary>The boost's reading of this card: the copy's line bands from the card's foot up (the meta, the name in its natural line box, the Verified
     /// line), the 62 % veil as the floor, the ceiling.</summary>
-    static Controls.ScrimBoostProps BoostOf(in Artist.HeroText text, string photoUrl, WinUiArtistHeroForm form, float w, MediaScrim.Crop crop)
+    static Controls.ScrimBoostProps BoostOf(in Artist.HeroText text, string photoUrl, WinUiArtistHeroForm form, float w, float actionsHeight, MediaScrim.Crop crop)
     {
         float height = form.Height;
         float left = form.InsetX, right = form.InsetX + MathF.Min(WinUiArtistTiers.CopyMax, MathF.Max(1f, w - 2f * form.InsetX));
-        float metaTop = height - form.Bottom - form.MetaLine;
-        float nameBox = MathF.Max(form.NameLine, form.NameSize * WinUiArtistRules.NameNaturalLine);
+        float metaTop = height - form.Bottom - form.MetaLine - actionsHeight;
+        float nameBox = NameBox(form);
         float nameTop = metaTop - WinUiArtistRules.CopyGap - nameBox;
         float verifiedTop = nameTop - WinUiArtistRules.CopyGap - WinUiArtistRules.VerifiedLine;
         var bands = new List<MediaScrim.Band>(3)
@@ -115,10 +134,10 @@ internal static class WinUiArtistHero
     }
 
     /// <summary>Where the card's copy starts (its Verified line, else the name), from the card's top: the band above it is the photograph's.</summary>
-    static float CopyTop(in Artist.HeroText text, WinUiArtistHeroForm form)
+    static float CopyTop(in Artist.HeroText text, WinUiArtistHeroForm form, float actionsHeight)
     {
-        float metaTop = form.Height - form.Bottom - form.MetaLine;
-        float nameTop = metaTop - WinUiArtistRules.CopyGap - MathF.Max(form.NameLine, form.NameSize * WinUiArtistRules.NameNaturalLine);
+        float metaTop = form.Height - form.Bottom - form.MetaLine - actionsHeight;
+        float nameTop = metaTop - WinUiArtistRules.CopyGap - NameBox(form);
         return text.Verified ? nameTop - WinUiArtistRules.CopyGap - WinUiArtistRules.VerifiedLine : nameTop;
     }
 
@@ -141,7 +160,9 @@ internal static class WinUiArtistHero
 
     // ── the copy ──
 
-    static Element Copy(in Artist.HeroText text, string uri, WinUiArtistHeroForm form, bool shimmer)
+    static float NameBox(WinUiArtistHeroForm form) => MathF.Max(form.NameLine, form.NameSize * WinUiArtistRules.NameNaturalLine);
+
+    static Element Copy(in Artist.HeroText text, WinUiArtistHeroForm form, bool shimmer)
     {
         Element verified = text.Verified
             ? new BoxEl
@@ -159,16 +180,15 @@ internal static class WinUiArtistHero
             : new BoxEl();
         TextEl name = R.Type.ArtistDisplay(text.Name) with
         {
-            // One line first: the name shrinks toward its floor to stay on one line, and a name the floor cannot hold wraps by whole words onto a second
-            // line instead of ending in an ellipsis beside the plated actions ("Kris Kross Amst…", owner video 2026-10-25).
-            Size = form.NameSize, LineHeight = form.NameLine, MinSize = MathF.Min(WinUiArtistRules.NameFloor, form.NameSize), Weight = 600,
-            Color = R.OnMedia.Ink, Wrap = TextWrap.WrapWholeWords, MaxLines = WinUiArtistRules.NameLines, FitMode = TextFitMode.OneLineFirst,
+            // Keep the baseline independent of panel width. Long names fit down to the tier floor and disclose the full text on hover.
+            Size = form.NameSize, Height = NameBox(form), LineHeight = form.NameLine, MinSize = MathF.Min(WinUiArtistRules.NameFloor, form.NameSize), Weight = 600,
+            Color = R.OnMedia.Ink, Wrap = TextWrap.WrapWholeWords, MaxLines = 1,
             Trim = TextTrim.CharacterEllipsis, MinWidth = 0f,
         };
         return new BoxEl
         {
             Key = "artist-hero-copy", Direction = 1, Gap = WinUiArtistRules.CopyGap, MinWidth = 0f, MaxWidth = WinUiArtistTiers.CopyMax,
-            Children = [verified, Lines(name, shimmer), Meta(in text, form, shimmer)],
+            Children = [verified, shimmer ? Lines(name, true) : Controls.TrimmedTitle(name, text.Name), Meta(in text, form, shimmer)],
         };
     }
 
@@ -189,7 +209,7 @@ internal static class WinUiArtistHero
         if (text.Rank > 0 && form.RankInMeta) parts.Add(Strings.Artist.WorldRank(text.Rank.ToString(CultureInfo.CurrentCulture)));
         if (text.Monthly == 0 && text.Followers > 0)
             parts.Add(text.Followers.ToString("N0", CultureInfo.CurrentCulture) + " " + Loc.Get(Strings.Artist.MetaFollowers).ToLowerInvariant());
-        if (parts.Count == 0) return new BoxEl();
+        if (parts.Count == 0) return new BoxEl { Height = form.MetaLine };
         return Lines(new TextEl(string.Join(WinUiDetailRules.MetaLead, parts))
         {
             Size = form.MetaSize, LineHeight = form.MetaLine, Color = R.OnMedia.Ink,
@@ -201,7 +221,8 @@ internal static class WinUiArtistHero
     static Element Lines(Element run, bool shimmer)
     {
         if (!shimmer || !run.Is(out TextEl t)) return run;
-        return new BoxEl { Height = float.IsNaN(t.LineHeight) ? t.Size : t.LineHeight, MinWidth = 0f, Width = WinUiArtistRules.ShimmerLineW, Corners = CornerRadius4.All(WinUiDetailRules.BoneRadius) };
+        return new BoxEl { Height = !float.IsNaN(t.Height) ? t.Height : float.IsNaN(t.LineHeight) ? t.Size : t.LineHeight,
+            MinWidth = 0f, Width = WinUiArtistRules.ShimmerLineW, Corners = CornerRadius4.All(WinUiDetailRules.BoneRadius) };
     }
 
     // ── the actions ──

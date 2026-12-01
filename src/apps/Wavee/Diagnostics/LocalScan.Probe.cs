@@ -102,7 +102,12 @@ public static class LocalScanProbe
         if (bin is not null)
         {
             var clock = Stopwatch.StartNew();
-            index.Compact();
+            if (!index.Compact())
+            {
+                line("error: local index compaction failed (see local.index.compact in the log)");
+                index.Detach();
+                return;
+            }
             double compactMs = clock.Elapsed.TotalMilliseconds;
             long bytes = new FileInfo(bin).Length;
             index.Detach();
