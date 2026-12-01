@@ -72,14 +72,13 @@ public static class SectionScreenHeld
     }
 }
 
-/// <summary>The drill page's hero title: the route's arg (what the user clicked, trimmed) when present, else the row's
-/// own live title, else empty.</summary>
+/// <summary>Use the clicked title if it is rendered text. A stored provider template takes the live title or a readable fallback.</summary>
 public static class SectionScreenTitle
 {
     public static string Of(string? routeArg, string? liveTitle)
     {
-        if (!string.IsNullOrWhiteSpace(routeArg)) return routeArg.Trim();
+        if (!string.IsNullOrWhiteSpace(routeArg) && !routeArg.Contains("{0}", StringComparison.Ordinal)) return routeArg.Trim();
         if (!string.IsNullOrWhiteSpace(liveTitle)) return liveTitle.Trim();
-        return "";
+        return SectionReader.FillTemplate(routeArg, null, [])?.Trim() ?? "";
     }
 }

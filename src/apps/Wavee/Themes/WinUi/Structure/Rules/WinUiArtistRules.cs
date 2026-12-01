@@ -3,9 +3,7 @@
 // Boards W-Artist (C / S / Std / H / 4K). What the artist views read instead of a literal (WVTH003 allows literals only in `Rules\**`):
 //
 //   THE HERO is a r8 CARD inside the page's inset, 200 / 220 / 260 / 420 tall (Compact / Small / Standard / Huge): the photograph (flat neutral without one) under a
-//   180-tall veil (clear to 62 % black), the copy at the bottom-left 28 in and 24 up: the Verified line (a 14 accent seal and Caption 12 in Text 1), the name in
-//   Display 68 (auto-fitting down to 40), the meta (Body 14: "20,577,457 monthly listeners · #112 in the world") and, right-aligned on the same baseline, the actions:
-//   Play (accent, glyph and word), Follow, Shuffle, Artist radio and "..." on a 70 % dark plate with a hairline. At Compact the actions are a row UNDER the card.
+//   veil (clear to 62 % black). The name gets one fitted line, with the listener count and the actions below it. At Compact the actions stand under the card.
 //   THE PIVOT is a SelectorBar (Overview · Albums · Singles & EPs · Compilations · Appears on · About), 40 tall, STICKY under the card; its 41 (the hairline) is the
 //   clearance a pivot click parks a section under, so the spy lights exactly the section on screen (`ArtistTierPolicy.BandClearance`).
 //   THE OVERVIEW is two columns 36 apart, Popular (1.2) | the latest release card over the Discography preview (1), stacking below 1100; three at Huge, Popular |
@@ -66,14 +64,11 @@ public static class WinUiArtistRules
     /// <inheritdoc cref="VeilClear"/>
     public const float ShimmerLineW = 240f;
 
-    /// <summary>The Verified seal (14 round, its check 9) and the gap to its words; the lines' gap in the copy; the actions' gap and their air under the card's baseline.</summary>
-    public const float SealSize = 14f, SealGlyph = 9f, SealGap = 6f, CopyGap = 2f, ActionsGap = 8f, ActionsBottom = 8f;
+    /// <summary>The Verified seal and the spacing for the copy and actions.</summary>
+    public const float SealSize = 14f, SealGlyph = 9f, SealGap = 6f, CopyGap = 2f, ActionsGap = 8f, ActionsTop = 8f;
 
     /// <summary>The Display face's natural line box per em: the name's box is the taller of it and its line height (what the scrim's bands measure).</summary>
     public const float NameNaturalLine = 1.33f;
-
-    /// <summary>The most lines the hero's name takes: a name the floor cannot hold on one line wraps onto a second.</summary>
-    public const int NameLines = 2;
 
     /// <summary>The name's size (Display 68) and line (80), its auto-fit floor; the meta line's size and line; the Verified words'.</summary>
     public const float NameSize = 68f, NameLine = 80f, NameFloor = 40f, MetaSize = 14f, MetaLine = 20f, VerifiedSize = 12f, VerifiedLine = 16f;
@@ -288,10 +283,10 @@ public static class WinUiArtistMotion
     public static readonly LayoutTransition OverviewHeight = new(TransitionChannels.Size,
         TransitionDynamics.Tween(RestackMs, Easing.SmoothOut), Size: SizeMode.Reflow, Anchor: SizeAnchor.Leading, Axes: SizeAxes.Height);
 
-    /// <summary>The Popular column: it resizes (full width stacked, its weight's share beside the side column), re-laying the chart at the eased width every
-    /// tick, after the side column has faded out of the way (it never widens under the outgoing column).</summary>
+    /// <summary>The Popular column's width reflows after the outgoing column fades. The chart owns its height, and the side column
+    /// occupies the space the chart leaves on each frame.</summary>
     public static readonly LayoutTransition Column = new(TransitionChannels.Position | TransitionChannels.Size,
-        TransitionDynamics.Tween(RestackMs, Easing.SmoothOut), SizeMode.Relayout, DelayMs: FadeOutMs);
+        TransitionDynamics.Tween(RestackMs, Easing.SmoothOut), SizeMode.Reflow, DelayMs: FadeOutMs, Axes: SizeAxes.Width);
 
     /// <summary>Popular's resize once a restack that WIDENS it has held it at its old width for <see cref="FadeOutMs"/> (the view lays it out at that
     /// width, then releases it): <see cref="Column"/> without the delay, which the hold has already spent.</summary>
@@ -340,14 +335,12 @@ public static class WinUiArtistMotion
     /// <summary>The actions' cross-fade timing.</summary>
     public static MotionTokenDef ActionsSwapMotion => MotionTok.ControlFast;
 
-    /// <summary>The card's plated actions coming and going with the Compact form: the cross-fade, and their width eased through real layout (clipped: a wipe
-    /// from their end as they leave, an opening as they come).</summary>
+    /// <summary>The card's plated action row fades and eases its height through layout at the Compact crossing.</summary>
     public static readonly LayoutTransition CardActions = new(TransitionChannels.Size | TransitionChannels.Opacity,
-        TransitionDynamics.Tween(FadeOutMs, Easing.SmoothOut), Size: SizeMode.Reflow, Axes: SizeAxes.Width,
+        TransitionDynamics.Tween(FadeOutMs, Easing.SmoothOut), Size: SizeMode.Reflow, Axes: SizeAxes.Height,
         Enter: ActionsSwap, Exit: ActionsSwap);
 
-    /// <summary><see cref="CardActions"/> for actions that mount WITH their card (the page landing): no Enter, so they stand at their width from the first frame
-    /// and the name beside them is laid out at its final size; they still close as they leave.</summary>
+    /// <summary>The action row arrives with the hero at its full height during page entry.</summary>
     public static readonly LayoutTransition CardActionsLanding = CardActions with { Enter = default };
 
     /// <summary>The pivot's pill: it scales in under the lit tab (the stock 167 ms open from a quarter of its width) and the one it leaves goes at once, as WinUI's

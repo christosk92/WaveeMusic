@@ -63,6 +63,7 @@ public static class ClassicPolicies
         TabMaxW: 200f, TabMinW: 110f, PinnedTabW: 40f, TabViewportMinW: 32f)
     {
         SearchFocusGrowW = 80f, SearchFocusClearW = 12f,
+        ReserveSearchSpace = true,
         RowActions = 4,   // bell, friends, pin, full screen
     };
 
@@ -76,7 +77,7 @@ public static class ClassicPolicies
         // and the centre island's flank floors go (no field sits there), so the count seats from 288 and Back joins it from 332 (300: ≡, search, count).
         Compact = RowBudget with
         {
-            TabsAsCount = true, TrailingInDrawer = true,
+            TabsAsCount = true, TrailingInDrawer = true, ReserveSearchSpace = false,
             BarLeadW = RowBudget.BarLeadW - FluentGpu.Controls.TitleBarSpacing.Default.LeadPad + ClassicChromeLayout.CompactSpacing.LeadPad,
             MinDragStripW = ClassicChromeLayout.CompactSpacing.MinDragStrip, GutterMinW = 0f,
         },

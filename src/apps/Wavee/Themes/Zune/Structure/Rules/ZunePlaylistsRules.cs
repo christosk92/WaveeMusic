@@ -31,6 +31,7 @@ public static class ZunePlaylistsRules
     /// (`zune-band-playlist:<uri>`), the "all" word, the "edit" word, the tray and its parts.</summary>
     public const string PivotId = "playlists", HintKey = "zune-band-playlists-hint", DotKey = "zune-band-playlists-dot",
         NameKeyPrefix = "zune-band-playlist:", AllKey = "zune-band-playlists-all", EditKey = "zune-band-playlists-edit",
+        CreateKey = "zune-band-playlists-create",
         TrayKey = "zune-band-tray", TrayRowKeyPrefix = "zune-band-tray-row:", TrayPinKeyPrefix = "zune-band-tray-pin:",
         TraySwitchKey = "zune-band-tray-switch", TrayLeadKeyPrefix = "zune-band-tray-lead:", TrayDoneKey = "zune-band-tray-done",
         BandColumnKey = "zune-band-column";

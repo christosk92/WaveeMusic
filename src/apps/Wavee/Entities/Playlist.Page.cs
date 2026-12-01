@@ -75,8 +75,6 @@ public readonly partial struct Playlist
         Shell.Redirect = static route => IsYourEpisodesRoute(route) ? User.YourEpisodesRoute() : null;
 
         Fetch.ListSettled = ListOpen.Settled;   // wave D3: an unchanged /diff releases a page's reveal hold at once (Playlist.Open.cs)
-        Shell.OnNewPlaylist ??= static () => Sidebar.LibraryWrites?.CreatePlaylist?.Invoke(null, true);
-        Shell.OnNewFolder ??= static () => Sidebar.LibraryWrites?.NewFolderWith?.Invoke(null, Array.Empty<RootlistItemRef>());
         Controls.Library ??= User.LibrarySeam;
         User.InstallSaveVerb();   // the container menus' Save / Follow, through that same seam
         Drag.LikedChipArt ??= User.LikedChipArt();
@@ -955,27 +953,29 @@ public readonly partial struct Playlist
                                    Tracks: tracks, TrackResolver: resolver, ArtUrl: Controls.ArtUrl(pl.ImageId));
         }
 
-        /// <summary>A foreign drop into the list (<paramref name="at"/> a PRE-move slot) or onto the page body (null =
-        /// append). A same-list payload is the table's own move and never a copy.</summary>
-        bool Deposit(DragPayload payload, int? at)
+        bool Deposit(DragPayload payload, int? at) => DepositTracks(_playlist, payload, at);
+    }
+
+    /// <summary>Copy into the list at <paramref name="at"/>, or append when no slot was picked.</summary>
+    internal static bool DepositTracks(Playlist pl, DragPayload payload, int? at)
+    {
+        if (!pl.IsValid || !Drag.TabAcceptsDeposit(pl.Uri.Text, pl.Editable, payload.CanCopyTracks, payload.SourcePlaylistUri, payload.Uri))
+            return false;
+        var scope = Entities.Current;
+        string[] episodes = payload.EpisodeUris();
+        Task<Track[]> resolving;
+        try { resolving = payload.ResolveTracksAsync(); }
+        catch (Exception ex) { Log.Warn("playlist", "a deposit's tracks could not be resolved", ex); return false; }
+        resolving.ContinueWith(t =>
         {
-            var pl = _playlist;
-            if (!pl.IsValid || !pl.Editable || !payload.CanCopyTracks) return false;
-            string uri = pl.Uri.Text;
-            if (string.Equals(payload.SourcePlaylistUri, uri, StringComparison.Ordinal) || string.Equals(payload.Uri, uri, StringComparison.Ordinal))
-                return false;
-            int slot = pl.Slot;
-            string[] episodes = payload.EpisodeUris();
-            Task<Track[]> resolving;
-            try { resolving = payload.ResolveTracksAsync(); }
-            catch (Exception ex) { Log.Warn("playlist", "a deposit's tracks could not be resolved", ex); return false; }
-            resolving.ContinueWith(t =>
+            Track[] tracks = t.IsCompletedSuccessfully ? t.Result : [];
+            Spotify.Post(() =>
             {
-                Track[] tracks = t.IsCompletedSuccessfully ? t.Result : [];
-                Spotify.Post(() => Spotify.PlaylistEdits.AddTracks(new Playlist(slot), tracks, at, episodes: episodes));
-            }, TaskScheduler.Default);
-            return true;
-        }
+                if (ReferenceEquals(scope, Entities.Current))
+                    Spotify.PlaylistEdits.AddTracks(pl, tracks, at, episodes: episodes);
+            });
+        }, TaskScheduler.Default);
+        return true;
     }
 
     /// <summary>THE PAGE'S TABLE SOURCE: the playlist's rows with the open's revalidation hold folded into the readiness

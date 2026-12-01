@@ -131,9 +131,15 @@ public static class HomeVerbs
         return () =>
         {
             // The section's own drill route (title arg + Home origin), the one composer every "See all" shares.
-            var route = HomeCardNav.SectionRoute(HomeSectionView.Of(new Section(slot)), browse: false);
+            var section = HomeSectionView.Of(new Section(slot));
+            var route = HomeCardNav.SectionRoute(section, browse: false);
             if (route.IsNone) return;
-            Shell.GoTo(route, HomeCardNav.HomeOrigin);
+            var origin = HomeCardNav.HomeOrigin;
+            var sectionUri = section.Uri.AsSpan();
+            int facet = sectionUri.IndexOf(Home.FacetSectionMark);
+            if (facet >= 0 && facet + 1 < sectionUri.Length)
+                origin = origin with { Route = origin.Route with { Arg = Entities.Strings.Intern(sectionUri[(facet + 1)..]) } };
+            Shell.GoTo(route, origin);
         };
     }
 

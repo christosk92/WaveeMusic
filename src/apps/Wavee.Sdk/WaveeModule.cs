@@ -78,6 +78,20 @@ public abstract partial class WaveeModule
     /// <returns>The page, or null when this module has nothing to show for that id.</returns>
     public virtual ValueTask<ModulePageDoc?> GetPageAsync(string entityId, CancellationToken ct) => default;
 
+    /// <summary>Search for live radio stations. Requires the <c>radio-directory</c> capability.</summary>
+    public virtual ValueTask<RadioSearchResult> RadioSearchAsync(RadioSearchRequest request, CancellationToken ct)
+        => new(new RadioSearchResult([], null, false, null, RadioDirectory.ErrorUnsupported));
+
+    /// <summary>Refresh a station's data by stable id. Requires the <c>radio-directory</c> capability.</summary>
+    public virtual ValueTask<RadioStationLookupResult> RadioStationAsync(RadioStationRequest request, CancellationToken ct)
+        => new(new RadioStationLookupResult(null, false, null, RadioDirectory.ErrorUnsupported));
+
+    /// <summary>Report a user choosing to tune into a directory station. Playback is independent of this report.</summary>
+    public virtual ValueTask RadioTuneAsync(RadioTuneRequest request, CancellationToken ct) => default;
+
+    /// <summary>Enrich a heard radio cue when a broadcaster can identify its recording.</summary>
+    public virtual ValueTask<RadioCueResult?> RadioCueAsync(RadioCueRequest request, CancellationToken ct) => default;
+
     /// <summary>Rows for the app's diagnostics page. The default reports nothing.</summary>
     /// <param name="ct">Cancels the call.</param>
     public virtual ValueTask<DiagnosticsReport> GetDiagnosticsAsync(CancellationToken ct)

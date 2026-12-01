@@ -104,11 +104,14 @@ public sealed record BandPlaylists
     /// <summary>The playing context is one of the user's playlists (a band's pivot word carries the pins' playing dot). Read tracked.</summary>
     public required Func<bool> Playing { get; init; }
 
-    /// <summary>Opens the playlist the user played last (else the first in <see cref="Items"/>' pinned order; nothing while there is none).</summary>
+    /// <summary>Opens the playlist the user played last, the first available playlist or the Library's Playlists page.</summary>
     public required Action OpenLast { get; init; }
 
     /// <summary>Opens the jump layer: the command palette's playlists scope, every playlist in large type.</summary>
     public required Action OpenAll { get; init; }
+
+    /// <summary>Creates and opens a playlist through the library's create action.</summary>
+    public Action? Create { get; init; }
 
     /// <summary>The words of the key that opens the jump layer, from its binding as the shortcuts reference spells it ("Ctrl P"); null when it is
     /// unbound. A band shows them as a key hint beside its pivot word.</summary>

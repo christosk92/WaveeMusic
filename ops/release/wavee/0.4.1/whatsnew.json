@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "product": "wavee",
+  "version": "0.4.1",
+  "packageVersion": "",
+  "name": "Drift",
+  "tagline": "Steadier transitions, live radio in Browse, and fixes for startup and updates.",
+  "date": "",
+  "channel": "stable",
+  "lang": "en",
+  "minOs": "10.0.19041.0",
+  "arch": ["x64", "arm64"],
+  "links": {
+    "release": "",
+    "changelog": "",
+    "compare": ""
+  },
+  "highlights": [],
+  "sections": [],
+  "notices": [],
+  "media": []
+}

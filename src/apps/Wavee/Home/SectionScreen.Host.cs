@@ -21,7 +21,6 @@
 //       docs/plans/wavee/shared-media-surface-implementation.md Appendix A.4.
 
 using System.Collections.Generic;
-using System.Linq;
 using FluentGpu.Controls;
 using FluentGpu.Dsl;
 using FluentGpu.Hooks;
@@ -65,12 +64,11 @@ public sealed class SectionScreen : Component
     readonly Func<int, HomeCard, bool> _isEnabled;
 
     Props? _p;
-    HomeCard[] _cards = [];
     IReadOnlyList<HomeCard>? _cardsSrc;
-    /// <summary>The cards on show are the row's first cards and blanks, not the whole list (<see cref="SectionScreenHeld"/>): how many are real,
-    /// and whether blanks stand after them.</summary>
-    int _heldKnown;
-    bool _heldBlanks;
+    int _reservedTotal;
+    Scope? _scope;
+    string? _sectionUri, _sourceFacet, _sourceUri;
+    SectionInput? _preview;
     string _scrollScope = "";
     string _title = "";
     bool _demanded;
@@ -106,7 +104,7 @@ public sealed class SectionScreen : Component
         _scrollScope = UseContext(Shell.PageScrollScope);
         _overlay = UseContext(Overlay.Service);
 
-        UseEffect(_demand, DepKey.From(StringComparer.Ordinal.GetHashCode(p.Uri) ^ (p.Browse ? 1 : 0)));
+        UseEffect(_demand, DepKey.From(HashCode.Combine(p.Uri, p.Browse, Entities.ScopeEpoch.Value)));
         UseSignalEffect(_sync);
 
         // The title is the masthead's (the overlay band paints the route's arg, else what Publish says): this page owns no
@@ -181,7 +179,20 @@ public sealed class SectionScreen : Component
     void Sync()
     {
         if (_p is not { } p) return;
+        _ = Entities.ScopeEpoch.Value;
         var scope = Entities.Current;
+        if (!ReferenceEquals(_scope, scope) || _sectionUri != p.Uri)
+        {
+            _scope = scope;
+            _sectionUri = p.Uri;
+            _sourceFacet = _sourceUri = null;
+            _preview = null;
+            _cardsSrc = null;
+            _demanded = false;
+            _cardsSig.Value = SeedCards;
+            _liveTitle.Value = null;
+            _total.Value = 0;
+        }
         _ = scope.Sections.Changed.Value;
         _ = scope.Edges.SectionCards.Changed.Value;
         // Tracked: an unanswered ask only reads as Failed while Online, so a session reaching Online re-decides.
@@ -199,13 +210,12 @@ public sealed class SectionScreen : Component
             if (!ReferenceEquals(_cardsSrc, all))
             {
                 _cardsSrc = all;
-                _cards = all as HomeCard[] ?? all.ToArray();
-                _cardsSig.Value = _cards;
+                _cardsSig.Value = all;
             }
             _load.Value = state switch
             {
                 HomeFeedState.Loading => SectionScreenLoad.Pending,
-                HomeFeedState.Ready => _cards.Length > 0 ? SectionScreenLoad.Ready : SectionScreenLoad.Empty,
+                HomeFeedState.Ready => all.Count > 0 ? SectionScreenLoad.Ready : SectionScreenLoad.Empty,
                 _ => SectionScreenLoad.Failed,
             };
             return;
@@ -227,47 +237,58 @@ public sealed class SectionScreen : Component
             && !t.IsFailed(s.Slot, (uint)Demanded))
             Home.EnsureSection(s, p.Browse, Demanded);
 
-        if (s.Knows(SectionFields.Identity))
+        bool failed = t.IsFailed(s.Slot, (uint)Demanded);
+        bool inflight = t.Inflight[s.Slot] != 0;
+        bool asked = (t.Asked[s.Slot] & (uint)Demanded) != 0;
+        bool coming = !whole && !failed && (inflight || !asked || !online);
+        var input = s.Knows(SectionFields.Identity) ? SectionReader.Of(s) : null;
+        bool drillUnavailable = (s.Flags & SectionFlags.DrillUnavailable) != 0;
+        bool usePreview = !p.Browse && (!whole || drillUnavailable || input is { Cards.Count: 0 });
+        var facetPreview = !p.Browse ? SourceFacetPreview(p, t, readCards: usePreview) : null;
+        if (usePreview)
         {
-            var input = SectionReader.Of(s);
-            _total.Value = input.TotalCount;
+            if (facetPreview is not null) _preview = facetPreview;
+            else if (input is { Cards.Count: > 0 }) _preview = input;
+            input = _preview ?? input;
+        }
+
+        int real = input?.Cards.Count ?? 0;
+        if (input is not null)
+        {
             _liveTitle.Value = input.Title;
-            _charts = s.IsChart;    // BEFORE the cards land: the slots their swap re-renders read it
-            var live = input.Cards;
-            if (whole)
+            _total.Value = usePreview && whole ? real : Math.Max(real, input.TotalCount);
+            _charts = new Section(input.Slot).IsChart;
+            if (whole || real > 0)
             {
-                if (_heldKnown > 0 || !ReferenceEquals(_cardsSrc, live))
+                var live = input.Cards;
+                int reservedTotal = coming && real > 0 ? Math.Max(real, input.TotalCount) : real;
+                if (!ReferenceEquals(_cardsSrc, live) || _reservedTotal != reservedTotal)
                 {
                     _cardsSrc = live;
-                    _heldKnown = 0;
-                    _heldBlanks = false;
-                    _cards = live as HomeCard[] ?? live.ToArray();
-                    _cardsSig.Value = _cards;
-                }
-            }
-            else if (live.Count > 0)
-            {
-                // THE SECTION AS IT STOOD ON HOME, AT ONCE: its own first cards, then a blank for each card the walk has yet to bring (the row's
-                // total says how many), so the page opens as the section grown and the rest lands in held places. A walk that ended with no
-                // answer leaves the page what it has.
-                bool coming = !t.IsFailed(s.Slot, (uint)Demanded)
-                    && (t.Inflight[s.Slot] != 0 || (t.Asked[s.Slot] & (uint)Demanded) == 0 || !online);
-                if (!ReferenceEquals(_cardsSrc, live) || _heldBlanks != coming)
-                {
-                    _cardsSrc = live;
-                    _heldKnown = live.Count;
-                    _heldBlanks = coming;
-                    _cards = SectionScreenHeld.Of(live, input.TotalCount, coming);
-                    _cardsSig.Value = _cards;
+                    _reservedTotal = reservedTotal;
+                    _cardsSig.Value = reservedTotal > real ? SectionScreenHeld.Of(live, reservedTotal, stillComing: true) : live;
                 }
             }
         }
 
-        _load.Value = SectionScreenLoadRule.Of(rowValid: true, whole: whole, cardCount: _cards.Length,
-            failed: t.IsFailed(s.Slot, (uint)Demanded),
-            inflight: t.Inflight[s.Slot] != 0,
-            asked: (t.Asked[s.Slot] & (uint)Demanded) != 0,
-            online: online, held: whole ? 0 : _heldKnown);
+        _load.Value = SectionScreenLoadRule.Of(rowValid: true, whole: whole, cardCount: real, failed: failed,
+            inflight: inflight, asked: asked, online: online, held: real);
+    }
+
+    /// <summary>The facet the link came from has its own row beside the unfiltered feed and the drill request.</summary>
+    SectionInput? SourceFacetPreview(Props p, SectionTable table, bool readCards)
+    {
+        string? facet = Shell.Origins.For(p.Route) is { Route: { Kind: Shell.RouteKind.Home } origin }
+            ? Shell.ArgOf(origin) : null;
+        if (_sourceFacet != facet)
+        {
+            _sourceFacet = facet;
+            _sourceUri = string.IsNullOrEmpty(facet) ? null : p.Uri + Home.FacetSectionMark + facet;
+            _preview = null;
+        }
+        if (!readCards || _sourceUri is not { } uri || !table.TryGetSlot(uri, out int slot)) return null;
+        var source = new Section(slot);
+        return source.CardSlots.Length > 0 ? SectionReader.Of(source) : null;
     }
 
     // ── card open/play routing (the app-wide HomeCardNav, Entities/Home.Rules.cs + Entities/Browse.Cards.cs) ─────────

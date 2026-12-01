@@ -1,6 +1,53 @@
 {
   "$culture": "ko-KR",
   "$comment": "한국어 재정의입니다. 누락된 키는 키별로 en-US로 대체됩니다.",
+  "liveRadio": {
+    "title": "실시간 라디오",
+    "stations": "라디오 채널",
+    "station": "라디오 채널",
+    "onAir": "방송 중",
+    "search": "채널 검색",
+    "searchHint": "채널 이름",
+    "country": "국가 코드",
+    "countryHint": "예: KR",
+    "language": "언어",
+    "genre": "장르",
+    "any": "전체",
+    "addByUrl": "URL로 채널 추가",
+    "streamUrl": "스트림 URL",
+    "name": "채널 이름",
+    "optional": "선택 사항",
+    "save": "채널 저장",
+    "remove": "저장한 채널에서 삭제",
+    "cancel": "취소",
+    "invalidUrl": "HTTP 또는 HTTPS 스트림 URL을 입력하세요.",
+    "saveFailed": "채널을 저장할 수 없습니다.",
+    "cached": "이전에 불러온 채널을 표시합니다.",
+    "busy": "채널 목록에 요청이 많습니다. 잠시 후 다시 시도하세요.",
+    "unavailable": "채널 목록을 사용할 수 없습니다.",
+    "stationUnavailable": "채널 정보를 사용할 수 없습니다.",
+    "retry": "다시 시도",
+    "loading": "채널을 찾는 중…",
+    "empty": "이 필터에 맞는 채널이 없습니다.",
+    "previous": "이전",
+    "next": "다음",
+    "savedEmpty": "채널을 저장하면 여기에 표시됩니다.",
+    "recent": "최근 들은 채널",
+    "tune": "듣기",
+    "live": "실시간",
+    "pause": "일시 정지",
+    "website": "채널 웹사이트"
+  },
+  "update": {
+    "state": {
+      "preparing": "업데이트를 준비하는 중…",
+      "verifying": "설치된 버전을 확인하는 중…",
+      "installing": "업데이트가 설치되었습니다. Wavee가 자동으로 다시 시작되지 않으면 앱을 닫았다가 다시 여세요."
+    },
+    "failure": {
+      "targetNotRegistered": "아직 이전 버전이 설치되어 있습니다. 다시 시도하거나 릴리스 페이지에서 설치 파일을 받으세요."
+    }
+  },
   "detail": {
     "play": "재생",
     "moreWaysToPlay": "다른 재생 방법",

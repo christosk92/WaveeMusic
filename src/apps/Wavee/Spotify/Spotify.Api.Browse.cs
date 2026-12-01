@@ -27,7 +27,7 @@
 // (`WalkSection`, `BrowseWalk`'s stop rules and page cap), every page SCANNED before anything is staged, then landed as
 // ONE row + ONE whole run (`Decode.BrowseSectionWhole` / `Decode.HomeSectionWhole`: `Identity | Whole`, the card edge
 // Complete, `NextOffset` where the walk ended) — so the drill grid renders what the row holds and never pages. A first
-// page that is a GenericError / NotFound is a known, EMPTY band (`Decode.UnavailableSection`); a first page with no
+// page that is a GenericError / NotFound settles the request (`Decode.UnavailableSection`); a first page with no
 // union stages nothing (the planner's miss review re-asks it). A browseSection ask WITHOUT Whole (a deck tile) is the
 // band's first page alone (`Decode.BrowseSection`).
 //
@@ -169,7 +169,7 @@ public static partial class Spotify
         /// <summary>A <c>homeSection</c> band WHOLE — only the drill page asks a Home band on its own, and it demands the
         /// whole list: walked 20 items at a time to the server's end (<see cref="WalkSection"/>) and landed as one row + one
         /// whole run keyed on the uri ASKED for (<see cref="Decode.HomeSectionWhole"/>); a GenericError / NotFound first page
-        /// is a known, EMPTY band. Every request is noted into <paramref name="outcome"/>. BLOCKS.</summary>
+        /// settles the request and lets the Home preview stand. Every request is noted into <paramref name="outcome"/>. BLOCKS.</summary>
         public static void HomeSectionAnswer(string sectionUri, Staging s, ref FetchOutcome outcome, uint groups,
                                              BrowseFetch fetch)
         {

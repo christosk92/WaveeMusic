@@ -8,6 +8,49 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 Releases are cut from the `wavee-v*` tag prefix — see `docs/guide/releasing-wavee.md`. (The FluentGpu engine/gallery
 versions separately under `v*` and is not tracked in this file.)
 
+## [0.4.1] - 2026-12-01
+
+### Added
+
+- **Tune in to live radio around the world.** Open Live Radio in Browse to search for stations, add your own stream URL,
+  or find saved stations and recent tune-ins. Wavee keeps cached directory results available during an outage and
+  reconnects when a station's stream drops.
+
+### Fixed
+
+- **In-app updates verify the installed version before announcing a restart.** Wavee retries a stale installer response
+  and shows how to recover if Windows keeps the previous version. The popup, notifications and Settings show download
+  percentages only while Windows reports progress. (#367)
+- **Artist pages open at the top and Back restores your place.** WinUI fades the page in at its destination, keeps the
+  artist name steady as panels move, and uses shorter glides between distant artist sections.
+- **The seek bar stays steady during a Mix in Classic.** “Mixing into…” appears below the seek bar while the transition
+  plays, and the remaining time stays visible beside the rail.
+- **Classic keeps search and the profile button steady when tabs change.** The new-tab button stays visible, and the
+  active underline follows its tab.
+- **Wavee recovers from graphics device loss during a resize.** The app redraws its window and menus after rebuilding
+  the graphics resources.
+- **Home keeps the section you were looking at.** Classic anchors the feed to its tiles while the sidebar changes width,
+  and its shelves place their cards together as columns change. Section titles use readable text, and See all keeps
+  available Home cards when the full section is unavailable. The section and feed grids take turns on screen during
+  navigation in Classic and WinUI.
+- **Deleted playlists stay out of your Library.** Wavee retries a deletion if the Library changed during the request and
+  hides playlists marked deleted while their removal syncs.
+- **Wavee opens again if saving a large local music library made it close repeatedly.** Wavee now saves tracks with ISRC
+  tags correctly. After updating, it recovers your local index automatically and cleans up the temporary files left by
+  the crashes.
+- **Music video cards resize together when a side panel opens or closes.** The shelf keeps card widths and spacing in
+  sync and preserves your place when the number of cards per page changes.
+- **Mixed playlists give titles more room in narrow lists.** Open Track details from the row menu. Transition chips sit
+  beneath the titles when covers are hidden.
+- **Live radio shows the song and its cover when Wavee can identify it.** The player clears the previous cover as the
+  song changes and links verified recordings to their Spotify album and artists while the broadcast keeps playing.
+- **Audiobooks fit in Zune's Library detail pane.** Titles and subtitles wrap, and the cover and playback controls stack
+  in a narrow pane.
+- **Creating and dropping songs into playlists is easier in Zune.** The Playlists pivot has a new playlist button and
+  reveals the selected playlist. Library playlist rows and their previews accept song drops, and the insertion cue
+  follows the song column. Creating a playlist from a song opens it and adds the song once the playlist is filed in your
+  Library.
+
 ## [0.4.0] - 2026-11-29
 
 ### Added

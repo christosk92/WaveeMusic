@@ -2025,6 +2025,8 @@ public static class SidebarProjection
                 default: // Item
                 {
                     var p = new Playlist(targets[i]);
+                    // A playlist deletion can arrive before its rootlist removal. Keep the raw row for revision replay.
+                    if (p.DeletedByOwner) break;
 
                     // Fold into the immediately enclosing folder's facts UNCONDITIONALLY — a collapsed folder must
                     // still know its own child count and mosaic.

@@ -42,9 +42,9 @@ public static partial class Shell
             RouteKind.Home or RouteKind.HomeSection => Home,
             // Concerts sit under Browse (ZC1: the concerts view of Browse's row 2, "browse" lit).
             RouteKind.Browse or RouteKind.BrowseCategory or RouteKind.BrowseSection
-                or RouteKind.Concerts or RouteKind.ArtistConcerts or RouteKind.Concert => Browse,
+                or RouteKind.Concerts or RouteKind.ArtistConcerts or RouteKind.Concert or RouteKind.LiveRadio or RouteKind.RadioStation => Browse,
             RouteKind.Liked or RouteKind.LibraryAlbums or RouteKind.LibraryArtists or RouteKind.LibraryPodcasts
-                or RouteKind.LibraryAudiobooks or RouteKind.LibraryPlaylists or RouteKind.Local => Library,
+                or RouteKind.LibraryAudiobooks or RouteKind.LibraryPlaylists or RouteKind.Local or RouteKind.LibraryStations => Library,
             RouteKind.Recents => Recents,
             _ => -1,
         };

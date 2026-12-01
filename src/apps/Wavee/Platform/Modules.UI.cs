@@ -67,6 +67,8 @@ public static partial class Modules
     public static void PlayUri(string playableUri)
     {
         if (s_host is not { } host || playableUri.Length == 0) return;
+        if (IsRadioPlayable(playableUri)) { BeginRadioTune(host, playableUri); return; }
+        CancelRadioTune();
         if (Playables.Get(playableUri) is { } cached) { Play(playableUri, cached); return; }
         _ = Task.Run(async () =>
         {
@@ -90,7 +92,10 @@ public static partial class Modules
     {
         EntityId now = Playback.CurrentId.Peek();
         if (!now.IsEmpty && now.Provider == EntityProvider.Module && string.Equals(now.Text, playableUri, StringComparison.Ordinal))
+        {
+            CancelRadioTune();
             Playback.TogglePlay("module.play");
+        }
         else PlayUri(playableUri);
     }
 

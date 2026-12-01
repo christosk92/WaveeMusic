@@ -24,6 +24,7 @@
 using System.Globalization;
 using FluentGpu.Dsl;
 using FluentGpu.Foundation;
+using Wavee.HomeUi;
 
 namespace Wavee;
 
@@ -322,7 +323,8 @@ public static partial class HomeCardNav
         if (s.Slot <= Table.None || s.Slot >= Entities.Current.Sections.Count) return Shell.Route.None;
         var section = new Section(s.Slot);
         if (section.Id.IsEmpty) return Shell.Route.None;
-        var title = s.Title.AsSpan().Trim();
+        string? headerName = section.HeaderNameId.IsEmpty ? null : Entities.Strings.Resolve(section.HeaderNameId);
+        var title = SectionReader.FillTemplate(s.Title, headerName, s.Cards).AsSpan().Trim();
         // A facet's band row (`<uri>#<facet>`) drills to the section itself: the bare uri is the row the walk fills.
         string text = section.Id.Text;
         var subject = text.IndexOf(Home.FacetSectionMark) < 0 ? new EntityUri(section.Id) : EntityUri.Parse(Home.SectionUriOf(text));

@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Text;
 using Wavee.Sdk;
 
@@ -18,17 +19,28 @@ public sealed class RadioModule : WaveeModule
 
     /// <summary>How much of a playlist body to read; station playlists are a few hundred bytes.</summary>
     public const int MaxPlaylistBytes = 256 * 1024;
+    private const int MaxResolveAttempts = 8;
+    private static readonly TimeSpan ResolveBudget = TimeSpan.FromSeconds(16);
+    private static readonly TimeSpan CandidateBudget = TimeSpan.FromSeconds(5);
 
     /// <summary>The UA every request carries. Some Icecast front-ends 403 an empty one.</summary>
     public const string UserAgent =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " +
         "Chrome/139.0.0.0 Safari/537.36";
 
+    internal static ProductInfoHeaderValue ServiceUserAgent(string? hostVersion)
+        => hostVersion is { Length: > 0 and <= 64 }
+            && hostVersion.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.' or '+')
+            ? new ProductInfoHeaderValue("Wavee", hostVersion)
+            : new ProductInfoHeaderValue("Wavee-Radio", "1.0.0");
+
     private static readonly string[] PlaylistExtensions = [".pls", ".m3u", ".m3u8", ".asx"];
 
     private readonly HttpClient _http;
+    private RadioBrowserDirectory? _directory;
+    private TalpaRadioCues? _publisherCues;
 
-    /// <summary>The ctor <see cref="ModuleRunner"/> uses: a default handler with redirects and decompression on.</summary>
+    /// <summary>The ctor <see cref="ModuleRunner"/> uses: a default handler with decompression on.</summary>
     public RadioModule() : this(null)
     {
     }
@@ -42,13 +54,42 @@ public sealed class RadioModule : WaveeModule
         handler ??= new SocketsHttpHandler
         {
             AutomaticDecompression = DecompressionMethods.All,
-            AllowAutoRedirect = true,
-            MaxAutomaticRedirections = 5,
+            AllowAutoRedirect = false,
             ConnectTimeout = TimeSpan.FromSeconds(10),
             PooledConnectionLifetime = TimeSpan.FromMinutes(5),
         };
         _http = new HttpClient(handler, ownsHandler) { Timeout = TimeSpan.FromSeconds(20) };
     }
+
+    /// <inheritdoc/>
+    public override ValueTask InitializeAsync(ModuleContext ctx, CancellationToken ct)
+    {
+        _directory = new RadioBrowserDirectory(ctx, Host.Log);
+        _publisherCues = new TalpaRadioCues(_http, ServiceUserAgent(ctx.HostVersion), Host.Log);
+        return default;
+    }
+
+    /// <inheritdoc/>
+    public override ValueTask<RadioSearchResult> RadioSearchAsync(RadioSearchRequest request, CancellationToken ct)
+        => _directory is { } directory ? directory.SearchAsync(request, ct)
+            : ValueTask.FromResult(new RadioSearchResult([], null, false, null, RadioDirectory.ErrorUnavailable));
+
+    /// <inheritdoc/>
+    public override ValueTask<RadioStationLookupResult> RadioStationAsync(RadioStationRequest request, CancellationToken ct)
+        => _directory is { } directory ? directory.LookupAsync(request, ct)
+            : ValueTask.FromResult(new RadioStationLookupResult(null, false, null, RadioDirectory.ErrorUnavailable));
+
+    /// <inheritdoc/>
+    public override ValueTask RadioTuneAsync(RadioTuneRequest request, CancellationToken ct)
+        => _directory?.TuneAsync(request, ct) ?? default;
+
+    /// <inheritdoc/>
+    public override ValueTask<RadioCueResult?> RadioCueAsync(RadioCueRequest request, CancellationToken ct)
+        => _publisherCues?.MatchAsync(request, ct) ?? default;
+
+    /// <inheritdoc/>
+    public override ValueTask<DiagnosticsReport> GetDiagnosticsAsync(CancellationToken ct)
+        => ValueTask.FromResult(_directory?.Diagnostics() ?? DiagnosticsReport.Empty);
 
     // ---- match -------------------------------------------------------------------------------------------------
 
@@ -96,35 +137,72 @@ public sealed class RadioModule : WaveeModule
     {
         if (!TryParseStreamUrl(input, out Uri? uri))
         {
-            throw new ModuleException(ModuleErrorCode.NotOwned, $"'{input}' is not an http(s) stream url.");
+            throw new ModuleException(ModuleErrorCode.NotOwned, "Use an HTTP or HTTPS stream URL.");
         }
 
-        string current = uri.ToString();
-
-        for (int hop = 0; hop <= MaxPlaylistHops; hop++)
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        budget.CancelAfter(ResolveBudget);
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        try
         {
-            Probe probe = await ProbeAsync(current, ct).ConfigureAwait(false);
-            current = probe.FinalUrl;   // a redirected station plays from where the redirect landed
+            return await WalkAsync(uri.AbsoluteUri, 0).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new ModuleException(ModuleErrorCode.Transient, "The stream lookup timed out.");
+        }
 
+        async Task<Station> WalkAsync(string candidate, int hop)
+        {
+            budget.Token.ThrowIfCancellationRequested();
+            if (hop > MaxPlaylistHops || visited.Count >= MaxResolveAttempts || !visited.Add(candidate))
+                throw new ModuleException(ModuleErrorCode.Unavailable, "The playlist repeats or nests too many streams.");
+
+            Probe probe;
+            using (var attempt = CancellationTokenSource.CreateLinkedTokenSource(budget.Token))
+            {
+                attempt.CancelAfter(CandidateBudget);
+                try
+                {
+                    probe = await ProbeAsync(candidate, attempt.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (!budget.IsCancellationRequested)
+                {
+                    throw new ModuleException(ModuleErrorCode.Transient, "The stream did not answer in time.");
+                }
+                catch (IOException)
+                {
+                    throw new ModuleException(ModuleErrorCode.Transient, "The stream closed while reading its playlist.");
+                }
+            }
+
+            string current = probe.FinalUrl;
             if (probe.Body is null) return new Station(current, probe.Icy, false);
 
             StreamPlaylist.Kind kind = StreamPlaylist.Classify(probe.Body, probe.Icy.ContentType);
             if (kind is StreamPlaylist.Kind.Hls) return new Station(current, probe.Icy, true);
             if (kind is StreamPlaylist.Kind.Stream) return new Station(current, probe.Icy, false);
 
-            string? next = StreamPlaylist.FirstEntry(probe.Body, kind, current);
-            if (next is null)
+            ModuleException? failure = null;
+            Station? hls = null;
+            foreach (string next in StreamPlaylist.Entries(probe.Body, kind, current, MaxResolveAttempts))
             {
-                throw new ModuleException(ModuleErrorCode.Unavailable,
-                    "That playlist does not contain a stream url.");
+                try
+                {
+                    Station station = await WalkAsync(next, hop + 1).ConfigureAwait(false);
+                    if (!station.ForceHls && station.Icy.Container != MediaLocator.ContainerHls) return station;
+                    hls ??= station;
+                }
+                catch (ModuleException ex)
+                {
+                    failure = ex;
+                    Host.Log(ModuleLogLevel.Debug, $"radio.stream.resolve outcome=alternate fault={ex.Code} playlistHops={hop + 1}");
+                }
+                if (visited.Count >= MaxResolveAttempts) break;
             }
-
-            Host.Log(ModuleLogLevel.Debug, $"Playlist {current} -> {next}");
-            current = next;
+            return hls ?? throw (failure ?? new ModuleException(ModuleErrorCode.Unavailable,
+                "The playlist does not contain a usable stream URL."));
         }
-
-        throw new ModuleException(ModuleErrorCode.Unavailable,
-            "That playlist keeps pointing at another playlist.");
     }
 
     private ResolvedPlayable Build(string playableId, Station station)
@@ -138,7 +216,7 @@ public sealed class RadioModule : WaveeModule
 
         if (icy.BitrateKbps is { } br)
         {
-            Host.Log(ModuleLogLevel.Info, $"{title}: {br} kbit/s {icy.ContentType ?? "(unknown type)"}, container {container}.");
+            Host.Log(ModuleLogLevel.Info, $"radio.stream.resolve outcome=ok bitrateKbps={br} container={container}");
         }
 
         return new ResolvedPlayable(
@@ -152,8 +230,8 @@ public sealed class RadioModule : WaveeModule
             Media: MediaLocator.FromUrl(streamUrl, container, icy.ContentType),
             ExpiresAtUnixMs: null,
             Caps: [],
-            PageEntityId: StationEntityPrefix + streamUrl,
-            SubtitleEntityId: StationEntityPrefix + streamUrl);
+            PageEntityId: StationEntityPrefix + playableId,
+            SubtitleEntityId: StationEntityPrefix + playableId);
     }
 
     // ---- pages -------------------------------------------------------------------------------------------------
@@ -177,12 +255,13 @@ public sealed class RadioModule : WaveeModule
         if (!TryParseStreamUrl(url, out _)) return null;
 
         Station station = await StationAsync(url, ct).ConfigureAwait(false);
-        return StationPage(station);
+        return StationPage(station, url);
     }
 
     /// <summary>Builds the <c>station:&lt;url&gt;</c> page out of the station's own ICY headers.</summary>
     /// <param name="station">The walked station.</param>
-    private static ModulePageDoc StationPage(Station station)
+    /// <param name="source">The original stream or playlist link.</param>
+    private static ModulePageDoc StationPage(Station station, string source)
     {
         (string url, IcyInfo icy, bool forceHls) = station;
         string container = forceHls ? MediaLocator.ContainerHls : icy.Container;
@@ -223,7 +302,7 @@ public sealed class RadioModule : WaveeModule
             ModulePageDoc.CurrentVersion,
             ModulePageDoc.TemplateEntity,
             hero,
-            [PageAction.Play(url, "Play")],
+            [PageAction.Play(source, "Play")],
             [.. sections],
             ExpiresAtUnixMs: null);
     }
@@ -269,12 +348,17 @@ public sealed class RadioModule : WaveeModule
                 response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct)
                     .ConfigureAwait(false);
             }
-            catch (HttpRequestException ex)
+            catch (HttpRequestException ex) when (ex.HttpRequestError == HttpRequestError.InvalidResponse)
             {
                 // SHOUTcast v1 answers "ICY 200 OK", which SocketsHttpHandler rejects outright. The app's own live
                 // transport speaks HTTP/1.0 and accepts it, so treat the station as a plain endless ICY body.
-                Host.Log(ModuleLogLevel.Info, $"Header probe of {url} failed ({ex.Message}); assuming an ICY stream.");
+                Host.Log(ModuleLogLevel.Debug, $"radio.stream.probe outcome=icy-fallback fault={ex.HttpRequestError}");
                 return new Probe(IcyInfo.Unknown, null, url);
+            }
+            catch (HttpRequestException ex)
+            {
+                Host.Log(ModuleLogLevel.Debug, $"radio.stream.probe outcome=unavailable fault={ex.HttpRequestError}");
+                throw new ModuleException(ModuleErrorCode.Transient, "The stream could not be contacted.");
             }
 
             int code = (int)response.StatusCode;
@@ -286,7 +370,9 @@ public sealed class RadioModule : WaveeModule
                 {
                     throw new ModuleException(ModuleErrorCode.Unavailable, "The station redirects in a loop.");
                 }
-                Host.Log(ModuleLogLevel.Info, $"{url} → {code} → {next}");
+                if (!TryParseStreamUrl(next, out _))
+                    throw new ModuleException(ModuleErrorCode.Unavailable, "The station redirects to an unsupported address.");
+                Host.Log(ModuleLogLevel.Debug, $"radio.stream.probe outcome=redirect status={code} redirectCount={redirect + 1}");
                 url = next;
                 continue;
             }
@@ -305,6 +391,8 @@ public sealed class RadioModule : WaveeModule
             }
 
             string? contentType = response.Content.Headers.ContentType?.ToString();
+            if (response.Content.Headers.ContentType?.MediaType?.Equals("text/html", StringComparison.OrdinalIgnoreCase) == true)
+                throw new ModuleException(ModuleErrorCode.Unsupported, "That address is a web page. Use its radio stream URL.");
             long? contentLength = response.Content.Headers.ContentLength;
             IcyInfo icy = IcyInfo.FromHeaders(
                 response.Headers.Concat(response.Content.Headers), contentType, contentLength);
@@ -384,6 +472,9 @@ public sealed class RadioModule : WaveeModule
     /// <inheritdoc/>
     public override ValueTask ShutdownAsync(CancellationToken ct)
     {
+        _directory?.Dispose();
+        _directory = null;
+        _publisherCues = null;
         _http.Dispose();
         return default;
     }

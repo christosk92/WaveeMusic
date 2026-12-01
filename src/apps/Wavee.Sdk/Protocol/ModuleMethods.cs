@@ -32,6 +32,18 @@ public static class ModuleMethods
     /// <summary>Fetch the declarative page a module describes for one of its entity ids.</summary>
     public const string Page = "module/page";
 
+    /// <summary>Search for a page of live radio stations.</summary>
+    public const string RadioSearch = "radio/search";
+
+    /// <summary>Read the current listing for a stable directory station id.</summary>
+    public const string RadioStation = "radio/station";
+
+    /// <summary>Report an intentional tune-in to the directory.</summary>
+    public const string RadioTune = "radio/tune";
+
+    /// <summary>Confirm and enrich a heard live radio cue.</summary>
+    public const string RadioCue = "radio/cue";
+
     /// <summary>Generic diagnostics rows for the app's diagnostics page.</summary>
     public const string Diagnostics = "module/diagnostics";
 

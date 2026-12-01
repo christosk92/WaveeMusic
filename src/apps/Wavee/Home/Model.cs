@@ -235,17 +235,18 @@ public static class SectionReader
     /// Structure only; no words are matched.</summary>
     internal static string? FillTemplate(string? title, string? headerName, IReadOnlyList<HomeCard> cards)
     {
-        if (title is null || title.IndexOf("{0}", StringComparison.Ordinal) < 0) return title;
+        if (title is null) return null;
+        int placeholder = title.IndexOf("{0}", StringComparison.Ordinal);
+        if (placeholder < 0) return title;
         string? fill = headerName;
-        for (int i = 0; fill is null && i < cards.Count; i++)
+        for (int i = 0; string.IsNullOrWhiteSpace(fill) && i < cards.Count; i++)
         {
             var c = cards[i];
             if (c.IsBlank) continue;
             fill = c.ShowName ?? c.OwnerName;
-            break;
         }
-        if (fill is { Length: > 0 }) return title.Replace("{0}", fill, StringComparison.Ordinal);
-        string head = title[..title.IndexOf("{0}", StringComparison.Ordinal)].TrimEnd();
+        if (!string.IsNullOrWhiteSpace(fill)) return title.Replace("{0}", fill, StringComparison.Ordinal);
+        string head = title[..placeholder].TrimEnd();
         return head.Length > 0 ? head : null;
     }
 
