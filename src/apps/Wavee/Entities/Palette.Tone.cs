@@ -45,6 +45,9 @@ public static partial class Palette
     /// subscribes the caller; the first read starts the measurement (the one <see cref="Tone"/> runs). It always settles. UI thread.</summary>
     public static PhotoSubject? Subject(string? url) => RowOf(url)?.Subject.Value;
 
+    /// <summary>Start the tone and subject measurement without subscribing the caller.</summary>
+    internal static void WarmTone(string url) => _ = RowOf(url);
+
     /// <summary>The row of <paramref name="url"/>, its measurement started.</summary>
     static ToneRow? RowOf(string? url)
     {

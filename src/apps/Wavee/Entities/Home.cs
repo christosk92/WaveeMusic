@@ -507,6 +507,8 @@ public enum SectionFlags : byte
     /// <summary>One of the five hardcoded chart sections (<c>ChartSections.All</c>), set at DECODE. The drill grid's
     /// two-line titles, blank subtitles and filter box read THIS, never a uri lookup (ch 12 §9 trap 10).</summary>
     Chart = 1 << 0,
+    /// <summary>The Home drill endpoint did not serve this band. Keep the feed's available preview.</summary>
+    DrillUnavailable = 1 << 1,
 }
 
 /// <summary>The per-card fact bits (<see cref="SectionTable.FactFlags"/>).</summary>
@@ -1067,6 +1069,18 @@ public readonly partial struct Home
             int slot = s.Slot(t, in row.Id);
             if (slot == Table.None) continue;   // a row with no identity is not a row
             var authority = row.Authority == Authority.None ? s.Authority : row.Authority;
+
+            // A Home-only band can be valid in the feed and unavailable from the drill endpoint.
+            // Settle the walk without replacing the feed's own identity, card facts or card run.
+            if ((row.Flags & (byte)SectionFlags.DrillUnavailable) != 0 && new Section(slot).CardSlots.Length > 0)
+            {
+                if (t.Accepts(slot, (uint)SectionFields.Whole, authority, in t.IdentityAuthority))
+                {
+                    t.Flags[slot] |= (byte)SectionFlags.DrillUnavailable;
+                    t.Applied(slot, (uint)SectionFields.Whole, authority, ref t.IdentityAuthority);
+                }
+                continue;
+            }
 
             if ((row.Known & (uint)SectionFields.Identity) != 0
                 && t.Accepts(slot, (uint)SectionFields.Identity, authority, in t.IdentityAuthority))

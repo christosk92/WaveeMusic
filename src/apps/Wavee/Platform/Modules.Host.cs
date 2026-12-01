@@ -78,6 +78,7 @@ public static partial class Modules
             Platform.Locale.UiCulture, startIdleTimer: startIdleTimer, dataRoot: dataRoot);
         Attach(host);
         host.MetadataChanged += OnModuleMetadata;
+        Playback.Timeline.Changed += OnRadioTimelineChanged;
         Fetch.Register(new ModuleFetchProvider());
         Playback.Audio.ModuleOpen = OpenAudio;             // G-110 / G-021: the module arm of the audio routing table
         StartTimelineFanOut(host);                         // #154 G2c: `playback/timeline` to enabled observer modules
@@ -95,6 +96,8 @@ public static partial class Modules
         if (s_host is not { } host) return;
         Attach(null);
         host.MetadataChanged -= OnModuleMetadata;
+        Playback.Timeline.Changed -= OnRadioTimelineChanged;
+        CancelRadioCue();
         StopTimelineFanOut();
         host.Dispose();
     }
@@ -1210,10 +1213,16 @@ public static partial class Modules
         {
             if (!_byId.TryGetValue(moduleId, out InstalledModule? module))
                 throw new ModuleException(ModuleErrorCode.NotOwned, "no module named '" + moduleId + "' is installed");
-            ResolvedPlayable resolved = await Process(module).RequestAsync(ModuleMethods.Resolve, new ResolveParams(playableId, _prefs()),
-                SdkJsonContext.Default.ResolveParams, SdkJsonContext.Default.ResolvedPlayable, ModuleTimeouts.Resolve, ct).ConfigureAwait(false);
+            ResolvedPlayable resolved = moduleId == RadioPlaybackModuleId && RadioPresentation(playableUri) is { } station
+                ? await ResolveRadioSourceAsync(playableUri, station, ResolveOnModule, ct).ConfigureAwait(false)
+                : await ResolveOnModule(playableId, ct).ConfigureAwait(false);
+            if (moduleId == RadioPlaybackModuleId) resolved = RadioDisplay(playableUri, resolved);
             Playables.Put(playableUri, resolved);
             return resolved;
+
+            Task<ResolvedPlayable> ResolveOnModule(string source, CancellationToken token) => Process(module).RequestAsync(
+                ModuleMethods.Resolve, new ResolveParams(source, _prefs()), SdkJsonContext.Default.ResolveParams,
+                SdkJsonContext.Default.ResolvedPlayable, ModuleTimeouts.Resolve, token);
         }
 
         /// <summary>Fetch the declarative page document for one module entity; cached and deduped like a resolve.
@@ -1222,7 +1231,8 @@ public static partial class Modules
         {
             if (!ModuleUri.TryDecode(moduleUri, out string moduleId, out string entityId))
                 throw new ModuleException(ModuleErrorCode.NotOwned, "not a module uri: " + moduleUri);
-            if (Pages.Get(moduleUri) is { } cached) return Task.FromResult(cached);
+            if (Pages.Get(moduleUri) is { } cached)
+                return Task.FromResult(moduleId == RadioPlaybackModuleId ? RadioPageDisplay(entityId, cached) : cached);
             Task<ModulePageDoc> task = _inFlightPages.GetOrAdd(moduleUri,
                 static (uri, st) => st.Host.PageCoreAsync(uri, st.ModuleId, st.EntityId, st.Ct),
                 (Host: this, ModuleId: moduleId, EntityId: entityId, Ct: ct));
@@ -1241,6 +1251,7 @@ public static partial class Modules
             ModulePageDoc? doc = await Process(module).RequestAsync(ModuleMethods.Page, new PageParams(entityId), SdkJsonContext.Default.PageParams,
                 SdkJsonContext.Default.ModulePageDoc, ModuleTimeouts.Page, ct).ConfigureAwait(false);
             if (doc is null) throw new ModuleException(ModuleErrorCode.Unavailable, "module '" + moduleId + "' has no page for this");
+            if (moduleId == RadioPlaybackModuleId) doc = RadioPageDisplay(entityId, doc);
             // Re-checked here: "the SDK validated it" is only true of a module that used the SDK.
             ModulePageBudget.Validate(doc);
             Pages.Put(moduleUri, doc);
@@ -1340,6 +1351,7 @@ public static partial class Modules
             {
                 case ModuleLogLevel.Error: Log.Error(category, line.Message); break;
                 case ModuleLogLevel.Warn: Log.Warn(category, line.Message); break;
+                case ModuleLogLevel.Debug: Log.Debug(category, line.Message); break;
                 default: Log.Info(category, line.Message); break;
             }
         }
@@ -1627,9 +1639,10 @@ public static partial class Modules
                 }
                 case AudioShape.Live:
                 {
-                    var live = LiveHttpStream.Open(resolved.Media.Url!, LiveHttpOptions.Default, ct);
-                    string playable = uri;
-                    live.TitleChanged += title => OnLiveTitle(playable, title);
+                    var live = moduleId == RadioPlaybackModuleId
+                        ? OpenRegisteredRadio(host, uri, resolved, ct)
+                        : LiveHttpStream.Open(resolved.Media.Url!, LiveHttpOptions.Default, ct);
+                    if (moduleId != RadioPlaybackModuleId) live.TitleChanged += title => OnLiveTitle(uri, title);
                     Log.Info(category, "audio.open live type=" + (live.ContentType ?? "?") + " metaint="
                                        + live.MetaInt.ToString(CultureInfo.InvariantCulture));
                     Playback.Audio.Opened opened = OpenedFor(resolved, live.ContentType, live.BitrateKbps);
@@ -1645,6 +1658,12 @@ public static partial class Modules
                         Log.Warn(category, "audio.open refused: this Windows edition has no AAC decoder (the Media Feature Pack)");
                         return (null, default);
                     }
+                    if (n > 0 && moduleId == RadioPlaybackModuleId && RadioPresentation(uri) is { } station)
+                        Playback.ToUi(() =>
+                        {
+                            if (string.Equals(Playback.CurrentId.Peek().Text, uri, StringComparison.Ordinal))
+                                RadioLibrary.RecordPlayingStation(station);
+                        });
                     return (live, opened);
                 }
                 case AudioShape.Video:
@@ -1658,7 +1677,8 @@ public static partial class Modules
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
-            Log.Warn(category, "audio.open failed: " + ex.GetType().Name + ": " + ex.Message);
+            Log.Warn(category, "audio.open failed: " + ex.GetType().Name
+                + (moduleId == RadioPlaybackModuleId ? "" : ": " + ex.Message));
             return (null, default);
         }
     }
@@ -1679,12 +1699,16 @@ public static partial class Modules
     /// read over-consumed, and the url after redirects (reconnects target it).</summary>
     public sealed record LiveResponse(int Status, IReadOnlyDictionary<string, string> Headers, Stream Body, string FinalUrl) : IDisposable
     {
+        public int RedirectCount { get; init; }
         public string? Header(string name) => Headers.TryGetValue(name, out string? v) ? v : null;
         public void Dispose() { try { Body.Dispose(); } catch { } }
     }
 
     /// <summary>The connect seam: production is <see cref="IcyConnect"/>; a test scripts heads, bodies and drops.</summary>
     public delegate Task<LiveResponse> LiveConnect(string url, CancellationToken ct);
+
+    internal sealed record LiveRadioRecovery(string TuneId, string? StationId, string? AlternateUrl,
+        Func<CancellationToken, Task<string?>> ResolveOriginal);
 
     /// <summary>A bounded single-producer / single-consumer byte ring for an ENDLESS body. <see cref="Write"/> never
     /// blocks (an overrun drops the oldest bytes and counts them); <see cref="Read"/> does, because the decode edge
@@ -1822,6 +1846,7 @@ public static partial class Modules
     /// and the audio run before it routinely straddle three reads.</summary>
     public sealed class IcyDemux(int metaInt)
     {
+        static readonly UTF8Encoding s_strictUtf8 = new(false, true);
         const int MaxMetaBytes = 255 * 16;
         readonly int _metaInt = Math.Max(0, metaInt);
         readonly byte[] _meta = new byte[MaxMetaBytes];
@@ -1869,10 +1894,12 @@ public static partial class Modules
 
         void Deliver()
         {
-            string block = Encoding.UTF8.GetString(_meta, 0, _metaFilled);
+            string block;
+            try { block = s_strictUtf8.GetString(_meta, 0, _metaFilled); }
+            catch (DecoderFallbackException) { block = Encoding.Latin1.GetString(_meta, 0, _metaFilled); }
             if (Playback.Audio.IcyStreamTitle(block) is not { } title) return;
             title = title.Trim();
-            if (title.Length == 0 || string.Equals(title, _last, StringComparison.Ordinal)) return;
+            if (string.Equals(title, _last, StringComparison.Ordinal)) return;
             _last = title;
             TitleChanged?.Invoke(title);
         }
@@ -1892,20 +1919,20 @@ public static partial class Modules
         readonly LiveConnect _connect;
         readonly CancellationTokenSource _cts = new();
         readonly Lock _connGate = new();
-        readonly string _sourceId;
+        readonly LiveRadioRecovery? _radio;
         LiveResponse _response;
         IcyDemux _demux;
         long _position;
         bool _firstRead = true;
         int _disposed;
 
-        LiveHttpStream(LiveResponse response, LiveHttpOptions options, LiveConnect connect)
+        LiveHttpStream(LiveResponse response, LiveHttpOptions options, LiveConnect connect, LiveRadioRecovery? radio)
         {
             _options = options;
             _connect = connect;
             _response = response;
             _ring = new LiveRing(options.CapacityBytes);
-            _sourceId = Uri.TryCreate(response.FinalUrl, UriKind.Absolute, out Uri? final) ? final.Host : "live";
+            _radio = radio;
             _demux = Adopt(response);
         }
 
@@ -1923,21 +1950,80 @@ public static partial class Modules
         public static LiveHttpStream Open(string url, LiveHttpOptions options, CancellationToken ct)
             => OpenAsync(url, (u, c) => IcyConnect(u, options.ConnectTimeoutMs, c), options, ct).GetAwaiter().GetResult();
 
-        /// <summary>The seam overload the tests drive.</summary>
-        public static async Task<LiveHttpStream> OpenAsync(string url, LiveConnect connect, LiveHttpOptions options, CancellationToken ct)
+        internal static LiveHttpStream OpenRadio(string url, LiveHttpOptions options, LiveRadioRecovery radio,
+            Action<string> onTitle, CancellationToken ct)
+            => OpenRadioAsync(url, options, radio, onTitle, ct).GetAwaiter().GetResult();
+
+        static async Task<LiveHttpStream> OpenRadioAsync(string url, LiveHttpOptions options, LiveRadioRecovery radio,
+            Action<string> onTitle, CancellationToken ct)
         {
+            LiveConnect connect = (u, c) => IcyConnect(u, options.ConnectTimeoutMs, c);
+            using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            budget.CancelAfter(2 * options.ConnectTimeoutMs);
+            var token = budget.Token;
+            try
+            {
+                try { return await OpenCoreAsync(url, connect, options, token, radio, onTitle).ConfigureAwait(false); }
+                catch (Exception ex) when (ex is IOException or SocketException or OperationCanceledException
+                    && !token.IsCancellationRequested && Alternate(url, radio.AlternateUrl))
+                {
+                    return await OpenCoreAsync(radio.AlternateUrl!, connect, options, token, radio, onTitle).ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                throw new IOException("live stream connection timed out");
+            }
+        }
+
+        static bool Alternate(string active, string? candidate) => Actions.PlayLinkRules.IsWebUrl(candidate)
+            && !string.Equals(active, candidate, StringComparison.Ordinal);
+
+        /// <summary>The connect overload for scripted and alternate transports.</summary>
+        public static Task<LiveHttpStream> OpenAsync(string url, LiveConnect connect, LiveHttpOptions options, CancellationToken ct)
+            => OpenCoreAsync(url, connect, options, ct, null, null);
+
+        static async Task<LiveHttpStream> OpenCoreAsync(string url, LiveConnect connect, LiveHttpOptions options,
+            CancellationToken ct, LiveRadioRecovery? radio, Action<string>? onTitle)
+        {
+            long started = Environment.TickCount64;
             LiveResponse response = await connect(url, ct).ConfigureAwait(false);
-            if (response.Status is < 200 or >= 300)
+            if (response.Status is < 200 or >= 300 || (radio is not null && !RadioAudioResponse(response)))
             {
                 int status = response.Status;
+                ReportRadioTransport(radio, WaveeLogLevel.Debug, "radio.stream.open", "refused", started, 1, response);
                 response.Dispose();
                 throw new IOException("live stream refused: HTTP " + status.ToString(CultureInfo.InvariantCulture));
             }
-            var stream = new LiveHttpStream(response, options, connect);
+            var stream = new LiveHttpStream(response, options, connect, radio);
+            if (onTitle is not null) stream.TitleChanged += onTitle;
+            ReportRadioTransport(radio, WaveeLogLevel.Info, "radio.stream.open", "connected", started, 1, response);
             CancellationToken token = stream._cts.Token;
-            var pump = new Thread(() => stream.Pump(token)) { IsBackground = true, Name = "wavee-live-" + stream._sourceId };
+            var pump = new Thread(() => stream.Pump(token)) { IsBackground = true, Name = "wavee-live" };
             pump.Start();
             return stream;
+        }
+
+        static bool RadioAudioResponse(LiveResponse response)
+        {
+            string? type = response.Header("content-type");
+            return type is null || !(type.StartsWith("text/", StringComparison.OrdinalIgnoreCase)
+                || type.Contains("mpegurl", StringComparison.OrdinalIgnoreCase)
+                || type.Contains("scpls", StringComparison.OrdinalIgnoreCase)
+                || type.Contains("json", StringComparison.OrdinalIgnoreCase));
+        }
+
+        static void ReportRadioTransport(LiveRadioRecovery? radio, WaveeLogLevel level, string name, string outcome,
+            long started, int attempt, LiveResponse? response = null, Exception? error = null)
+        {
+            if (radio is null) return;
+            Log.Event(level, "radio", name, "", radio.TuneId, Environment.TickCount64 - started, null,
+                WaveeLogField.Of("station", radio.StationId ?? "custom"), WaveeLogField.Of("outcome", outcome),
+                WaveeLogField.Of("attempt", attempt), WaveeLogField.Of("status", response?.Status ?? 0),
+                WaveeLogField.Of("redirects", response?.RedirectCount ?? 0),
+                WaveeLogField.Of("codec", response?.Header("content-type") is { } mime
+                    ? (Playback.Audio.SniffContentType(mime)?.ToString() ?? "unknown") : "unknown"),
+                WaveeLogField.Of("fault", error?.GetType().Name ?? ""));
         }
 
         IcyDemux Adopt(LiveResponse response)
@@ -2001,22 +2087,40 @@ public static partial class Modules
             long started = Environment.TickCount64;
             int attempt = 0;
             Exception error = cause;
-            Log.Info("module", "live.drop host=" + _sourceId + " " + cause.GetType().Name + ": " + cause.Message);
-            while (!ct.IsCancellationRequested)
+            var originalFormat = ContentType is { } type ? Playback.Audio.SniffContentType(type) : null;
+            bool refreshed = false, triedAlternate = false;
+            using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            budget.CancelAfter(_options.BudgetMs);
+            var token = budget.Token;
+            if (_radio is null) Log.Info("module", "live.drop " + cause.GetType().Name);
+            else ReportRadioTransport(_radio, WaveeLogLevel.Info, "radio.stream.reconnect", "dropped", started, attempt, error: cause);
+            while (!token.IsCancellationRequested)
             {
-                if (Environment.TickCount64 - started >= _options.BudgetMs)
-                {
-                    _ring.Complete(new IOException("live stream lost after " + attempt.ToString(CultureInfo.InvariantCulture) + " reconnects", error));
-                    return false;
-                }
-                if (ct.WaitHandle.WaitOne(BackoffMs(attempt, _options))) return false;
+                if (token.WaitHandle.WaitOne(BackoffMs(attempt, _options))) break;
                 attempt++;
                 LiveResponse? next = null;
                 try
                 {
-                    next = _connect(FinalUrl, ct).GetAwaiter().GetResult();
+                    string source = FinalUrl;
+                    if (attempt > 1 && _radio is { } radio)
+                    {
+                        if (!refreshed)
+                        {
+                            refreshed = true;
+                            source = radio.ResolveOriginal(token).GetAwaiter().GetResult() ?? source;
+                        }
+                        else if (!triedAlternate && Alternate(source, radio.AlternateUrl))
+                        {
+                            triedAlternate = true;
+                            source = radio.AlternateUrl!;
+                        }
+                    }
+                    next = _connect(source, token).GetAwaiter().GetResult();
                     if (next.Status is < 200 or >= 300)
                         throw new IOException("live reconnect refused: HTTP " + next.Status.ToString(CultureInfo.InvariantCulture));
+                    if (_radio is not null && (!RadioAudioResponse(next) || (originalFormat is { } expected
+                        && next.Header("content-type") is { } mime && Playback.Audio.SniffContentType(mime) is { } actual && actual != expected)))
+                        throw new IOException("live reconnect returned an incompatible audio format");
                     LiveResponse old;
                     lock (_connGate)
                     {
@@ -2025,13 +2129,25 @@ public static partial class Modules
                         _response = next;
                         _demux = Adopt(next);
                     }
-                    next = null;
                     old.Dispose();
-                    Log.Info("module", "live.recovered host=" + _sourceId + " attempt=" + attempt.ToString(CultureInfo.InvariantCulture));
+                    if (_radio is null) Log.Info("module", "live.recovered attempt=" + attempt.ToString(CultureInfo.InvariantCulture));
+                    else ReportRadioTransport(_radio, WaveeLogLevel.Info, "radio.stream.reconnect", "recovered", started, attempt, next);
+                    next = null;
                     return true;
                 }
-                catch (Exception) when (ct.IsCancellationRequested) { next?.Dispose(); return false; }
-                catch (Exception ex) { next?.Dispose(); error = ex; }
+                catch (Exception) when (token.IsCancellationRequested) { next?.Dispose(); break; }
+                catch (Exception ex)
+                {
+                    ReportRadioTransport(_radio, WaveeLogLevel.Debug, "radio.stream.reconnect", "attempt-failed", started, attempt, next, ex);
+                    next?.Dispose();
+                    error = ex;
+                }
+            }
+            if (!ct.IsCancellationRequested)
+            {
+                ReportRadioTransport(_radio, WaveeLogLevel.Warning, "radio.stream.reconnect", "exhausted", started, attempt, error: error);
+                _ring.Complete(new IOException("live stream lost after " + attempt.ToString(CultureInfo.InvariantCulture) + " reconnects",
+                    _radio is null ? error : null));
             }
             return false;
         }
@@ -2099,8 +2215,9 @@ public static partial class Modules
                 if (uri.Scheme == "https")
                 {
                     var ssl = new SslStream(transport, leaveInnerStreamOpen: false);
-                    await ssl.AuthenticateAsClientAsync(uri.IdnHost).ConfigureAwait(false);
                     transport = ssl;
+                    await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = uri.IdnHost }, timeout.Token)
+                        .ConfigureAwait(false);
                 }
                 string path = uri.PathAndQuery.Length == 0 ? "/" : uri.PathAndQuery;
                 string host = uri.IsDefaultPort ? uri.IdnHost : uri.IdnHost + ":" + uri.Port.ToString(CultureInfo.InvariantCulture);
@@ -2133,7 +2250,7 @@ public static partial class Modules
                 if (head.BitrateKbps > 0) headers["icy-br"] = head.BitrateKbps.ToString(CultureInfo.InvariantCulture);
                 if (head.MetaInt > 0) headers["icy-metaint"] = head.MetaInt.ToString(CultureInfo.InvariantCulture);
                 var body = new PrefixedStream(transport, client, buf.AsSpan(consumed, filled - consumed).ToArray());
-                return new LiveResponse(head.Status, headers, body, uri.ToString());
+                return new LiveResponse(head.Status, headers, body, uri.ToString()) { RedirectCount = hop };
             }
             catch
             {
@@ -2636,12 +2753,14 @@ public static partial class Modules
     /// <summary>Stage one module playable's row from its resolve answer. Any thread (a decoder's shape: text into the
     /// arena, nothing interned). <paramref name="title"/>/<paramref name="artistLine"/> override the answer's — the live
     /// ICY correction.</summary>
-    public static void StageRow(Staging s, string playableUri, ResolvedPlayable resolved, string? title = null, string? artistLine = null)
+    public static void StageRow(Staging s, string playableUri, ResolvedPlayable resolved, string? title = null, string? artistLine = null,
+        string? artworkUrl = null)
     {
+        resolved = RadioDisplay(playableUri, resolved);
         ref StagedTrack row = ref s.Tracks.RowFor(new StagedId(s.AddText(Encoding.UTF8.GetBytes(playableUri))), Authority.Full, (uint)RowFields);
         row.Title = TextOf(s, Trimmed(title) ?? Trimmed(resolved.Title) ?? playableUri);
         row.ArtistLine = TextOf(s, Trimmed(artistLine) ?? JoinArtists(resolved.Artists));
-        row.Image = TextOf(s, Trimmed(resolved.ArtworkUrl));
+        row.Image = TextOf(s, Trimmed(artworkUrl) ?? Trimmed(resolved.ArtworkUrl));
         row.DurationMs = resolved.IsLive ? 0 : (int)Math.Clamp(resolved.DurationMs, 0, int.MaxValue);
         row.Flags = resolved.Form == MediaForm.Video ? (uint)TrackFlags.HasVideo : 0u;
         s.Tracks.Settle();
@@ -2664,12 +2783,13 @@ public static partial class Modules
     }
 
     /// <summary>Commit one module playable's row and publish. UI THREAD (C1). Returns the handle.</summary>
-    public static Track CommitRow(string playableUri, ResolvedPlayable resolved, string? title = null, string? artistLine = null)
+    public static Track CommitRow(string playableUri, ResolvedPlayable resolved, string? title = null, string? artistLine = null,
+        string? artworkUrl = null)
     {
         Staging s = Staging.Rent();
         try
         {
-            StageRow(s, playableUri, resolved, title, artistLine);
+            StageRow(s, playableUri, resolved, title, artistLine, artworkUrl);
             Entities.Commit(s);
         }
         finally { Staging.Return(s); }
@@ -2689,11 +2809,15 @@ public static partial class Modules
 
     /// <summary>An ICY <c>StreamTitle</c> from the app's own live transport (producer thread): "Artist - Title" splits
     /// on the first " - ", and with no separator the station stays the credit.</summary>
-    static void OnLiveTitle(string playableUri, string raw)
+    static void OnLiveTitle(string playableUri, string raw, long radioGeneration = 0)
         => Playback.ToUi(() =>
         {
+            if (radioGeneration != 0 && radioGeneration != Interlocked.Read(ref s_liveRadioGeneration)) return;
+            if (!string.Equals(Playback.CurrentId.Peek().Text, playableUri, StringComparison.Ordinal)) return;
             if (Playables.Cache?.GetIncludingExpired(playableUri) is not { } resolved) return;
             if (Entities.Current is null || !Entities.Current.Tracks.TryGetSlot(playableUri.AsSpan(), out _)) return;
+            if (radioGeneration != 0) { ReceiveRadioCue(playableUri, radioGeneration, resolved, raw); return; }
+            if (raw.Length == 0) { CommitRow(playableUri, resolved); return; }
             (string title, string? artist) = Playback.Audio.SplitIcyTitle(raw);
             CommitRow(playableUri, resolved, title, artist ?? Trimmed(resolved.Title));
         });
@@ -2787,6 +2911,7 @@ public static partial class Modules
     public static void Play(string playableUri, ResolvedPlayable resolved)
     {
         if (Entities.Current is null) return;
+        CancelRadioCue();
         Track track = CommitRow(playableUri, resolved);
         if (!track.IsValid) return;
         if (resolved.Form == MediaForm.Video) LightVideo();

@@ -197,6 +197,12 @@ public sealed class PlayerVerbs : IPlayerVerbs
                 return;
             case PlayerVerbRules.LikeTarget.Track:
                 if (Shell.NowPlayingFace.UriOf(r) is not { } uri || Controls.Library is not { } library) return;
+                if (Modules.IsRadioPlayable(uri))
+                {
+                    if (Modules.RadioSongFor(uri)?.MatchedTrack is { IsValid: true } track)
+                        library.ToggleSaved(track.Uri.Text, track.Title);
+                    return;
+                }
                 library.ToggleSaved(uri, Shell.NowPlayingFace.TitleOf(r));
                 return;
         }

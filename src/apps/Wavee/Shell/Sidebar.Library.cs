@@ -31,8 +31,8 @@ public readonly record struct SidebarLibraryCounts(int Albums, int Artists, int 
 public static class SidebarLibraryHeadRules
 {
     /// <summary>The kind items in their catalogue order ("albums", "artists", "podcasts", "audiobooks").</summary>
-    static readonly string[] Items = ["albums", "artists", "podcasts", "audiobooks"];
-    static readonly string[] TitleKeys = ["nav.albums", "nav.artists", "nav.podcasts", "nav.audiobooks"];
+    static readonly string[] Items = ["albums", "artists", "podcasts", "audiobooks", "radio-stations"];
+    static readonly string[] TitleKeys = ["nav.albums", "nav.artists", "nav.podcasts", "nav.audiobooks", Strings.LiveRadio.Stations];
 
     /// <summary>The dropdown's pages: every kind not hidden through Filters (Q12), in catalogue order, with its count.
     /// Glyphs are the destinations' own (the caller passes <paramref name="glyphOf"/> = <c>Shell.Dest(route).Glyph</c>).</summary>
@@ -43,7 +43,8 @@ public static class SidebarLibraryHeadRules
         for (int i = 0; i < Items.Length; i++)
         {
             if ((hidden & SidebarCatalogue.KindFlagOf(Items[i])) != 0) continue;
-            into.Add(new SidebarLibraryPage(Items[i], Items[i], TitleKeys[i], glyphOf(Items[i]), counts.Of(Items[i])));
+            int? count = Items[i] == "radio-stations" ? null : counts.Of(Items[i]);
+            into.Add(new SidebarLibraryPage(Items[i], Items[i], TitleKeys[i], glyphOf(Items[i]), count));
         }
     }
 

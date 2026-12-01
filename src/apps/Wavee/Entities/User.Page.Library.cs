@@ -149,7 +149,8 @@ public readonly partial struct User
 
     /// <summary>The library kinds, in row 2's order.</summary>
     static readonly Shell.RouteKind[] s_chromeKinds =
-        [Shell.RouteKind.Liked, Shell.RouteKind.LibraryPlaylists, Shell.RouteKind.LibraryAlbums, Shell.RouteKind.LibraryArtists, Shell.RouteKind.LibraryPodcasts, Shell.RouteKind.LibraryAudiobooks];
+        [Shell.RouteKind.Liked, Shell.RouteKind.LibraryPlaylists, Shell.RouteKind.LibraryAlbums, Shell.RouteKind.LibraryArtists,
+            Shell.RouteKind.LibraryPodcasts, Shell.RouteKind.LibraryAudiobooks, Shell.RouteKind.LibraryStations];
 
     /// <summary>One cached go-to verb per kind (an equal row compares its verbs by reference).</summary>
     static readonly Action[] s_chromeGo = Array.ConvertAll(s_chromeKinds, static kind => (Action)(() => Shell.GoTo(new Shell.Route(kind))));

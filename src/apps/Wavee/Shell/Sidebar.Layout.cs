@@ -60,7 +60,7 @@ public static class SidebarCatalogue
         [SidebarSectionKind.Home, SidebarSectionKind.Pinned, SidebarSectionKind.Library, SidebarSectionKind.Settings];
 
     // "local" (Local files, #240) closes the list: the library activity chip stands under it (UX S1). A saved item order gains it at its end.
-    static readonly string[] s_collectionItems = ["liked", "albums", "artists", "podcasts", "audiobooks", "local"];
+    static readonly string[] s_collectionItems = ["liked", "albums", "artists", "podcasts", "audiobooks", "radio-stations", "local"];
     static readonly string[] s_libraryKinds = ["albums", "artists", "podcasts", "audiobooks"];
 
     /// <summary>The layout's sections in catalogue (default) order.</summary>

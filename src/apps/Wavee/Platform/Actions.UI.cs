@@ -514,8 +514,31 @@ public static partial class Actions
         var r = Playback.Current.Peek();
         if (r.IsNone || r.Kind != EntityKind.Track) return null;
         var track = new Track(r.Slot);
-        return track.IsValid
-            ? Track.Menu([track], new Track.MenuOptions(ShowGoToAlbum: true, PickerOverlay: Track.DrawerOverlay, ShowPinHome: true))
-            : null;
+        if (!track.IsValid) return null;
+        var options = new Track.MenuOptions(ShowGoToAlbum: true, PickerOverlay: Track.DrawerOverlay, ShowPinHome: true);
+        return Modules.IsRadioPlayable(track.Uri.Text) ? RadioNowPlayingMenu(track, options) : Track.Menu([track], in options);
     };
+
+    static ContextMenuModel RadioNowPlayingMenu(Track stream, in Track.MenuOptions options)
+    {
+        var song = Modules.RadioSongFor(stream.Uri.Text);
+        var route = Shell.LinkFor(stream, Shell.LinkSlot.Art);
+        if (route.IsNone) route = new Shell.Route(Shell.RouteKind.LiveRadio);
+        var station = new MenuFlyoutItem(Loc.Get(Strings.LiveRadio.Station), ActionIcons.Resolve(ActionIcons.Radio),
+            true, () => Shell.GoTo(route));
+
+        string? art = song?.ArtworkUrl ?? Controls.ArtUrl(stream.ImageId);
+        if (song?.MatchedTrack is not { IsValid: true } track || Track.Menu([track], in options) is not { } menu)
+            return new ContextMenuModel([station], Menu.Header(art, song?.Title ?? stream.Title, song?.Artist ?? song?.StationName));
+
+        var primary = menu.Primary.ToArray();
+        if (primary.Length > 0)
+            primary[0] = primary[0] with { Label = Loc.Get(Strings.Sidebar.Item.PlayTrack) };
+        return menu with
+        {
+            Primary = primary,
+            Rows = [.. menu.Rows, Menu.Separator, station],
+            Header = Menu.Header(art, track.Title, menu.Header?.Subtitle ?? song?.Artist),
+        };
+    }
 }

@@ -41,6 +41,7 @@ using FluentGpu.Foundation;
 using FluentGpu.Hooks;
 using FluentGpu.Input;
 using FluentGpu.Localization;
+using FluentGpu.Scroll.Runtime;
 using FluentGpu.Signals;
 using FluentGpu.Theming;
 using Wavee.Theming;
@@ -136,7 +137,7 @@ internal sealed partial class ZuneBand : Component
         var pinDrop = band.PinDrop;
         bool pinArmed = pinsShown && pinDrop is not null && _pinArmed.Value;
         var overflow = ZuneOptions.Overflow();
-        // A Short window (below the Regular height rung) rests with row 2 folded away, static (Z-Shell-Short, ZT1). No direction is read: row 2
+        // A Short window (below the Regular height rung) folds row 2 at rest outside the playlist pivot. No direction is read: row 2
         // never folds or returns on a scroll's direction (the owner's video: a fold that moved the page fed the direction detector back).
         bool destination = current >= 0;
         bool collapsed = ZuneBandTiers.FoldsRow2AtRest(tiers, destination);
@@ -147,7 +148,7 @@ internal sealed partial class ZuneBand : Component
         bool onPivot = shownPlaylist is not null;
         // A page whose views are still loading (contract 1.59) keeps row 2's place: the row arriving with the data moves nothing (audit B7).
         bool hasRow2 = onPivot || views.Count > 0 || actions.Count > 0 || chrome is { ViewsPending: true };
-        bool row2 = ZuneBandRules.Row2Shown(hasRow2, collapsed);
+        bool row2 = ZuneBandRules.Row2Shown(hasRow2, collapsed && !onPivot);
         // SCROLL-TIED (Compact): row 2 scrolls away with the page: the band gives back clamp(offset, 0, row 2) of its height and row 2 fades by the same
         // share, continuously, in step with the scroll position (bound channels: no re-render, no timed fade, nothing to toggle or snap).
         bool tied = row2 && ZuneBandTiers.ScrollTied(rec, tiers, ZuneOptions.CollapseBand(), destination);
@@ -237,7 +238,8 @@ internal sealed partial class ZuneBand : Component
         {
             Key = ZuneBandRules.PivotRunKey, Horizontal = true, Content = run, Height = rec.Row1H,
             Grow = 1f, Shrink = 1f, Basis = 0f, MinWidth = 0f,
-            AutoEdgeFade = overflow == PivotOverflow.EdgeFadeScroll || rec.Fade, AutoEdgeFadeBand = edgeFade,
+            AutoEdgeFade = !pivotOn && (overflow == PivotOverflow.EdgeFadeScroll || rec.Fade), AutoEdgeFadeBand = edgeFade,
+            EdgeCues = pivotOn ? ScrollEdgeCues.None : ScrollEdgeCues.Auto,
             SuppressScrollBar = true, OnRealized = _carousel.OnStrip,
         };
         // After the commit's layout: the carousel slides the words from where they were drawn (Compact), or records where they stand (elsewhere: their
@@ -247,9 +249,12 @@ internal sealed partial class ZuneBand : Component
             if (Context.Scene is not { } scene || Context.Anim is not { } anim) return;
             // A crossing into the rotating tier glides the words to their rotated places (they never jump there).
             _carousel.Slide(scene, anim, carousel, Design.Reduced, enterGlide: true);
+            if (pivotOn && !carousel && !more && _pivots.HandleOf(destinations[Math.Clamp(lit, 0, destinations.Count - 1)].Id) is { IsNull: false } active
+                && scene.IsLive(active))
+                scene.BringIntoView(active, move: Design.Reduced ? ScrollMove.Immediate : ScrollMove.Glide);
             if (_carousel.TakeRefocus() && _carousel.Order.Length > 0 && _carousel.WordOf(_carousel.Order[0]) is { IsNull: false } lead && scene.IsLive(lead))
                 (hooks.MoveFocusVisual ?? hooks.RestoreFocus)?.Invoke(lead);
-        }, DepKey.From(orderKey, carousel ? 1 : 0, (int)tiers.Window, 0));
+        }, DepKey.From(orderKey, carousel ? 1 : 0, (int)tiers.Window, lit));
 
         // The library activity word (#240 UX S1): Zune's chip, at the end of the run, before the pins; its slot is reserved (see ZuneBandActivity).
         var row1Kids = new List<Element>(3)
@@ -289,7 +294,7 @@ internal sealed partial class ZuneBand : Component
                     Transform = Prop.Of(() => Affine2D.Translation(0f, -Tie())),
                     Children = row2
                         ? [onPivot
-                            ? PlaylistsRow2(playlists!, litPlaylist ?? shownPlaylist!, actions, rec, type, edgeFade, chrome is { ActionsPending: true },
+                            ? PlaylistsRow2(playlists!, litPlaylist ?? shownPlaylist!, actions, rec, type, chrome is { ActionsPending: true },
                                 chrome is { ViewsPending: true }, tiers.Window, hooks)
                             : Row2(views, actions, title, rec, type, edgeFade, OnTabKey, chrome is { ActionsPending: true })]
                         : [],

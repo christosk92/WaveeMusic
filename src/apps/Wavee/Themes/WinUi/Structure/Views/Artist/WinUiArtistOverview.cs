@@ -109,7 +109,7 @@ internal static class WinUiArtistOverview
             // Stacked without a chart, an empty Popular column would add a section gap above the side column.
             if (!two && chart is null) return Grid(1, WinUiArtistRules.SectionGap, sideColumn);
             return Grid((byte)(two ? 0 : 1), two ? WinUiArtistRules.ColumnGap : WinUiArtistRules.SectionGap,
-                Popular(two ? PopularWidth(slot, columns) : float.NaN, chart, hold, two),
+                Popular(PopularWidth(slot, columns), chart, hold, two),
                 sideColumn);
         };
         // Popular's laid-out width in an arrangement (the slot stacked), NaN without a chart: what a restack's hold compares.
@@ -207,27 +207,14 @@ internal static class WinUiArtistOverview
         Margin = key == PopularKey ? new Edges4(0f, -WinUiArtistRules.PopularHitRoom, -WinUiArtistRules.PopularHitRoom, 0f) : default,
     };
 
-    /// <summary>The Popular column, <paramref name="width"/> wide beside the other columns (its weight's share of the slot; NaN stacked: the slot).
-    /// An explicit width, not a grow from a zero basis: its restack resize re-lays the chart at the eased width it writes into the column's width, and
-    /// a row re-solved under it (the page easing through a docked pane's slide) hands a growing column its flex share instead, which presented
-    /// Popular at its new width for the whole of the resize's delay, then back at the old one when the resize started.
-    /// <para>A restack that WIDENS it (two columns or three to one: a docked pane opening, a window narrowing) lays it out at its old width while the
-    /// side column fades out (<paramref name="hold"/>), then releases it into an undelayed resize. Laid out at the new width at once and only PRESENTED
-    /// at the old one for the resize's delay, the chart's rows (a virtual strip that fits its cells to the width it last measured) were laid out at
-    /// the new width under the held clip: the durations and the pager sat past the clip's edge for the whole delay.</para></summary>
-    /// <para>Beside the other columns (<paramref name="row"/>) it may shrink on the main axis (its width); stacked it never does: the main axis is then
-    /// its height, which the overview's eased height would otherwise squeeze while it grows.</para>
-    /// <para>The explicit width and the restack's resize (<see cref="WinUiArtistMotion.Column"/>) hold only while a restack runs
-    /// (<paramref name="hold"/>). Otherwise, beside the side column, it is its weight's flex share (the same width <see cref="PopularWidth"/> works
-    /// out) under <see cref="WinUiArtistMotion.ColumnSteady"/>: a slide that re-lays the page every frame (the nav pane collapsing, a docked pane's
-    /// slide in one arrangement) splits the live width in one solve, where the width the last commit measured trailed the page by a frame and the
-    /// side column took the difference for that frame.</para>
+    /// <summary>During a restack the chart has an explicit target width so its reflow also moves the side column. A widening restack holds
+    /// the outgoing width during the fade-out. At rest the live slot determines the chart's width directly.</summary>
     static Element Popular(float width, Element? chart, PopularHold hold, bool row)
     {
         bool share = row && !hold.Restacking;
         return Column(PopularKey, 0f, chart is null ? [] : [chart.Value]) with
         {
-            Width = share ? float.NaN : float.IsNaN(hold.Width) ? width : hold.Width, Shrink = row ? 1f : 0f,
+            Width = hold.Restacking ? float.IsNaN(hold.Width) ? width : hold.Width : float.NaN, Shrink = row ? 1f : 0f,
             Grow = share ? WinUiArtistRules.PopularGrow : 0f, Basis = share ? 0f : float.NaN,
             Layout = !hold.Restacking ? WinUiArtistMotion.ColumnSteady : hold.Released ? WinUiArtistMotion.ColumnReleased : WinUiArtistMotion.Column,
         };
