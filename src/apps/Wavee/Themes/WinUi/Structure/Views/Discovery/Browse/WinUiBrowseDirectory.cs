@@ -66,7 +66,7 @@ internal static class WinUiBrowseDirectory
             Padding = new Edges4(frame.InsetX, 0f, frame.InsetX, R.Space.DockReserve + Spacing.XXL),
             // Feathered exactly while the clip is engaged, on the render turn that poses it.
             EdgeFade = new EdgeFadeSpec(EdgeMask.Top, BrowseMastheadMetrics.ClipFadeBand) { WhileStuck = true },
-            Children = [Subtitle(), region],
+            Children = [Subtitle(), RadioUi.BrowseEntry(), region],
         }.StickyClip(clipInset);
 
         return ScrollView(new BoxEl

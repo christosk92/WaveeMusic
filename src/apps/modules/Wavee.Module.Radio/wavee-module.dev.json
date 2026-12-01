@@ -6,7 +6,7 @@
   "publisher": "wavee",
   "protocolVersion": 1,
   "entry": "Wavee.Module.Radio.dll",
-  "capabilities": ["playback", "match", "metadata", "fallback", "pages"],
+  "capabilities": ["playback", "match", "metadata", "fallback", "pages", "radio-directory", "radio-cues"],
   "urlPatterns": [],
   "menu": {
     "label": "Radio station\u2026",

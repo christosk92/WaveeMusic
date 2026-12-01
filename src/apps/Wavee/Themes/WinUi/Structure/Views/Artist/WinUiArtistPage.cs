@@ -56,6 +56,14 @@ internal static class WinUiArtistPage
         var registry = ctx.Hooks.UseContext(ViewRegistry.Context);
         latch.Surface ??= ListStyleLookup.Of(registry, StyleKeys.Surface);
         var chart = ListStyleLookup.Of(registry, StyleKeys.ArtistChart);
+        var hooks = ctx.Hooks;
+        string? photo = p.HeroUrl;
+        hooks.UseEffect(() =>
+        {
+            if (photo is not { Length: > 0 }) return;
+            hooks.PrefetchImage(photo, WinUiArtistRules.PhotoDecode);
+            Palette.WarmTone(photo);
+        }, DepKey.FromRef(photo));
 
         Element? body = p.BodyReady ? Compose(p, latch, tier, in facts) : null;
         // ONE region, and the shimmer is DERIVED (a representative tree at the loaded page's geometry, never mounted directly).
@@ -63,7 +71,7 @@ internal static class WinUiArtistPage
         Element region = new SkelRegionEl(
             Pending: p.Pending, Failed: p.Failed, Content: () => body ?? new BoxEl(), ShimmerSource: () => Shimmer(p, chart, tier, in shimmerFacts),
             OnFailed: () => Controls.Vacancy(Controls.VacancyVoice.Error, onAction: p.Retry),
-            Reveal: SkelReveal.Soft, Style: SkeletonStyle.Default, Group: null, SmoothResize: false);
+            Reveal: SkelReveal.FadeOnly, Style: SkeletonStyle.Default, Group: null, SmoothResize: false);
 
         Element scroll = ScrollView(new BoxEl
         {

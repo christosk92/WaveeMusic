@@ -150,6 +150,8 @@ public sealed record PlayerBarView
     public EntityRef Face { get; init; }
     /// <summary>The cover's url, or null while none is known.</summary>
     public string? ArtUrl { get; init; }
+    /// <summary>A cover identity when its slot must discard the previous image as the source changes.</summary>
+    public string? ArtKey { get; init; }
     /// <summary>The cover is a link (it opens the playback context).</summary>
     public bool ArtNav { get; init; }
     /// <summary>The title is a link (it opens the album or the show).</summary>
@@ -284,6 +286,12 @@ public sealed record PlayerBarProps
     /// <summary>A transport time label's core host (it mounts <see cref="ViewKeys.TimeLabel"/>): the argument picks the right-hand
     /// (remaining / live) slot.</summary>
     public required Func<bool, Element> TimeText { get; init; }
+
+    /// <summary>The remaining-time control for layouts that show Mix status on a separate line.</summary>
+    public Func<Element>? RemainingClock { get; init; }
+
+    /// <summary>The active playlist transition's label. Empty outside the overlap or while scrubbing.</summary>
+    public Func<string>? MixStatus { get; init; }
 
     // ── the credits line (the bar's own picture) ─────────────────────────────────────────────────────────────────────
 

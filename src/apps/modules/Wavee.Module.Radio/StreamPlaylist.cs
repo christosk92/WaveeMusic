@@ -52,23 +52,27 @@ public static class StreamPlaylist
     /// <param name="baseUrl">The url the body came from, so relative entries resolve.</param>
     /// <returns>The first stream url, or null when the playlist has none.</returns>
     public static string? FirstEntry(string? body, Kind kind, string? baseUrl = null)
+        => Entries(body, kind, baseUrl, maximum: 1).FirstOrDefault();
+
+    internal static IEnumerable<string> Entries(string? body, Kind kind, string? baseUrl, int maximum)
         => kind switch
         {
-            Kind.Pls => FirstPlsEntry(body, baseUrl),
-            Kind.M3u => FirstM3uEntry(body, baseUrl),
-            _ => null,
+            Kind.Pls => PlsEntries(body, baseUrl, maximum),
+            Kind.M3u => M3uEntries(body, baseUrl).Take(maximum),
+            _ => [],
         };
 
     /// <summary>Reads <c>File1=…</c> (lowest index wins) out of a <c>.pls</c> body.</summary>
     /// <param name="body">The playlist text.</param>
     /// <param name="baseUrl">The url the body came from.</param>
     public static string? FirstPlsEntry(string? body, string? baseUrl = null)
+        => FirstEntry(body, Kind.Pls, baseUrl);
+
+    private static IEnumerable<string> PlsEntries(string? body, string? baseUrl, int maximum)
     {
-        if (string.IsNullOrEmpty(body)) return null;
+        if (string.IsNullOrEmpty(body)) return [];
 
-        int bestIndex = int.MaxValue;
-        string? best = null;
-
+        var candidates = new SortedList<int, string>();
         foreach (string raw in Lines(body))
         {
             string line = raw.Trim();
@@ -79,35 +83,31 @@ public static class StreamPlaylist
 
             string digits = line[4..eq].Trim();
             if (!int.TryParse(digits, out int index)) continue;
-
-            string value = line[(eq + 1)..].Trim();
-            if (value.Length == 0) continue;
-
-            if (index < bestIndex)
-            {
-                bestIndex = index;
-                best = value;
-            }
+            if (candidates.Count == maximum && index >= candidates.Keys[^1]) continue;
+            if (Absolute(line[(eq + 1)..].Trim(), baseUrl) is not { } url) continue;
+            if (candidates.TryAdd(index, url) && candidates.Count > maximum)
+                candidates.RemoveAt(candidates.Count - 1);
         }
 
-        return Absolute(best, baseUrl);
+        return candidates.Values;
     }
 
     /// <summary>Reads the first non-comment url out of an <c>.m3u</c> body.</summary>
     /// <param name="body">The playlist text.</param>
     /// <param name="baseUrl">The url the body came from.</param>
     public static string? FirstM3uEntry(string? body, string? baseUrl = null)
+        => FirstEntry(body, Kind.M3u, baseUrl);
+
+    private static IEnumerable<string> M3uEntries(string? body, string? baseUrl)
     {
-        if (string.IsNullOrEmpty(body)) return null;
+        if (string.IsNullOrEmpty(body)) yield break;
 
         foreach (string raw in Lines(body))
         {
             string line = raw.Trim();
             if (line.Length == 0 || line[0] is '#') continue;
-            return Absolute(line, baseUrl);
+            if (Absolute(line, baseUrl) is { } url) yield return url;
         }
-
-        return null;
     }
 
     private static bool HasUrlLine(string text)
@@ -128,12 +128,13 @@ public static class StreamPlaylist
 
     private static string? Absolute(string? value, string? baseUrl)
     {
-        if (value is null) return null;
-        if (Uri.TryCreate(value, UriKind.Absolute, out Uri? absolute)) return absolute.ToString();
+        if (string.IsNullOrEmpty(value)) return null;
+        if (Uri.TryCreate(value, UriKind.Absolute, out Uri? absolute) && absolute.Scheme is "http" or "https")
+            return absolute.AbsoluteUri;
         if (baseUrl is not null && Uri.TryCreate(baseUrl, UriKind.Absolute, out Uri? root) &&
-            Uri.TryCreate(root, value, out Uri? combined))
+            Uri.TryCreate(root, value, out Uri? combined) && combined.Scheme is "http" or "https")
         {
-            return combined.ToString();
+            return combined.AbsoluteUri;
         }
 
         return null;

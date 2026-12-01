@@ -635,7 +635,7 @@ public readonly partial struct Track
         Func<NodeHandle>? _benchDrawerNode;
         string _drawerNodeKey = "";
         readonly Signal<int> _videoDropRow = new(-1);
-        InsertionOptions? _insertion;
+        InsertionOptions? _insertion, _verticalInsertion;
         IOverlayService? _overlay;
 
         // ── reveal ramp (Design.RevealRamp) ────────────────────────────────────────────────────────────────────────
@@ -730,6 +730,7 @@ public readonly partial struct Track
         global::Wavee.Theming.Contracts.SelectionDockProps? _dockPublished;
         static readonly Signal<bool> s_neverSelecting = new(false);
         Memo<bool>? _hotSettled;
+        Memo<bool>? _rowsPending;
         BoundItemsSource<Track>? _rowItems;
         /// <summary>B2 (plan §3.2): the parallel episode-row projection over the SAME view/index space as
         /// <see cref="_rowItems"/> — invalid (<c>default</c>) at every index that isn't an episode row.</summary>
@@ -934,8 +935,10 @@ public readonly partial struct Track
             var cfg = s.Config;
             var src = args.Source;
             var identity = TableRules.IdentityColumns(s.Classic, cfg.ShowArtThumb, s.ArtHidden, cfg.ShowTrackArtist, tier);
-            // A null Drawer seam is "no chevron lane" (the contract), so it folds into ShowVersions before the tier gate.
-            var trailing = TableRules.TrailingColumns(cfg.ShowVersions && args.Profile.Drawer is not null, tier);
+            // In a narrow Mix list, Track details lives in the row menu. The title gets the chevron lane's width even
+            // when the window itself is wide enough for a sidebar and a lyrics dock.
+            bool showVersionsLane = cfg.ShowVersions && args.Profile.Drawer is not null && !(mixed && tier >= 4);
+            var trailing = TableRules.TrailingColumns(showVersionsLane, tier);
             // The Compact row (boards C-TrackList compact, C-RowStates-Compact): no column header, the heart trailing before the duration,
             // no versions chevron lane (the drawer stays reachable through the menu's "Track details"), no Artist / Added-by / tempo lane,
             // and the 40 more lane at every width.
@@ -1359,6 +1362,7 @@ public readonly partial struct Track
             _seams = UseComputed(SeamsShown);
             _shape = UseComputed(ComputeShape);
             _hotSettled = UseComputed(ComputeHotSettled);
+            _rowsPending = UseComputed(ComputeRowsPending);
             _rowItems = UseMemo(() => BoundItems.Project(_snapshot!,
                 snap => ViewOf(in snap).Length,
                 (snap, display) =>
@@ -1576,9 +1580,13 @@ public readonly partial struct Track
             return ZStack(Ctx.Provide(TableLiveSlot, live, column), clock) with { Grow = 1f, Shrink = 1f, MinHeight = 0f };
         }
 
-        bool RowsPending()
+        bool RowsPending() => _rowsPending!.Value;
+
+        // The hero row templates and their skeleton gates share the same answer. Publish the boolean edge
+        // so an unchanged refresh of the playlist or membership does not rebuild every visible row.
+        bool ComputeRowsPending()
         {
-            var src = _latest.Source;
+            var src = _args.Value!.Source;
             src.Subscribe();
             return TableRules.RowsPending(src.State, src.Count, src.Total, _hotSettled!.Value);
         }
@@ -1895,7 +1903,14 @@ public readonly partial struct Track
                         LeadingBleed = room,
                     },
                     Reorder = new ReorderOptions { DisplacementVersion = _dispVer },
-                    Insertion = Insertion(),
+                    Insertion = _verticalInsertion ??= Insertion() with
+                    {
+                        CrossInsets = () =>
+                        {
+                            var insets = InsetsNow();
+                            return (insets.Lead, insets.Trail);
+                        },
+                    },
                     Entrance = new EntranceOptions { ItemFlipFrom = _verticalFlipFrom, ItemFadeFrom = _verticalFadeFrom, ItemDelayMs = _verticalGlideDelayOf },
                     Membership = new MembershipOptions { Observe = _onMembership },
                     Removal = s_rowRemoval,

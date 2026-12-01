@@ -35,6 +35,10 @@ public enum PageSwap : byte
     PivotFromRight,
     /// <summary>A pivot flick to the PREVIOUS page (the new page comes from the left). Appended (the playlists pivot, 2026-11-29).</summary>
     PivotFromLeft,
+    /// <summary>Enter an artist page at its destination.</summary>
+    ArtistEntrance,
+    /// <summary>Step Back from an artist page.</summary>
+    ArtistExit,
 }
 
 /// <summary>What a structure answers for a page swap. Equality is by value (the delegates by reference: a structure hands out

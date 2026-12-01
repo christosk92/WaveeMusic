@@ -35,9 +35,9 @@ namespace Wavee;
 public static class BrowseBands
 {
     /// <summary>The band ids (stable; never the localised label).</summary>
-    public const string Top = "top", ForYou = "foryou", Genres = "genres", Charts = "charts", Concerts = "concerts";
+    public const string Top = "top", ForYou = "foryou", Genres = "genres", Charts = "charts", Concerts = "concerts", Radio = "radio";
 
-    static readonly string[] s_all = [Top, ForYou, Genres, Charts, Concerts];
+    static readonly string[] s_all = [Top, ForYou, Genres, Charts, Concerts, Radio];
     static readonly string[] s_filtered = [ForYou, Genres];
 
     /// <summary>The bands in row 2's order.</summary>
@@ -85,13 +85,14 @@ public static class BrowseBands
         ForYou or Genres => new Shell.Route(Shell.RouteKind.Browse, default, Entities.Strings.Intern(band.AsSpan())),
         Charts => BrowseTiles.PageRoute(ChartPages.Charts, Loc.Get(Strings.Browse.Charts)),
         Concerts => new Shell.Route(Shell.RouteKind.Concerts),
+        Radio => new Shell.Route(Shell.RouteKind.LiveRadio),
         _ => Shell.Route.None,
     };
 
     /// <summary>The kinds whose row 2 is Browse's bands: the directory and the Concerts hub. A drill-in below them keeps no row 2: its head is the trail
     /// (a category page, Z-Browse-Category: the trail over the colour field; a section; an artist's concerts; one concert).</summary>
     public static bool IsChromeKind(Shell.RouteKind kind)
-        => kind is Shell.RouteKind.Browse or Shell.RouteKind.Concerts;
+        => kind is Shell.RouteKind.Browse or Shell.RouteKind.Concerts or Shell.RouteKind.LiveRadio;
 
     /// <summary>Does <paramref name="route"/> draw the bands as row 2: a chrome kind, or the Charts page (the "charts" band's own destination is a category page, and the bands
     /// are how a reader leaves it for another band).</summary>
@@ -109,6 +110,8 @@ public static class BrowseBands
                 return Canonical(Entities.Strings.Resolve(route.Arg)) is { Length: > 0 } band ? band : Top;
             case Shell.RouteKind.Concerts:
                 return Concerts;
+            case Shell.RouteKind.LiveRadio:
+                return Radio;
             case Shell.RouteKind.BrowseCategory:
                 return CategoryBand(route.Subject.Text);
             default:
@@ -141,6 +144,7 @@ public static class BrowseBands
         ForYou => Loc.Get(Strings.Browse.ForYou),
         Genres => Loc.Get(Strings.Browse.Genres),
         Charts => Loc.Get(Strings.Browse.Charts),
+        Radio => Loc.Get(Strings.LiveRadio.Title),
         _ => Loc.Get(Strings.Concerts.Title),
     };
 

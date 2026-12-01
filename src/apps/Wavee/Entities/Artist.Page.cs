@@ -81,10 +81,10 @@ public readonly partial struct Artist
     public static Element Page(in Shell.Route route)
     {
         string routeKey = Shell.NameOf(route);
-        return Embed.Comp(new PageProps(route.Subject, routeKey), static () => new PageHost()) with { Key = "artist:" + routeKey };
+        return Embed.Comp(new PageProps(route.Subject, routeKey, route.ArtistVisit), static () => new PageHost()) with { Key = "artist:" + routeKey };
     }
 
-    sealed record PageProps(EntityUri Subject, string RouteKey);
+    sealed record PageProps(EntityUri Subject, string RouteKey, uint Visit);
 
     // ══ 2. THE PAGE ═══════════════════════════════════════════════════════════════════════════════════════════════════
 
@@ -94,6 +94,7 @@ public readonly partial struct Artist
         // ── identity ──
         PageProps? _latest;
         readonly Signal<PageProps?> _props = new(null);
+        string _visitScrollKey = "";
         bool _accentSeeded;
         Scope? _scope;
         EntityUri _subject;
@@ -159,6 +160,7 @@ public readonly partial struct Artist
         // ── readiness ──
         bool _ready, _failed, _bodyReady, _heroGateOpened;
         int _heroDecodeW, _heroDecodeH;
+        (string? Url, int Width, int Height) _prefetchedHero;
         IOverlayService? _overlay;
 
         // DemandRows' cached stamps (ch 08 render-cost fix — RowStamp is declared in Album.Page.cs, same namespace):
@@ -260,7 +262,14 @@ public readonly partial struct Artist
         }
         public void ApplyProps(object props)
         {
-            _latest = (PageProps)props;
+            var next = (PageProps)props;
+            if (_latest is not { } current || next.Visit != current.Visit || next.RouteKey != current.RouteKey)
+            {
+                _visitScrollKey = next.RouteKey + "/" + next.Visit.ToString(CultureInfo.InvariantCulture);
+                _spyHold = -1;
+                _active.SetIfChanged(Detail.BandLayout.NoSection);
+            }
+            _latest = next;
             if (!_accentSeeded)
             {
                 // The first paint carries a cached grading's accent instead of one frame of the default.
@@ -291,6 +300,7 @@ public readonly partial struct Artist
                 _heroUrl = null;
                 _heroGateOpened = false;
                 _heroDecodeW = _heroDecodeH = 0;
+                _prefetchedHero = default;
                 // DemandRows' gates (ch 08 render-cost fix): forced back to default so the first pass for the NEW
                 // artist always walks every relation once, even in the (astronomically unlikely) case a recycled slot
                 // number and generation happened to match the previous artist's cached stamp.
@@ -358,12 +368,7 @@ public readonly partial struct Artist
             // mounted at the real width and decoded again — a flat hero in between. UseContext(Viewport.Scale) is
             // unconditional: a hero url appearing used to add that hook mid-life and remount the whole page.
             string? heroUrl = _heroUrl;
-            // Always call UseImage so the hook count never changes when the url/measure lands (the same remount
-            // class as a conditional UseContext(Viewport.Scale)). Empty src is a no-op binding.
-            int dw = 8, dh = 8;
-            bool heroImageReady = true;
-            string heroBind = heroUrl ?? "";
-            if (_measured && heroBind.Length > 0)
+            if (_measured && heroUrl is { Length: > 0 } && Context.Images is { } images)
             {
                 float photoH = ArtistHeroLayout.PhotoHeightFor(_metrics);
                 if (_heroDecodeW <= 0)
@@ -371,14 +376,13 @@ public readonly partial struct Artist
                     _heroDecodeW = Math.Clamp((int)MathF.Round(_width), 320, 1920);
                     _heroDecodeH = Math.Max(1, (int)MathF.Round(_heroDecodeW * (photoH / _width)));
                 }
-                int baseW = _heroDecodeW > 0 ? _heroDecodeW : Math.Clamp((int)MathF.Round(_width), 320, 1920);
-                int baseH = _heroDecodeH > 0 ? _heroDecodeH : Math.Max(1, (int)MathF.Round(baseW * (photoH / _width)));
-                dw = DecodePx(baseW, scale);
-                dh = Math.Max(1, DecodePx(baseH, scale));
+                var request = (Url: heroUrl, Width: DecodePx(_heroDecodeW, scale), Height: Math.Max(1, DecodePx(_heroDecodeH, scale)));
+                if (_prefetchedHero != request)
+                {
+                    _prefetchedHero = request;
+                    images.Prefetch(request.Url, request.Width, request.Height);
+                }
             }
-            var heroImage = UseImage(heroBind, dw, dh, ImagePriority.Visible, blurHash: null);
-            if (heroBind.Length > 0)
-                heroImageReady = heroImage.State is ImageState.Ready or ImageState.Failed;
 
             // A 0-size leaf: the watch, the tone and the claim live there, never in this render. Gated on the incoming
             // art being USABLE (ch 08 BUG D) — never on Knows(Overview): a claim whose cover is already graded (the
@@ -388,8 +392,7 @@ public readonly partial struct Artist
             Element tint = Palette.ShellTint(paletteUrl, ready: artUsable, apply: true,
                 owner: _tintOwner, slot: shellSlot, key: "artist-tint:" + routeKey);
 
-            // ONE visual swap: overview + measured width + the first hero decode + chart settled. Snap, not FadeOnly:
-            // waiting for the bitmap then fading the whole tree from 0 hid the photo again (stillwrong.mp4).
+            // Reveal at the measured width when the overview and chart have settled. Artwork loads alongside the body.
             bool chartSettled = gate.Chart != ArtistReadiness.ChartVerdict.Pending;   // ready, or stopped (the chart shows its own Retry)
             _bodyReady = ArtistReadiness.BodyReady(_ready, _measured, _heroGateOpened, chartSettled);
             if (_bodyReady) _heroGateOpened = true;
@@ -423,7 +426,7 @@ public readonly partial struct Artist
                 RouteKey = routeKey,
                 ScopeKey = scopeEpoch.ToString(CultureInfo.InvariantCulture),
                 Artist = a,
-                ScrollKey = UseContext(Shell.PageScrollScope) + routeKey,
+                ScrollKey = UseContext(Shell.PageScrollScope) + _visitScrollKey,
                 Pending = _pendingFn,
                 Failed = _failedFn,
                 Retry = a.IsValid ? _retry : null,

@@ -44,6 +44,7 @@
 
 using InfoBarSeverity = FluentGpu.Controls.InfoBarSeverity;
 using Loc = FluentGpu.Localization.Loc;
+using Pl = Wavee.Protocol.Playlist;
 
 namespace Wavee;
 
@@ -999,9 +1000,9 @@ public static partial class Spotify
 
         static void CreatePlaylist(string? folderId, bool navigate) => StartCreate(folderId, navigate, then: null);
 
-        /// <summary>Create from a dropped track set: create, then a deposit, then ONE toast (the deposit's).</summary>
+        /// <summary>Open the new playlist as soon as its Library row lands, then add the tracks after filing succeeds.</summary>
         static void CreatePlaylistWith(DragPayload payload)
-            => StartCreate(null, navigate: false, then: (uri, name) => Deposit(uri, name, payload));
+            => StartCreate(null, navigate: true, then: (uri, name) => Deposit(uri, name, payload));
 
         /// <summary>THE create flow. The row is real before anything is sent — a numbered name, the account as owner with
         /// the owner's capabilities, an empty COMPLETE membership (a 0-track owner page, not a skeleton), and the rootlist
@@ -1061,10 +1062,7 @@ public static partial class Spotify
             return slot;
         }
 
-        /// <summary>API THREAD. The create, then the rootlist ADD. A 409 on the ADD means the rootlist moved under us: the
-        /// playlist EXISTS, so it is filed at the top against a freshly read head rather than left out of the library —
-        /// and then it is NOT where the landed tree put it (<paramref name="add"/>'s placement), which the confirm must
-        /// know: only the ADD that was landed can vouch for a head.</summary>
+        /// <summary>API THREAD. Create the playlist, then file it in the account's rootlist.</summary>
         static void PostCreate(Transport net, Scope scope, string username, string id, string uri, string name,
                                OptimisticRootlist landed, PlaylistOp add, long nowMs, int slot, string? folderId, bool navigate,
                                Action<string, string>? then)
@@ -1077,48 +1075,81 @@ public static partial class Spotify
                 return;
             }
 
+            PostCreateFiling(net, scope, username, uri, name, landed, add, nowMs, slot, folderId, then);
+        }
+
+        static void PostCreateFiling(Transport net, Scope scope, string username, string uri, string name,
+                                     OptimisticRootlist? landed, PlaylistOp add, long nowMs, int slot,
+                                     string? folderId, Action<string, string>? then)
+        {
             Span<byte> revision = stackalloc byte[Encode.MaxRevisionBytes];
-            int length = Encode.RevisionBytes(landed.Base, revision);
+            int length = landed is { } optimistic ? Encode.RevisionBytes(optimistic.Base, revision) : 0;
             Api.Result filed = default;
             bool asLanded = false;
             for (int attempt = 0; attempt < 2; attempt++)
             {
-                if (length == 0 || attempt > 0)
+                PlaylistOp op = add;
+                bool hasBase = length > 0 && attempt == 0;
+                if (!hasBase)
                 {
                     Api.Result read = net.Rootlist(username);
+                    filed = read.Ok ? default : read;
                     length = read.Ok ? Encode.ResultingRevision(read.Bytes, revision) : 0;
                     if (length == 0) break;
+                    var entries = Pl.SelectedListContent.Parser.ParseFrom(read.Bytes).Contents?.Items;
+                    int at = 0;
+                    if (entries is not null)
+                    {
+                        for (int i = 0; i < entries.Count; i++)
+                        {
+                            string item = entries[i].Uri;
+                            if (string.Equals(item, uri, StringComparison.Ordinal))
+                            {
+                                Post(() => CreateConfirmed(scope, slot, uri, name, null, "", inLibrary: true, 0, folderId, then));
+                                return;
+                            }
+                            if (folderId is not null && item.StartsWith(Encode.StartGroupPrefix, StringComparison.Ordinal)
+                                && string.Equals(Encode.GroupIdOf(item), folderId, StringComparison.Ordinal))
+                                at = i + 1;
+                        }
+                    }
+                    op = Encode.RootlistAdd(uri, at, nowMs);
                 }
-                PlaylistOp op = attempt == 0 ? add : Encode.RootlistAdd(uri, 0, nowMs);
                 filed = net.RootlistChanges(username, Encode.RootlistChanges(revision[..length], [op], username, nowMs, Encode.NewNonce()));
-                asLanded = attempt == 0;
+                asLanded = hasBase;
                 if (filed.Status != 409) break;
             }
             string head = filed.Ok ? HeadOf(filed.Bytes) : "";
             bool inLibrary = filed.Ok;
-            bool filedAsLanded = inLibrary && asLanded;
             int filedStatus = filed.Status;
-            Post(() => CreateConfirmed(scope, slot, uri, name, landed, filedAsLanded, head, inLibrary, filedStatus, then));
+            Post(() => CreateConfirmed(scope, slot, uri, name, asLanded ? landed : null, head, inLibrary, filedStatus, folderId, then));
         }
 
-        /// <summary>The create's verdict. Filed with the ADD the tree landed: its head is held when provable
-        /// (<see cref="AdoptRootlistHead"/>). Filed by the retry at the top: the landed tree has the row elsewhere, so it is
-        /// read back in full. Not filed: read back, and said.</summary>
-        static void CreateConfirmed(Scope scope, int slot, string uri, string name, OptimisticRootlist landed, bool filedAsLanded,
-                                    string head, bool inLibrary, int status, Action<string, string>? then)
+        /// <summary>Keep the optimistic tree only when the filing's reply proves it still matches Spotify.
+        /// A rootlist answer can replace the optimistic row while the create is in flight.</summary>
+        static void CreateConfirmed(Scope scope, int slot, string uri, string name, OptimisticRootlist? landed,
+                                    string head, bool inLibrary, int status, string? folderId, Action<string, string>? then)
         {
             if (!ReferenceEquals(scope, Entities.Current)) return;
             new Playlist(slot).SettleCreate(ok: true);
-            if (filedAsLanded) AdoptRootlistHead(scope, landed, head);
-            else if (inLibrary) ReadRootlistBack(scope);
+            if (!inLibrary || landed is not { } optimistic || !AdoptRootlistHead(scope, optimistic, head)) ReadRootlistBack(scope);
+            Entities.Publish();
             if (!inLibrary)
             {
                 // The playlist exists; only its rootlist row did not stick. Read the rootlist back and say so.
                 Log.Warn("library", "created playlist not filed in the rootlist (status " + status + ")");
-                ReadRootlistBack(scope);
-                Notify.Say(Loc.Get(status == 409 ? "library.conflict" : "library.moveFailed"), InfoBarSeverity.Error);
+                Notify.Say(Loc.Get(status == 409 ? "library.conflict" : "detail.edit.createFailed"), InfoBarSeverity.Error,
+                           Loc.Get("common.retry"), () =>
+                           {
+                               if (!ReferenceEquals(scope, Entities.Current)) return;
+                               if (!CanWrite(out _, out string username)) { Unavailable(); return; }
+                               var net = Net;
+                               long now = UnixNowMs();
+                               if (!net.Run(() => PostCreateFiling(net, scope, username, uri, name, null, default, now, slot, folderId, then)))
+                                   Unavailable();
+                           });
+                return;
             }
-            Entities.Publish();
             Announce(Loc.Get("detail.newPlaylist") + ": " + name);
             then?.Invoke(uri, name);
         }
