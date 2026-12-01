@@ -49,8 +49,10 @@ internal static class ZunePodcastAudiobook
         {
             var p = UseProps<AudiobookPageProps>();
             var facts = TierContext.DrawnIn(UseContext(ThemeFactsContext.Signal)).Value.Tiers;
-            var lay = ZunePodcastTiers.Of(in facts);
-            float gutter = ZuneTiers.GutterOf(in facts);
+            bool embedded = UseContext(PodcastPagePlace.Embedded);
+            // The library supplies the measured pane's content tier and already owns its gutters.
+            var lay = embedded ? ZunePodcastTiers.For(facts.Content) : ZunePodcastTiers.Of(in facts);
+            float gutter = embedded ? 0f : ZuneTiers.GutterOf(in facts);
             _select ??= i => _pivot.Value = i;
             var v = p.View.Value;
             bool playing = p.Playing.Value;
@@ -71,9 +73,9 @@ internal static class ZunePodcastAudiobook
                 Pending: () => p.View.Value.Load == PodcastLoad.Pending, Failed: static () => false,
                 Content: () => real, ShimmerSource: () => Column(AudiobookView.Placeholder, p, lay, false, (int)Pivot.Chapters),
                 OnFailed: null, Reveal: SkelReveal.Soft, Style: SkeletonStyle.Default, Group: null, SmoothResize: false);
-            var kids = new List<Element>(4) { K.Title(shown.Title, lay, gutter) };
-            if (shown.Subtitle.Length > 0) kids.Add(K.Sub(shown.Subtitle, gutter));
-            kids.Add(K.Pivots("zb-pivots", items.ToImmutable(), pivot, _select, lay, gutter, UseContext(PodcastPagePlace.Embedded)));
+            var kids = new List<Element>(4) { K.Title(shown.Title, lay, gutter, embedded) };
+            if (shown.Subtitle.Length > 0) kids.Add(K.Sub(shown.Subtitle, gutter, embedded));
+            kids.Add(K.Pivots("zb-pivots", items.ToImmutable(), pivot, _select, lay, gutter, embedded));
             kids.Add(region);
             return K.Page(p.RouteKey, new BoxEl { Key = "zune-book-column", Direction = 1, MinWidth = 0f, Children = kids.ToArray() }, gutter);
         }
