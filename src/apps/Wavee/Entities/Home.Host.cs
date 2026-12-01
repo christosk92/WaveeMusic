@@ -140,15 +140,15 @@ public readonly partial struct Home
             EnsureTopContent();
         }
 
-        static AppUpdateState s_seenUpdate = AppUpdateState.None;
+        static AppUpdateSnapshot s_seenUpdate = AppUpdateSnapshot.Idle;
 
-        /// <summary>Tracked: the update observation. A state change re-merges the centre with the new pinned row
+        /// <summary>Tracked: the update observation. Progress, recovery actions and state changes refresh the pinned row
         /// (G-088: <c>Update.FeedRow</c> had no caller).</summary>
         static void WatchUpdate()
         {
             var snapshot = Notify.Update.Value;
-            if (snapshot.State == s_seenUpdate) return;
-            s_seenUpdate = snapshot.State;
+            if (snapshot == s_seenUpdate) return;
+            s_seenUpdate = snapshot;
             Spotify.Post(s_rebuild);
         }
 

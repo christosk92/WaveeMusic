@@ -4898,7 +4898,9 @@
       "available": "Wavee {name} is available.",
       "snoozed": "{version} is waiting — it installs the next time Wavee starts.",
       "downloading": "Downloading {name} in the background. Playback continues.",
-      "installing": "Restarting to finish updating…",
+      "preparing": "Preparing the update…",
+      "verifying": "Checking the installed version…",
+      "installing": "Update installed. Reopen Wavee if it stays open.",
       "justUpdated": "Updated to {name} just now."
     },
     "action": {
@@ -4934,6 +4936,7 @@
       "beta": "Get Wavee Beta"
     },
     "failure": {
+      "targetNotRegistered": "Windows still has the previous version. Retry or get the installer from the release page.",
       "packagesInUse": "Close other Wavee windows and try again.",
       "versionConflict": "This version can't be installed over the current one.",
       "sideloadPolicy": "Sideloading is turned off on this PC.",
