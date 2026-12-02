@@ -542,10 +542,10 @@ public static partial class Entities
         return true;
     }
 
-    /// <summary>The long rootlist: the seed's twelve entries, then hp0-hp39 and the owned extras plx0, plx1, plx5 and plx6, a day apart.</summary>
+    /// <summary>The long rootlist includes both an empty playlist and a deleted playlist whose rootlist row has yet to clear.</summary>
     static void SeedLongRootlist(User me, long now0)
     {
-        const int Extra = CatalogueCount + 4;
+        const int Extra = CatalogueCount + 5;
         var targets = new int[12 + Extra];
         var payload = new RootlistEdge[12 + Extra];
         int n = 0;
@@ -576,7 +576,7 @@ public static partial class Entities
         Entry(PlaylistUri(6), 0, 6);
         Entry(LibrarySeed.DjUri, 0, 7);
         for (int i = 0; i < CatalogueCount; i++) Entry(CatalogueUri(i), 0, 8 + i);
-        foreach (int k in (ReadOnlySpan<int>)[0, 1, 5, 6]) Entry(LibrarySeed.ExtraUri(k), 0, 48 + k);
+        foreach (int k in (ReadOnlySpan<int>)[0, 1, 2, 5, 6]) Entry(LibrarySeed.ExtraUri(k), 0, 48 + k);
         me.ReplaceRootlist(targets.AsSpan(0, n), payload.AsSpan(0, n));
     }
 
