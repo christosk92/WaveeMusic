@@ -428,10 +428,11 @@ public static partial class Spotify
             catch (JsonException) { return null; }
         }
 
-        // ── delete (W18): the rootlist REM, then home ─────────────────────────────────────────────────────────────
+        // ── delete (W18): the rootlist REM, then home when its page is shown ──────────────────────────────────────
 
-        /// <summary>Remove the playlist from the account's rootlist (a delete IS an unfollow of one's own list), navigate
-        /// home, and put the row back if the server refuses. The caller has already confirmed.</summary>
+        /// <summary>Remove the playlist from the account's rootlist (a delete IS an unfollow of one's own list), leave its page for
+        /// home when that page is the one shown (a delete from the library, the sidebar or a card stays where it is), and put the
+        /// row back if the server refuses. The caller has already confirmed.</summary>
         public static void Delete(Playlist p)
         {
             if (!p.IsValid || !p.IsOwner || !CanWrite(out var scope, out string username)) { Fail(PlaylistMutationFailure.NotSupported, PlaylistEditVerb.Generic); return; }
@@ -446,7 +447,8 @@ public static partial class Spotify
                 revisionText = Library.LandRootlistTree(scope, Encode.ApplyLocally(entries, [optimistic])).Base;
                 Entities.Publish();
             }
-            Actions.Services.Go?.Invoke(new Shell.Route(Shell.RouteKind.Home));
+            if (Actions.Services.CurrentRoute?.Invoke() is { Kind: Shell.RouteKind.Playlist } shown && shown.Subject == p.Uri)
+                Actions.Services.Go?.Invoke(new Shell.Route(Shell.RouteKind.Home));
 
             var net = Net;
             long now = NowMs();

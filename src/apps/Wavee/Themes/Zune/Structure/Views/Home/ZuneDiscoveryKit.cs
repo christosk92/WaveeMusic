@@ -147,7 +147,7 @@ internal static class ZuneDiscoveryKit
 
     /// <summary>A ring action: the disc and its lowercase word (none for a glyph-only action, which is named for assistive tech instead).</summary>
     public static Element Ring(string key, string glyph, string label, bool showLabel, bool primary, Action onClick, float size = H.RingSize,
-                               float target = 0f, bool stableName = false)
+                               float target = 0f, bool stableName = false, bool requestsContext = false)
     {
         var kids = new List<Element>(2) { RingDisc(glyph, primary, size) };
         if (showLabel)
@@ -158,7 +158,8 @@ internal static class ZuneDiscoveryKit
             // The hit box (Compact: a 36 disc in a 40 target) is the clickable node; the disc is centred in it.
             Justify = target > 0f ? FlexJustify.Center : FlexJustify.Start, MinWidth = target, MinHeight = target,
             Cursor = CursorId.Hand, Role = AutomationRole.Button, Focusable = true, AllowFocusOnInteraction = false, BlocksDragArm = true,
-            OnClick = onClick, Children = kids.ToArray(),
+            // `requestsContext`: a More ring, whose click opens the context menu attached above it instead of running onClick.
+            OnClick = requestsContext ? null : onClick, ClickRequestsContext = requestsContext, Children = kids.ToArray(),
         };
         // `stableName`: the ring's shape (wrapper and all) is the same with and without its word, so a tier that drops or shows the word keeps the
         // ring's node (the wrapper is always the tooltip component; its text is empty where the word is on the ring).

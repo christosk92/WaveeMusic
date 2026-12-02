@@ -1,7 +1,8 @@
 // ── Themes/Zune/Structure/Views/Library/ZuneLibraryPlaylistHead.cs — the playlists reader's head in Zune's voice (`StyleKeys.LibraryPlaylistHead`) ──
 //
 // Board Z-Library-Playlists (audit B5a, V20): the 152 cover, then the playlist's name in the 40 light voice as its owner wrote it, the owner and count
-// line in the 13 secondary voice, and the verbs as rings with their lowercase words: play (the accent disc), shuffle, open playlist. The core pane
+// line in the 13 secondary voice, and the verbs as rings with their lowercase words: play (the accent disc), shuffle, open playlist, then more (a ring
+// named by its tooltip that opens the playlist's menu). The core pane
 // keeps the demand, the verbs and the table under the head (`Entities\User.Page.Playlists.Master.cs`). Numbers: `Rules\ZuneLibraryRules.cs`.
 
 using FluentGpu.Controls;
@@ -22,16 +23,24 @@ internal static class ZuneLibraryPlaylistHead
 
     /// <summary>Play (the accent disc and its word), shuffle, open playlist; <paramref name="words"/> false names the last two by their tooltips. The rings' wrapper is the
     /// same either way (<c>stableName</c>), so a lane crossing the width keeps every node.</summary>
-    static Element Verbs(LibraryPlaylistHeadArgs a, bool words) => new BoxEl
+    static Element Verbs(LibraryPlaylistHeadArgs a, bool words)
     {
-        Direction = 0, AlignItems = FlexAlign.Center, Gap = LR.PaneCommandsGap, Shrink = 0f, MinWidth = 0f, Margin = new Edges4(0f, LR.PlaylistVerbsTop - LR.PlaylistTitleGap, 0f, 0f),
-        Children =
-        [
+        var rings = new List<Element>(4)
+        {
             K.Ring("lib-playlist-play", Icons.Play, Loc.Get(Strings.Home.Play), showLabel: true, primary: true, a.Play),
             K.Ring("lib-playlist-shuffle", Icons.Shuffle, Loc.Get(Strings.Detail.Shuffle), showLabel: words, primary: false, a.Shuffle, stableName: true),
             K.Ring("lib-playlist-open", Icons.ChevronRight, Loc.Get(Strings.Library.OpenPlaylist), showLabel: words, primary: false, a.Open, stableName: true),
-        ],
-    };
+        };
+        if (a.More)
+            rings.Add(K.Ring("lib-playlist-more", Icons.More, Loc.Get(Strings.Common.More), showLabel: false, primary: false, s_none, stableName: true, requestsContext: true));
+        return new BoxEl
+        {
+            Direction = 0, AlignItems = FlexAlign.Center, Gap = LR.PaneCommandsGap, Shrink = 0f, MinWidth = 0f, Margin = new Edges4(0f, LR.PlaylistVerbsTop - LR.PlaylistTitleGap, 0f, 0f),
+            Children = rings.ToArray(),
+        };
+    }
+
+    static readonly Action s_none = static () => { };
 
     static Element Head(LibraryPlaylistHeadArgs a)
     {
