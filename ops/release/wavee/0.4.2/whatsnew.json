@@ -21,9 +21,10 @@
   "highlights": [
     {
       "id": "playlist-notes",
-      "title": "Your top songs, with the story behind each one",
-      "body": "Open Your Top Songs and every row says why it's there, the way Spotify's phone app does: “This held a spot in your rotation for 2 weeks”, “It took you just 1 day to play this 10 times”, and how many times you played it. Sort by your own plays, or turn the notes off from the list's menu. The views Spotify offers for the list sit above it as chips: Performances, Discoveries, New music, Timeline and Deep cuts each show their own songs, and All brings the whole list back. Any playlist that carries notes, play counts or views gets them too. In every theme.",
+      "title": "Your Spotify Wrapped 2026!",
+      "body": "Unfortunately Wavee doesn't fully support Wrapped, but we added support for filtering your Top Songs 2026 playlist. Go to your playlist here! Happy new year and happy holidays!",
       "kind": "new",
+      "deepLink": "wavee://open?route=topsongs",
       "issues": [],
       "media": {
         "kind": "image",
