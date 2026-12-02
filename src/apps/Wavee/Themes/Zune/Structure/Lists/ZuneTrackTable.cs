@@ -375,8 +375,8 @@ internal static class ZuneTrackTable
 
     /// <summary>The subline: [EPISODE] · [E] · the artists · the album as one bound span run that collapses when it has nothing to say;
     /// <paramref name="durationInline"/> (the Compact form) closes it with " · 4:18", or a withheld row's short reason.</summary>
-    /// <summary>The list's note for this row ("This held a spot in your rotation for 2 weeks."), Zune's way: an accent dash, then the note in the light
-    /// weight, a quote in the margin of the row. Only a set with <see cref="ColumnSet.Notes"/> builds it; a row the list wrote no note for draws nothing
+    /// <summary>The list's note for this row ("This held a spot in your rotation for 2 weeks."), Zune's way: an accent dash, then the note in a light
+    /// italic, a quote in the margin of the row. Only a set with <see cref="ColumnSet.Notes"/> builds it; a row the list wrote no note for draws nothing
     /// and keeps the room, so every row stands at one pitch.</summary>
     static Element Note(BoundRow r)
     {
@@ -393,7 +393,7 @@ internal static class ZuneTrackTable
                 },
                 new TextEl(Prop.Of(() => Track.NoteText(r.P)))
                 {
-                    Size = meta.Size, LineHeight = meta.LineHeight, Weight = ZuneListRules.NoteWeight, Color = Tok.TextPrimary,
+                    Size = meta.Size, LineHeight = meta.LineHeight, FontFamily = ZuneListRules.NoteFace, Weight = ZuneListRules.NoteWeight, Italic = true, Color = Tok.TextPrimary,
                     Wrap = TextWrap.NoWrap, MaxLines = 1, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f, Shrink = 1f,
                 },
             ],

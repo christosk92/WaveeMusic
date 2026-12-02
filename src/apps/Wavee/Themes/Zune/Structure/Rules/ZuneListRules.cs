@@ -99,8 +99,11 @@ public static class ZuneListRules
     /// <summary>The film glyph after a title with a video, the top track's star and the expand chevron.</summary>
     public const float FilmGlyph = 12f, StarGlyph = 11f, ChevronGlyph = 12f;
 
-    /// <summary>A list's row note ("— This held a spot in your rotation for 2 weeks."): the light weight, a quote under the song, not a third line of facts.</summary>
+    /// <summary>A list's row note ("— This held a spot in your rotation for 2 weeks."): the italic's light weight, a quote under the song, not a third line of facts.</summary>
     public const ushort NoteWeight = 300;
+
+    /// <summary>The note's face: Segoe UI, whose Light Italic is a drawn italic (Segoe UI Variable has none, so its italic is the upright slanted).</summary>
+    public const string NoteFace = "Segoe UI";
 
     /// <summary>A list's own filter bar (Your Top Songs' views, `ZuneListFilterBar`): the pivot words 15 on a 20 line, their 2 accent underline 2 under
     /// the word, the hairline between the Notes toggle and the views 16 tall.</summary>
