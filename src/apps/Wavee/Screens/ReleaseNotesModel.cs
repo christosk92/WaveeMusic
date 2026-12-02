@@ -31,6 +31,9 @@ public static class ReleaseNotesModel
         // The demo plays 1.6.0 "aurora" (the fake notes' newest stable), or its own notes' release: its rail marks it and its page has a range to stack.
         if (Platform.Args.Fake) return ReleaseNotes.FakeRunning();
         var me = Platform.Version;
+        // A real account with a `--whatsnew` preview plays the preview's release, so its page opens on those notes.
+        if (Platform.Args.WhatsNewPreview is not null && ReleaseNotes.Notes.FakeOwnNotes() is { } own)
+            return new ReleaseNotes.RunningBuild(own.Version, me.Channel, me.IsStore);
         return new ReleaseNotes.RunningBuild(me.Core, me.Channel, me.IsStore);
     }
 
