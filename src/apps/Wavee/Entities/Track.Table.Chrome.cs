@@ -518,7 +518,7 @@ public readonly partial struct Track
             Field(SortColumn.Artist);
             if (cfg.ShowAlbumColumn) Field(SortColumn.Album);
             if (_latest.Source.HasDateAdded) Field(SortColumn.DateAdded);
-            if (TableColumnsPref.PlaysVisible(cfg.ShowPlays, cfg.PlaysColumnOptIn, TableColumnsPref.PlaysNow())) Field(SortColumn.Plays);
+            if (TableColumnsPref.PlaysVisible(cfg.ShowPlays, cfg.PlaysColumnOptIn, TableColumnsPref.PlaysNow()) || _latest.Source.HasRowPlays) Field(SortColumn.Plays);
             Field(SortColumn.Duration);
             // Direction applies to custom order too: descending is the explicit "invert this list".
             items.Add(MenuFlyoutItem.Separator);
@@ -912,7 +912,14 @@ public readonly partial struct Track
                         items.Add(MenuFlyoutItem.Toggle(Loc.Get(Strings.Detail.TempoColumn), tempoOn,
                             () => SettingsSpec.Dial("appearance.tempoColumn").WriteToggle(!tempoOn, SettingsSurfaces.TrackListMenu)));
                     }
-                    if (cfg.PlaysColumnOptIn)
+                    // The Notes line is offered by the list itself: only a list whose rows carry notes has the toggle.
+                    if (h._latest.Source.HasNotes)
+                    {
+                        bool notesOn = TableColumnsPref.NotesNow();
+                        items.Add(MenuFlyoutItem.Toggle(Loc.Get(Strings.Detail.NotesLine), notesOn,
+                            () => SettingsSpec.Dial("appearance.rowNotes").WriteToggle(!notesOn, SettingsSurfaces.TrackListMenu)));
+                    }
+                    if (cfg.PlaysColumnOptIn && !h._latest.Source.HasRowPlays)
                     {
                         bool playsOn = TableColumnsPref.PlaysNow();
                         items.Add(MenuFlyoutItem.Toggle(Loc.Get(Strings.Detail.PlaysColumn), playsOn,

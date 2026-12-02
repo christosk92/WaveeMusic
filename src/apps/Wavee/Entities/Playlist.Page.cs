@@ -313,6 +313,10 @@ public readonly partial struct Playlist
         readonly Action _bindMix;
         /// <summary>Tune's strip and its state on this page (the strip opens inline under the list bar).</summary>
         readonly TuneSession _tuneSession = new();
+        /// <summary>The list's own filter chips on this page (Entities/Playlist.Filters.cs): which is on and the rows it brought.</summary>
+        readonly ListFilterSession _filterSession = new();
+        readonly Func<Element?> _filterBar;
+        readonly Action _bindFilters;
         string _routeKey = "";
         /// <summary>The open hold's deadline wake (<see cref="HoldExpired"/>), re-armed from its own fire while the hold
         /// still has budget — a wake that lands a frame early must not be the last one.</summary>
@@ -354,6 +358,8 @@ public readonly partial struct Playlist
             _activated = Activated;
             _tune = _tuneSession.Toggle;
             _bindTune = () => _tuneSession.Bind(_playlist);
+            _bindFilters = () => _filterSession.Bind(_playlist);
+            _filterBar = () => Embed.Comp(new ListChipBarProps(_filterSession, _playlist), static () => new ListChipBar()) with { Key = "list-chips" };
             _mixToggle = () => MixMenu.Toggle(_playlist);
             _mixMenu = () => MixMenu.Items(_playlist, _mixReorder.Open);
             _bindMix = () => _mixReorder.Bind(_playlist);
@@ -466,6 +472,7 @@ public readonly partial struct Playlist
             UseEffect(_publishChrome);
             // Another playlist on this page starts with Tune shut and nothing applying.
             UseEffect(_bindTune, DepKey.From(pl.Slot));
+            UseEffect(_bindFilters, DepKey.From(pl.Slot));
             UseEffect(_bindMix, DepKey.From(pl.Slot));
 
             if (!pl.IsValid) return Controls.Vacancy(Controls.VacancyVoice.Error);
@@ -483,13 +490,19 @@ public readonly partial struct Playlist
 
             // #48 Mix: the toggle shows on a mixed playlist, or on the user's own one Spotify says may be mixed (kind 235).
             bool mixable = MixMenu.Offered(pl);
-            int profileMask = PageRules.ProfileMask(editable, recs, tune, lensExtent) ^ (mixable ? 1 << 30 : 0);
+            // The list's own chips (Your Top Songs' "Performances"…): the chip rail, and while one is on its rows in place of the list's. Those
+            // rows' indexes are not the list's, so nothing that writes the list by index (move, remove, drop, the recommendations' add) stands.
+            bool chips = ListFilters.Of(pl).Length > 0;
+            var chipRows = chips ? _filterSession.Source : null;
+            bool filtered = chipRows is not null;
+            if (filtered) { editable = false; recs = false; }
+            int profileMask = PageRules.ProfileMask(editable, recs, tune, lensExtent) ^ (mixable ? 1 << 30 : 0) ^ (chips ? 1 << 29 : 0) ^ (filtered ? 1 << 28 : 0);
             if (_profile is null || _profileMask != profileMask)
             {
                 _profileMask = profileMask;
                 _profile = Track.TableProfile.From(cfg) with
                 {
-                    Editable = _editable,
+                    Editable = filtered ? null : _editable,
                     Deposit = editable ? _deposit : null,
                     MoveRows = editable ? _moveRows : null,
                     RemoveRows = editable ? _removeRows : null,
@@ -502,6 +515,8 @@ public readonly partial struct Playlist
                     MixMenu = mixable ? _mixMenu : null,
                     LensHeader = _lensHeader,
                     LensExtent = lensExtent,
+                    ContentFilterBar = chips ? _filterBar : null,
+                    ContentFilterExtent = chips ? Controls.ChipRailExtent : 0f,
                     Drawer = Track.DrawerSeam,
                 };
             }
@@ -542,7 +557,7 @@ public readonly partial struct Playlist
             {
                 Identity = identity,
                 Config = cfg,
-                Source = _source,
+                Source = chipRows ?? _source,
                 Profile = _profile,
                 Actions = ActionsFor(editable ? _actions : _actionsReadOnly, tune, InviteAllowed(pl)),
                 Slots = _slots,
@@ -1073,6 +1088,10 @@ public readonly partial struct Playlist
         public override User AddedBy(int index) => _rows.AddedBy(index);
         public override StringId ItemId(int index) => _rows.ItemId(index);
         public override byte ChartStatus(int index) => _rows.ChartStatus(index);
+        public override int RowPlays(int index) => _rows.RowPlays(index);
+        public override StringId Note(int index) => _rows.Note(index);
+        public override bool HasRowPlays => _rows.HasRowPlays;
+        public override bool HasNotes => _rows.HasNotes;
         public override Track TopTrack => _rows.TopTrack;
         public override bool HasDateAdded => _rows.HasDateAdded;
         public override bool HasAddedBy => _rows.HasAddedBy;

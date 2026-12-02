@@ -111,7 +111,12 @@ public readonly partial struct Track
     internal readonly record struct RowPresentation(
         Track Track, int Display, RowState State, uint TrackVersion, uint AlbumVersion, ulong ArtistStamp,
         int AddedAt, User AddedBy, byte Chart, bool Marquee, bool ShowTrackArtist,
-        bool ShowAlbumColumn, bool Open, int VideoMs = 0);
+        bool ShowAlbumColumn, bool Open, int VideoMs = 0, int RowPlays = -1, StringId Note = default)
+    {
+        /// <summary>What the Plays lane states: in a list that states its own counts (<see cref="TableSource.HasRowPlays"/>, <see cref="RowPlays"/>
+        /// 0 or more) the list's count for this row, else the track's global count. Never a mix of the two in one list.</summary>
+        public long Plays => RowPlays >= 0 ? RowPlays : Track.PlayCount;
+    }
 
     /// <summary>One slot's bound inputs, created once at mount: the presentation memo every cell reads, the like-edge
     /// memo, the row hover signal, the slot's focus fact, the playback flag the equalizer animates on, the page accent and
@@ -186,6 +191,9 @@ public readonly partial struct Track
     internal static IReadSignal<bool> DeckPlaying => Playback.IsPlaying;
 
     /// <summary>The ONE not-yet-out / unavailable predicate: the dim, the play gate and the duration lane never disagree.</summary>
+    /// <summary>The row's note as its Notes line prints it: the list's text, "" when it wrote none for this row.</summary>
+    internal static string NoteText(in RowPresentation p) => p.Note.IsEmpty ? "" : Entities.Strings.Resolve(p.Note) ?? "";
+
     internal static bool Withheld(in RowPresentation p, long now) => p.Track.NotYetOut(now) || p.Track.Unplayable();
 
     /// <summary>The offline fact rows read (a subscribing read): the session is down (a stored credential, no connection), or the

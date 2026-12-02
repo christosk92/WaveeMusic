@@ -190,7 +190,9 @@ public static class PlaylistOps
         ItemAttrs Present = ItemAttrs.None,
         byte ChartStatus = 0,
         ushort ChartPos = 0,
-        ushort ChartPrev = 0);
+        ushort ChartPrev = 0,
+        int Plays = 0,
+        string? Note = null);
 
     /// <summary>A header change a batch carried (UPDATE_LIST_ATTRIBUTES, merged in op order). A null field says nothing;
     /// a bit in <see cref="Unset"/> is the wire's <c>no_value</c> — the attribute was explicitly UNSET, which the header
@@ -1132,6 +1134,8 @@ public static class PlaylistOps
         bool isPublic = false;
         byte chartStatus = 0;
         ushort chartPos = 0, chartPrev = 0;
+        int plays = 0;
+        string? note = null;
         ItemAttrs present = ItemAttrs.None;
         var r = new Spotify.Decode.ProtoReader(bytes);
         while (r.Next())
@@ -1155,11 +1159,15 @@ public static class PlaylistOps
                 if (Spotify.Decode.Is(key, "status")) chartStatus = Spotify.Decode.ChartStatus(value);
                 else if (Spotify.Decode.Is(key, "current_pos")) chartPos = Clamp(Spotify.Decode.Number(value));
                 else if (Spotify.Decode.Is(key, "previous_pos")) chartPrev = Clamp(Spotify.Decode.Number(value));
+                // A personal list's row facts, as the full read takes them (PlaylistTrackEdge.Plays / Note).
+                else if (Spotify.Decode.Is(key, "playCount")) plays = Spotify.Decode.RowPlays(value);
+                else if (Spotify.Decode.Is(key, "recsplanation") && !value.Trim((byte)' ').IsEmpty)
+                    note = Encoding.UTF8.GetString(value.Trim((byte)' '));
                 other = true;
             }
             else { r.Skip(); other = true; }
         }
-        item = new WireItem(uri, itemId, addedBy, timestamp, isPublic, present, chartStatus, chartPos, chartPrev);
+        item = new WireItem(uri, itemId, addedBy, timestamp, isPublic, present, chartStatus, chartPos, chartPrev, plays, note);
         return Refusal.None;
 
         static ushort Clamp(long n) => n is < 0 or > ushort.MaxValue ? (ushort)0 : (ushort)n;

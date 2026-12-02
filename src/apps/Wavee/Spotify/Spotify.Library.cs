@@ -163,6 +163,8 @@ public static partial class Spotify
                 static (id, route, body) => Api.PlaylistSignals(id, route, body, CancellationToken.None);
             /// <summary>#48 Mix M8, Smart reorder: the list read through the <c>harmonize</c> lens (Spotify.MixLists); never folded.</summary>
             public Func<string, Api.Result> PlaylistHarmonized = static id => Api.PlaylistHarmonized(id, CancellationToken.None);
+            /// <summary>A list read through one of its filter chips (Wavee.ListFilters); never folded. The playlist id, then the chip id.</summary>
+            public Func<string, string, Api.Result> PlaylistLens = static (id, lens) => Api.PlaylistLens(id, lens, CancellationToken.None);
             /// <summary>#48 Mix M8, Duplicate Mix: the mix-list-lens <c>duplicate</c> POST (JSON body in, <c>{"playlist_uri"}</c> out).</summary>
             public Func<byte[], Api.Result> MixDuplicate = static body => Api.MixDuplicate(body, CancellationToken.None);
             /// <summary>One user follow / unfollow (<c>Library.FollowUser</c>): the bare, unescaped username and the direction.</summary>

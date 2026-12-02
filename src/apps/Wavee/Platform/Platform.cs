@@ -127,6 +127,8 @@ public static partial class Platform
         /// <summary>Stream counts as their own COLUMN. VISIBILITY ONLY — the trait bundle rides every list surface
         /// regardless, because gating the FETCH on this setting permanently starved lists opened while it was off.</summary>
         public static readonly SettingKey<bool> PlaysColumn = new("detail.playsColumn", false);
+        /// <summary>A list whose rows carry notes (Your Top Songs) states each under its row. On by default; the list menu's toggle.</summary>
+        public static readonly SettingKey<bool> RowNotes = new("detail.rowNotes", true);
         /// <summary>What the daylist's clock shows on the playlist hero strip and the Home card (<see cref="DaylistClockMode"/>):
         /// 0 Countdown and update time (the default — what every build before #185 showed) · 1 Update time only (no ticking
         /// digits, no per-second motion) · 2 Countdown only. Read through <c>Prefs.Appearance.DaylistClock</c>, which clamps.</summary>

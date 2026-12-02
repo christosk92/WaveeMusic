@@ -370,6 +370,7 @@ internal static class ClassicTrackTable
             },
             BoundMetadataLine(r, setArtist, setAlbum, durationInline: !RowMetrics.ShowDuration(in set)),
         ];
+        if (set.Notes) column = [.. column, NoteLine(r)];
         var titleCol = new BoxEl
         {
             Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, Gap = Spacing.XXS,
@@ -385,6 +386,18 @@ internal static class ClassicTrackTable
         {
             Key = CellKey.Title, Direction = 0, AlignItems = FlexAlign.Center, MinWidth = 0f, ClipToBounds = true,
             Children = [titleCol],
+        };
+    }
+
+    /// <summary>The list's note for this row ("This held a spot in your rotation for 2 weeks."), one tertiary meta line under the title column. Only a
+    /// set with <see cref="ColumnSet.Notes"/> builds it; a row the list wrote no note for keeps the line's air, so every row stands at one pitch.</summary>
+    static Element NoteLine(BoundRow r)
+    {
+        var meta = R.Type.TrackMeta("");
+        return new TextEl(Prop.Of(() => Track.NoteText(r.P)))
+        {
+            Size = meta.Size, LineHeight = meta.LineHeight, Color = Prop.Of(() => r.P.State.IsNow ? Tok.AccentTextPrimary : Tok.TextTertiary),
+            Wrap = TextWrap.NoWrap, MaxLines = 1, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f, Shrink = 1f,
         };
     }
 
@@ -630,7 +643,7 @@ internal static class ClassicTrackTable
         => Factual(classic, Prop.Of(() =>
             {
                 var p = r.P;
-                return Track.Withheld(in p, Track.NowUnix) || p.Track.PlayCount == 0 ? Format.Dash : Format.PlaysLabel(p.Track.PlayCount);
+                return Track.Withheld(in p, Track.NowUnix) || p.Plays == 0 ? Format.Dash : Format.PlaysLabel(p.Plays);
             }),
             LaneInk(r, classic, static () => Tok.TextTertiary));
 

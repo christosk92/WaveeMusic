@@ -187,6 +187,8 @@ public static partial class Spotify
                     row.ChartNewEntries = (ushort)Math.Clamp(Number(value), 0, ushort.MaxValue);
                 else if (chart && Is(key, "last_updated")) row.ChartUpdatedAt = InstantSeconds(value);
                 else if (chart && Is(key, "rank_type")) row.ChartRankType = s.AddText(value);
+                // The list's own filter chips (any format: Your Top Songs carries them), kept as the server's JSON for ListFilters.
+                else if (Is(key, "filter_pill_metadata")) row.FilterPills = s.AddText(value);
             }
             // DJ: the whole attribute map, for the context metadata a DJ play names (plan-dj §1.9, §2.7); a DJ list only.
             if ((row.Flags & (uint)PlaylistFlags.YourDj) != 0) row.DjAttributes = DjAttributesJson(attributes, s);

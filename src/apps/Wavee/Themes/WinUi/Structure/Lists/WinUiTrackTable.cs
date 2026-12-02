@@ -352,7 +352,9 @@ internal static class WinUiTrackTable
         var column = new BoxEl
         {
             Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, Gap = WinUiListRules.TitleGap,
-            Children = oneLine ? [line] : [line, Subline(r, setArtist, setAlbum, compact, oneLineMark)],
+            Children = oneLine ? (set.Notes ? [line, NoteLine(r)] : [line])
+                : set.Notes ? [line, Subline(r, setArtist, setAlbum, compact, oneLineMark), NoteLine(r)]
+                : [line, Subline(r, setArtist, setAlbum, compact, oneLineMark)],
         };
         return new BoxEl
         {
@@ -371,8 +373,8 @@ internal static class WinUiTrackTable
         int ArtistCount(in RowPresentation p) => compact || Track.ArtistInTitle(in p, setArtist) ? p.Track.ForDisplay.DisplayArtistCount : 0;
         // A podcast row names its show; a list row whose album lane the width folded (or the Compact form never draws) its album.
         bool HasContainer(in RowPresentation p, Track d) => (d.IsPodcast || Track.ShowAlbumInMeta(in p, false, setAlbum)) && Track.ContainerOf(d).Name.Length > 0;
-        string PlaysTail(in RowPresentation p) => compact && !p.ShowAlbumColumn && p.Track.PlayCount > 0
-            ? Strings.Detail.Row.PlaysFull(Format.PlaysLabel(p.Track.PlayCount)) : "";
+        string PlaysTail(in RowPresentation p) => compact && !p.ShowAlbumColumn && p.Plays > 0
+            ? Strings.Detail.Row.PlaysFull(Format.PlaysLabel(p.Plays)) : "";
         Prop<ColorF> ink = RowInk(r, static () => Tok.TextSecondary);
         return new BoxEl
         {
@@ -421,6 +423,18 @@ internal static class WinUiTrackTable
                     },
                 },
             ],
+        };
+    }
+
+    /// <summary>The list's note for this row ("This held a spot in your rotation for 2 weeks."), one tertiary meta line under the subline. Only a set
+    /// with <see cref="ColumnSet.Notes"/> builds it; a row the list wrote no note for keeps the line's air, so every row stands at one pitch.</summary>
+    static Element NoteLine(BoundRow r)
+    {
+        var meta = R.Type.TrackMeta("");
+        return new TextEl(Prop.Of(() => Track.NoteText(r.P)))
+        {
+            Size = meta.Size, LineHeight = meta.LineHeight, Color = RowInk(r, static () => Tok.TextTertiary),
+            Wrap = TextWrap.NoWrap, MaxLines = 1, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f, Shrink = 1f,
         };
     }
 
@@ -483,7 +497,7 @@ internal static class WinUiTrackTable
         => Factual(Prop.Of(() =>
             {
                 var p = r.P;
-                return Track.Withheld(in p, Track.NowUnix) || p.Track.PlayCount == 0 ? Format.Dash : Format.PlaysLabel(p.Track.PlayCount);
+                return Track.Withheld(in p, Track.NowUnix) || p.Plays == 0 ? Format.Dash : Format.PlaysLabel(p.Plays);
             }),
             RowInk(r, static () => Tok.TextSecondary));
 

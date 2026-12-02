@@ -237,6 +237,10 @@ public sealed class PlaylistTable : Table
     public Column<StringId> DaylistTerms, DaylistLinks, DaylistBasis;
     public Column<ushort> ChartNewEntries;
     public Column<StringId> ChartRankType, TuningSelected;
+    /// <summary>The list's own filter chips (<c>filter_pill_metadata</c>, the server's JSON as it came: Your Top Songs' "Performances",
+    /// "Discoveries"…), written with <see cref="PlaylistFields.Chart"/> (every read with attributes answers it, so a list that drops its chips
+    /// clears them). Read through <see cref="Wavee.ListFilters"/>.</summary>
+    public Column<StringId> FilterPills;
     /// <summary>The options are only valid while this hash still matches the membership revision they came with.</summary>
     public Column<uint> TuningRevision;
     /// <summary>The wire's own cold-start accent (opaque ARGB, 0 = none) — see <see cref="PlaylistFields.Accent"/>.</summary>
@@ -320,6 +324,7 @@ public sealed class PlaylistTable : Table
         ChartUpdatedAt.EnsureCapacity(capacity);
         ChartNewEntries.EnsureCapacity(capacity);
         ChartRankType.EnsureCapacity(capacity);
+        FilterPills.EnsureCapacity(capacity);
         TuningSelected.EnsureCapacity(capacity);
         TuningRevision.EnsureCapacity(capacity);
         Accent.EnsureCapacity(capacity);
@@ -354,6 +359,7 @@ public sealed class PlaylistTable : Table
         ClearText(ref DaylistLinks, slot);
         ClearText(ref DaylistBasis, slot);
         ClearText(ref ChartRankType, slot);
+        ClearText(ref FilterPills, slot);
         ClearText(ref TuningSelected, slot);
         ClearText(ref Revision, slot);
         ClearText(ref MixLensEtag, slot);
@@ -569,6 +575,8 @@ public readonly partial struct Playlist(int slot) : IEquatable<Playlist>
     /// <summary>What the pick is based on, a comma list (<c>recsplanation_localized_terms</c>).</summary>
     public StringId DaylistBasisId => T.DaylistBasis[Slot];
     public int ChartNewEntries => T.ChartNewEntries[Slot];
+    /// <summary>The list's filter chips as the server's JSON, or empty (<see cref="Wavee.ListFilters.Of"/> reads them).</summary>
+    public StringId FilterPillsId => T.FilterPills[Slot];
     public int ChartUpdatedAt => T.ChartUpdatedAt[Slot];
     public StringId ChartRankTypeId => T.ChartRankType[Slot];
     public StringId TuningSelectedId => T.TuningSelected[Slot];
@@ -736,6 +744,8 @@ public struct StagedPlaylist : IStagedRow
     public uint MixFlags, MixFlagsMask;
     /// <summary>The daylist edition's words (<see cref="PlaylistTable.DaylistTerms"/>), written with <see cref="PlaylistFields.Daylist"/>.</summary>
     public TextRef DaylistTerms, DaylistLinks, DaylistBasis;
+    /// <summary>The list's filter chips as the server's JSON (<see cref="PlaylistTable.FilterPills"/>), written with <see cref="PlaylistFields.Chart"/>.</summary>
+    public TextRef FilterPills;
     /// <summary>The membership revision in its wire spelling; written whenever present (no group gate).</summary>
     public TextRef Revision;
     public int TrackCount, Saves, DaylistExpiresAt, DaylistCreatedAt, ChartUpdatedAt;
@@ -896,6 +906,7 @@ public static partial class Entities
                 t.ChartNewEntries[slot] = row.ChartNewEntries;
                 t.ChartUpdatedAt[slot] = row.ChartUpdatedAt;
                 t.SetText(ref t.ChartRankType, slot, s.Intern(row.ChartRankType));
+                t.SetText(ref t.FilterPills, slot, s.Intern(row.FilterPills));
                 t.Applied(slot, (uint)PlaylistFields.Chart, authority, ref t.ExtrasAuthority);
             }
 

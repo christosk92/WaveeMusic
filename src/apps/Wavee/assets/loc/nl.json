@@ -49,6 +49,7 @@
     }
   },
   "detail": {
+    "notesLine": "Notities",
     "play": "Afspelen",
     "moreWaysToPlay": "Meer manieren om af te spelen",
     "startRadio": "Radio starten",
