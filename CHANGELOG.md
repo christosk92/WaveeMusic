@@ -8,6 +8,50 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 Releases are cut from the `wavee-v*` tag prefix — see `docs/guide/releasing-wavee.md`. (The FluentGpu engine/gallery
 versions separately under `v*` and is not tracked in this file.)
 
+## [0.4.2] - unreleased
+
+### Added
+
+- **Playlists that say something about each song now show it.** A list like Your Top Songs states, under every row, why
+  the song is there ("This held a spot in your rotation for 2 weeks.") and how many times you played it, in a Plays lane
+  that sorts. Notes can be turned off from the list's menu. A list that offers its own views shows them as chips above
+  its songs (Your Top Songs: Performances, Discoveries, New music, Timeline, Deep cuts); a chip shows that view and
+  tapping it again or All goes back to the whole list. In every theme.
+- **Tune in to live radio around the world.** Search stations in Browse, add your own stream URL, and find saved
+  stations and recent tune-ins in Library. Wavee keeps cached directory results available during an outage and
+  reconnects when a station's stream drops.
+
+### Fixed
+
+- **In-app updates verify the installed version before announcing a restart.** Wavee retries a stale installer response
+  and shows how to recover if Windows keeps the previous version. The popup, notifications and Settings show download
+  percentages only while Windows reports progress. (#367)
+- **Artist pages open at the top and Back restores your place.** WinUI fades the page in at its destination, keeps the
+  artist name steady as panels move, and uses shorter glides between distant artist sections.
+- **The seek bar stays steady during a Mix in Classic.** “Mixing into…” appears below the seek bar while the transition
+  plays, and the remaining time stays visible beside the rail.
+- **Classic keeps search and the profile button steady when tabs change.** The new-tab button stays visible, and the
+  active underline follows its tab.
+- **Home keeps the section you were looking at.** Classic anchors the feed to its tiles while the sidebar changes width,
+  and its shelves place their cards together as columns change. Section titles use readable text, and See all keeps
+  available Home cards when the full section is unavailable. The section and feed grids take turns on screen during
+  navigation in Classic and WinUI.
+- **Music video cards resize together when a side panel opens or closes.** The shelf keeps card widths and spacing in
+  sync and preserves your place when the number of cards per page changes.
+- **Mixed playlists give titles more room in narrow lists.** Open Track details from the row menu. Transition chips sit
+  beneath the titles when covers are hidden.
+- **Live radio shows the song and its cover when Wavee can identify it.** The player clears the previous cover as the
+  song changes and links verified recordings to their Spotify album and artists while the broadcast keeps playing.
+- **Local files are in Zune's Library.** The Library's row ends with local files, the way to your music on this PC in a
+  theme without a sidebar.
+- **Manage playlists from the Library's Playlists view in Zune.** Right-click a playlist or folder in the list, or use
+  the more button beside open playlist, to rename, delete, pin, share or queue it. Deleting a playlist from the Library,
+  the sidebar or a card now keeps you where you are; only deleting it from its own page returns you to Home.
+- **Creating and dropping songs into playlists is easier in Zune.** The Playlists pivot has a new playlist button and
+  reveals the selected playlist. Library playlist rows and their previews accept song drops, and the insertion cue
+  follows the song column. Creating a playlist from a song opens it and adds the song once the playlist is filed in your
+  Library.
+
 ## [0.4.1] - 2026-12-01
 
 ### Added

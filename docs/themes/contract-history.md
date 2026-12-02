@@ -10,6 +10,14 @@ version by hand.
 The history before 2026-11-20 was written by hand in `ContractVersion.cs`. It is kept below as it was written, oldest
 first: a version that names a branch (`pinned-home 1.117`) was numbered on that branch before it merged.
 
+## 2.12 (Wavee 0.4.2)
+
+- PlayerBarProps gains optional RemainingClock and MixStatus builders.
+- ChromeBudget.ReserveSearchSpace lets a theme reserve its search field before sizing the scrollable tab lane.
+- PlayerBarView exposes an optional artwork identity for live covers.
+- LibraryPlaylistHeadArgs gains an optional More flag: the head may draw a button that opens the playlist's menu.
+- BandPlaylists gains an optional Create action.
+
 ## 2.11 (Wavee 0.4.1)
 
 - PlayerBarProps gains optional RemainingClock and MixStatus builders.
