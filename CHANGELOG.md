@@ -25,6 +25,9 @@ versions separately under `v*` and is not tracked in this file.)
   sidebar or a card keeps you where you are; only deleting it from its own page returns you to Home.
 - **Local files are in Zune's Library.** Zune has no sidebar, so the Library's row now ends with Local files, the way to
   the music on this PC.
+- **In-app updates verify the installed version before announcing a restart.** Wavee retries a stale installer response
+  and shows how to recover if Windows keeps the previous version. The popup, notifications and Settings show download
+  percentages only while Windows reports progress. (#367)
 
 ## [0.4.1] - 2026-12-01
 
