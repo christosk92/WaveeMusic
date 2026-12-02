@@ -170,6 +170,58 @@ public enum PlaylistFormat : byte
     None = 0, Daylist, DailyMix, DiscoverWeekly, ReleaseRadar, TopicMix, InspiredByMix, Editorial, Chart, Radio, Other,
     /// <summary>"listen-later": the account's Your Episodes list (<see cref="Playlist.IsYourEpisodes"/>).</summary>
     ListenLater,
+    /// <summary>"wrapped-&lt;year&gt;-top100": Spotify Wrapped's Your Top Songs of a year (<see cref="YourTopSongs"/>).</summary>
+    TopSongs,
+}
+
+/// <summary>The account's own Your Top Songs (Spotify Wrapped's list of a year). Each account's list has an id of its own, so a
+/// release note links the route <c>topsongs</c> instead (<c>Shell.Parse</c>), which opens the newest one in the library.</summary>
+public static class YourTopSongs
+{
+    /// <summary>The route that opens it: <c>wavee://open?route=topsongs</c>.</summary>
+    public const string Route = "topsongs";
+
+    const string SpotifyOwner = "spotify:user:spotify";
+
+    /// <summary>Is a list one: its format says so, or (a list whose format has not landed) Spotify owns it, it carries its own
+    /// views (filter pills) and its title names a year.</summary>
+    public static bool Is(PlaylistFormat format, string ownerUri, bool hasViews, int titleYear)
+        => format == PlaylistFormat.TopSongs
+           || (hasViews && titleYear > 0 && string.Equals(ownerUri, SpotifyOwner, StringComparison.Ordinal));
+
+    /// <summary>The first year from 2000 to 2099 standing alone in <paramref name="title"/>, or 0.</summary>
+    public static int YearIn(string title)
+    {
+        for (int i = 0; i + 4 <= title.Length; i++)
+        {
+            if (title[i] != '2' || title[i + 1] != '0' || !char.IsAsciiDigit(title[i + 2]) || !char.IsAsciiDigit(title[i + 3])) continue;
+            if (i > 0 && char.IsAsciiDigit(title[i - 1])) continue;
+            if (i + 4 < title.Length && char.IsAsciiDigit(title[i + 4])) continue;
+            return 2000 + (title[i + 2] - '0') * 10 + (title[i + 3] - '0');
+        }
+        return 0;
+    }
+
+    /// <summary>The newest one in the signed-in account's library (the year in its title decides), or an invalid playlist when
+    /// the library holds none: not saved, or the library has not loaded yet.</summary>
+    public static Playlist InLibrary()
+    {
+        var me = User.Me;
+        if (!me.IsValid) return default;
+        Playlist best = default;
+        int bestYear = -1;
+        foreach (int slot in me.RootlistSlots)
+        {
+            var p = new Playlist(slot);
+            if (!p.IsValid) continue;
+            int year = YearIn(Entities.Strings.Resolve(p.TitleId));
+            string owner = p.Owner.IsValid ? p.Owner.Uri.Text : "";
+            if (!Is(p.Format, owner, !p.FilterPillsId.IsEmpty, year) || year <= bestYear) continue;
+            best = p;
+            bestYear = year;
+        }
+        return best;
+    }
 }
 
 /// <summary>The one rule for "is this playlist Your Episodes" (<see cref="Playlist.IsYourEpisodes"/>), engine-free so

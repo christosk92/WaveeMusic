@@ -421,6 +421,11 @@ public static partial class Shell
         // NavRouteNormalizer, verbatim, and BEFORE the table walk so the legacy key never resolves as a home-section.
         if (name.SequenceEqual("search") && arg.IsWhiteSpace()) return new Route(RouteKind.Browse, default, default, tab);
         if (name.SequenceEqual(LegacyRecentsRoute)) return new Route(RouteKind.Recents, default, Intern(arg), tab);
+        // `topsongs` (a release note's link): the account's own Your Top Songs, whose id is its own; none in the library → the playlists list.
+        if (name.SequenceEqual(YourTopSongs.Route))
+            return YourTopSongs.InLibrary() is { IsValid: true } top
+                ? new Route(RouteKind.Playlist, top.Uri, Intern(Entities.Strings.Resolve(top.TitleId)), tab)
+                : new Route(RouteKind.LibraryPlaylists, default, default, tab);
 
         for (int i = 0; i < s_routes.Length; i++)
         {

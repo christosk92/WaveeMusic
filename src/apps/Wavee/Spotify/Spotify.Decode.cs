@@ -1164,6 +1164,7 @@ public static partial class Spotify
             if (StartsWith(token, "chart")) return (byte)PlaylistFormat.Chart;
             if (StartsWith(token, "radio")) return (byte)PlaylistFormat.Radio;
             if (StartsWith(token, "listen-later")) return (byte)PlaylistFormat.ListenLater;
+            if (StartsWith(token, "wrapped-") && token.IndexOf("top"u8) >= 0) return (byte)PlaylistFormat.TopSongs;
             return (byte)PlaylistFormat.Other;
         }
 
