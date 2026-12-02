@@ -147,10 +147,10 @@ public readonly partial struct User
     // Compact kind chips (`KindChips`, Classic's order) are untouched. The board's "playlists" view is the playlists route
     // (`RouteKind.LibraryPlaylists`, Z7: `LibraryPlaylists`, below), second in the row, so a structure without a nav tree reaches the list.
 
-    /// <summary>The library kinds, in row 2's order.</summary>
+    /// <summary>The library kinds, in row 2's order. Local files close the row: a band-style structure has no sidebar, the only other way to them.</summary>
     static readonly Shell.RouteKind[] s_chromeKinds =
         [Shell.RouteKind.Liked, Shell.RouteKind.LibraryPlaylists, Shell.RouteKind.LibraryAlbums, Shell.RouteKind.LibraryArtists,
-            Shell.RouteKind.LibraryPodcasts, Shell.RouteKind.LibraryAudiobooks, Shell.RouteKind.LibraryStations];
+            Shell.RouteKind.LibraryPodcasts, Shell.RouteKind.LibraryAudiobooks, Shell.RouteKind.LibraryStations, Shell.RouteKind.Local];
 
     /// <summary>One cached go-to verb per kind (an equal row compares its verbs by reference).</summary>
     static readonly Action[] s_chromeGo = Array.ConvertAll(s_chromeKinds, static kind => (Action)(() => Shell.GoTo(new Shell.Route(kind))));

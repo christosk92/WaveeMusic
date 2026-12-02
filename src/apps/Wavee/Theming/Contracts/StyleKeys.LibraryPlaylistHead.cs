@@ -27,4 +27,6 @@ public sealed record LibraryPlaylistHeadStyle(Func<LibraryPlaylistHeadArgs, Elem
 /// <param name="Play">Plays the playlist, or pauses it when it is the playing context.</param>
 /// <param name="Shuffle">Shuffle-plays it.</param>
 /// <param name="Open">Opens its page.</param>
-public sealed record LibraryPlaylistHeadArgs(Func<float, Element> CoverAt, string Name, string Meta, Action Play, Action Shuffle, Action Open);
+/// <param name="More">The head offers More: a button whose click requests the context menu (<c>ClickRequestsContext</c>), which the core attaches
+/// around the head (the playlist's Rename, Delete, Pin, Share...). False: no More button.</param>
+public sealed record LibraryPlaylistHeadArgs(Func<float, Element> CoverAt, string Name, string Meta, Action Play, Action Shuffle, Action Open, bool More = false);

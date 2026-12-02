@@ -207,6 +207,15 @@ public static partial class Sidebar
             ]);
         }
 
+        /// <summary>The library page's menu for a rootlist row (its right-click and its pane's more): the sidebar's playlist and folder menus
+        /// without the sidebar's own rows (Organize, Move up/down, Select). Null for any other kind.</summary>
+        internal static ContextMenuModel? LibraryMenu(in SidebarLibraryEntry e, IOverlayService overlay) => e.Kind switch
+        {
+            SidebarEntryKind.Playlist => PlaylistModel(Actions.Services, in e, null),
+            SidebarEntryKind.Folder => FolderModel(overlay, in e, null, false, null),
+            _ => null,
+        };
+
         internal Func<ContextMenuModel?>? GridCellMenu(in SidebarLibraryEntry entry)
         {
             if (!HasMenus) return null;
@@ -219,12 +228,16 @@ public static partial class Sidebar
         ContextMenuModel? EntryModel(in SidebarLibraryEntry e, Action? toggleFolder, bool folderExpanded, Actions.Menu.Extras extras)
         {
             var s = Acts ?? Actions.Services;
+            var entry = e;
+            var organize = extras.Organize;
             switch (e.Kind)
             {
                 case SidebarEntryKind.Playlist:
-                    return Actions.Menu.WithLayoutExtras(PlaylistModel(s, in e, extras.Organize), extras.Trailing);
+                    return Actions.Menu.WithLayoutExtras(PlaylistModel(s, in e, () => Actions.Menu.Organize(organize, MoveOutRow(in entry))),
+                                                         extras.Trailing);
                 case SidebarEntryKind.Folder:
-                    return Actions.Menu.WithLayoutExtras(FolderModel(in e, toggleFolder, folderExpanded, extras.Organize),
+                    return Actions.Menu.WithLayoutExtras(FolderModel(MenuOverlay, in e, toggleFolder, folderExpanded,
+                                                                     Actions.Menu.Organize(organize, MoveOutRow(in e))),
                                                          extras.Trailing);
             }
             ContextMenuModel? menu = e.Kind switch
@@ -243,8 +256,8 @@ public static partial class Sidebar
 
         /// <summary>The playlist card menu (<c>Menus.Container</c>) with the sidebar's own rows as extras: the Pin slot opens a group of
         /// its own, "Pin to sidebar / Unpin" at the top level (S5) with Organize ▸ after it, and the owner's Rename · Delete trail behind a
-        /// separator. Liked Songs drops Save exactly as a card does.</summary>
-        ContextMenuModel PlaylistModel(ActionServices s, in SidebarLibraryEntry e, IReadOnlyList<MenuFlyoutItem>? organize)
+        /// separator. Liked Songs drops Save exactly as a card does. <paramref name="organize"/> null: no Organize row (the library page).</summary>
+        static ContextMenuModel PlaylistModel(ActionServices s, in SidebarLibraryEntry e, Func<MenuFlyoutItem?>? organize)
         {
             var caps = PlaylistCaps.CanView
                        | (e.CanEdit ? PlaylistCaps.CanEditItems : PlaylistCaps.None)
@@ -268,13 +281,13 @@ public static partial class Sidebar
                 Liked = EntityUri.IsLikedCollection(e.Uri),
                 Pin = () => PinRow(in entry),
                 PinStartsGroup = true,
-                Organize = () => Actions.Menu.Organize(organize, MoveOutRow(in entry)),
+                Organize = organize,
                 Tail = tail,
             }) ?? new ContextMenuModel(tail, Actions.Menu.Header(ArtOf(in e), e.Name, subtitle));
         }
 
-        /// <summary>The folder verb set — no strip (nothing to play), destructive last.</summary>
-        ContextMenuModel FolderModel(in SidebarLibraryEntry e, Action? toggle, bool expanded, IReadOnlyList<MenuFlyoutItem>? organize)
+        /// <summary>The folder verb set — no strip (nothing to play), destructive last. Rename prompts on <paramref name="overlay"/>.</summary>
+        static ContextMenuModel FolderModel(IOverlayService overlay, in SidebarLibraryEntry e, Action? toggle, bool expanded, MenuFlyoutItem? organizeRow)
         {
             string folderId = e.FolderId, name = e.Name;
             int childCount = e.ChildCount;
@@ -291,11 +304,10 @@ public static partial class Sidebar
             rows.Add(MenuFlyoutItem.Separator);
             // S5: Pin to sidebar / Unpin is a top-level row, Organize ▸ (the moves) beside it in one group.
             var pin = PinRow(in e);
-            var organizeRow = Actions.Menu.Organize(organize, MoveOutRow(in e));
             Actions.Menu.Group(rows, pin ?? organizeRow);
             if (pin is not null && organizeRow is { } organizeItem) rows.Add(organizeItem);
             rows.Add(new MenuFlyoutItem(Loc.Get("sidebar.renameFolder"), ActionIcons.Resolve(ActionIcons.Rename),
-                NavMenuModel.CanRenameFolder(folderId), () => PromptRenameFolder(folderId, name)));
+                NavMenuModel.CanRenameFolder(folderId), () => PromptRenameFolder(overlay, folderId, name)));
             rows.Add(MenuFlyoutItem.Separator);
             rows.Add(new MenuFlyoutItem(Loc.Get("sidebar.deleteFolder"), ActionIcons.Resolve(ActionIcons.Delete),
                 writes?.DeleteFolder is not null && folderId.Length > 0,
@@ -586,10 +598,12 @@ public static partial class Sidebar
         /// prompt, seeded with the current name; the seam receives the NEW name, and only a real change
         /// (<see cref="SidebarFolderRename.Commit"/>) — the group id is untouched, so expansion and pins ride through.
         /// Re-reads the seam at commit: the dialog outlives the menu that opened it.</summary>
-        internal void PromptRenameFolder(string folderId, string currentName)
+        internal void PromptRenameFolder(string folderId, string currentName) => PromptRenameFolder(MenuOverlay, folderId, currentName);
+
+        static void PromptRenameFolder(IOverlayService overlay, string folderId, string currentName)
         {
             if (!NavMenuModel.BeginRenameFolder(folderId)) return;   // no folder, or no seam (refused out loud)
-            Controls.Prompt(MenuOverlay, Loc.Get("sidebar.renameFolder"), Loc.Get("menu.rename"), currentName,
+            Controls.Prompt(overlay, Loc.Get("sidebar.renameFolder"), Loc.Get("menu.rename"), currentName,
                 typed => NavMenuModel.CommitFolderRename(folderId, currentName, typed));
         }
 
