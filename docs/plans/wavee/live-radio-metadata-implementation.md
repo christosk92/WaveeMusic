@@ -13,7 +13,7 @@ Browse → Live Radio
   [Search stations]  [Country]  [Language]  [Genre]  [Add station by URL]
   [Station tile] Name · Country                        [Tune in]  [Save]
 
-Browse → Live Radio → Stations
+Library → Stations
   Saved stations and recent tune-ins
 
 Station page
