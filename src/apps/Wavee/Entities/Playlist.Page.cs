@@ -316,6 +316,8 @@ public readonly partial struct Playlist
         /// <summary>The list's own filter chips on this page (Entities/Playlist.Filters.cs): which is on and the rows it brought.</summary>
         readonly ListFilterSession _filterSession = new();
         readonly Func<Element?> _filterBar;
+        /// <summary>Do the list's rows carry notes (the filter bar's Notes toggle)?</summary>
+        readonly Func<bool> _hasNotes;
         readonly Action _bindFilters;
         string _routeKey = "";
         /// <summary>The open hold's deadline wake (<see cref="HoldExpired"/>), re-armed from its own fire while the hold
@@ -359,7 +361,8 @@ public readonly partial struct Playlist
             _tune = _tuneSession.Toggle;
             _bindTune = () => _tuneSession.Bind(_playlist);
             _bindFilters = () => _filterSession.Bind(_playlist);
-            _filterBar = () => Embed.Comp(new ListChipBarProps(_filterSession, _playlist), static () => new ListChipBar()) with { Key = "list-chips" };
+            _hasNotes = () => _source?.HasNotes ?? false;
+            _filterBar = () => Embed.Comp(new ListChipBarProps(_filterSession, _playlist, _hasNotes), static () => new ListChipBar()) with { Key = "list-chips" };
             _mixToggle = () => MixMenu.Toggle(_playlist);
             _mixMenu = () => MixMenu.Items(_playlist, _mixReorder.Open);
             _bindMix = () => _mixReorder.Bind(_playlist);
@@ -516,7 +519,8 @@ public readonly partial struct Playlist
                     LensHeader = _lensHeader,
                     LensExtent = lensExtent,
                     ContentFilterBar = chips ? _filterBar : null,
-                    ContentFilterExtent = chips ? Controls.ChipRailExtent : 0f,
+                    // While a chip is on, its caption line stands under the rail (ListFilterBarProps.Caption).
+                    ContentFilterExtent = chips ? Controls.ChipRailExtent + (filtered ? Theming.Contracts.ListFilterBarProps.CaptionLine : 0f) : 0f,
                     Drawer = Track.DrawerSeam,
                 };
             }

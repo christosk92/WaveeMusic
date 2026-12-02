@@ -94,7 +94,12 @@ internal static class ZuneTrackTable
         if (!set.IndexHidden) cells[i++] = NumberCell(r, set.HoverActions);
         if (set.Heart) cells[i++] = Track.RowCenterCell(HeartReveal(r, set.Quiet), CellKey.Heart);
         if (set.Thumb) cells[i++] = Track.RowCenterCell(Artwork(r, artSize), CellKey.Art);
-        cells[i++] = TitleCell(r, in set);
+        // Zune's rows are full-width plates (no inset): the grid pays the whole gutter.
+        float padX = RowMetrics.PadXFor(set.Tier);
+        // The list's notes run from the title lane's start to the row's end in a band over the grid (Track.NoteBand); a lane before the title that
+        // the layout sizes keeps the note in the title column.
+        float noteX = set.Notes ? Track.LaneStart(tracks, i, padX, RowMetrics.ColGapFor(set.Tier)) : -1f;
+        cells[i++] = TitleCell(r, in set, noteX >= 0f, out Prop<bool> sublineShown);
         if (set.Artist) cells[i++] = Track.RowLeftCell(ArtistLinks(r), CellKey.Artist);
         if (set.Album) cells[i++] = Track.RowLeftCell(AlbumLink(r), CellKey.Album);
         if (set.By) cells[i++] = Track.RowLeftCell(Factual(Prop.Of(() => Track.AddedByLabel(r)), RowInk(r, static () => Tok.TextSecondary),
@@ -114,8 +119,6 @@ internal static class ZuneTrackTable
         // One row in every form (audit B9): a crossing that changes the lanes re-lays the same cells, each gliding to its new lane.
         for (int c = 0; c < i; c++) cells[c] = cells[c] with { Layout = ZuneListRules.CellArrange };
 
-        // Zune's rows are full-width plates (no inset): the grid pays the whole gutter.
-        float padX = RowMetrics.PadXFor(set.Tier);
         var grid = new GridEl
         {
             Columns = tracks, ColGap = RowMetrics.ColGapFor(set.Tier), RowHeight = rowH, Grow = 1f,
@@ -132,7 +135,10 @@ internal static class ZuneTrackTable
                 var p = r.P;
                 return Track.Dimmed(in p, Track.NowUnix) ? Track.RowNotYetOutOpacity : 1f;
             }),
-            Children = [grid],
+            ZStack = noteX >= 0f,
+            Children = noteX >= 0f
+                ? [grid, Track.NoteBand(Note(r), noteX, padX, 0f, (R.Type.TrackTitle("").LineHeight, true), (R.Type.TrackMeta("").LineHeight, sublineShown))]
+                : [grid],
         };
     }
 
@@ -305,7 +311,7 @@ internal static class ZuneTrackTable
 
     // ── title · subline ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-    static Element TitleCell(BoundRow r, in ColumnSet set)
+    static Element TitleCell(BoundRow r, in ColumnSet set, bool noteBand, out Prop<bool> sublineShown)
     {
         bool setArtist = set.Artist, setAlbum = set.Album;
         bool durationInline = !RowMetrics.ShowDuration(in set);
@@ -338,10 +344,15 @@ internal static class ZuneTrackTable
                 CommonLocalFiles.LinkedFileMark(r, ZuneListRules.FilmGlyph, RowInk(r, static () => Tok.TextTertiary)), lone,
             ],
         };
+        var subline = Subline(r, setArtist, setAlbum, durationInline);
+        sublineShown = subline.Visible;
+        // With notes the column keeps the note's room under the subline: the note itself is drawn there by the row's band, or here when the row has none.
         var column = new BoxEl
         {
             Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f,
-            Children = set.Notes ? [line, Subline(r, setArtist, setAlbum, durationInline), NoteLine(r)] : [line, Subline(r, setArtist, setAlbum, durationInline)],
+            Children = !set.Notes ? [line, subline]
+                : noteBand ? [line, subline, new BoxEl { Height = RowMetrics.NoteLine, Shrink = 0f }]
+                : [line, subline, new BoxEl { Height = RowMetrics.NoteLine, Shrink = 0f, MinWidth = 0f, ClipToBounds = true, Children = [Note(r)] }],
         };
         return new BoxEl
         {
@@ -364,15 +375,28 @@ internal static class ZuneTrackTable
 
     /// <summary>The subline: [EPISODE] · [E] · the artists · the album as one bound span run that collapses when it has nothing to say;
     /// <paramref name="durationInline"/> (the Compact form) closes it with " · 4:18", or a withheld row's short reason.</summary>
-    /// <summary>The list's note for this row ("This held a spot in your rotation for 2 weeks."), one tertiary meta line under the title column. Only a
-    /// set with <see cref="ColumnSet.Notes"/> builds it; a row the list wrote no note for keeps the line's air, so every row stands at one pitch.</summary>
-    static Element NoteLine(BoundRow r)
+    /// <summary>The list's note for this row ("This held a spot in your rotation for 2 weeks."), Zune's way: an accent dash, then the note in the light
+    /// weight, a quote in the margin of the row. Only a set with <see cref="ColumnSet.Notes"/> builds it; a row the list wrote no note for draws nothing
+    /// and keeps the room, so every row stands at one pitch.</summary>
+    static Element Note(BoundRow r)
     {
         var meta = R.Type.TrackMeta("");
-        return new TextEl(Prop.Of(() => Track.NoteText(r.P)))
+        return new BoxEl
         {
-            Size = meta.Size, LineHeight = meta.LineHeight, Color = Prop.Of(() => r.P.State.IsNow ? Tok.AccentTextPrimary : Tok.TextTertiary),
-            Wrap = TextWrap.NoWrap, MaxLines = 1, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f, Shrink = 1f,
+            Direction = 0, AlignItems = FlexAlign.Center, MinWidth = 0f, Shrink = 1f, ClipToBounds = true,
+            Children =
+            [
+                new TextEl("— ")
+                {
+                    Size = meta.Size, LineHeight = meta.LineHeight, Color = Prop.Of(static () => R.Ink.AccentDecor), Shrink = 0f, MaxLines = 1,
+                    Visible = Prop.Of(() => Track.NoteText(r.P).Length > 0),
+                },
+                new TextEl(Prop.Of(() => Track.NoteText(r.P)))
+                {
+                    Size = meta.Size, LineHeight = meta.LineHeight, Weight = ZuneListRules.NoteWeight, Color = Tok.TextPrimary,
+                    Wrap = TextWrap.NoWrap, MaxLines = 1, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f, Shrink = 1f,
+                },
+            ],
         };
     }
 

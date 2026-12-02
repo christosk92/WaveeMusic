@@ -50,6 +50,8 @@
   },
   "detail": {
     "notesLine": "메모",
+    "notesOn": "메모 켜짐",
+    "notesOff": "메모 꺼짐",
     "play": "재생",
     "moreWaysToPlay": "다른 재생 방법",
     "startRadio": "라디오 시작",

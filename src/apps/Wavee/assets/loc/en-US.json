@@ -163,6 +163,8 @@
     "tempoColumn": "BPM · Key column",
     "playsColumn": "Plays column",
     "notesLine": "Notes",
+    "notesOn": "Notes on",
+    "notesOff": "Notes off",
     "metaLineSaved": "{count} · {saves} · {duration}",
     "saveCount": "{count, plural, one {# save} other {# saves}}",
     "saveCountCompact": "{value} saves",

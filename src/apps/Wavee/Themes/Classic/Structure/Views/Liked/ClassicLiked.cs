@@ -18,5 +18,6 @@ internal static class ClassicLiked
         views.Add(ViewKeys.LikedCoverPicker, ClassicLikedCover.PickerTemplate, "classic.liked.cover-picker");
         views.Add(ViewKeys.LikedCoverStyleFlyout, ClassicLikedCover.FlyoutTemplate, "classic.liked.cover-style-flyout");
         views.Add(ViewKeys.LikedChipBar, ClassicLikedChipBar.Template, "classic.liked.chip-bar");
+        views.Add(ViewKeys.ListFilterBar, ClassicListFilterBar.Template, "classic.list.filter-bar");
     }
 }

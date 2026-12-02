@@ -99,6 +99,13 @@ public static class ZuneListRules
     /// <summary>The film glyph after a title with a video, the top track's star and the expand chevron.</summary>
     public const float FilmGlyph = 12f, StarGlyph = 11f, ChevronGlyph = 12f;
 
+    /// <summary>A list's row note ("— This held a spot in your rotation for 2 weeks."): the light weight, a quote under the song, not a third line of facts.</summary>
+    public const ushort NoteWeight = 300;
+
+    /// <summary>A list's own filter bar (Your Top Songs' views, `ZuneListFilterBar`): the pivot words 15 on a 20 line, their 2 accent underline 2 under
+    /// the word, the hairline between the Notes toggle and the views 16 tall.</summary>
+    public const float FilterWordSize = 15f, FilterWordLine = 20f, FilterUnderline = 2f, FilterUnderlineGap = 2f, FilterDividerHeight = 16f;
+
     /// <summary>The chart mark beside a chart row's number: 8 on a 12 line, 700.</summary>
     public const float ChartMarkSize = 8f, ChartMarkLine = 12f;
 

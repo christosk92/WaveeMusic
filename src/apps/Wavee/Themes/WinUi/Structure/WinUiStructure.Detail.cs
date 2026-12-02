@@ -10,6 +10,7 @@
 //   Album.*                                                  `Views\Detail\WinUiAlbum*.cs`
 //   Playlist.Editor                                          `Views\Detail\WinUiPlaylistEditor.cs` (the hero's title and description, W-Playlist)
 //   Liked.ChipBar                                            `Views\Detail\WinUiLikedChipBar.cs` (40 chips at Compact, W-LikedSongs-Compact)
+//   List.FilterBar                                           `Views\Detail\WinUiListFilterBar.cs` (a list's own views and its Notes toggle)
 //   Playlist.MixEditor                                       `Views\Detail\WinUiMixEditor.cs` (#48 M6: the transition editor, an inset expander card)
 //   Pages.Artist, Artist.Lightbox, Pages.Discography         `Views\Artist\*`, `Views\Pages\*`
 
@@ -34,6 +35,7 @@ public sealed partial class WinUiStructure
         views.Add(ViewKeys.DetailVerticalTrailing, WinUiDetailSeam.VerticalTrailingTemplate, "winui.detail.vertical-trailing");
         views.Add(ViewKeys.PlaylistEditor, WinUiPlaylistEditor.Template, "winui.playlist.editor");
         views.Add(ViewKeys.LikedChipBar, WinUiLikedChipBar.Template, "winui.liked.chip-bar");
+        views.Add(ViewKeys.ListFilterBar, WinUiListFilterBar.Template, "winui.list.filter-bar");
         views.Add(ViewKeys.PlaylistTune, WinUiPlaylistTune.Template, "winui.playlist.tune");
         views.Add(ViewKeys.MixEditor, WinUiMixEditor.Template, "winui.playlist.mix-editor");
         views.Add(ViewKeys.MixLesson, WinUiMixLesson.Template, "winui.mix.lesson");

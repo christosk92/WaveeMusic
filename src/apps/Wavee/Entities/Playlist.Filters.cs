@@ -201,6 +201,20 @@ internal sealed class ListFilterSession
         return null;
     }
 
+    /// <summary>The selected chip's caption: its description and, once its rows landed, how many ("Live versions of your top songs · 6 songs"). Null
+    /// with no chip on; never null with one on (the line holds its room from the click on, so the rows never move when the count lands). A tracked read.</summary>
+    public string? Caption(ListFilter[] filters)
+    {
+        string? id = _selected.Value;
+        _ = _version.Value;
+        if (id is null) return null;
+        string description = "";
+        foreach (var f in filters) if (f.Id == id) { description = f.Description; break; }
+        if (_state != EdgeState.Complete) return description;
+        string count = Strings.Detail.SongCount(_slots.Length);
+        return description.Length > 0 ? description + " · " + count : count;
+    }
+
     string? IdOfLabel(string? label)
     {
         if (label is null) return null;
@@ -286,10 +300,11 @@ internal sealed class ListFilterSession
     }
 }
 
-internal sealed record ListChipBarProps(ListFilterSession Session, Playlist Playlist);
+internal sealed record ListChipBarProps(ListFilterSession Session, Playlist Playlist, Func<bool> HasNotes);
 
-/// <summary>The list chips' CORE HALF: the playlist's chips as the structure's chip rail draws them (the Liked rail's view, <c>Liked.ChipBar</c>:
-/// "All" then the chips, selection by label, a re-tap clears). Every chip has evidence (the server offers only chips that have rows).</summary>
+/// <summary>The list filter bar's CORE HALF: the playlist's chips, the Notes toggle when its rows carry notes, and the selected chip's caption, as the
+/// structure's list filter bar draws them (<c>List.FilterBar</c>: the toggle, "All" then the chips, selection by label, a re-tap clears). Every chip has
+/// evidence (the server offers only chips that have rows).</summary>
 internal sealed class ListChipBar : Component
 {
     public override Element Render()
@@ -300,16 +315,22 @@ internal sealed class ListChipBar : Component
         _ = Entities.Current.Playlists.Changed.Value;   // the chips ride the playlist row
         var filters = ListFilters.Of(p.Playlist);
         var titles = new string[filters.Length];
-        for (int i = 0; i < titles.Length; i++) titles[i] = filters[i].Label;
-        return ViewSlots.View(Theming.Contracts.ViewKeys.LikedChipBar, new Theming.Contracts.LikedChipBarProps
+        var descriptions = new string[filters.Length];
+        for (int i = 0; i < titles.Length; i++) { titles[i] = filters[i].Label; descriptions[i] = filters[i].Description; }
+        // The Notes toggle is the Settings dial itself (one writer), as the list menu's is; a list whose rows carry no notes offers none.
+        bool? notesOn = p.HasNotes() ? TableColumnsPref.Notes() : null;
+        return ViewSlots.View(Theming.Contracts.ViewKeys.ListFilterBar, new Theming.Contracts.ListFilterBarProps
         {
             Titles = titles,
-            Evidenced = titles.Length,
+            Descriptions = descriptions,
             Selected = p.Session.SelectedLabel(filters),
             ScrollKey = "list-chips:" + p.Playlist.Slot,
             Inline = live?.InlineChips ?? false,
             SelectAll = p.Session.Clear,
             Select = p.Session.SelectLabel,
+            NotesOn = notesOn,
+            ToggleNotes = notesOn is bool on ? () => SettingsSpec.Dial("appearance.rowNotes").WriteToggle(!on, SettingsSurfaces.TrackListMenu) : null,
+            Caption = p.Session.Caption(filters),
         });
     }
 }

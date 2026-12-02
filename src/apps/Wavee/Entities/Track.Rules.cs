@@ -369,8 +369,9 @@ public readonly partial struct Track
         /// <summary>Density Default.</summary>
         public const float RowHeight = 48f;
         public const float HeaderHeight = 36f;
-        /// <summary>What a row grows by while it states its list's note under the subline (<see cref="ColumnSet.Notes"/>): one meta line and its gap.</summary>
-        public const float NoteLine = 18f;
+        /// <summary>What a row grows by while it states its list's note under the subline (<see cref="ColumnSet.Notes"/>): the note's room, tall
+        /// enough for the tallest note a structure draws (WinUI's small card: a 16 line in 3 + 3 of padding), a one-line note standing at its top.</summary>
+        public const float NoteLine = 22f;
         public static float ColGap => Spacing.M;
         public static float PadX => Spacing.L;
         /// <summary>The rounded row-highlight inset (rows pad PadX − RowInset so columns stay header-aligned).</summary>
