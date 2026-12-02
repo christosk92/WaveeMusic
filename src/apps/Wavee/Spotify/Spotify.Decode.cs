@@ -420,6 +420,9 @@ public static partial class Spotify
         /// <summary>Clamp a wire instant (unix seconds) into the <c>int</c> column that holds it.</summary>
         static int AtMost(long seconds) => seconds > int.MaxValue ? int.MaxValue : seconds < 0 ? 0 : (int)seconds;
 
+        /// <summary>A row's <c>playCount</c> (<see cref="PlaylistTrackEdge.Plays"/>): 0 when absent or not a number.</summary>
+        internal static int RowPlays(ReadOnlySpan<byte> utf8) => (int)Math.Clamp(Number(utf8), 0L, int.MaxValue);
+
         // ── 3. the thin rows a container carries inside itself ───────────────────────────────────────────────────────
         //
         // D16 in three functions. A track names its album and its artists, an album names its artists, an episode names
@@ -1161,6 +1164,7 @@ public static partial class Spotify
             if (StartsWith(token, "chart")) return (byte)PlaylistFormat.Chart;
             if (StartsWith(token, "radio")) return (byte)PlaylistFormat.Radio;
             if (StartsWith(token, "listen-later")) return (byte)PlaylistFormat.ListenLater;
+            if (StartsWith(token, "wrapped-") && token.IndexOf("top"u8) >= 0) return (byte)PlaylistFormat.TopSongs;
             return (byte)PlaylistFormat.Other;
         }
 
@@ -2045,7 +2049,7 @@ public static partial class Spotify
                 {
                     if (a.Field == 1) edge.Aux = UserUri(s, a.Bytes());       // added_by (a username, not a uri)
                     else if (a.Field == 2) edge.At = Instant((long)a.Varint()); // timestamp: ms (recents) or s — Instant reads both
-                    else if (a.Field == 11) Chart(a.Message(), ref edge);
+                    else if (a.Field == 11) Chart(a.Message(), s, ref edge);
                     else if (a.Field == 14) { edge.B0 |= PlaylistItemFlags.Mixable; a.Skip(); }   // #48: set-transition = editable
                     else if (a.Field == 12) edge.Text = Hex(s, a.Bytes());    // item_id — the reconciler key
                     else a.Skip();
@@ -2053,7 +2057,7 @@ public static partial class Spotify
             }
 
             // format_attributes: the KEY is the payload on a recents item, but on a chart playlist the VALUE is too.
-            static void Chart(ProtoReader attribute, ref StagedEdge edge)
+            static void Chart(ProtoReader attribute, Staging s, ref StagedEdge edge)
             {
                 attribute.Fields(1, 2, out var key, out var value);
                 if (key.IsEmpty) return;
@@ -2061,6 +2065,9 @@ public static partial class Spotify
                 else if (Is(key, "status")) edge.B1 = ChartStatus(value);
                 else if (Is(key, "current_pos")) edge.U0 = Clamp(Number(value));
                 else if (Is(key, "previous_pos")) edge.U1 = Clamp(Number(value));
+                // A personal list's row facts (PlaylistTrackEdge.Plays / Note): Your Top Songs carries both on every row.
+                else if (Is(key, "playCount")) edge.Count = RowPlays(value);
+                else if (Is(key, "recsplanation") && !IsBlank(value)) edge.Note = s.AddText(value.Trim((byte)' '));
 
                 static ushort Clamp(long n) => n is < 0 or > ushort.MaxValue ? (ushort)0 : (ushort)n;
             }

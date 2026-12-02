@@ -45,6 +45,7 @@ layer on top of it. Writing bullets into `sections` by hand is silently overwrit
   | Exact | `home` `browse` `search` `albums` `artists` `liked` `podcasts` `local` `history` `recents` `settings` `api-console` `playback-diagnostics` `whatsnew` `sidebar-customize` `home-customize` |
   |---|---|
   | Prefixed (`<prefix><entity uri>`, never a bare prefix) | `album:` `pl:` `artist:` `show:` `prerelease:` `disco:` `module:` `browse:` `home-section:` `browse-section:` plus the concert family |
+  | Alias (resolved per reader) | `topsongs`: the reader's own Your Top Songs (Spotify Wrapped's list; each account's has its own id), the playlists list when their library holds none |
 
   A release note should almost always deep-link to `whatsnew`, `settings` or a stable top-level page — an entity
   URI baked into a release document goes stale the moment that playlist or show does.

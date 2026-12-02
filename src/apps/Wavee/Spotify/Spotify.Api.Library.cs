@@ -64,9 +64,19 @@ public static partial class Spotify
 
         /// <summary>A request as a VALUE for the routes <c>Spotify.Build</c> has no captured spelling for: verb, host,
         /// path (query included), headers, the <see cref="RequestKind"/> whose media type the Accept takes, the playlist
-        /// sync reason, and whether the answer may be a zstd frame. Pure builders return it; a test asserts it.</summary>
+        /// sync reason, and whether the answer may be a zstd frame. Pure builders return it; a test asserts it.
+        /// <para><see cref="Lens"/>: a list's own filter chip (its <c>filter_pill_metadata</c> id), stamped as
+        /// <c>spotify-apply-lenses: {lens},auto</c> in place of the header set's lens value (<see cref="ListLensRoute"/>).</para></summary>
         public readonly record struct Route(Verb Verb, ApiHost Host, string Path, HeaderSet Headers,
-            RequestKind Kind = RequestKind.Custom, string SyncReason = "", bool Zstd = false);
+            RequestKind Kind = RequestKind.Custom, string SyncReason = "", bool Zstd = false, string? Lens = null);
+
+        /// <summary>A playlist read through one of its filter chips (Your Top Songs' "Performances", "Discoveries"…): the list's own
+        /// read with <c>spotify-apply-lenses: {lens},auto</c>. The answer carries the SAME revision as the plain list and a shorter
+        /// membership, so it is never folded into the list (<see cref="Wavee.ListFilters"/> reads it on its own). PURE.</summary>
+        public static Route ListLensRoute(string id, string lens)
+            => ListRoute(ListKind.Playlist, id) with { Lens = lens };
+
+        public static Result PlaylistLens(string id, string lens, CancellationToken ct) => Send(ListLensRoute(id, lens), [], ct);
 
         /// <summary>The three playlist4 lists the provider reads.</summary>
         public enum ListKind : byte { Playlist, Rootlist, Recents, Show }
@@ -1161,7 +1171,8 @@ public static class ListReplay
             string? itemId = !rootlist && item.ItemId is { Length: > 0 and <= MaxItemIdHex } id ? id : null;
             row = new ListRow(uri, itemId, at, AdderUri(item.AddedBy), rootlist ? (byte)0 : item.ChartStatus,
                               rootlist ? (ushort)0 : item.ChartPos, rootlist ? (ushort)0 : item.ChartPrev, 0,
-                              RootlistKind.Item, 0, 0, null, null);
+                              RootlistKind.Item, 0, 0, null, null, PlaylistItemKind.Track,
+                              rootlist ? 0 : item.Plays, rootlist ? null : item.Note);
             return true;
         }
         if (uri.StartsWith(StartGroup, StringComparison.Ordinal))

@@ -93,6 +93,18 @@ public readonly partial struct Track
         /// choreography paths are BYTE-IDENTICAL to before this wave.</summary>
         public virtual bool HasEpisodes => false;
 
+        // ── the list's own row facts (a playlist whose items carry them: Your Top Songs, a personal chart) ──────────
+        /// <summary>The play count the LIST states for this row (its item attribute <c>playCount</c>), 0 when it states none.
+        /// Not the track's global count: "you played this 122 times this year".</summary>
+        public virtual int RowPlays(int index) => 0;
+        /// <summary>The note the list states for this row (its item attribute <c>recsplanation</c>: "This held a spot in your
+        /// rotation for 2 weeks."), empty when it states none.</summary>
+        public virtual StringId Note(int index) => default;
+        /// <summary>Does any row carry a <see cref="RowPlays"/>? The Plays lane then shows the list's counts.</summary>
+        public virtual bool HasRowPlays => false;
+        /// <summary>Does any row carry a <see cref="Note"/>? The list menu then offers the Notes line.</summary>
+        public virtual bool HasNotes => false;
+
         public static TableSource ForAlbum(Album a) => new AlbumTableSource(a);
         public static TableSource ForPlaylist(Playlist p) => new PlaylistTableSource(p);
         public static TableSource ForLiked(User me) => new LikedTableSource(me);
@@ -202,6 +214,33 @@ public readonly partial struct Track
             var p = Edge.Payload(_playlist.Slot);
             return (uint)index < (uint)p.Length ? p[index].AddedAt : 0;
         }
+        public override int RowPlays(int index)
+        {
+            var p = Edge.Payload(_playlist.Slot);
+            return (uint)index < (uint)p.Length ? p[index].Plays : 0;
+        }
+        public override StringId Note(int index)
+        {
+            var p = Edge.Payload(_playlist.Slot);
+            return (uint)index < (uint)p.Length ? p[index].Note : default;
+        }
+        // The two "any row" scans, cached per edge version like HasEpisodes: a 5,000-row list pays them once per landing.
+        uint _factsVersion; bool _factsSeeded, _plays, _notes;
+        void ScanFacts()
+        {
+            uint v = Version;
+            if (_factsSeeded && _factsVersion == v) return;
+            var payload = Edge.Payload(_playlist.Slot);
+            bool plays = false, notes = false;
+            for (int i = 0; i < payload.Length && !(plays && notes); i++)
+            {
+                plays |= payload[i].Plays > 0;
+                notes |= !payload[i].Note.IsEmpty;
+            }
+            _factsSeeded = true; _factsVersion = v; _plays = plays; _notes = notes;
+        }
+        public override bool HasRowPlays { get { ScanFacts(); return _plays; } }
+        public override bool HasNotes { get { ScanFacts(); return _notes; } }
         public override User AddedBy(int index)
         {
             var p = Edge.Payload(_playlist.Slot);
@@ -822,7 +861,7 @@ public readonly partial struct Track
         internal readonly record struct Snapshot(
             EntityId Context, uint Version, int Count, EdgeState State,
             SortSpec Sort, string Query, FilterState Filters, uint DataPublication, uint LikesPublication,
-            bool Classic, bool ArtHidden, bool Marquee, bool TempoColumn, bool PlaysColumn, Detail.Config Config);
+            bool Classic, bool ArtHidden, bool Marquee, bool TempoColumn, bool PlaysColumn, Detail.Config Config, bool Notes = false);
 
         /// <summary>The ACTIVE geometry: one column set, one TrackSize[] (the row's per-(set, art) cached instance — header
         /// and rows read the same array), art, row height, density. Tracks compare by VALUE so a cache miss that rebuilt an
@@ -868,7 +907,9 @@ public readonly partial struct Track
             var cfg = ConfigOf(args);
             return new Snapshot(src.Context.Id, src.Version, src.Count, src.State, sort, query.Trim(), filters, data, likes,
                 ShellPolicy.Tracked.Lists.ClassicRows, !ShellPolicy.Tracked.Lists.TrackArtwork, Prefs.Appearance.Marquee(),
-                TableColumnsPref.Tempo(), TableColumnsPref.Plays(), cfg);
+                TableColumnsPref.Tempo(), TableColumnsPref.Plays(), cfg,
+                // The Notes line: the list states notes and the user keeps them on (the list menu's toggle, on by default).
+                src.HasNotes && TableColumnsPref.Notes());
         }
 
         /// <summary>Have the HOT rows (the first page, source order) settled — each knows its face, or an answer has been
@@ -913,6 +954,8 @@ public readonly partial struct Track
             if (form.OneLineTrim > 0f && !set.Compact && !set.Thumb && snap.Config.Kind == DetailKind.Album) rowH = MathF.Max(0f, rowH - form.OneLineTrim);
             // A list's two-line rows may add air of their own (DetailTableTier.ListRowAir: WinUI's 2, a 50 pitch at the standard density); albums and the Classic skin keep theirs.
             if (form.ListRowAir > 0f && !set.Classic && !set.Compact && snap.Config.Kind != DetailKind.Album) rowH += form.ListRowAir;
+            // The Notes line grows every row by one meta line, so the list keeps one pitch (a note-less row stands with the air under it).
+            if (set.Notes) rowH += RowMetrics.NoteLine;
             // #48 Mix: a mixed playlist in its own order shows each pair's transition inline, in a lane under the row (a sort or a filter breaks
             // the pairs: no lane). The lane answer is its own memo, so a playlist write elsewhere re-shapes nothing.
             bool lane = _seams!.Value && snap.Sort == SortSpec.Default && snap.Query.Length == 0 && snap.Filters.IsDefault;
@@ -949,7 +992,8 @@ public readonly partial struct Track
                 By: src.HasAddedBy && tier < 1 && !compact,
                 // A quiet list (Liked) keeps its date wherever the width does (C-TrackList small: "Added" on Liked only).
                 Date: src.HasDateAdded && tier < 3 && (form.DateColumn || cfg.QuietRows) && !compact && !(mixed && cfg.ShowTempo),
-                Plays: TableColumnsPref.PlaysVisible(cfg.ShowPlays, cfg.PlaysColumnOptIn, s.PlaysColumn) && tier < 3 && form.PlaysColumn,
+                // A list that states its own play counts (Your Top Songs) shows them without the opt-in: they are the list's content.
+                Plays: (TableColumnsPref.PlaysVisible(cfg.ShowPlays, cfg.PlaysColumnOptIn, s.PlaysColumn) || src.HasRowPlays) && tier < 3 && form.PlaysColumn,
                 // A quiet list (Liked, D16) states its heart in the trailing lane, before the duration (board C-TrackList, liked).
                 Heart: tier < 5 && !cfg.QuietRows && !cfg.LocalRows && !compact && !hover && !form.HeartTrailing,
                 Thumb: identity.Thumb,
@@ -967,7 +1011,9 @@ public readonly partial struct Track
                 HoverActions: hover,
                 DurationKept: compact && form.KeepDuration,
                 DurationWidth: compact ? 0f : form.DurationWidth,
-                HeartWidth: form.HeartWidth);
+                HeartWidth: form.HeartWidth,
+                // Every row form, the Compact one too: the phone states the notes in its own narrow list.
+                Notes: s.Notes);
         }
 
         int ReliefStepFor(in ColumnSet s)
@@ -1099,7 +1145,7 @@ public readonly partial struct Track
                     SortColumn.Artist => string.Compare(Entities.Strings.Resolve(src.At(a).ArtistLineId),
                                                         Entities.Strings.Resolve(src.At(b).ArtistLineId), StringComparison.OrdinalIgnoreCase),
                     SortColumn.DateAdded => src.AddedAt(a).CompareTo(src.AddedAt(b)),
-                    SortColumn.Plays => src.At(a).PlayCount.CompareTo(src.At(b).PlayCount),
+                    SortColumn.Plays => PlaysOf(src, a).CompareTo(PlaysOf(src, b)),
                     _ => a.CompareTo(b),
                 };
                 if (_sort.Descending) c = -c;
@@ -1110,6 +1156,9 @@ public readonly partial struct Track
             // nothing and left the list in its own order. Its title is the one its row shows (the "#11 " prefix its number already states taken off,
             // or "11 Loose Ends" sorted before "8 First Principles"), its length the episode's.
             static string TitleOf(TableSource src, int i) => src.KindAt(i) == EntityKind.Episode ? Episode.ShownTitle(src.EpisodeAt(i)) : src.At(i).Title;
+
+            // The count the Plays lane shows (RowPresentation.Plays): the list's own when it states counts, else the track's.
+            static long PlaysOf(TableSource src, int i) => src.HasRowPlays ? src.RowPlays(i) : src.At(i).PlayCount;
 
             static int DurationOf(TableSource src, int i) => src.KindAt(i) == EntityKind.Episode ? src.EpisodeAt(i).DurationMs : src.At(i).DurationMs;
         }
@@ -3068,7 +3117,9 @@ public readonly partial struct Track
                 orig >= 0 ? src.AddedAt(orig) : 0, by,
                 orig >= 0 ? src.ChartStatus(orig) : (byte)0,
                 snap.Marquee, snap.Config.ShowTrackArtist, snap.Config.ShowAlbumColumn, IsOpen(t, display),
-                VideoFirstContext(src.Context.Id) ? PlaylistVideo.VideoDurationMs(t) : 0);
+                VideoFirstContext(src.Context.Id) ? PlaylistVideo.VideoDurationMs(t) : 0,
+                src.HasRowPlays ? (orig >= 0 ? src.RowPlays(orig) : 0) : -1,
+                orig >= 0 && snap.Notes ? src.Note(orig) : default);
         }
 
         /// <summary>Is the table's context a video-first playlist (<see cref="PlaylistVideo"/>)? Subscribing: the toggle's version and the

@@ -105,7 +105,7 @@ public static partial class Entities
 
         public const string SpotifyUserUri = "spotify:user:spotify";
         public const string LocalUserUri = "spotify:user:local";
-        public const int ExtraCount = 7;             // plx0-plx6
+        public const int ExtraCount = 8;             // plx0-plx7
         public const int LocalCount = 14;            // ch 31 §3.1 "local tracks"
         public const int RecommendationCount = 24;   // X0
         public const int ChartNewEntries = 7;        // P4
@@ -122,7 +122,7 @@ public static partial class Entities
         static string EpisodeRowUri(int k) => "spotify:episode:plxep" + Wrap(k, 3).ToString(CultureInfo.InvariantCulture);
 
         static readonly string[] s_extraTitles = ["My Playlist #7", "Cafe Mosaic", "Deleted Mix", "Private Share", "My Playlist #8", "Mixed Bag",
-                                                  "Region Check"];
+                                                  "Region Check", "Top Songs Recap"];
 
         /// <summary>0.2.9 <c>FakeData.LocalSeed</c> (:344-351): the titles, and (#240 P1a) the tags a file would carry. Rows 4 and 8
         /// are untagged (no artist, no album: the shape of a file named after its title); row 10 credits two artists.</summary>
@@ -289,7 +289,7 @@ public static partial class Entities
             p6.Format = (byte)PlaylistFormat.InspiredByMix;
         }
 
-        static int ExtraRows(int k) => k switch { 0 => 0, 1 => 12, 2 => 10, 3 => 8, 4 => 0, 6 => AvailabilityRows.Length, _ => 20 + LocalItemCount };
+        static int ExtraRows(int k) => k switch { 0 => 0, 1 => 12, 2 => 10, 3 => 8, 4 => 0, 6 => AvailabilityRows.Length, 7 => RecapRows, _ => 20 + LocalItemCount };
 
         /// <summary>X5's trailing <c>spotify:local:</c> items (<see cref="LocalItemUris"/>).</summary>
         const int LocalItemCount = 3;
@@ -370,6 +370,7 @@ public static partial class Entities
             {
                 uint groups = (uint)(PlaylistFields.Identity | PlaylistFields.Capabilities);
                 if (k is 0 or 1 or 4 or 5) groups |= (uint)PlaylistFields.Visibility;
+                if (k == 7) groups |= (uint)PlaylistFields.Chart;   // the chips ride the Chart group's answer
                 ref var row = ref s.Playlists.RowFor(Text(s, ExtraUri(k)), Authority.Seed, groups);
                 row.Title = Text(s, s_extraTitles[k]);
                 row.TrackCount = ExtraRows(k);
@@ -395,6 +396,13 @@ public static partial class Entities
                         row.Image = Text(s, Cover(5));
                         row.OwnerUri = Text(s, UserUri(1));
                         row.Caps = 0;
+                        break;
+                    case 7:   // X7 — a year-in-review list: per-row plays and notes, and its own filter chips (LandRecap)
+                        row.Image = Text(s, Cover(9));
+                        row.OwnerUri = Text(s, SpotifyUserUri);
+                        row.Caps = (byte)PlaylistCaps.CanView;
+                        row.Description = Text(s, "The songs you played most this year.");
+                        row.FilterPills = Text(s, RecapPills(null));
                         break;
                     case 6:   // X6 — owned: every availability verdict a catalog row can carry (StageAvailability)
                         row.Image = Text(s, Cover(8));
@@ -578,6 +586,8 @@ public static partial class Entities
                 Land(x6, targets[..AvailabilityRows.Length], edges[..AvailabilityRows.Length]);
             }
 
+            LandRecap(targets, edges);
+
             // X0 — Complete-EMPTY and 24 recommendations from the pool.
             var x0 = new global::Wavee.Playlist(SlotOf(EntityKind.Playlist, ExtraUri(0)));
             if (x0.IsValid)
@@ -641,6 +651,117 @@ public static partial class Entities
                     edges[k] = new PlaylistTrackEdge(ItemIdFor(105, k), (int)(now0 - k * 5 * Hour), me, 0, 0, 0, 0);
                 }
                 Land(x5, targets[..(20 + LocalItemCount)], edges[..(20 + LocalItemCount)]);
+            }
+        }
+
+        // ── X7: a year-in-review list (Your Top Songs' shape: playCount and recsplanation per item, filter_pill_metadata) ─────────
+
+        const int RecapRows = 12, RecapPool = 30;
+
+        static readonly (string Id, string Label, string Description)[] s_recapPills =
+        [
+            ("performances", "Performances", "Live versions of your top songs"),
+            ("discoveries", "Discoveries", "Songs you heard for the first time this year"),
+            ("new_music", "New music", "Your top songs released this year"),
+            ("timeline", "Timeline", "Your year in music, from first listen to last"),
+            ("deep_cuts", "Deep cuts", "Your top songs that do not show up on everyone's list"),
+        ];
+
+        static readonly string[] s_recapNotes =
+        [
+            "This held a spot in your rotation for 2 weeks.",
+            "This track filled 364 minutes of your year.",
+            "You listened to 37 songs by this artist this year.",
+            "It took you just 1 day to play this 10 times.",
+            "You're in the top 0.1% of listeners for this song.",
+            "You played this most on Sunday evenings.",
+            "",   // a row the list wrote no note for: the line keeps its air
+            "Your most replayed song in March.",
+            "You found this through a friend's playlist.",
+            "This was on repeat during your longest streak.",
+            "You saved this the first day you heard it.",
+            "Your go-to song on Friday nights.",
+        ];
+
+        /// <summary>X7's filter_pill_metadata, as the server spells it: <paramref name="applied"/> marks that pill applied (a lensed answer).</summary>
+        internal static string RecapPills(string? applied)
+        {
+            var buffer = new System.Buffers.ArrayBufferWriter<byte>(1024);
+            using (var w = new System.Text.Json.Utf8JsonWriter(buffer))
+            {
+                w.WriteStartObject();
+                w.WriteBoolean("filter_pills_enabled", true);
+                w.WriteStartArray("filter_pill_info");
+                foreach (var (id, label, description) in s_recapPills)
+                {
+                    w.WriteStartObject();
+                    w.WriteString("id", id);
+                    w.WriteString("localized_text", label);
+                    w.WriteString("description", description);
+                    w.WriteBoolean("applied", id == applied);
+                    w.WriteEndObject();
+                }
+                w.WriteEndArray();
+                w.WriteEndObject();
+            }
+            return System.Text.Encoding.UTF8.GetString(buffer.WrittenSpan);
+        }
+
+        static void LandRecap(Span<int> targets, Span<PlaylistTrackEdge> edges)
+        {
+            var x7 = new global::Wavee.Playlist(SlotOf(EntityKind.Playlist, ExtraUri(7)));
+            if (!x7.IsValid) return;
+            for (int k = 0; k < RecapRows; k++)
+            {
+                targets[k] = SlotOf(EntityKind.Track, TrackUri(RecapPool + k));
+                string note = s_recapNotes[k];
+                edges[k] = new PlaylistTrackEdge(ItemIdFor(107, k), 0, Table.None, 0, 0, 0, 0, PlaylistItemKind.Track,
+                    Plays: 122 - k * 9, Note: note.Length == 0 ? StringId.Empty : Edges.HoldNote(Intern(Utf8(note))));
+            }
+            Land(x7, targets[..RecapRows], edges[..RecapRows]);
+            if (Platform.Args.Fake) Spotify.Library.Net.PlaylistLens = RecapLens;
+        }
+
+        /// <summary>--fake's answer to a chip read of X7: a SelectedListContent whose attributes mark the chip applied and whose rows are a
+        /// deterministic slice of the pool per chip (any other list or chip: a 404). Api threads.</summary>
+        static Spotify.Api.Result RecapLens(string id, string lens)
+        {
+            int chip = Array.FindIndex(s_recapPills, p => p.Id == lens);
+            if (id != "plx7" || chip < 0) return new Spotify.Api.Result(404, []);
+            var item = new System.Buffers.ArrayBufferWriter<byte>(256);
+            var contents = new System.Buffers.ArrayBufferWriter<byte>(1024);
+            int rows = 4 + chip;
+            for (int k = 0; k < rows; k++)
+            {
+                item.ResetWrittenCount();
+                Proto.Bytes(item, 1, System.Text.Encoding.UTF8.GetBytes(TrackUri(RecapPool + Wrap(chip * 3 + k * 2, TrackCount))));
+                Proto.Bytes(contents, 3, item.WrittenSpan);
+            }
+            var kv = new System.Buffers.ArrayBufferWriter<byte>(1024);
+            Proto.Bytes(kv, 1, "filter_pill_metadata"u8);
+            Proto.Bytes(kv, 2, System.Text.Encoding.UTF8.GetBytes(RecapPills(lens)));
+            var attributes = new System.Buffers.ArrayBufferWriter<byte>(1024);
+            Proto.Bytes(attributes, 12, kv.WrittenSpan);
+            var answer = new System.Buffers.ArrayBufferWriter<byte>(4096);
+            Proto.Bytes(answer, 3, attributes.WrittenSpan);
+            Proto.Bytes(answer, 5, contents.WrittenSpan);
+            return new Spotify.Api.Result(200, answer.WrittenSpan.ToArray());
+        }
+
+        /// <summary>The one protobuf write the fake lens answer needs: a length-delimited field.</summary>
+        static class Proto
+        {
+            public static void Bytes(System.Buffers.ArrayBufferWriter<byte> w, int field, ReadOnlySpan<byte> value)
+            {
+                Varint(w, (ulong)(field << 3 | 2));
+                Varint(w, (ulong)value.Length);
+                System.Buffers.BuffersExtensions.Write(w, value);
+            }
+
+            static void Varint(System.Buffers.ArrayBufferWriter<byte> w, ulong v)
+            {
+                while (v >= 0x80) { System.Buffers.BuffersExtensions.Write(w, (ReadOnlySpan<byte>)[(byte)(v | 0x80)]); v >>= 7; }
+                System.Buffers.BuffersExtensions.Write(w, (ReadOnlySpan<byte>)[(byte)v]);
             }
         }
 

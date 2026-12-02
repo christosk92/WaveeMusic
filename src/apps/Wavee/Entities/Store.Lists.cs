@@ -74,10 +74,13 @@ namespace Wavee;
 /// meaningless default for a rootlist row, whose own <paramref name="Kind"/> already says item vs. folder marker.
 /// The <c>list_item.item_kind</c> column round-trips it so a restored playlist's episode rows resolve into
 /// <c>Current.Episodes</c> without re-deriving the kind from the uri text a second time.</param>
+/// <param name="Plays">A playlist member's own play count (<see cref="PlaylistTrackEdge.Plays"/>); 0 = none.</param>
+/// <param name="Note">A playlist member's own line (<see cref="PlaylistTrackEdge.Note"/>), or null.</param>
 public readonly record struct ListRow(
     string Uri, string? ItemId, int AddedAt, string? AddedBy,
     byte ChartStatus, ushort ChartPos, ushort ChartPrev, byte Flags,
-    RootlistKind Kind, byte Depth, ushort WirePos, string? FolderId, string? FolderName, byte ItemKind = PlaylistItemKind.Track);
+    RootlistKind Kind, byte Depth, ushort WirePos, string? FolderId, string? FolderName, byte ItemKind = PlaylistItemKind.Track,
+    int Plays = 0, string? Note = null);
 
 /// <summary>THE list-write gate and the list head's rules — pure, no table, no file, no clock (plan §2: "one revision
 /// gate: only a well-formed revision may be stored, on every writer"). 0.2.9 persisted a rootlist push's URI BYTES as a
@@ -181,7 +184,9 @@ public static partial class Store
         // here, never migrated, so opening this DDL text moves every install onto a fresh file (Store.cs's
         // Fingerprint hashes it verbatim) and a playlist saved by the pre-fix decoder, which always assumed Track, is
         // simply re-read from the network rather than trusted with the wrong table for its episode rows.
-        "CREATE TABLE IF NOT EXISTS list_item(scope_id INT NOT NULL, list TEXT NOT NULL, position INT NOT NULL, uri TEXT NOT NULL, item_id TEXT, added_at INT, added_by TEXT, chart_status INT, chart_pos INT, chart_prev INT, flags INT, kind INT, depth INT, wire_pos INT, folder_id TEXT, folder_name TEXT, item_kind INT, PRIMARY KEY(scope_id,list,position)) WITHOUT ROWID;\n" +
+        // `plays`, `note`: a member's own play count and line (PlaylistTrackEdge.Plays / Note, Your Top Songs). Added the same way:
+        // a list saved without them is re-read once rather than shown without its notes.
+        "CREATE TABLE IF NOT EXISTS list_item(scope_id INT NOT NULL, list TEXT NOT NULL, position INT NOT NULL, uri TEXT NOT NULL, item_id TEXT, added_at INT, added_by TEXT, chart_status INT, chart_pos INT, chart_prev INT, flags INT, kind INT, depth INT, wire_pos INT, folder_id TEXT, folder_name TEXT, item_kind INT, plays INT, note TEXT, PRIMARY KEY(scope_id,list,position)) WITHOUT ROWID;\n" +
         "CREATE INDEX IF NOT EXISTS ix_list_item_uri ON list_item(scope_id, uri);\n";
 
     /// <summary>The list saves one <see cref="WriteBehind"/> prepared, held until its row job has been accepted.
@@ -393,7 +398,8 @@ public static partial class Store
             string? addedBy = by > Table.None && by < users.Count ? NullIfEmpty(KeyText(users.Id[by])) : null;
             rows[i] = new ListRow(uri, edge.ItemId.IsEmpty ? null : Entities.Strings.Resolve(edge.ItemId), edge.AddedAt,
                                   addedBy, edge.ChartStatus, edge.ChartPos, edge.ChartPrev, edge.Flags, RootlistKind.Item, 0, 0,
-                                  null, null, isEpisode ? PlaylistItemKind.Episode : PlaylistItemKind.Track);
+                                  null, null, isEpisode ? PlaylistItemKind.Episode : PlaylistItemKind.Track,
+                                  edge.Plays, edge.Note.IsEmpty ? null : Entities.Strings.Resolve(edge.Note));
         }
         ids = packed;
         return rows;
@@ -532,15 +538,16 @@ public static partial class Store
     {
         using var insert = db.Write.CreateCommand();
         insert.Transaction = tx;
-        insert.CommandText = "INSERT INTO list_item(scope_id,list,position,uri,item_id,added_at,added_by,chart_status,chart_pos,chart_prev,flags,kind,depth,wire_pos,folder_id,folder_name,item_kind) " +
-                             "VALUES($s,$l,$p,$u,$i,$a,$b,$cs,$cp,$cv,$f,$k,$d,$w,$fi,$fn,$ik);";
+        insert.CommandText = "INSERT INTO list_item(scope_id,list,position,uri,item_id,added_at,added_by,chart_status,chart_pos,chart_prev,flags,kind,depth,wire_pos,folder_id,folder_name,item_kind,plays,note) " +
+                             "VALUES($s,$l,$p,$u,$i,$a,$b,$cs,$cp,$cv,$f,$k,$d,$w,$fi,$fn,$ik,$pl,$no);";
         insert.Parameters.Add(new SqliteParameter("$s", s_scopeId));
         insert.Parameters.Add(new SqliteParameter("$l", list.Key));
         SqliteParameter position = Param(insert, "$p"), uri = Param(insert, "$u"), itemId = Param(insert, "$i"),
                         addedAt = Param(insert, "$a"), addedBy = Param(insert, "$b"), chartStatus = Param(insert, "$cs"),
                         chartPos = Param(insert, "$cp"), chartPrev = Param(insert, "$cv"), flags = Param(insert, "$f"),
                         kind = Param(insert, "$k"), depth = Param(insert, "$d"), wirePos = Param(insert, "$w"),
-                        folderId = Param(insert, "$fi"), folderName = Param(insert, "$fn"), itemKind = Param(insert, "$ik");
+                        folderId = Param(insert, "$fi"), folderName = Param(insert, "$fn"), itemKind = Param(insert, "$ik"),
+                        plays = Param(insert, "$pl"), note = Param(insert, "$no");
         ListRow[] rows = list.Rows;
         for (int i = 0; i < rows.Length; i++)
         {
@@ -560,6 +567,8 @@ public static partial class Store
             folderId.Value = DbText(row.FolderId);
             folderName.Value = DbText(row.FolderName);
             itemKind.Value = (long)row.ItemKind;
+            plays.Value = (long)row.Plays;
+            note.Value = DbText(row.Note);
             insert.ExecuteNonQuery();
         }
     }
@@ -695,7 +704,7 @@ public static partial class Store
         ListMark mark = MarkOf(s);
         StagedId parent = Stage(s, parentText);
         using var items = db.Read.CreateCommand();
-        items.CommandText = "SELECT uri,item_id,added_at,added_by,chart_status,chart_pos,chart_prev,flags,kind,depth,wire_pos,folder_id,folder_name,item_kind " +
+        items.CommandText = "SELECT uri,item_id,added_at,added_by,chart_status,chart_pos,chart_prev,flags,kind,depth,wire_pos,folder_id,folder_name,item_kind,plays,note " +
                             "FROM list_item WHERE scope_id=$s AND list=$l ORDER BY position;";
         items.Parameters.Add(new SqliteParameter("$s", s_scopeId));
         items.Parameters.Add(new SqliteParameter("$l", key));
@@ -705,7 +714,8 @@ public static partial class Store
             ListRow row = new(ColumnText(read, 0) ?? "", ColumnText(read, 1), (int)ColumnInt(read, 2), ColumnText(read, 3),
                               (byte)ColumnInt(read, 4), (ushort)ColumnInt(read, 5), (ushort)ColumnInt(read, 6),
                               (byte)ColumnInt(read, 7), (RootlistKind)(byte)ColumnInt(read, 8), (byte)ColumnInt(read, 9),
-                              (ushort)ColumnInt(read, 10), ColumnText(read, 11), ColumnText(read, 12), (byte)ColumnInt(read, 13));
+                              (ushort)ColumnInt(read, 10), ColumnText(read, 11), ColumnText(read, 12), (byte)ColumnInt(read, 13),
+                              (int)Math.Clamp(ColumnInt(read, 14), 0L, int.MaxValue), ColumnText(read, 15));
             if (!StageRow(s, relation, in row)) return false;
             rows++;
         }
@@ -803,6 +813,8 @@ public static partial class Store
         edge.U0 = row.ChartPos;
         edge.U1 = row.ChartPrev;
         edge.B0 = row.Flags;
+        edge.Count = row.Plays;
+        edge.Note = Arena(s, row.Note);
         return true;
     }
 

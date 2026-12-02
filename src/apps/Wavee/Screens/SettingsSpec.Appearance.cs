@@ -131,7 +131,10 @@ public static partial class SettingsSpec
                 value: s => s.Get(TableColumnsPref.TempoKey(ShellPolicy.Now.Lists)), contexts: [SettingsSurfaces.TrackListMenu], aliases: ["bpm"]),
             Make("appearance.playsColumn", K.Toggle, Strings.Detail.PlaysColumn,
                 SettingsWriter.OfToggle("lists.playsColumn", SettingsVerbs.SetPlaysColumn), glyph: "ViewList",
-                value: BoolOf(Platform.Keys.PlaysColumn), contexts: [SettingsSurfaces.TrackListMenu])),
+                value: BoolOf(Platform.Keys.PlaysColumn), contexts: [SettingsSurfaces.TrackListMenu]),
+            Make("appearance.rowNotes", K.Toggle, Strings.Detail.NotesLine,
+                SettingsWriter.OfToggle("lists.rowNotes", SettingsVerbs.SetRowNotes), glyph: "Comment",
+                value: BoolOf(Platform.Keys.RowNotes), contexts: [SettingsSurfaces.TrackListMenu])),
     ]);
 
     /// <summary>The sidebar's layout verbs refuse while it is being edited, and say so (Q7).</summary>
@@ -332,6 +335,13 @@ public static partial class SettingsVerbs
     public static bool SetTempoColumn(bool on)
     {
         TableColumnsPref.SetTempo(on);
+        return true;
+    }
+
+    /// <summary>The Notes line: the track list menu's writer (persist, one appearance bump); the page re-reads.</summary>
+    public static bool SetRowNotes(bool on)
+    {
+        TableColumnsPref.SetNotes(on);
         return true;
     }
 

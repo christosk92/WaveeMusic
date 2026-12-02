@@ -453,13 +453,23 @@ public static partial class ReleaseNotes
         {
             if (Platform.Args.Fake) { Volatile.Write(ref _index, FakeOwnIndex() ?? FakeIndex()); return; }
             byte[]? bytes = await GetBytesAsync(_releasesRoot + _feedRelease + "/" + IndexName, ct).ConfigureAwait(false);
-            if (bytes is null) return;
+            if (bytes is null) { if (PreviewIndex(null) is { } alone) Volatile.Write(ref _index, alone); return; }
             ReleaseNotesIndex? index;
             try { index = JsonSerializer.Deserialize(bytes, ReleaseNotesJsonContext.Default.ReleaseNotesIndex); }
             catch (Exception ex) { Log.Warn(LogCategory, "index parse failed", ex); return; }
             if (index is null) return;
             TryWrite(Path.Combine(_cacheRoot, IndexName), bytes);
-            Volatile.Write(ref _index, index);
+            Volatile.Write(ref _index, PreviewIndex(index) ?? index);
+        }
+
+        /// <summary>A real account with a `--whatsnew` preview: the published index with the preview's release on top (it is not
+        /// published yet), else null. Only memory holds it; the cache keeps the published index.</summary>
+        ReleaseNotesIndex? PreviewIndex(ReleaseNotesIndex? published)
+        {
+            if (FakeOwnNotes() is not { } own) return null;
+            if (published?.Find(own.Version) is not null) return published;
+            var entry = FakeIndex(own, null).Releases[0];
+            return new ReleaseNotesIndex { Releases = [entry, .. published?.Releases ?? []] };
         }
 
         /// <summary>Refresh the GitHub state of the issues <paramref name="doc"/> references and return the merged cache. A
@@ -589,16 +599,17 @@ public static partial class ReleaseNotes
 
         void Note(string source) { lock (_gate) _lastSource = source; }
 
-        /// <summary>Under `--fake`: this build's embedded notes, when it has them, else null.</summary>
+        /// <summary>Under `--fake`, or with a `--whatsnew` preview folder: this build's embedded notes, when it has them, else null.</summary>
         public ReleaseNotesDocument? FakeOwnNotes() => ReadFakeOwn()?.Doc;
 
-        /// <summary>Under `--fake` with notes of its own: their rail index (<see cref="FakeIndex(ReleaseNotesDocument, ReleaseNotesIndex?)"/>), else null.</summary>
+        /// <summary>The same, with notes of its own: their rail index (<see cref="FakeIndex(ReleaseNotesDocument, ReleaseNotesIndex?)"/>), else null.</summary>
         public ReleaseNotesIndex? FakeOwnIndex() => ReadFakeOwn()?.Index;
 
-        /// <summary>The embedded document and its index, read once.</summary>
+        /// <summary>The embedded document and its index, read once. A real account reads them only for a `--whatsnew` preview: a packaged
+        /// build's own notes are matched by version in <see cref="GetAsync"/> instead.</summary>
         FakeOwn? ReadFakeOwn()
         {
-            if (!Platform.Args.Fake) return null;
+            if (!Platform.Args.Fake && Platform.Args.WhatsNewPreview is null) return null;
             if (Volatile.Read(ref _fakeOwn) is { } read) return read.Doc is null ? null : read;
             var doc = TryReadDocument(Path.Combine(_embeddedRoot, DocName));
             var own = new FakeOwn(doc, doc is null ? null : FakeIndex(doc, TryRead(Path.Combine(_embeddedRoot, IndexName), ReleaseNotesJsonContext.Default.ReleaseNotesIndex)));

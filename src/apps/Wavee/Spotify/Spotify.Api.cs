@@ -418,7 +418,7 @@ public static partial class Spotify
         public static Result Send(in Route route, byte[] body, CancellationToken ct, string? ifNoneMatch = null)
         {
             Result result = SendAuthed(route.Verb, BaseUrl(route.Host) + route.Path, route.Headers, route.Kind, body,
-                route.SyncReason, ct, ifNoneMatch: ifNoneMatch);
+                route.SyncReason, ct, ifNoneMatch: ifNoneMatch, lens: route.Lens);
             if (!route.Zstd || !IsZstd(result.Bytes)) return result;
             return Unzstd(result.Bytes) is { } unwrapped ? result.WithBody(unwrapped) : new Result(0, [], 0, result.ETag);
         }
@@ -427,13 +427,13 @@ public static partial class Spotify
         /// IS the answer — a loop here is how a revoked account burns a token bucket.</summary>
         static Result SendAuthed(Verb verb, string url, HeaderSet headers, RequestKind kind, byte[] body, string syncReason,
             CancellationToken ct, string? contentType = null, string? contentEncoding = null, string? ifNoneMatch = null,
-            ClientIdentity? identity = null)
+            ClientIdentity? identity = null, string? lens = null)
         {
             for (int attempt = 0; ; attempt++)
             {
                 if (!AccountRequestIsCurrent()) return new Result(409, []);
                 Result result = SendOnce(verb, url, headers, kind, body, syncReason, ct, contentType, contentEncoding, ifNoneMatch, identity,
-                    out string? sentBearer);
+                    lens, out string? sentBearer);
                 if (result.Status != 401 || attempt > 0) return result;
                 if (!AccountRequestIsCurrent()) return new Result(409, []);
                 if (AccessToken(force: true, rejected: sentBearer) is null) return result;
@@ -450,14 +450,14 @@ public static partial class Spotify
 
         static Result SendOnce(Verb verb, string url, HeaderSet headers, RequestKind kind, byte[] body,
             string syncReason, CancellationToken ct, string? contentType, string? contentEncoding, string? ifNoneMatch,
-            ClientIdentity? identity, out string? sentBearer)
+            ClientIdentity? identity, string? lens, out string? sentBearer)
         {
             sentBearer = null;
             try
             {
                 using var message = new HttpRequestMessage(MethodOf(verb), url);
                 StampCause(message);
-                Stamp(message, headers, kind, body, syncReason, out sentBearer);
+                Stamp(message, headers, kind, body, syncReason, out sentBearer, lens);
                 if (identity is { } client)
                 {
                     message.Headers.TryAddWithoutValidation("App-Platform", client.AppPlatform);
@@ -560,7 +560,8 @@ public static partial class Spotify
 
         /// <summary>Turn the header BIT FIELD into headers. This is the whole of 0.2.9's middleware stack: the set is a
         /// constant the fold chose, so "which headers does this route need" is answered without a dictionary.</summary>
-        static void Stamp(HttpRequestMessage message, HeaderSet headers, RequestKind kind, byte[] body, string syncReason, out string? sentBearer)
+        static void Stamp(HttpRequestMessage message, HeaderSet headers, RequestKind kind, byte[] body, string syncReason, out string? sentBearer,
+            string? lens = null)
         {
             HttpRequestHeaders h = message.Headers;
             bool web = (headers & HeaderSet.PathfinderWeb) != 0;
@@ -595,7 +596,9 @@ public static partial class Spotify
             if ((headers & HeaderSet.ConnectionId) != 0 && ConnectionId() is { Length: > 0 } connectionId)
                 h.TryAddWithoutValidation("X-Spotify-Connection-Id", connectionId);
             if ((headers & HeaderSet.NoStore) != 0) h.TryAddWithoutValidation("Cache-Control", "no-store");
-            if (ApplyLensesValue(headers) is { } lenses) h.TryAddWithoutValidation("spotify-apply-lenses", lenses);
+            // A list's filter chip replaces the set's lens value (Route.Lens; the official client's `{chip},auto`).
+            if (lens is { Length: > 0 }) h.TryAddWithoutValidation("spotify-apply-lenses", lens + ",auto");
+            else if (ApplyLensesValue(headers) is { } lenses) h.TryAddWithoutValidation("spotify-apply-lenses", lenses);
             if ((headers & HeaderSet.MixLens) != 0) h.TryAddWithoutValidation("spotify-list-player-enabled", "true");
             if ((headers & HeaderSet.AppliedLenses) != 0) h.TryAddWithoutValidation("spotify-applied-lenses", "auto: YXV0bw==");
             if ((headers & HeaderSet.AcceptListItems) != 0)

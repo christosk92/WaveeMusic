@@ -208,8 +208,9 @@ public static partial class ReleaseNotes
             Close = () => handle?.Close(),
             // Navigate FIRST, then the host plate, then this viewer — so the shell has navigated before either plate
             // starts its exit and focus lands somewhere (ch 28 §6.3).
+            // The route is read again on the click: an alias such as `topsongs` resolves from the library, which may have loaded since the render.
             TryItFor = h => ReleaseNotesModel.OpenRouteFor(h.DeepLink) is { } route
-                ? () => { Shell.GoTo(route); closeHost?.Invoke(); handle?.Close(); }
+                ? () => { Shell.GoTo(ReleaseNotesModel.OpenRouteFor(h.DeepLink) ?? route); closeHost?.Invoke(); handle?.Close(); }
                 : null,
             OpenUrl = OpenLink,
             OpenStoreListing = OpenStoreListingVerb,

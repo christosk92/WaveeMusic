@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "product": "wavee",
+  "version": "0.4.2",
+  "packageVersion": "",
+  "name": "Drift",
+  "tagline": "Your top songs with the story behind each one, and steadier in-app updates.",
+  "date": "",
+  "channel": "stable",
+  "lang": "en",
+  "minOs": "10.0.19041.0",
+  "arch": [
+    "x64",
+    "arm64"
+  ],
+  "links": {
+    "release": "",
+    "changelog": "",
+    "compare": ""
+  },
+  "highlights": [
+    {
+      "id": "playlist-notes",
+      "title": "Your Spotify Wrapped 2026!",
+      "body": "Unfortunately Wavee doesn't fully support Wrapped, but we added support for filtering your Top Songs 2026 playlist. Go to your playlist here! Happy new year and happy holidays!",
+      "kind": "new",
+      "deepLink": "wavee://open?route=topsongs",
+      "issues": [],
+      "media": {
+        "kind": "image",
+        "src": "media/top-songs.jpg",
+        "srcLight": "media/top-songs-light.jpg",
+        "alt": "Your Top Songs 2026 in the Zune theme: each song with its play count and the story behind it, such as “This held a spot in your rotation for 2 weeks”, under the list's views Performances, Discoveries, New music, Timeline and Deep cuts",
+        "width": 1200,
+        "height": 675
+      }
+    }
+  ],
+  "sections": [],
+  "notices": [],
+  "media": []
+}

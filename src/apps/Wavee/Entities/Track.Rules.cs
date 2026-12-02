@@ -118,7 +118,7 @@ public readonly partial struct Track
                                             bool Actions = true, int Tier = 0, bool Tempo = false, bool Expand = false,
                                             bool Artist = false, bool Classic = false, bool HeartTrailing = false,
                                             bool Quiet = false, bool Compact = false, bool IndexHidden = false, bool HoverActions = false, bool DurationKept = false, float DurationWidth = 0f,
-                                            float HeartWidth = 0f);
+                                            float HeartWidth = 0f, bool Notes = false);
 
     /// <summary>What the list is sorted by; <see cref="Index"/> = the context's own order. PERSISTED — new columns append
     /// and existing values never move.</summary>
@@ -369,6 +369,9 @@ public readonly partial struct Track
         /// <summary>Density Default.</summary>
         public const float RowHeight = 48f;
         public const float HeaderHeight = 36f;
+        /// <summary>What a row grows by while it states its list's note under the subline (<see cref="ColumnSet.Notes"/>): the note's room, tall
+        /// enough for the tallest note a structure draws (WinUI's small card: a 16 line in 3 + 3 of padding), a one-line note standing at its top.</summary>
+        public const float NoteLine = 22f;
         public static float ColGap => Spacing.M;
         public static float PadX => Spacing.L;
         /// <summary>The rounded row-highlight inset (rows pad PadX − RowInset so columns stay header-aligned).</summary>

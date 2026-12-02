@@ -95,7 +95,13 @@ internal static class ClassicTrackTable
         if (!set.IndexHidden) cells[i++] = BoundNumberCell(r, classic);
         if (set.Heart) cells[i++] = Track.RowCenterCell(BoundHeartLane(r, classic), CellKey.Heart);
         if (set.Thumb) cells[i++] = Track.RowCenterCell(BoundArtwork(r, artSize), CellKey.Art);
-        cells[i++] = BoundTitleCell(r, in set, classic);
+        float padX = RowMetrics.PadXFor(set.Tier);
+        // A Modern row pays its plate's inset out of the gutter; a Classic or a quiet (full-width, D16) row's plate has none.
+        float inner = classic || set.Quiet ? padX : padX - RowMetrics.RowInset;
+        // The list's notes run from the title lane's start to the row's end in a band over the grid (Track.NoteBand), so a long one is not cut at the
+        // title lane; a lane before the title that the layout sizes keeps the note in the title column.
+        float noteX = set.Notes ? Track.LaneStart(tracks, i, inner, RowMetrics.ColGapFor(set.Tier)) : -1f;
+        cells[i++] = BoundTitleCell(r, in set, classic, noteX >= 0f, out Prop<bool> metaShown);
         if (set.Artist) cells[i++] = Track.RowLeftCell(BoundArtistLinks(r, classic), CellKey.Artist);
         if (set.Album) cells[i++] = Track.RowLeftCell(BoundAlbumLink(r, classic), CellKey.Album);
         if (set.By) cells[i++] = BoundAddedByCell(r, classic);
@@ -110,14 +116,25 @@ internal static class ClassicTrackTable
             : Track.LazyMoreCell(r, classic, CellKey.More);
         if (set.Expand) cells[i++] = BoundExpandCell(r);
 
-        float padX = RowMetrics.PadXFor(set.Tier);
-        // A Modern row pays its plate's inset out of the gutter; a Classic or a quiet (full-width, D16) row's plate has none.
-        float inner = classic || set.Quiet ? padX : padX - RowMetrics.RowInset;
-        return new GridEl
+        var grid = new GridEl
         {
             Columns = tracks, ColGap = RowMetrics.ColGapFor(set.Tier), RowHeight = rowH, Grow = 1f,
             Padding = new Edges4(inner, 0f, inner, 0f),
             Children = cells,
+        };
+        if (noteX < 0f) return grid;
+        var band = classic
+            ? Track.NoteBand(Note(r), noteX, inner, Spacing.XXS, (ClassicTrackRowLayout.BodyLine, true))
+            : Track.NoteBand(Note(r), noteX, inner, Spacing.XXS, (ClassicTrackRowLayout.BodyLine, true), (ClassicTrackRowLayout.CaptionLine, metaShown));
+        return new BoxEl
+        {
+            ZStack = true, Grow = 1f, MinWidth = 0f,
+            // The note steps back with its title column (withheld, or out of the offline session's reach).
+            Children = [grid, band with { Opacity = Prop.Of(() =>
+            {
+                var p = r.P;
+                return Track.Dimmed(in p, Track.NowUnix) ? Track.RowNotYetOutOpacity : 1f;
+            }) }],
         };
     }
 
@@ -347,13 +364,14 @@ internal static class ClassicTrackTable
         return [plain, marquee];
     }
 
-    static Element BoundTitleCell(BoundRow r, in ColumnSet set, bool classic)
+    static Element BoundTitleCell(BoundRow r, in ColumnSet set, bool classic, bool noteBand, out Prop<bool> metaShown)
     {
         bool setArtist = set.Artist, setAlbum = set.Album;
         // A quiet list's titles are regular weight (D16): the collection reads as one list, not a column of headings.
         ushort weight = set.Quiet ? ClassicTrackRowLayout.QuietTitleWeight : ClassicTrackRowLayout.TitleWeight;
         var runs = BoundTitleRuns(r, inlineVideo: !classic, weight);
         Element[] column;
+        metaShown = false;
         if (classic) column = [BoundClassicTitleLine(r, runs, setArtist, weight)];
         else column =
         [
@@ -370,6 +388,12 @@ internal static class ClassicTrackTable
             },
             BoundMetadataLine(r, setArtist, setAlbum, durationInline: !RowMetrics.ShowDuration(in set)),
         ];
+        if (!classic) metaShown = column[^1].Visible;
+        // With notes the column keeps the note's room under its lines: the note itself is drawn there by the row's band, or here when the row has none.
+        if (set.Notes)
+            column = noteBand
+                ? [.. column, new BoxEl { Height = RowMetrics.NoteLine, Shrink = 0f }]
+                : [.. column, new BoxEl { Height = RowMetrics.NoteLine, Shrink = 0f, MinWidth = 0f, ClipToBounds = true, Children = [Note(r)] }];
         var titleCol = new BoxEl
         {
             Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, Gap = Spacing.XXS,
@@ -385,6 +409,31 @@ internal static class ClassicTrackTable
         {
             Key = CellKey.Title, Direction = 0, AlignItems = FlexAlign.Center, MinWidth = 0f, ClipToBounds = true,
             Children = [titleCol],
+        };
+    }
+
+    /// <summary>The list's note for this row ("This held a spot in your rotation for 2 weeks."), Classic's way: an opening quote and the words in the accent
+    /// text ink, on the caption rung. Only a set with <see cref="ColumnSet.Notes"/> builds it; a row the list wrote no note for draws nothing and keeps the
+    /// room, so every row stands at one pitch.</summary>
+    static Element Note(BoundRow r)
+    {
+        return new BoxEl
+        {
+            Direction = 0, AlignItems = FlexAlign.Center, Gap = ClassicTrackRowLayout.NoteMarkGap, MinWidth = 0f, Shrink = 1f, ClipToBounds = true,
+            Visible = Prop.Of(() => Track.NoteText(r.P).Length > 0),
+            Children =
+            [
+                new TextEl("“")
+                {
+                    Size = ClassicTrackRowLayout.NoteMarkSize, LineHeight = ClassicTrackRowLayout.CaptionLine, Weight = 700, Color = Tok.AccentTextPrimary,
+                    Shrink = 0f, MaxLines = 1,
+                },
+                new TextEl(Prop.Of(() => Track.NoteText(r.P)))
+                {
+                    Size = ClassicTrackRowLayout.CaptionSize, LineHeight = ClassicTrackRowLayout.CaptionLine, Color = Tok.AccentTextPrimary,
+                    Wrap = TextWrap.NoWrap, MaxLines = 1, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f, Shrink = 1f,
+                },
+            ],
         };
     }
 
@@ -630,7 +679,7 @@ internal static class ClassicTrackTable
         => Factual(classic, Prop.Of(() =>
             {
                 var p = r.P;
-                return Track.Withheld(in p, Track.NowUnix) || p.Track.PlayCount == 0 ? Format.Dash : Format.PlaysLabel(p.Track.PlayCount);
+                return Track.Withheld(in p, Track.NowUnix) || p.Plays == 0 ? Format.Dash : Format.PlaysLabel(p.Plays);
             }),
             LaneInk(r, classic, static () => Tok.TextTertiary));
 

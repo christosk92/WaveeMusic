@@ -1,5 +1,5 @@
 // ── Entities/TableColumnsPref.cs ───────────────────────────────────────────────────────────────────────────────────────
-// the track table's two opt-in columns, Tempo and Plays, as a typed pref with verbs
+// the track table's two opt-in columns, Tempo and Plays, and the Notes line, as a typed pref with verbs
 //
 // Role: CORE
 // Spec: docs/themes/plan/technical-plan.md §5.1 C16 (X40); ch 03 items 41-50 (the column opt-ins)
@@ -47,6 +47,16 @@ public static class TableColumnsPref
         return Platform.Settings.Get(Platform.Keys.PlaysColumn);
     }
 
+    /// <summary>Reactive read: does a list whose rows carry notes state them under each row (on by default)?</summary>
+    public static bool Notes()
+    {
+        _ = Prefs.Appearance.Epoch.Value;
+        return Platform.Settings.Get(Platform.Keys.RowNotes);
+    }
+
+    /// <summary>The Notes line's store answer, without joining the epoch (see <see cref="TempoNow"/>).</summary>
+    public static bool NotesNow() => Platform.Settings.Get(Platform.Keys.RowNotes);
+
     /// <summary>The store's answer without joining the epoch — for a menu builder or an event handler, which is not a
     /// render and must not subscribe.</summary>
     public static bool TempoNow() => Platform.Settings.Get(TempoKey(ShellPolicy.Now.Lists));
@@ -66,4 +76,7 @@ public static class TableColumnsPref
 
     /// <summary>Switch the Plays column on or off: persist, then ONE epoch bump.</summary>
     public static void SetPlays(bool on) => Prefs.Appearance.Set(Platform.Keys.PlaysColumn, on);
+
+    /// <summary>Switch the Notes line on or off: persist, then ONE epoch bump.</summary>
+    public static void SetNotes(bool on) => Prefs.Appearance.Set(Platform.Keys.RowNotes, on);
 }

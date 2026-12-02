@@ -170,6 +170,58 @@ public enum PlaylistFormat : byte
     None = 0, Daylist, DailyMix, DiscoverWeekly, ReleaseRadar, TopicMix, InspiredByMix, Editorial, Chart, Radio, Other,
     /// <summary>"listen-later": the account's Your Episodes list (<see cref="Playlist.IsYourEpisodes"/>).</summary>
     ListenLater,
+    /// <summary>"wrapped-&lt;year&gt;-top100": Spotify Wrapped's Your Top Songs of a year (<see cref="YourTopSongs"/>).</summary>
+    TopSongs,
+}
+
+/// <summary>The account's own Your Top Songs (Spotify Wrapped's list of a year). Each account's list has an id of its own, so a
+/// release note links the route <c>topsongs</c> instead (<c>Shell.Parse</c>), which opens the newest one in the library.</summary>
+public static class YourTopSongs
+{
+    /// <summary>The route that opens it: <c>wavee://open?route=topsongs</c>.</summary>
+    public const string Route = "topsongs";
+
+    const string SpotifyOwner = "spotify:user:spotify";
+
+    /// <summary>Is a list one: its format says so, or (a list whose format has not landed) Spotify owns it, it carries its own
+    /// views (filter pills) and its title names a year.</summary>
+    public static bool Is(PlaylistFormat format, string ownerUri, bool hasViews, int titleYear)
+        => format == PlaylistFormat.TopSongs
+           || (hasViews && titleYear > 0 && string.Equals(ownerUri, SpotifyOwner, StringComparison.Ordinal));
+
+    /// <summary>The first year from 2000 to 2099 standing alone in <paramref name="title"/>, or 0.</summary>
+    public static int YearIn(string title)
+    {
+        for (int i = 0; i + 4 <= title.Length; i++)
+        {
+            if (title[i] != '2' || title[i + 1] != '0' || !char.IsAsciiDigit(title[i + 2]) || !char.IsAsciiDigit(title[i + 3])) continue;
+            if (i > 0 && char.IsAsciiDigit(title[i - 1])) continue;
+            if (i + 4 < title.Length && char.IsAsciiDigit(title[i + 4])) continue;
+            return 2000 + (title[i + 2] - '0') * 10 + (title[i + 3] - '0');
+        }
+        return 0;
+    }
+
+    /// <summary>The newest one in the signed-in account's library (the year in its title decides), or an invalid playlist when
+    /// the library holds none: not saved, or the library has not loaded yet.</summary>
+    public static Playlist InLibrary()
+    {
+        var me = User.Me;
+        if (!me.IsValid) return default;
+        Playlist best = default;
+        int bestYear = -1;
+        foreach (int slot in me.RootlistSlots)
+        {
+            var p = new Playlist(slot);
+            if (!p.IsValid) continue;
+            int year = YearIn(Entities.Strings.Resolve(p.TitleId));
+            string owner = p.Owner.IsValid ? p.Owner.Uri.Text : "";
+            if (!Is(p.Format, owner, !p.FilterPillsId.IsEmpty, year) || year <= bestYear) continue;
+            best = p;
+            bestYear = year;
+        }
+        return best;
+    }
 }
 
 /// <summary>The one rule for "is this playlist Your Episodes" (<see cref="Playlist.IsYourEpisodes"/>), engine-free so
@@ -237,6 +289,10 @@ public sealed class PlaylistTable : Table
     public Column<StringId> DaylistTerms, DaylistLinks, DaylistBasis;
     public Column<ushort> ChartNewEntries;
     public Column<StringId> ChartRankType, TuningSelected;
+    /// <summary>The list's own filter chips (<c>filter_pill_metadata</c>, the server's JSON as it came: Your Top Songs' "Performances",
+    /// "Discoveries"…), written with <see cref="PlaylistFields.Chart"/> (every read with attributes answers it, so a list that drops its chips
+    /// clears them). Read through <see cref="Wavee.ListFilters"/>.</summary>
+    public Column<StringId> FilterPills;
     /// <summary>The options are only valid while this hash still matches the membership revision they came with.</summary>
     public Column<uint> TuningRevision;
     /// <summary>The wire's own cold-start accent (opaque ARGB, 0 = none) — see <see cref="PlaylistFields.Accent"/>.</summary>
@@ -320,6 +376,7 @@ public sealed class PlaylistTable : Table
         ChartUpdatedAt.EnsureCapacity(capacity);
         ChartNewEntries.EnsureCapacity(capacity);
         ChartRankType.EnsureCapacity(capacity);
+        FilterPills.EnsureCapacity(capacity);
         TuningSelected.EnsureCapacity(capacity);
         TuningRevision.EnsureCapacity(capacity);
         Accent.EnsureCapacity(capacity);
@@ -354,6 +411,7 @@ public sealed class PlaylistTable : Table
         ClearText(ref DaylistLinks, slot);
         ClearText(ref DaylistBasis, slot);
         ClearText(ref ChartRankType, slot);
+        ClearText(ref FilterPills, slot);
         ClearText(ref TuningSelected, slot);
         ClearText(ref Revision, slot);
         ClearText(ref MixLensEtag, slot);
@@ -569,6 +627,8 @@ public readonly partial struct Playlist(int slot) : IEquatable<Playlist>
     /// <summary>What the pick is based on, a comma list (<c>recsplanation_localized_terms</c>).</summary>
     public StringId DaylistBasisId => T.DaylistBasis[Slot];
     public int ChartNewEntries => T.ChartNewEntries[Slot];
+    /// <summary>The list's filter chips as the server's JSON, or empty (<see cref="Wavee.ListFilters.Of"/> reads them).</summary>
+    public StringId FilterPillsId => T.FilterPills[Slot];
     public int ChartUpdatedAt => T.ChartUpdatedAt[Slot];
     public StringId ChartRankTypeId => T.ChartRankType[Slot];
     public StringId TuningSelectedId => T.TuningSelected[Slot];
@@ -736,6 +796,8 @@ public struct StagedPlaylist : IStagedRow
     public uint MixFlags, MixFlagsMask;
     /// <summary>The daylist edition's words (<see cref="PlaylistTable.DaylistTerms"/>), written with <see cref="PlaylistFields.Daylist"/>.</summary>
     public TextRef DaylistTerms, DaylistLinks, DaylistBasis;
+    /// <summary>The list's filter chips as the server's JSON (<see cref="PlaylistTable.FilterPills"/>), written with <see cref="PlaylistFields.Chart"/>.</summary>
+    public TextRef FilterPills;
     /// <summary>The membership revision in its wire spelling; written whenever present (no group gate).</summary>
     public TextRef Revision;
     public int TrackCount, Saves, DaylistExpiresAt, DaylistCreatedAt, ChartUpdatedAt;
@@ -896,6 +958,7 @@ public static partial class Entities
                 t.ChartNewEntries[slot] = row.ChartNewEntries;
                 t.ChartUpdatedAt[slot] = row.ChartUpdatedAt;
                 t.SetText(ref t.ChartRankType, slot, s.Intern(row.ChartRankType));
+                t.SetText(ref t.FilterPills, slot, s.Intern(row.FilterPills));
                 t.Applied(slot, (uint)PlaylistFields.Chart, authority, ref t.ExtrasAuthority);
             }
 
