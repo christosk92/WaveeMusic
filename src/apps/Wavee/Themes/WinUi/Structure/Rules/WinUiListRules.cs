@@ -70,6 +70,10 @@ public static class WinUiListRules
     /// <summary>The air between a two-line row's title and its subline (W-Playlist-Huge: 2).</summary>
     public const float TitleGap = 2f;
 
+    /// <summary>A list's row note card (Your Top Songs' "This held a spot in your rotation for 2 weeks."): 22 tall (the whole of the row's note room, a
+    /// 16 line in 3 + 3), the words 10 in from the stroke.</summary>
+    public const float NoteCardHeight = 22f, NoteCardPadX = 10f;
+
     /// <summary>The gap between the # cell's number and its chart mark, and between the subline's parts.</summary>
     public const float NumberGap = 2f, MetaGap = 4f;
 

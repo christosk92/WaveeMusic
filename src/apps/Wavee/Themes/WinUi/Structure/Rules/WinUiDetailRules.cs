@@ -177,6 +177,10 @@ public static class WinUiDetailRules
     /// <summary>The Liked chip line's end fade where it rides the page bar.</summary>
     public const float ChipRailFade = 24f;
 
+    /// <summary>A list's own filter bar (`WinUiListFilterBar`): the pills' 14 sides, the Notes toggle's quote mark at 16, the hairline between the toggle
+    /// and the pills 20 tall.</summary>
+    public const float FilterPillPadX = 14f, FilterMarkSize = 16f, FilterDividerHeight = 20f;
+
     /// <summary>The attribution line (14/20) and the meta line it carries (12/16 stacked, in Text 3).</summary>
     public const float AttributionSize = 14f, AttributionLine = 20f, MetaSize = 12f, MetaLine = 16f;
 

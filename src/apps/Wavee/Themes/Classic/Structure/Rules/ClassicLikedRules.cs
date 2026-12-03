@@ -63,6 +63,9 @@ internal static class ClassicLikedRules
     /// <summary>The fade over the chips' trailing (and, once scrolled, leading) edge (board C-Liked: a 24-px mask).</summary>
     public const float InlineChipFade = 24f;
 
+    /// <summary>A list's own filter bar (`ClassicListFilterBar`): the hairline between the Notes toggle and the views, 18 tall.</summary>
+    public const float FilterDividerHeight = 18f;
+
     // ── the flyout's note ──
 
     public const float NoteSize = 12f;

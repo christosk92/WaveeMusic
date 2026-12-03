@@ -24,6 +24,10 @@ internal static class ClassicTrackRowLayout
     /// <summary>The title rung and the Classic factual rung: Body 14 on a 20 line.</summary>
     public const float BodySize = 14f, BodyLine = 20f;
 
+    /// <summary>A list's row note (Your Top Songs' "This held a spot in your rotation for 2 weeks."): the opening quote before it, 16 on the caption line,
+    /// 4 before the words.</summary>
+    public const float NoteMarkSize = 16f, NoteMarkGap = 4f;
+
     /// <summary>The chart mark beside the number (up / down / new): 8 on a 12 line.</summary>
     public const float ChartMarkSize = 8f, ChartMarkLine = 12f;
 

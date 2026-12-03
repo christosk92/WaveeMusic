@@ -13,6 +13,7 @@
 //   Playlist.Recs / RecRow            "recommended songs" with its "refresh" word, the rows with an "add" pill, and the empty playlist's lead  ZunePlaylistExtras.cs
 //   Liked.Cover / CoverPicker / CoverStyleFlyout   the flat cover (stock, mosaic, tone), its strip and its three-look flyout                   Views\Liked\ZuneLikedCover.cs
 //   Liked.ChipBar                     the flat chips                                                                                          Views\Liked\ZuneLikedChipBar.cs
+//   List.FilterBar                    a list's own views and its Notes toggle as pivots                                                       Views\Liked\ZuneListFilterBar.cs
 //
 // DECIDED HERE (plan "Zune specifics": each lane records what it decides):
 //   · The pages publish their row 2 from the core hosts (`Playlist.Page.cs`, `User.Page.Liked.cs`) through the `PageChromeSink`, as the album does: the playlist's
@@ -51,5 +52,8 @@ public sealed partial class ZuneStructure
         views.Add(ViewKeys.LikedCoverPicker, ZuneLikedCover.PickerTemplate, "zune.liked.cover-picker");
         views.Add(ViewKeys.LikedCoverStyleFlyout, ZuneLikedCover.FlyoutTemplate, "zune.liked.cover-style-flyout");
         views.Add(ViewKeys.LikedChipBar, ZuneLikedChipBar.Template, "zune.liked.chip-bar");
+
+        // ── a list's own filter bar (Your Top Songs' views and notes) ──
+        views.Add(ViewKeys.ListFilterBar, ZuneListFilterBar.Template, "zune.list.filter-bar");
     }
 }

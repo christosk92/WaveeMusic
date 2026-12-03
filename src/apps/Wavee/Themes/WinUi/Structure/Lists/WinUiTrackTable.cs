@@ -101,7 +101,12 @@ internal static class WinUiTrackTable
         if (!set.IndexHidden) cells[i++] = NumberCell(r);
         if (set.Heart) cells[i++] = Track.RowCenterCell(HeartReveal(r, set.Compact), CellKey.Heart);
         if (set.Thumb) cells[i++] = Track.RowCenterCell(Artwork(r, artSize), CellKey.Art);
-        cells[i++] = TitleCell(r, in set, oneLine);
+        // The plate is full width: the grid pays only the small inset that puts the "#" 14 in and the art 46 in (the boards' 14 / 48).
+        float padX = WinUiListRules.RowPad;
+        // The list's notes stand as a card from the title lane's start in a band over the grid (Track.NoteBand), so a long one is not cut at the title
+        // lane; a lane before the title that the layout sizes keeps the card in the title column.
+        float noteX = set.Notes ? Track.LaneStart(tracks, i, padX, RowMetrics.ColGapFor(set.Tier)) : -1f;
+        cells[i++] = TitleCell(r, in set, oneLine, noteX >= 0f, out Prop<bool> sublineShown);
         if (set.Artist) cells[i++] = Track.RowLeftCell(ArtistLinks(r), CellKey.Artist);
         if (set.Album) cells[i++] = Track.RowLeftCell(AlbumLink(r), CellKey.Album);
         if (set.By) cells[i++] = Track.RowLeftCell(Factual(Prop.Of(() => Track.AddedByLabel(r)), RowInk(r, static () => Tok.TextSecondary),
@@ -122,8 +127,6 @@ internal static class WinUiTrackTable
         if (!Design.Reduced)
             for (int c = 0; c < i; c++) cells[c] = cells[c] with { Layout = WinUiListRules.CellArrange };
 
-        // The plate is full width: the grid pays only the small inset that puts the "#" 14 in and the art 46 in (the boards' 14 / 48).
-        float padX = WinUiListRules.RowPad;
         var grid = new GridEl
         {
             Columns = tracks, ColGap = RowMetrics.ColGapFor(set.Tier), RowHeight = rowH, Grow = 1f,
@@ -140,7 +143,11 @@ internal static class WinUiTrackTable
                 var p = r.P;
                 return Track.Dimmed(in p, Track.NowUnix) ? Track.RowNotYetOutOpacity : 1f;
             }),
-            Children = [grid],
+            ZStack = noteX >= 0f,
+            Children = noteX < 0f ? [grid]
+                : oneLine ? [grid, Track.NoteBand(Note(r), noteX, padX, WinUiListRules.TitleGap, (R.Type.TrackTitle("").LineHeight, true))]
+                : [grid, Track.NoteBand(Note(r), noteX, padX, WinUiListRules.TitleGap,
+                                        (R.Type.TrackTitle("").LineHeight, true), (R.Type.TrackMeta("").LineHeight, sublineShown))],
         };
     }
 
@@ -315,7 +322,7 @@ internal static class WinUiTrackTable
 
     // ── title · subline ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-    static Element TitleCell(BoundRow r, in ColumnSet set, bool oneLine)
+    static Element TitleCell(BoundRow r, in ColumnSet set, bool oneLine, bool noteBand, out Prop<bool> sublineShown)
     {
         bool setArtist = set.Artist, setAlbum = set.Album, compact = set.Compact;
         bool oneLineMark = oneLine || !set.Thumb && !compact;
@@ -349,10 +356,16 @@ internal static class WinUiTrackTable
                 .. oneLineMark ? new Element[] { WinUiRowCells.OnThisPcMark(RowInk(r, static () => Tok.TextSecondary)) with { Visible = Prop.Of(() => r.P.State.OnThisPc) } } : []
             ],
         };
+        var subline = oneLine ? null : Subline(r, setArtist, setAlbum, compact, oneLineMark);
+        sublineShown = subline is null ? false : subline.Visible;
+        // With notes the column keeps the card's room under the subline: the card itself is drawn there by the row's band, or here when the row has none.
+        Element[] lines = subline is null ? [line] : [line, subline];
         var column = new BoxEl
         {
             Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, Gap = WinUiListRules.TitleGap,
-            Children = oneLine ? [line] : [line, Subline(r, setArtist, setAlbum, compact, oneLineMark)],
+            Children = !set.Notes ? lines
+                : noteBand ? [.. lines, new BoxEl { Height = RowMetrics.NoteLine, Shrink = 0f }]
+                : [.. lines, new BoxEl { Height = RowMetrics.NoteLine, Shrink = 0f, MinWidth = 0f, ClipToBounds = true, Children = [Note(r)] }],
         };
         return new BoxEl
         {
@@ -371,8 +384,8 @@ internal static class WinUiTrackTable
         int ArtistCount(in RowPresentation p) => compact || Track.ArtistInTitle(in p, setArtist) ? p.Track.ForDisplay.DisplayArtistCount : 0;
         // A podcast row names its show; a list row whose album lane the width folded (or the Compact form never draws) its album.
         bool HasContainer(in RowPresentation p, Track d) => (d.IsPodcast || Track.ShowAlbumInMeta(in p, false, setAlbum)) && Track.ContainerOf(d).Name.Length > 0;
-        string PlaysTail(in RowPresentation p) => compact && !p.ShowAlbumColumn && p.Track.PlayCount > 0
-            ? Strings.Detail.Row.PlaysFull(Format.PlaysLabel(p.Track.PlayCount)) : "";
+        string PlaysTail(in RowPresentation p) => compact && !p.ShowAlbumColumn && p.Plays > 0
+            ? Strings.Detail.Row.PlaysFull(Format.PlaysLabel(p.Plays)) : "";
         Prop<ColorF> ink = RowInk(r, static () => Tok.TextSecondary);
         return new BoxEl
         {
@@ -419,6 +432,30 @@ internal static class WinUiTrackTable
                         if (target >= 0) Track.GoToArtistAt(d, target);
                         else if (target == RowCellRules.Container) Track.GoToContainer(d);
                     },
+                },
+            ],
+        };
+    }
+
+    /// <summary>The list's note for this row ("This held a spot in your rotation for 2 weeks."), WinUI's way: a small card under the song, as wide as its
+    /// words (a card fill, the card stroke, the control corners). Only a set with <see cref="ColumnSet.Notes"/> builds it; a row the list wrote no note for
+    /// draws no card and keeps the room, so every row stands at one pitch.</summary>
+    static Element Note(BoundRow r)
+    {
+        var meta = R.Type.TrackMeta("");
+        return new BoxEl
+        {
+            Direction = 0, AlignItems = FlexAlign.Center, MinWidth = 0f, Shrink = 1f, ClipToBounds = true,
+            Height = WinUiListRules.NoteCardHeight,
+            Padding = new Edges4(WinUiListRules.NoteCardPadX, 0f, WinUiListRules.NoteCardPadX, 0f),
+            Fill = Tok.FillCardDefault, BorderColor = Tok.StrokeCardDefault, BorderWidth = 1f, Corners = CornerRadius4.All(Radii.Control),
+            Visible = Prop.Of(() => Track.NoteText(r.P).Length > 0),
+            Children =
+            [
+                new TextEl(Prop.Of(() => Track.NoteText(r.P)))
+                {
+                    Size = meta.Size, LineHeight = meta.LineHeight, Color = Tok.TextPrimary,
+                    Wrap = TextWrap.NoWrap, MaxLines = 1, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f, Shrink = 1f,
                 },
             ],
         };
@@ -483,7 +520,7 @@ internal static class WinUiTrackTable
         => Factual(Prop.Of(() =>
             {
                 var p = r.P;
-                return Track.Withheld(in p, Track.NowUnix) || p.Track.PlayCount == 0 ? Format.Dash : Format.PlaysLabel(p.Track.PlayCount);
+                return Track.Withheld(in p, Track.NowUnix) || p.Plays == 0 ? Format.Dash : Format.PlaysLabel(p.Plays);
             }),
             RowInk(r, static () => Tok.TextSecondary));
 

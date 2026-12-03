@@ -111,7 +111,12 @@ public readonly partial struct Track
     internal readonly record struct RowPresentation(
         Track Track, int Display, RowState State, uint TrackVersion, uint AlbumVersion, ulong ArtistStamp,
         int AddedAt, User AddedBy, byte Chart, bool Marquee, bool ShowTrackArtist,
-        bool ShowAlbumColumn, bool Open, int VideoMs = 0);
+        bool ShowAlbumColumn, bool Open, int VideoMs = 0, int RowPlays = -1, StringId Note = default)
+    {
+        /// <summary>What the Plays lane states: in a list that states its own counts (<see cref="TableSource.HasRowPlays"/>, <see cref="RowPlays"/>
+        /// 0 or more) the list's count for this row, else the track's global count. Never a mix of the two in one list.</summary>
+        public long Plays => RowPlays >= 0 ? RowPlays : Track.PlayCount;
+    }
 
     /// <summary>One slot's bound inputs, created once at mount: the presentation memo every cell reads, the like-edge
     /// memo, the row hover signal, the slot's focus fact, the playback flag the equalizer animates on, the page accent and
@@ -184,6 +189,44 @@ public readonly partial struct Track
 
     /// <summary>Is the deck playing? The core's signal, for the equalizer a row template draws (a template never names `Playback`).</summary>
     internal static IReadSignal<bool> DeckPlaying => Playback.IsPlaying;
+
+    /// <summary>The row's note as its Notes line prints it: the list's text, "" when it wrote none for this row.</summary>
+    internal static string NoteText(in RowPresentation p) => p.Note.IsEmpty ? "" : Entities.Strings.Resolve(p.Note) ?? "";
+
+    /// <summary>Where lane <paramref name="lane"/> starts inside a row grid that pads <paramref name="padLeft"/>: the fixed lanes before it and their
+    /// gaps. -1 when a lane before it is a share of the width or sized by its content (its start is then known only to the layout).</summary>
+    internal static float LaneStart(TrackSize[] tracks, int lane, float padLeft, float colGap)
+    {
+        float x = padLeft;
+        for (int k = 0; k < lane && k < tracks.Length; k++)
+        {
+            if (tracks[k].Kind != TrackKind.Pixel) return -1f;
+            x += tracks[k].Value + colGap;
+        }
+        return x;
+    }
+
+    /// <summary>The row's note band: a layer over the row's grid that draws <paramref name="note"/> from the title lane's start
+    /// (<paramref name="left"/>) to the row's end (<paramref name="right"/> in), so a long note runs under the factual lanes instead of being cut
+    /// at the title lane. It mirrors the title column: <paramref name="above"/> are the heights and visibility of the column's lines over the
+    /// note's room (a <see cref="RowMetrics.NoteLine"/> spacer the column keeps), with the column's <paramref name="gap"/>, centred as the
+    /// column is, so the note lands in that room. Never hit-tested: the row under it keeps every click.</summary>
+    internal static BoxEl NoteBand(Element note, float left, float right, float gap, params (float Height, Prop<bool> Visible)[] above)
+    {
+        var kids = new Element[above.Length + 1];
+        for (int i = 0; i < above.Length; i++) kids[i] = new BoxEl { Height = above[i].Height, Shrink = 0f, Visible = above[i].Visible };
+        kids[^1] = new BoxEl
+        {
+            Height = RowMetrics.NoteLine, Shrink = 0f, Direction = 0, AlignItems = FlexAlign.Start, MinWidth = 0f, ClipToBounds = true,
+            Children = [note],
+        };
+        return new BoxEl
+        {
+            Direction = 1, Justify = FlexJustify.Center, Gap = gap, MinWidth = 0f, HitTestVisible = false,
+            Padding = new Edges4(left, 0f, right, 0f),
+            Children = kids,
+        };
+    }
 
     /// <summary>The ONE not-yet-out / unavailable predicate: the dim, the play gate and the duration lane never disagree.</summary>
     internal static bool Withheld(in RowPresentation p, long now) => p.Track.NotYetOut(now) || p.Track.Unplayable();

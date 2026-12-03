@@ -328,15 +328,19 @@ public readonly partial struct User
             }
             var snapshot = items.ToArray();
             var grouped = _grouped.ToArray();
+            var overlay = _overlay;
             Element list = new VirtualListEl
             {
                 ItemCount = snapshot.Length,
                 ItemLayout = new StackVirtualLayout(LibraryPlaylistsRules.RowH),
-                RenderItem = i => (uint)i < (uint)snapshot.Length ? Item(model, snapshot[i], grouped, picked) : new BoxEl(),
+                RenderItem = i => (uint)i < (uint)snapshot.Length ? Item(model, snapshot[i], grouped, picked, overlay) : new BoxEl(),
                 KeyOf = i => (uint)i < (uint)snapshot.Length
                     ? (snapshot[i].Index < 0 ? LibraryPlaylistsMasterRules.GroupPrefix + snapshot[i].Group : grouped[snapshot[i].Index].Id)
                     : i.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 Grow = 1f, Shrink = 1f, MinHeight = 0f, AlignSelf = FlexAlign.Stretch,
+                // Keyed: a row keeps its node when the rootlist changes under it (a delete, a create, a move) instead of the positional
+                // diff handing a playlist row's node to a group label, whose shape differs.
+                KeyedIdentity = true,
                 // The list's place comes back with the page (a Back after the keep-alive let it go, a new launch), as every library list's does: keyed
                 // under the tab's scroll scope, one key per arrangement (the grouped list's items are not the flat list's).
                 ScrollKey = _scrollScope + LibraryPlaylistsMasterRules.ScrollKey,
@@ -381,7 +385,7 @@ public readonly partial struct User
             return default;
         }
 
-        Element Item(NavModel model, (int Group, int Index) item, SidebarLibraryEntry[] grouped, string picked)
+        Element Item(NavModel model, (int Group, int Index) item, SidebarLibraryEntry[] grouped, string picked, IOverlayService? overlay)
         {
             if (item.Index < 0)
                 return new BoxEl
@@ -399,13 +403,13 @@ public readonly partial struct User
             if (IsDjEntry(in e))
             {
                 string route = e.RouteKey ?? "", name = e.Name;
-                return MasterRow(model, in e, selected: false, pick: () => { if (route.Length > 0) model.Navigate(route, name); }, press: null);
+                return MasterRow(model, in e, selected: false, pick: () => { if (route.Length > 0) model.Navigate(route, name); }, press: null, overlay: null);
             }
             string id = e.Id, uri = e.Uri;
             // The press opens the list (PlaylistPane.Open): a list never opened this session is read back from the disk while the button is down,
             // so the pane the release mounts finds its rows on hand instead of standing on its placeholder for the few frames that read takes.
             return MasterRow(model, in e, selected: !e.IsFolder && id == picked, pick: () => Pick(id),
-                press: e.IsFolder ? null : () => PlaylistPane.Open(uri));
+                press: e.IsFolder ? null : () => PlaylistPane.Open(uri), overlay);
         }
 
         static string GroupLabel(int group) => group switch
@@ -415,7 +419,8 @@ public readonly partial struct User
             _ => Loc.Get(Strings.Library.PlaylistGroup.Followed),
         };
 
-        static Element MasterRow(NavModel model, in SidebarLibraryEntry e, bool selected, Action pick, Action? press)
+        /// <summary>One row of the grouped list. With <paramref name="overlay"/>, its right-click opens the row's menu (<see cref="Sidebar.PaneView.LibraryMenu"/>).</summary>
+        static Element MasterRow(NavModel model, in SidebarLibraryEntry e, bool selected, Action pick, Action? press, IOverlayService? overlay)
         {
             bool folder = e.IsFolder;
             string id = e.Id, name = e.Name, folderId = e.FolderId;
@@ -433,7 +438,7 @@ public readonly partial struct User
                 new BoxEl { Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, Gap = 1f, Children = words.ToArray() },
             };
             if (folder) kids.Add(Icon(open ? Icons.ChevronDown : Icons.ChevronRight, 12f, Tok.TextTertiary));
-            return new BoxEl
+            var row = new BoxEl
             {
                 Key = LibraryPlaylistsRules.RowPrefix + id, Direction = 0, Height = LibraryPlaylistsRules.RowH, AlignItems = FlexAlign.Center,
                 Gap = LibraryPlaylistsRules.ArtGap, MinWidth = 0f, Corners = R.Shape.All(ShapeRole.Cover),
@@ -446,6 +451,9 @@ public readonly partial struct User
                 DropTarget = e.CanEdit ? Shell.PlaylistList.DropOf(e.Uri, name) : null,
                 Children = kids.ToArray(),
             }.Interactive(Interaction.Subtle);
+            if (overlay is null || Controls.IsNullOverlay(overlay)) return row;
+            var entry = e;
+            return row.WithContextMenu(overlay, () => Sidebar.PaneView.LibraryMenu(in entry, overlay));
         }
     }
 
@@ -496,9 +504,11 @@ public readonly partial struct User
 
             // A theme may draw the head in its own voice (StyleKeys.LibraryPlaylistHead, contract 1.62); the neutral head otherwise.
             var registry = UseContext(global::FluentGpu.Theming.ViewRegistry.Context);
+            var overlay = UseContext(Overlay.Service);
+            bool more = !Controls.IsNullOverlay(overlay);
             var entry = e;
             Element header = registry is not null && registry.TryGetStyle(StyleKeys.LibraryPlaylistHead, out var headStyle)
-                ? headStyle.Head(new LibraryPlaylistHeadArgs(edge => Sidebar.Cover.ForEntry(in entry, edge), name, meta, play, shuffle, open))
+                ? headStyle.Head(new LibraryPlaylistHeadArgs(edge => Sidebar.Cover.ForEntry(in entry, edge), name, meta, play, shuffle, open, more))
                 : new BoxEl
             {
                 Direction = 0, Gap = LibraryPlaylistsMasterRules.CoverGap, AlignItems = FlexAlign.Center, Shrink = 0f, MinWidth = 0f,
@@ -521,6 +531,7 @@ public readonly partial struct User
                                     Button.Accent(Loc.Get(Strings.Home.Play), play),
                                     Button.Standard(Loc.Get(Strings.Detail.Shuffle), shuffle),
                                     Button.Standard(Loc.Get(Strings.Library.OpenPlaylist), open),
+                                    .. (more ? new Element[] { Button.Standard(Loc.Get(Strings.Common.More), static () => { }) with { OnClick = null, ClickRequestsContext = true } } : []),
                                 ],
                             },
                         ],
@@ -539,8 +550,16 @@ public readonly partial struct User
             {
                 Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, MinHeight = 0f,
                 DropTarget = pl.IsValid && !pl.IsDj && pl.Editable ? Shell.PlaylistList.DropOf(e.Uri, name) : null,
-                Children = [header, new BoxEl { Direction = 1, Grow = 1f, Basis = 0f, MinHeight = 0f, MinWidth = 0f, Children = [rows] }],
+                Children = [MenuAround(header, overlay, entry), new BoxEl { Direction = 1, Grow = 1f, Basis = 0f, MinHeight = 0f, MinWidth = 0f, Children = [rows] }],
             };
+        }
+
+        /// <summary>The head with the playlist's menu attached: its right-click and its More button (a click that requests the context menu) open it.</summary>
+        static Element MenuAround(Element header, IOverlayService overlay, SidebarLibraryEntry entry)
+        {
+            if (Controls.IsNullOverlay(overlay)) return header;
+            return new BoxEl { Direction = 1, Shrink = 0f, MinWidth = 0f, Children = [header] }
+                .WithContextMenu(overlay, () => Sidebar.PaneView.LibraryMenu(in entry, overlay));
         }
 
         /// <summary>Once per playlist per scope: its identity, and its list through the page's own open rule.</summary>

@@ -699,10 +699,27 @@ public static class PlaylistItemKind
 /// <para>ON DISK every field is a <c>list_item</c> column (Store.Lists.cs) and the two identities travel as TEXT:
 /// <paramref name="ItemId"/> as its hex, <paramref name="AddedBy"/> as the adder's user URI — a slot and a
 /// <see cref="StringId"/> both mean nothing after a restart. The disk read stages them back exactly as the wire decoder
-/// does, so the commit interns the item id and allocates the adder's row the same way for both.</para></summary>
+/// does, so the commit interns the item id and allocates the adder's row the same way for both.</para>
+/// <para><paramref name="Plays"/> and <paramref name="Note"/> are what a personal list says about the row itself, in the item's
+/// <c>format_attributes</c>: <c>playCount</c> (how often THIS listener played it, e.g. "122" on Your Top Songs) and
+/// <c>recsplanation</c> (one line on why the row is there: "This held a spot in your rotation for 2 weeks."). Any list may
+/// carry them; 0 and empty mean the list said nothing. <paramref name="Note"/> is the one edge text a row DRAWS, so the landing
+/// takes a reference on it (<see cref="Edges.HoldNote"/>) that it never gives back: a never-owned id is reclaimed the moment the
+/// first text node that showed it lets go (StringTable: an AddRef makes a permanent id reclaimable), and the row would then
+/// resolve an empty note. Bounded by the lists a session opens, as the item ids are.</para></summary>
+public sealed partial class Edges
+{
+    /// <summary>A landed row's note, held for the session (<see cref="PlaylistTrackEdge.Note"/>). UI thread.</summary>
+    internal static StringId HoldNote(StringId note)
+    {
+        Entities.Strings.AddRef(note);
+        return note;
+    }
+}
+
 public readonly record struct PlaylistTrackEdge(
     StringId ItemId, int AddedAt, int AddedBy, byte ChartStatus, ushort ChartPos, ushort ChartPrev, byte Flags,
-    byte Kind = PlaylistItemKind.Track);
+    byte Kind = PlaylistItemKind.Track, int Plays = 0, StringId Note = default);
 
 /// <summary>A library membership: liked track, saved album, followed artist, saved show, pin. The library IS this edge
 /// (G6) — there is no <c>IsLiked</c> column anywhere (P3). <c>AddedAt</c> is UNIX seconds.</summary>

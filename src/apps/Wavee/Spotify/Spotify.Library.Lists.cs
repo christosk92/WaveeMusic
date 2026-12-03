@@ -179,7 +179,8 @@ public static class ListPushReplay
     /// triple; no wire flags, depth 0, an item. An UPDATE_ITEM's values (an empty uri) map the same way.</summary>
     public static ListRow RowOf(in PlaylistOps.WireItem item)
         => new(item.Uri, item.ItemId is { Length: > 0 and <= 128 } id ? id : null, Spotify.Decode.Instant(item.Timestamp),
-               AdderUri(item.AddedBy), item.ChartStatus, item.ChartPos, item.ChartPrev, 0, RootlistKind.Item, 0, 0, null, null);
+               AdderUri(item.AddedBy), item.ChartStatus, item.ChartPos, item.ChartPrev, 0, RootlistKind.Item, 0, 0, null, null,
+               PlaylistItemKind.Track, item.Plays, item.Note);
 
     /// <summary>An <c>added_by</c> as the list tables hold it — <c>Spotify.Decode.UserUri</c>'s rule: a value that is
     /// already a <c>spotify:</c> uri is kept; an empty one, or one over 200 UTF-8 bytes, is none; anything else is a

@@ -8,6 +8,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 Releases are cut from the `wavee-v*` tag prefix — see `docs/guide/releasing-wavee.md`. (The FluentGpu engine/gallery
 versions separately under `v*` and is not tracked in this file.)
 
+## [0.4.2] - 2026-12-02
+
+### Added
+
+- **Playlists that say something about each song now show it.** A list like Your Top Songs states, under every row, why
+  the song is there ("This held a spot in your rotation for 2 weeks.") and how many times you played it, in a Plays lane
+  that sorts. Notes can be turned off from the list's menu. A list that offers its own views shows them as chips above
+  its songs (Your Top Songs: Performances, Discoveries, New music, Timeline, Deep cuts); a chip shows that view and
+  tapping it again or All goes back to the whole list. In every theme.
+
+### Fixed
+
+- **Manage playlists from the Library's Playlists view in Zune.** Right-click a playlist or folder in the list, or use
+  More beside Open playlist, to rename, delete, pin, share or queue it. Deleting a playlist from the Library, the
+  sidebar or a card keeps you where you are; only deleting it from its own page returns you to Home.
+- **Local files are in Zune's Library.** Zune has no sidebar, so the Library's row now ends with Local files, the way to
+  the music on this PC.
+- **In-app updates verify the installed version before announcing a restart.** Wavee retries a stale installer response
+  and shows how to recover if Windows keeps the previous version. The popup, notifications and Settings show download
+  percentages only while Windows reports progress. (#367)
+
 ## [0.4.1] - 2026-12-01
 
 ### Added

@@ -69,6 +69,8 @@ public readonly partial struct User
         IReadSignal<Size2>? _seedViewport;
         /// <summary>The tab's scroll scope (<see cref="Shell.PageScrollScope"/>), composed onto the lists' restore keys.</summary>
         string _scrollScope = "";
+        /// <summary>The overlay host the master rows open their menus on (read each render).</summary>
+        IOverlayService? _overlay;
 
         public LibraryPlaylistsPage()
         {
@@ -85,6 +87,7 @@ public readonly partial struct User
         {
             var model = Sidebar.Model;
             _scrollScope = UseContext(Shell.PageScrollScope);
+            _overlay = UseContext(Overlay.Service);
             // The pane's job when it is mounted; idempotent, so both may run.
             UseSignalEffect(static () =>
             {

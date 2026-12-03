@@ -86,6 +86,10 @@ public struct StagedEdge
     public int At;
     public ushort U0, U1;
     public byte B0, B1;
+    /// <summary>A <c>PlaylistTracks</c> row's own words and count (<see cref="PlaylistTrackEdge.Note"/>,
+    /// <see cref="PlaylistTrackEdge.Plays"/>); no other run reads them.</summary>
+    public TextRef Note;
+    public int Count;
 }
 
 /// <summary>One parent's rewritten list. <see cref="Offset"/> &lt; 0 is a whole <c>Replace</c>; &ge; 0 is a
@@ -456,7 +460,7 @@ public static partial class Entities
                             s_edgeTargets[j] = s.Slot(episode ? Current.Episodes : Current.Tracks, in e.Target);
                             s_edgePlaylistTrack[j] = new PlaylistTrackEdge(
                                 s.Intern(e.Text), e.At, s.Slot(Current.Users, in e.Aux), e.B1, e.U0, e.U1, e.B0,
-                                episode ? PlaylistItemKind.Episode : PlaylistItemKind.Track);
+                                episode ? PlaylistItemKind.Episode : PlaylistItemKind.Track, e.Count, Edges.HoldNote(s.Intern(e.Note)));
                         }
                         Land(Current.Edges.PlaylistTracks, parent, page.Length, s_edgePlaylistTrack, in run);
                         new global::Wavee.Playlist(parent).Refold();
