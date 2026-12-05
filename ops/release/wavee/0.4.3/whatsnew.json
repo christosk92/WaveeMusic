@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "product": "wavee",
+  "version": "0.4.3",
+  "packageVersion": "",
+  "name": "Drift",
+  "tagline": "Artist photos and album grids in WinUI look right on big screens.",
+  "date": "",
+  "channel": "stable",
+  "lang": "en",
+  "minOs": "10.0.19041.0",
+  "arch": [
+    "x64",
+    "arm64"
+  ],
+  "links": {
+    "release": "",
+    "changelog": "",
+    "compare": ""
+  },
+  "highlights": [
+    {
+      "id": "artist-hero",
+      "title": "See the whole artist again",
+      "body": "In the WinUI theme the artist photo at the top of an artist page was zoomed in so far that a wide window showed little more than a forehead. It now fills the card, and on a very wide window the photo keeps the artist in view on the right and fades into a soft blur of itself behind the name. Album pages and the discography also stop showing two giant covers or rows of tiny ones on big screens.",
+      "kind": "improved",
+      "issues": [],
+      "media": {
+        "kind": "image",
+        "src": "media/artist-hero.jpg",
+        "srcLight": "media/artist-hero-light.jpg",
+        "alt": "An artist page's photo card in the WinUI theme, before and after: before, the card shows only the top of the artist's head; after, her whole face is on the right and the photo fades into a blur behind the artist's name and buttons",
+        "width": 1200,
+        "height": 675
+      }
+    }
+  ],
+  "sections": [],
+  "notices": [],
+  "media": []
+}
