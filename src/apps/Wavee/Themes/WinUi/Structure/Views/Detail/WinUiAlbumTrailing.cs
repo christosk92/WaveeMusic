@@ -37,6 +37,10 @@ internal static class WinUiAlbumTrailing
 {
     static readonly Func<bool> s_never = static () => false;
 
+    /// <summary>True under the docked aside's column only. The page-wide <c>Detail.AsideDocked</c> is true for the whole two-column arm, so a stack under
+    /// the list ("Featured on") read it too and kept the aside's two columns at the main column's width: two 800-wide covers on a 2560 window.</summary>
+    static readonly Context<bool> s_inAside = new(false);
+
     // ══ 1. THE REGION ═══════════════════════════════════════════════════════════════════════════════════════════════════
 
     /// <summary>The registered template of <see cref="ViewKeys.AlbumTrailing"/>.</summary>
@@ -67,7 +71,7 @@ internal static class WinUiAlbumTrailing
         IReadOnlyList<Artist> artists = p.Artists.Count > 0 ? p.Artists : p.About is { } lead ? [lead] : [];
         if (artists.Count > 0) kids.Add(AsideArtists(artists, p.AlbumTitle));
         if (p.Fans.Count > 0) kids.Add(Section(Loc.Get(Strings.Detail.FansAlsoLike), FansRow(p.Fans)));
-        if (p.MoreBy is { } moreBy) kids.Add(moreBy);
+        if (p.MoreBy is { } moreBy) kids.Add(Ctx.Provide(s_inAside, true, moreBy));
         return new BoxEl { Direction = 1, Gap = WinUiDetailRules.AsideSectionGap, MinWidth = 0f, AlignSelf = FlexAlign.Stretch, Children = kids.ToArray() };
     }
 
@@ -385,7 +389,7 @@ internal static class WinUiAlbumTrailing
     /// rows. "Show all N" lengthens it IN PLACE (the new height reveals) and is one-way.</summary>
     public static Element StackTemplate(AlbumTrailStackProps p, in ViewContext ctx)
     {
-        bool aside = ctx.Hooks.UseContext(Detail.AsideDocked);
+        bool aside = ctx.Hooks.UseContext(s_inAside);
         var cards = new List<TrailCardData>(p.Rows.Count);
         var rows = new List<Element>(2);
         for (int i = 0; i < p.Rows.Count; i++)
