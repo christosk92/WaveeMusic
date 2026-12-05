@@ -83,6 +83,10 @@ $script:ChangelogPaths = @('CHANGELOG.md', 'src/apps/Wavee/Theming/Contracts/Con
 
 $script:Ctx = $null
 $script:CrashKey = $null
+# How long the feed step waits for GitHub's download cache to serve the new .appinstaller: 0.4.3's feed was live about a
+# minute after the ~70 s window (8 x 10 s) had stopped the run, so it reads for up to five minutes.
+$script:FeedReads = 30
+$script:FeedReadDelay = 10
 
 #region Output and logs
 
@@ -2246,8 +2250,8 @@ function Invoke-StepFeed {
         }
         foreach ($a in $ctx.Arches) {
             $live = Test-WaveeFeedLive -Repo $cfg.Repo -FeedRelease $fd -Arch $a -AssetPrefix $cfg.AssetPrefix `
-                -ExpectedQuad $f.Quad -ExpectedMsixUri (Get-MsixUri $f.Tag $f.Quad $a) -Retries 8 -DelaySeconds 10
-            if (-not $live) { Stop-RunnerStep "feed $fd/$a did not come up at $($f.Quad) pointing at $($f.Tag) after 8 reads over ~70 s" }
+                -ExpectedQuad $f.Quad -ExpectedMsixUri (Get-MsixUri $f.Tag $f.Quad $a) -Retries $script:FeedReads -DelaySeconds $script:FeedReadDelay
+            if (-not $live) { Stop-RunnerStep "feed $fd/$a did not come up at $($f.Quad) pointing at $($f.Tag) after $script:FeedReads reads over ~$($script:FeedReads * $script:FeedReadDelay) s" }
             Write-RunnerLine "  $fd/$a is live at $($f.Quad)" 'Green'
         }
     }
@@ -2908,7 +2912,8 @@ function Invoke-RunnerRepointFeed {
     Update-WaveeFeed -Repo $cfg.Repo -FeedRelease $cfg.FeedRelease -FeedBodyFile (Join-Path $ctx.Root 'ops\release\feed-release-body.md') -Assets $assets -Target 'main'
     foreach ($a in $found) {
         $want = Get-MsixUri $targetTag $quad $a
-        $live = Test-WaveeFeedLive -Repo $cfg.Repo -FeedRelease $cfg.FeedRelease -Arch $a -AssetPrefix $cfg.AssetPrefix -ExpectedQuad $quad -ExpectedMsixUri $want
+        $live = Test-WaveeFeedLive -Repo $cfg.Repo -FeedRelease $cfg.FeedRelease -Arch $a -AssetPrefix $cfg.AssetPrefix -ExpectedQuad $quad -ExpectedMsixUri $want `
+            -Retries $script:FeedReads -DelaySeconds $script:FeedReadDelay
         if (-not $live) { Write-RunnerLine "STOPPED: feed $($cfg.FeedRelease)/$a did not come up at $quad pointing at $want" 'Red'; return 3 }
         Write-RunnerLine "  $($cfg.FeedRelease)/$a is live at $quad" 'Green'
     }
