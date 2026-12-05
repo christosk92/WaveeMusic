@@ -27,6 +27,9 @@ internal static class WinUiDiscographyRules
     /// <summary>The grid's column minimum.</summary>
     public const float MinColumn = 168f;
 
+    /// <summary>About how many columns the Huge grid holds: its column floor is the content width over this, never below <see cref="MinColumn"/>.</summary>
+    public const float HugeColumns = 12f;
+
     /// <summary>The grid's gap (the artist page's skeleton row of seeds uses it too).</summary>
     public const float Gap = 16f;
 

@@ -104,12 +104,36 @@ internal static class WinUiArtistHero
                     CopyTop(p.Text, form, p.ActionsHeight) * WinUiArtistRules.PhotoFacesAboveCopy / form.Height)
                 : default;
             crop = crop.OrCentred;
-            Element photo = Image(p.Url, ImageFit.Cover, aspect: 1f, decodePx: WinUiArtistRules.PhotoDecode, placeholder: ColorF.Transparent) with
+            // The backdrop is the photograph cover-fitted to the whole card, blurred: the boost reads the copy's lines against this crop. The sharp photograph
+            // keeps the card's right end at the width that shows at least PhotoMinShown of its height, and feathers its left edge into the backdrop. Its width
+            // and feather are continuous in the card's width: where the cover crop already shows enough, it spans the card and the feather is zero.
+            float sharpW = SharpWidth(p, image);
+            float feather = MathF.Max(0f, MathF.Min(WinUiArtistRules.PhotoFeather * sharpW, p.Width - sharpW));
+            Element backdrop = Image(p.Url, ImageFit.Cover, decodePx: WinUiArtistRules.PhotoDecode, placeholder: ColorF.Transparent) with
             {
+                AlignSelf = FlexAlign.Stretch, JustifySelf = FlexAlign.Stretch,
                 FocusX = crop.FocusX, FocusY = crop.FocusY, FocusFrameX = crop.FrameX, FocusFrameY = crop.FrameY,
+                BakedBlur = new BakedBlurSpec(WinUiArtistRules.PhotoBackdropSigma, WinUiArtistRules.PhotoBackdropScale),
             };
-            return ZStack(photo, Veil(form), Controls.ScrimBoost(BoostOf(p.Text, p.Url, form, p.Width, p.ActionsHeight, crop)))
+            Element photo = Image(p.Url, ImageFit.Cover, decodePx: WinUiArtistRules.PhotoDecode, placeholder: ColorF.Transparent) with
+            {
+                Width = sharpW, AlignSelf = FlexAlign.Stretch, JustifySelf = FlexAlign.End,
+                FocusX = crop.FocusX, FocusY = crop.FocusY, FocusFrameX = crop.FrameX, FocusFrameY = crop.FrameY,
+                Mask = feather > 0f ? new ImageMaskSpec(EdgeMask.Left, feather, 0f, 0f, 0f) : null,
+            };
+            return ZStack(backdrop, photo, Veil(form), Controls.ScrimBoost(BoostOf(p.Text, p.Url, form, p.Width, p.ActionsHeight, crop)))
                 with { HitTestVisible = false };
+        }
+
+        /// <summary>The sharp photograph's width: the card's, or narrower where a cover fit to the card would show less than
+        /// <see cref="WinUiArtistRules.PhotoMinShown"/> of the photograph's height. The card's until the bitmap lands (its size is unknown).</summary>
+        float SharpWidth(PhotoProps p, ImageBinding image)
+        {
+            float w = MathF.Max(1f, p.Width);
+            if (!image.IsReady || Context.Images is not { } images) return w;
+            var (iw, ih) = images.SizeOf(image.Handle);
+            if (iw <= 0 || ih <= 0) return w;
+            return MathF.Min(w, p.Form.Height * iw / ih / WinUiArtistRules.PhotoMinShown);
         }
     }
 

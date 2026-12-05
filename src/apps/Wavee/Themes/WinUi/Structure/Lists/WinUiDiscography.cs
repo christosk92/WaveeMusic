@@ -41,7 +41,7 @@ internal static class WinUiDiscography
     /// facts tracked and re-fits the same grid on a crossing, and an open drawer re-flows to the tier's columns.</summary>
     static DiscographyMetrics Metrics(in global::Wavee.Theming.TierFacts tiers)
     {
-        var layout = WinUiArtistTiers.DiscoLayoutOf(WinUiArtistTiers.TierOf(in tiers));
+        var layout = WinUiArtistTiers.DiscoLayoutOf(WinUiArtistTiers.TierOf(in tiers), tiers.ContentWidth);
         return new(layout.MinColumn, layout.Gap, Rules.CardChrome, Rules.RowGap, layout.Drawer);
     }
 

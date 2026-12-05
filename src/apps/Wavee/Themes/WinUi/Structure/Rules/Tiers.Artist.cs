@@ -91,6 +91,17 @@ public static class WinUiArtistTiers
         _ => new(WinUiDiscographyRules.MinColumn, WinUiDiscographyRules.Gap, 4, WinUiDiscographyRules.DrawerPitch, WinUiDiscographyRules.HeadRow + WinUiDiscographyRules.DrawerHeadPad),
     };
 
+    /// <summary>As <see cref="DiscoLayoutOf(WidthTier)"/>, with the Huge grid's column floor growing with <paramref name="contentWidth"/>: a fixed 168 floor packed
+    /// a 4K window with twenty small covers whose titles cut off, so above Standard the floor is a share of the content width (about
+    /// <see cref="WinUiDiscographyRules.HugeColumns"/> columns), never below 168. The covers grow with the window instead of multiplying.</summary>
+    public static WinUiDiscoLayout DiscoLayoutOf(WidthTier tier, float contentWidth)
+    {
+        var layout = DiscoLayoutOf(tier);
+        return tier >= WidthTier.Huge
+            ? layout with { MinColumn = MathF.Max(layout.MinColumn, contentWidth / WinUiDiscographyRules.HugeColumns) }
+            : layout;
+    }
+
     /// <summary>The window tier of <paramref name="facts"/> (Standard where no frame resolved the tiers).</summary>
     public static WidthTier TierOf(in TierFacts facts) => facts.Policy is null ? WidthTier.Standard : facts.Window;
 

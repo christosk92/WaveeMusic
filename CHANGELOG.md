@@ -8,6 +8,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 Releases are cut from the `wavee-v*` tag prefix — see `docs/guide/releasing-wavee.md`. (The FluentGpu engine/gallery
 versions separately under `v*` and is not tracked in this file.)
 
+## [0.4.3] - 2026-12-05
+
+### Fixed
+
+- **WinUI's artist photo, "Featured on" and discography grids look right on big screens.** The artist hero no longer
+  zooms into a thin slice of the photo: it fills the card, and on a very wide window the sharp photo keeps the card's
+  right end and fades into a blurred copy of itself, so the subject stays whole. An album's "Featured on" and "Similar
+  albums" no longer show two huge covers beside the docked side column, and the discography grid grows its covers with
+  the window instead of packing in more small ones with cut-off titles.
+
 ## [0.4.2] - 2026-12-02
 
 ### Added

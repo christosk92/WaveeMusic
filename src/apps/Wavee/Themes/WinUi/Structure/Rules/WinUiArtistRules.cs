@@ -61,6 +61,14 @@ public static class WinUiArtistRules
     /// copy (the Verified line, or the name): its middle. Without faces the card keeps its centred crop.</summary>
     public const float PhotoFacesAtX = 0.5f, PhotoFacesAboveCopy = 0.5f;
 
+    /// <summary>The least share of the photograph's height the card shows. A card wider than the photograph cover-fits it by cutting its top and foot,
+    /// and past this share (a 2.3 : 1 header in a 5 : 1 Huge card shows 45 %) the subject stops reading: the sharp photograph then narrows to the width
+    /// that shows this share, keeps the card's right end, and feathers its left edge into a blurred copy of itself that fills the rest of the card.</summary>
+    public const float PhotoMinShown = 0.6f;
+
+    /// <summary>The narrowed photograph's left feather, as a share of its width, and the blurred backdrop's sigma and bake scale.</summary>
+    public const float PhotoFeather = 0.4f, PhotoBackdropSigma = 36f, PhotoBackdropScale = 0.5f;
+
     /// <inheritdoc cref="VeilClear"/>
     public const float ShimmerLineW = 240f;
 
