@@ -511,6 +511,11 @@ function Get-RunnerFacts {
 
     $f.Remote = Get-RemoteRefMap -Dir $ctx.Root -Patterns @('refs/heads/main', 'refs/heads/release/*', "refs/tags/$($cfg.TagPrefix)*")
     $f.OriginBranchSha = $f.Remote["refs/heads/$($f.Branch)"]
+    # The remote map is GitHub's live answer; the checkout may not hold that commit yet (a PR merged into the branch since the last
+    # fetch), and every read below (engine.lock, the runner on the branch, the previous tag) would then say the branch is missing.
+    if ($f.OriginBranchSha -and -not (Test-GitCommit $ctx.Root $f.OriginBranchSha)) {
+        Invoke-RepoGit -Dir $ctx.Root -Arguments @('fetch', 'origin', $f.Branch, '--tags', '--quiet') -AllowFailure | Out-Null
+    }
     $f.OriginNextSha = $f.Remote["refs/heads/$($f.NextBranch)"]
     $f.OriginMainSha = $f.Remote['refs/heads/main']
     $f.OriginTagCommit = $f.Remote["refs/tags/$($f.Tag)"]
@@ -938,10 +943,16 @@ function Get-PreflightItems {
     $items = New-Object System.Collections.Generic.List[object]
 
     $items.Add((Invoke-PreflightCheck '1Password' {
+        # `op whoami` answers "not signed in" whenever the CLI unlocks through the 1Password desktop app (the owner's setup): that
+        # session is per terminal, so a child process or an agent's shell never sees it, while `op read` (what the pack steps run)
+        # still works there, with a Windows Hello approval. So the check asks what the steps need: an authenticated listing (it
+        # prints no secret). whoami stays first, as it is free for a CLI-only session.
         $r = Invoke-RunnerNative 'op' @('whoami', '--account', $cfg.OpAccount) -AllowFailure -Quiet
         if ($r.ExitCode -eq 127) { return New-PreflightItem '' 'action' 'the 1Password CLI (op) is not installed; the pack steps read the crash ingest key with it' 'winget install -e --id AgileBits.1Password.CLI' }
-        if ($r.ExitCode -ne 0) { return New-PreflightItem '' 'action' "the 1Password CLI is not signed in to $($cfg.OpAccount); the pack steps read the crash ingest key with op read" "op signin --account $($cfg.OpAccount)" }
-        "signed in to $($cfg.OpAccount)"
+        if ($r.ExitCode -eq 0) { return "signed in to $($cfg.OpAccount)" }
+        $r = Invoke-RunnerNative 'op' @('vault', 'list', '--account', $cfg.OpAccount, '--format', 'json') -AllowFailure -Quiet
+        if ($r.ExitCode -ne 0) { return New-PreflightItem '' 'action' "the 1Password CLI cannot read $($cfg.OpAccount) (neither a CLI session nor the desktop app's); the pack steps read the crash ingest key with op read" "op signin --account $($cfg.OpAccount), or unlock the 1Password app with CLI integration on" }
+        "readable through the 1Password app ($($cfg.OpAccount))"
     }))
 
     if (-not $Setup) {
@@ -2762,7 +2773,19 @@ function Invoke-RunnerHotfix {
                 Write-RunnerLine "  release/$v -> release/$next" 'Green'
             }
             else {
-                Invoke-RunnerNative 'gh' @('api', '-X', 'POST', "repos/$($cfg.Repo)/git/refs", '-f', "ref=refs/heads/release/$v", '-f', "sha=$prevCommit") | Out-Null
+                # Right after the rename GitHub still holds the old name as a redirect for a few seconds and answers the create with
+                # 422 "Reference already exists" (0.4.3's hotfix stopped there; the same command a minute later succeeded). Retry that
+                # answer only; anything else stops as before.
+                $created = $false
+                for ($try = 1; $try -le 8 -and -not $created; $try++) {
+                    $r = Invoke-RunnerNative 'gh' @('api', '-X', 'POST', "repos/$($cfg.Repo)/git/refs", '-f', "ref=refs/heads/release/$v", '-f', "sha=$prevCommit") -AllowFailure
+                    if ($r.ExitCode -eq 0) { $created = $true; break }
+                    if (-not ((@($r.Output) -join ' ') -match 'Reference already exists') -or $try -eq 8) {
+                        Write-RunnerLine ("STOPPED: creating release/$v failed: " + (@($r.Output | Select-Object -Last 3) -join ' / ') + "; re-run -Hotfix $v -Go: it resumes after the rename") 'Red'; return 3
+                    }
+                    Write-RunnerLine "  release/${v}: GitHub still holds the renamed ref; retrying in 5 s ($try/8)" 'Yellow'
+                    Start-Sleep -Seconds 5
+                }
                 Write-RunnerLine "  release/$v created at $(Format-Sha $prevCommit)" 'Green'
             }
         }
