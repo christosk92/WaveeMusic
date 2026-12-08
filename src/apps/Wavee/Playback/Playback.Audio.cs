@@ -65,6 +65,7 @@
 // reducer owns; the pump is a named 200 ms timer and the position sample 1 s (P10); no unbounded queue (C8).
 
 using System.Collections.Concurrent;
+using System.Runtime.InteropServices;   // LibraryImport (the Windows region, for the FM radio sound's pre-emphasis)
 using System.Text;
 using System.Threading;
 
@@ -818,8 +819,11 @@ public static partial class Playback
         {
             SetCrossfade(Platform.Settings.Get(Platform.Keys.CrossfadeEnabled),
                 Platform.Settings.Get(Platform.Keys.CrossfadeMs));
+            // 0.4.4: the Radio preset's old presence lift gives way to the FM radio processor, before the curve is read below.
+            Settings.Eq.MigrateRadioCurve(Platform.Settings);
             SetEqualizer(Platform.Settings.Get(Platform.Keys.EqualizerEnabled),
                 ParseEqGains(Platform.Settings.Get(Platform.Keys.EqualizerGains)));
+            SetBroadcast(Settings.Eq.IsFmRadio(Platform.Settings), Platform.Settings.Get(Platform.Keys.BroadcastStrength));
             // D6: the decoders own normalization (`GainLinear` reads the setting per track); the engine's must never add to it.
             s_effects.Normalization.Value = EngineNormalization;
             // The PERSISTED number is the slider's own position (that is what `Playback.Host` writes back), so the
@@ -1084,6 +1088,56 @@ public static partial class Playback
         }
 
         static readonly float[] EqBands = [31f, 62f, 125f, 250f, 500f, 1000f, 2000f, 4000f, 8000f, 16000f];
+
+        /// <summary>The FM radio preset's sound: the engine's broadcast processor on the master bus (after the mix, before the limiter and
+        /// the volume). <paramref name="strength"/> is the persisted 0 Light · 1 Medium · 2 Heavy. Its loudness follows the normalization
+        /// setting (<see cref="BroadcastTargetLufs"/>), its pre-emphasis the Windows region (<see cref="RegionEmphasis"/>). Values only:
+        /// the playing session crossfades in or out over 80 ms, nothing reopens and the position clock does not move.</summary>
+        public static void SetBroadcast(bool enabled, int strength)
+        {
+            BroadcastProcessor fm = s_effects.Broadcast;
+            fm.Density.Value = Math.Clamp(strength, 0, 2) * 0.5f;
+            fm.TargetLufs.Value = BroadcastTargetLufs();
+            fm.Emphasis.Value = RegionEmphasis();
+            fm.Enabled.Value = enabled;
+        }
+
+        /// <summary>The loudness the FM radio sound is trimmed to: the normalization mode's own (−23, −14 or −11 LUFS), so switching it
+        /// on is heard at the level the listener chose; with normalization off, −11 LUFS, about where an unnormalized commercial master
+        /// plays. Reads the settings.</summary>
+        static float BroadcastTargetLufs()
+            => Platform.Settings.Get(Platform.Keys.NormalizationEnabled)
+                ? -14f + PregainDb(ModeOf(Platform.Settings.Get(Platform.Keys.NormalizationMode)))
+                : -11f;
+
+        /// <summary>FM pre-emphasis is 75 µs in the Americas and South Korea and 50 µs everywhere else (ITU-R BS.450): the processor
+        /// models the listener's own region, as Windows reports it (the app runs with invariant globalization, so not RegionInfo).
+        /// Anything unreadable is 50 µs.</summary>
+        static unsafe BroadcastEmphasis RegionEmphasis()
+        {
+            char* buffer = stackalloc char[16];
+            int length;
+            try { length = GeoNative.GetUserDefaultGeoName(buffer, 16); }
+            catch (EntryPointNotFoundException) { return BroadcastEmphasis.Eu50; }   // before Windows 10 1709
+            if (length <= 1) return BroadcastEmphasis.Eu50;
+            var region = new ReadOnlySpan<char>(buffer, length - 1);   // the count includes the terminating null
+            foreach (string us in s_us75Regions)
+                if (region.Equals(us, StringComparison.OrdinalIgnoreCase)) return BroadcastEmphasis.Us75;
+            return BroadcastEmphasis.Eu50;
+        }
+
+        /// <summary>The regions that broadcast FM with 75 µs pre-emphasis: North, Central and South America, the Caribbean, South Korea.</summary>
+        static readonly string[] s_us75Regions =
+        [
+            "US", "CA", "MX", "GT", "BZ", "SV", "HN", "NI", "CR", "PA", "CU", "DO", "HT", "JM", "PR", "BS", "BB", "TT", "AG", "DM", "GD",
+            "KN", "LC", "VC", "VI", "CO", "VE", "EC", "PE", "BO", "BR", "PY", "UY", "AR", "CL", "GY", "SR", "KR",
+        ];
+
+        static partial class GeoNative
+        {
+            [LibraryImport("kernel32.dll")]
+            internal static unsafe partial int GetUserDefaultGeoName(char* geoName, int geoNameCount);
+        }
 
         static float[] ParseEqGains(string csv)
         {
@@ -1804,6 +1858,7 @@ public static partial class Playback
         /// playing there is nothing to ramp, and the next open reads the setting itself (<see cref="GainLinear"/>).</summary>
         public static void SetNormalization()
         {
+            s_effects.Broadcast.TargetLufs.Value = BroadcastTargetLufs();   // the FM radio sound is heard at the level normalization chose
             bool enabled = Platform.Settings.Get(Platform.Keys.NormalizationEnabled);
             NormalizationMode mode = ModeOf(Platform.Settings.Get(Platform.Keys.NormalizationMode));
             bool album = Platform.Settings.Get(Platform.Keys.NormalizationAlbum);

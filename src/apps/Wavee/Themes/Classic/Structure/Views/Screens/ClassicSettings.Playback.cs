@@ -288,6 +288,18 @@ internal static partial class ClassicSettings
                 ],
             },
             align: SettingsCard.ContentAlignment.Vertical);
+        var items = new List<Element>(3)
+        {
+            ChildRow(row, "sound.equalizer.preset") is { } presetRow ? Framed(presetRow, presetItem, item: true) : presetItem,
+        };
+        // The FM radio preset's strength, while it is the preset: a drawer under the preset (it wipes open and shut, the curve rides its edge).
+        if (ChildRow(row, "sound.equalizer.fm") is { } fmRow && ChildElement(fmRow) is { } fmItem)
+            items.Add(new BoxEl
+            {
+                Key = "playback.equalizer.fm", Direction = 1, AlignSelf = FlexAlign.Stretch, MinWidth = 0f, ClipToBounds = true,
+                Animate = Design.Reveal.Drawer, Children = [fmItem],
+            });
+        items.Add(ChildRow(row, "sound.equalizer.curve") is { } curveRow ? Framed(curveRow, curveItem, item: true) : curveItem);
         return SettingsExpander.Create(new SettingsExpander.Options
         {
             Header = row.Label,
@@ -296,11 +308,7 @@ internal static partial class ClassicSettings
             Content = Badged(row, RowToggle(row.Dial)),
             Style = ToggleHeaderStyle(RowToggle(row.Dial)),
             IsExpanded = ExpandCell(row.Id, eqOn),
-            Items =
-            [
-                ChildRow(row, "sound.equalizer.preset") is { } presetRow ? Framed(presetRow, presetItem, item: true) : presetItem,
-                ChildRow(row, "sound.equalizer.curve") is { } curveRow ? Framed(curveRow, curveItem, item: true) : curveItem,
-            ],
+            Items = items,
         }) with { Key = "playback.equalizer" };
     }
 

@@ -37,7 +37,12 @@ public static partial class Settings
         /// <summary>Gains snap to half a decibel (ch 27 §0 N10).</summary>
         public const float SnapDb = 0.5f;
 
+        /// <summary>The preset ids, persisted by NAME. "radio" is the FM radio sound: a flat curve and the engine's broadcast processor
+        /// (<see cref="IsFmRadio"/>), with its strength under the preset.</summary>
         public static readonly string[] PresetIds = ["flat", "bass", "treble", "vocal", "radio", "proof"];
+
+        /// <summary>The FM radio preset's id.</summary>
+        public const string FmRadioId = "radio";
 
         public static readonly float[][] PresetGains =
         [
@@ -45,9 +50,27 @@ public static partial class Settings
             [6, 5, 4, 2, 0, 0, 0, 0, 0, 0],
             [0, 0, 0, 0, 0, 1, 2, 3, 4, 5],
             [-2, -1, 0, 2, 4, 4, 2, 0, -1, -2],
-            [0, 2, -2, 0, 0, 2, 4, 2, 2, 2],
+            [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],   // FM radio: the processor is the sound, the curve starts flat
             [12, -12, 12, -12, 12, -12, 12, -12, 12, -12],
         ];
+
+        /// <summary>The FM radio sound plays: the equalizer is on with the FM radio preset picked (a curve edited on top of it keeps it).</summary>
+        public static bool IsFmRadio(IAppSettings settings)
+            => settings.Get(Platform.Keys.EqualizerEnabled)
+               && string.Equals(settings.Get(Platform.Keys.EqualizerPreset), FmRadioId, StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>The curve the Radio preset had before 0.4.4: a presence lift that promised an FM sound the processor now makes.</summary>
+        static readonly float[] s_oldRadioGains = [0, 2, -2, 0, 0, 2, 4, 2, 2, 2];
+
+        /// <summary>0.4.4: a profile on the Radio preset with its old curve untouched gets the FM radio preset's flat curve (the processor
+        /// is the sound now; the lift on top of it would double the treble). A curve edited after the preset was picked is the listener's own
+        /// and stays. Runs before the equalizer is seeded; idempotent. The key it writes is one the previous release reads.</summary>
+        public static void MigrateRadioCurve(IAppSettings settings)
+        {
+            if (!string.Equals(settings.Get(Platform.Keys.EqualizerPreset), FmRadioId, StringComparison.OrdinalIgnoreCase)) return;
+            if (ReadGains(settings).AsSpan().SequenceEqual(s_oldRadioGains))
+                settings.Set(Platform.Keys.EqualizerGains, SerializeGains(PresetGains[Array.IndexOf(PresetIds, FmRadioId)]));
+        }
 
         /// <summary>Parse the persisted comma-separated vector into <see cref="BandCount"/> bands clamped to ±12 dB. A
         /// missing store, a blank value, too few entries or a non-numeric entry default the band to 0 dB — garbage never

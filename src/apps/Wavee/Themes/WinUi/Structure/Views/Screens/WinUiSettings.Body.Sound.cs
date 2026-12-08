@@ -126,7 +126,8 @@ internal static partial class WinUiSettings
         return s_eqGains;
     }
 
-    /// <summary>The equalizer's expander: its switch in the header; the preset (the selected preset's sentence as its description); the curve, Vertical at every
+    /// <summary>The equalizer's expander: its switch in the header; the preset (the selected preset's sentence as its description); FM radio's strength while
+    /// it is the preset; the curve, Vertical at every
     /// width (the full lane of the card), with "Reset curve to flat" under it. The curve's column claims the lane with Grow 1 / Basis 0 / MinWidth 0 (without
     /// them the chart measures its own guess back and overruns the card).</summary>
     static Element EqualizerCard(RowCtx x)
@@ -153,8 +154,15 @@ internal static partial class WinUiSettings
         };
         Element curveItem = DialCard(ItemCard(curveRow?.Label ?? Loc.Get(Strings.Settings.Sound.Curve),
             Loc.Get(eqOn ? Strings.Settings.Sound.CurveOn : Strings.Settings.Sound.CurveOff), curve) with { Form = CardForm.Vertical });
-        var items = new List<Element>(2);
+        var items = new List<Element>(3);
         if (presetRow is not null) items.Add(ChildHost(x, presetRow, presetItem));
+        // The FM radio preset's strength, while it is the preset: a drawer under the preset (it wipes open and shut, the curve rides its edge).
+        if (Child(x, "sound.equalizer.fm") is { } fmRow)
+            items.Add(new BoxEl
+            {
+                Key = "playback.equalizer.fm", Direction = 1, AlignSelf = FlexAlign.Stretch, MinWidth = 0f, ClipToBounds = true,
+                Animate = Design.Reveal.Drawer, Children = [ChildHost(x, fmRow)],
+            });
         if (curveRow is not null) items.Add(ChildHost(x, curveRow, curveItem));
         else items.Add(curveItem);
         return Expander(BaseCard(x, DialToggle(row.Dial, row.Enabled)), items, x.Expanded) with { Key = "playback.equalizer" };

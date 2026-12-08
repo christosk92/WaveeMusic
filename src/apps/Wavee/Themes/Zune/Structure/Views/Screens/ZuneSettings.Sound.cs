@@ -87,7 +87,8 @@ internal static partial class ZuneSettings
 
     const string QualityDial = "sound.quality";
 
-    /// <summary>The equalizer's preset: a combo whose items carry their lines, the picked one's under the label; greyed (silently) while the equalizer is off.</summary>
+    /// <summary>The equalizer's preset: a combo whose items carry their lines, the picked one's under the label; greyed (silently) while the equalizer is off.
+    /// Under it, while FM radio is the preset, its strength row in a drawer (it wipes open and shut, the curve rides its edge).</summary>
     static Element PresetRow(Paint d, SettingsBodyRow row)
     {
         string[] descriptions = EqPresetDescriptions();
@@ -96,8 +97,20 @@ internal static partial class ZuneSettings
         var writer = row.Writer;
         var choice = new ZuneChoice(ChoiceLabels(row), () => dial.Current is int i ? i : 0, i => { if (writer.Choose?.Invoke(i) == true) Settings.Bump(); },
             Chips: false, Enabled: row.Enabled ? null : s_disabled, Descriptions: descriptions, Width: Z.ComboWidth);
-        return DialRow(d, row, d.K.Choice(row.Id, choice), descriptions[at]);
+        BoxEl preset = DialRow(d, row, d.K.Choice(row.Id, choice), descriptions[at]);
+        Element[] kids = SettingsPageModel.RowOf(SettingsSpec.Dial(FmDial)) is { } fm
+            ? [preset, new BoxEl
+            {
+                Key = "zs:eq:fm", Direction = 1, AlignSelf = FlexAlign.Stretch, MinWidth = 0f, ClipToBounds = true, Animate = Design.Reveal.Drawer,
+                Padding = new Edges4(0f, Z.RowGap, 0f, 0f),
+                Children = [DialRow(d, fm, Control(d, fm), fm.Description)],
+            }]
+            : [preset];
+        return new BoxEl { Key = "zs:eq:preset", Direction = 1, AlignSelf = FlexAlign.Stretch, MinWidth = 0f, Children = kids };
     }
+
+    /// <summary>The FM radio preset's strength: drawn under the preset by <see cref="PresetRow"/>, never as a row of its own.</summary>
+    const string FmDial = "sound.equalizer.fm";
 
     static string[] EqPresetDescriptions() =>
     [
