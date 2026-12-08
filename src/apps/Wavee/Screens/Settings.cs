@@ -44,6 +44,13 @@ public static partial class Settings
         /// <summary>The FM radio preset's id.</summary>
         public const string FmRadioId = "radio";
 
+        /// <summary>Where the FM radio preset's band ends (the processor's 15 kHz low-pass, below the stereo pilot).</summary>
+        public const float FmBandEdgeHz = 15000f;
+
+        /// <summary>The frequency the curve shades as cut (<c>Controls.EqualizerCurve</c>'s cutAboveHz): the FM band edge while FM radio
+        /// is the preset, else none.</summary>
+        public static float CurveCutHz(ISettingsFacts facts) => facts.EqualizerFmRadio ? FmBandEdgeHz : 0f;
+
         public static readonly float[][] PresetGains =
         [
             [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],

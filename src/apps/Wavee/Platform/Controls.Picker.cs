@@ -287,13 +287,16 @@ public static partial class Controls
     /// draws or reads comes from <see cref="EqCurveGeometry"/>.</para>
     ///
     /// <para><paramref name="height"/> null takes the width-derived height; a card with its own budget fixes it
-    /// rather than letting the curve claim whatever its width would imply.</para></summary>
+    /// rather than letting the curve claim whatever its width would imply.</para>
+    ///
+    /// <para><paramref name="cutAboveHz"/> above 0 shades the plot above that frequency as cut, with a labelled edge (the FM radio
+    /// preset's 15 kHz band end): a band boosted there is not heard.</para></summary>
     public static Element EqualizerCurve(float[] gains, Action<int, float> onBandChanged, bool isEnabled = true,
-                                         float? height = null)
-        => Embed.Comp(new EqCurveProps(gains, onBandChanged, isEnabled, height), static () => new EqCurveCore());
+                                         float? height = null, float cutAboveHz = 0f)
+        => Embed.Comp(new EqCurveProps(gains, onBandChanged, isEnabled, height, cutAboveHz), static () => new EqCurveCore());
 
     /// <inheritdoc cref="EqualizerCurve"/>
-    public sealed record EqCurveProps(float[] Gains, Action<int, float> OnBandChanged, bool IsEnabled, float? Height);
+    public sealed record EqCurveProps(float[] Gains, Action<int, float> OnBandChanged, bool IsEnabled, float? Height, float CutAboveHz = 0f);
 
     /// <summary>The curve.
     /// <code>
@@ -385,6 +388,7 @@ public static partial class Controls
             {
                 Embed.Comp(new EqGridProps(g.Width, g.Height), static () => new EqGridLayer()),
             };
+            if (p.CutAboveHz > 0f) CutRegion(kids, g, p.CutAboveHz);
             FillArea(kids, p.Gains, g, enabled);
             CurveLine(kids, p.Gains, g, enabled);
             BandNodes(kids, p.Gains, g, active, hover, enabled);
@@ -477,6 +481,33 @@ public static partial class Controls
         // does not carry; at 96 samples the strips are sub-pixel and read as a solid wash. ONE strip per sample interval,
         // always (a zero-height strip draws nothing): a strip count that varied with the gains would shift every later
         // child's index and turn a drag sample into a remount of the curve.
+        /// <summary>The band above <paramref name="hz"/> as cut: a shade from its edge to the plate's right side, the edge a solid
+        /// line, and the edge's words above the plot (clear of the gridlines), right-aligned to the plot's right end. The bands sit an octave apart from
+        /// 31.25 Hz, so a frequency's position is its octave count from there.</summary>
+        static void CutRegion(List<Element> kids, EqCurveGeometry g, float hz)
+        {
+            float x = g.X(MathF.Log2(hz / 31.25f));
+            kids.Add(new BoxEl
+            {
+                Width = MathF.Max(0f, g.Width - x), Height = g.PlotHeight, OffsetX = x, OffsetY = g.PlotTop,
+                Fill = Tok.TextPrimary with { A = 0.05f }, HitTestVisible = false,
+            });
+            kids.Add(new BoxEl
+            {
+                Width = 1f, Height = g.PlotHeight, OffsetX = x - 0.5f, OffsetY = g.PlotTop,
+                Fill = Tok.TextSecondary with { A = 0.5f }, HitTestVisible = false,
+            });
+            const float labelWidth = 200f;
+            kids.Add(new BoxEl
+            {
+                Width = labelWidth, Height = EqCurveGeometry.LabelHeight, OffsetX = g.PlotRight - labelWidth,
+                OffsetY = MathF.Max(0f, g.PlotTop - EqCurveGeometry.LabelHeight - 1f),
+                Direction = 0, Justify = FlexJustify.End, AlignItems = FlexAlign.Center, HitTestVisible = false,
+                Children = [new TextEl(FluentGpu.Localization.Loc.Get(Strings.Settings.Sound.CurveFmCut))
+                    { Case = R.Case.For(LabelKind.Label), Size = 11f, Color = Tok.TextSecondary, MaxLines = 1 }],
+            });
+        }
+
         static void FillArea(List<Element> kids, float[] gains, EqCurveGeometry g, bool enabled)
         {
             ColorF fill = (enabled ? Tok.AccentDefault : Tok.TextDisabled) with { A = enabled ? 0.15f : 0.10f };
@@ -614,7 +645,7 @@ public static partial class Controls
                     [
                         new TextEl(EqCurveRules.GainRungLabels[r])
                         {
-                            Size = 10f, Weight = zero ? (ushort)650 : (ushort)400, FontFamily = "Cascadia Code",
+                            Size = 11f, Weight = zero ? (ushort)650 : (ushort)400, FontFamily = "Cascadia Code",
                             Color = zero ? Tok.TextSecondary : Tok.TextTertiary, MaxLines = 1,
                         },
                     ],
@@ -646,7 +677,7 @@ public static partial class Controls
                     OffsetX = g.BandLabelLeft(i), OffsetY = g.BandLabelTop,
                     Direction = 0, Justify = FlexJustify.Center, AlignItems = FlexAlign.Center,
                     Children = [new TextEl(EqualizerBands[i])
-                        { Size = 10f, FontFamily = "Cascadia Code", Color = Tok.TextTertiary, MaxLines = 1 }],
+                        { Size = 11f, FontFamily = "Cascadia Code", Color = Tok.TextTertiary, MaxLines = 1 }],
                 });
             }
         }

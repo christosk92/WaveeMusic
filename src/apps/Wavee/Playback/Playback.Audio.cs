@@ -252,6 +252,9 @@ public static partial class Playback
         /// or the window is not yet latency-aligned).</summary>
         public static int CopySpectrum(Span<float> into, out SpectrumInfo info) => s_effects.CopySpectrum(into, out info);
 
+        /// <summary>What the FM radio preset's processor does right now (any thread, alloc-free; at rest while nothing renders).</summary>
+        public static BroadcastMeters ReadBroadcastMeters() => s_effects.Broadcast.ReadMeters();
+
         /// <summary>Copy the latest time-domain window (mono, −1..1, the centre <c>AudioEffects.WaveformSamples</c> of the same
         /// latency-aligned window the bands came from) tear-free — the stage's scope line. Same spectrum lease, same
         /// sequence; 0 ⇒ nothing published.</summary>
