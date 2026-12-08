@@ -35,7 +35,7 @@ public readonly record struct EqCurveGeometry(float Width, float Height)
 
     /// <summary>A band label's box: centred on its gridline, the text centred inside it. Twice <see cref="PadRight"/>, so
     /// the 16k label's box ends exactly at the surface edge.</summary>
-    public const float BandLabelWidth = 32f, LabelHeight = 14f, BandLabelRise = 24f;
+    public const float BandLabelWidth = 32f, LabelHeight = 16f, BandLabelRise = 24f;
     /// <summary>The gap between a dB label's right edge and the plot origin.</summary>
     public const float GainLabelGap = 6f;
 
