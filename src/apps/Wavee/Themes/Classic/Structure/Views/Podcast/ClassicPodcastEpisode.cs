@@ -162,6 +162,8 @@ internal static class ClassicPodcastEpisode
             {
                 ClassicPodcastKit.Glyph("cpe-save", e.Saved ? Icons.HeartFill : Icons.Heart, saveLabel, p.ToggleSaved, lay.Target),
                 ClassicPodcastKit.Glyph("cpe-mark", e.State == PodcastRowState.Played ? Icons.Undo : Icons.Check, markLabel, p.ToggleCompleted, lay.Target),
+                // Download sits between Mark played and Share (visuals concept 4.5): a square whose glyph is the row mark; no provider, no square.
+                Common.CommonDownloadsMarks.EpisodeControl(e.Id, Common.DownloadControlForm.Square, lay.Target, ClassicTrackRowLayout.HeaderMark, "cpe-download"),
             };
             if (p.Share is { } share) cmds.Add(ClassicPodcastKit.Glyph("cpe-share", Icons.Share, Loc.Get(Strings.Podcast.Pages.Share), share, lay.Target));
             cmds.Add(new BoxEl { Key = "cpe-more-button", Shrink = 0f, Children = [ClassicDetailKit.MoreButton(p.Menu, lay.Target)] });

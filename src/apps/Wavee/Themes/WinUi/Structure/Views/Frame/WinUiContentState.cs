@@ -7,7 +7,8 @@
 //                      (`CommonPageBusy`: the stock 3 px bar on the card's top edge).
 //   NotFound           the Common not-found page (the destination's glyph, the line and Go home).
 //   OfflineLane        the strip (W-Offline: an InfoBar in the page) in the flow above the kept content, on the tier's inset (16 / 24 / 36 / 48
-//                      either side, 16 / 20 / 24 / 32 from the card's top), so the page opens under it.
+//                      either side, 16 / 20 / 24 / 32 from the card's top), so the page opens under it. The core holds the lane in its reveal
+//                      (a clip box on the disclosure motion, offline plan 10.2): the page rides the lane's height in and out.
 
 using FluentGpu.Dsl;
 using FluentGpu.Foundation;

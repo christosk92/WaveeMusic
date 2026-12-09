@@ -176,6 +176,17 @@ public sealed record PodcastShowHead(
     /// <summary>The show is explicit (the house "E" beside its tags) / a Spotify exclusive (the Exclusive tag).</summary>
     public bool Explicit { get; init; }
     public bool Exclusive { get; init; }
+    /// <summary>The new-episode policy's caption under the meta line ("Downloads new episodes · keeps 3", offline plan 14.4); "" = the policy is
+    /// off. A theme draws it as a quiet line, with its case roles.</summary>
+    public string NewEpisodes { get; init; } = "";
+    /// <summary>The caption's line is reserved: the policy can run for this show (the provider downloads episodes), so turning it on or off
+    /// only writes or clears the words and nothing below moves. False (no provider, the normal state): no line and no gap; a theme's drawer
+    /// reveals or folds the line when the reservation itself comes or goes.</summary>
+    public bool NewEpisodesSlot { get; init; }
+    /// <summary>The caption's line is drawn (reserved or on).</summary>
+    public bool NewEpisodesLine => NewEpisodesSlot || NewEpisodes.Length > 0;
+    /// <summary>The caption's words, or a no-break space that holds the reserved line's height while the policy is off.</summary>
+    public string NewEpisodesShown => NewEpisodes.Length > 0 ? NewEpisodes : "\u00a0";
 }
 
 /// <summary>The details pane's chapters of the selected episode: up to five around the current one (<see cref="Shown"/>), how many there are in all
@@ -256,6 +267,11 @@ public sealed record PodcastShowPageProps
     public required Action ClearFilter { get; init; }
     public required Action LoadMore { get; init; }
     public required Action ToggleFollow { get; init; }
+    /// <summary>Unfollowing asks first (offline plan 14.4): how many episodes the new-episode policy holds for this show while it is followed (the
+    /// ask's {n}); 0 = the Follow button toggles at once. Null: never asks.</summary>
+    public Func<int>? UnfollowAsks { get; init; }
+    /// <summary>The ask's two answers: unfollow and remove the policy's episodes (true), or unfollow and keep them as by-hand downloads (false).</summary>
+    public Action<bool>? Unfollow { get; init; }
     public required Action PlayTrailer { get; init; }
     public required Action<string> OpenUri { get; init; }
     public required Func<string, ContextMenuModel?> RowMenu { get; init; }

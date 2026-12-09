@@ -41,13 +41,37 @@ internal static class WinUiNotificationRules
     /// <summary>The filter chip rail's padding.</summary>
     public static readonly Edges4 FilterPadding = new(12f, 2f, 12f, 0f);
 
-    // ── the pending-sync line ───────────────────────────────────────────────────────────────────────────────────────
+    // ── the Sync group (offline plan 10.6) ─────────────────────────────────────────────────────────────────────────
 
-    /// <summary>The line's gap, padding and glyph and text size.</summary>
-    public const float PendingGap = 8f, PendingIcon = 12f, PendingTextSize = 12f;
+    /// <summary>The group's padding in the feed's scroll (the feed's own sides) and the gap between its cards.</summary>
+    public static readonly Edges4 SyncPadding = new(6f, 4f, 6f, 4f);
 
-    /// <summary>The line's padding.</summary>
-    public static readonly Edges4 PendingPadding = new(14f, 4f, 14f, 8f);
+    /// <summary>The gap between the group's cards, the gap in a card's head row, and between a card's choices.</summary>
+    public const float SyncGap = 8f, SyncRowGap = 10f, SyncActionsGap = 8f;
+
+    /// <summary>A card's padding (14, 12) and its stroke.</summary>
+    public static readonly Edges4 SyncCardPadding = new(14f, 12f, 14f, 12f);
+
+    /// <summary>A card's stroke and corners (W-OfflineSync: a card, 1 stroke, 8 corners).</summary>
+    public const float SyncCardStroke = 1f, SyncCardRadius = 8f;
+
+    /// <summary>The sentence (body 14/20), the quieter line (caption 12/16), the glyph (14).</summary>
+    public const float SyncTextSize = 14f, SyncLine = 20f, SyncSubSize = 12f, SyncSubLine = 16f, SyncGlyph = 14f;
+
+    /// <summary>The glyph's drop onto the title's first line.</summary>
+    public static readonly Edges4 SyncGlyphMargin = new(0f, 3f, 0f, 0f);
+
+    /// <summary>The choices' row under the sentence.</summary>
+    public static readonly Edges4 SyncActionsMargin = new(0f, 10f, 0f, 0f);
+
+    /// <summary>The failed heading's padding (on the cards' inset).</summary>
+    public static readonly Edges4 SyncHeadingPadding = new(14f, 6f, 0f, 0f);
+
+    /// <summary>The sending bar's width and its margin under the line.</summary>
+    public const float SyncBarWidth = 240f;
+
+    /// <summary>The sending bar's margin.</summary>
+    public static readonly Edges4 SyncBarMargin = new(0f, 8f, 0f, 0f);
 
     // ── a row ───────────────────────────────────────────────────────────────────────────────────────────────────────
 

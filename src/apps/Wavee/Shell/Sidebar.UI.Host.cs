@@ -135,5 +135,6 @@ public static partial class Sidebar
         }
 
         Func<ContextMenuModel?>? INavRowHost.GridCellMenu(in SidebarLibraryEntry entry) => GridCellMenu(in entry);
+        Element INavRowHost.DownloadsIndicator(DownloadsIndicatorForm form) => global::Wavee.Downloads.Indicator(form);
     }
 }

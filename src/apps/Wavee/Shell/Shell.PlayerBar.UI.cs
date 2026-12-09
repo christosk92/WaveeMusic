@@ -183,6 +183,21 @@ public static partial class Shell
         return new BarFace(arm, r, NowPlayingFace.TitleKnown(Playback.Current.Value), !BarTitleRoute().IsNone, !BarArtRoute().IsNone, BarArtUrl(r));
     }
 
+    /// <summary>The title line's ink rung, live: the state's (<see cref="PlayerBarRules.InkOf"/>), and offline (offline-app-behaviour 8.6,
+    /// 10.11) a restored deck row that cannot play reads in the secondary ink, its reason on the status line (<see cref="BarCredits"/>).</summary>
+    static NowPlayingInk BarTitleInk()
+    {
+        NowPlayingInk ink = PlayerBarRules.InkOf(BarStateNow());
+        return ink == NowPlayingInk.Primary && PlayerBarOffline.TitleDimmed() ? NowPlayingInk.Secondary : ink;
+    }
+
+    /// <summary>The bar's primary verb (<paramref name="primary"/>, the transport's), and offline (8.6) none (disabled, same size) while the deck
+    /// row cannot play and nothing after it can. The local-only read comes first: online a render subscribes nothing more.</summary>
+    static PrimaryVerb BarPrimary(PrimaryVerb primary)
+        => Playback.Playability.LocalOnlyTracked
+            ? PlayerBarOffline.PrimaryOf(primary, Playback.Playability.DeckReason().Length == 0, Playback.Playability.PlayableAfterDeck())
+            : primary;
+
     static PlayerState BarStateNow()
         => PlayerBarRules.StateOf(!Playback.CurrentId.Value.IsEmpty, Playback.Error.Value, Playback.PhaseSignal.Value,
             Playback.Recovery.Value);
@@ -286,6 +301,10 @@ public static partial class Shell
     /// no credits is the empty row. Reads the face (so a caller's render subscribes it), the row and the credited artists.</summary>
     static PlayerCredits BarCredits()
     {
+        // Offline (offline-app-behaviour 8.3, 8.6, 10.11): the status line states why the deck cannot go on, in place of the credits:
+        // "Not downloaded" for a restored row that cannot play, "Nothing else here is on this PC." when nothing after it can.
+        if (PlayerBarOffline.Note() is { Length: > 0 } offline) return new PlayerCredits { Show = CreditLink(offline, Route.None, "net:status") };
+
         // The FACE's row: a held face keeps its credits, so the line never empties on a skip.
         var r = BarFaceNow().Ref;
         if (r.IsNone) return PlayerCredits.None;
@@ -363,6 +382,9 @@ public static partial class Shell
     /// rows change.</summary>
     static long BarCreditsStamp()
     {
+        // Offline (10.11): the status line's words take the line (BarCredits), so they are part of what it re-renders on. Online this is one
+        // read of the published state.
+        if (PlayerBarOffline.Note() is { Length: > 0 } offline) return long.MinValue ^ (uint)StringComparer.Ordinal.GetHashCode(offline);
         var r = BarFaceNow().Ref;
         if (r.IsNone) return 0L;
         if (r.Kind == EntityKind.Episode)

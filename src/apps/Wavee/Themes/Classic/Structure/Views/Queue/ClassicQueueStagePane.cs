@@ -49,6 +49,8 @@ internal sealed class ClassicQueueStagePane : Component
     Action<bool>? _setAutoplay, _setCrossfade;
     readonly Signal<bool> _crossfade = new(false);   // the Crossfade switch's cell, mirrored from the props like Autoplay's
     QueueProps _queue = null!;
+    /// <summary>Offline (8.3): the "Waiting for connection" note the queue's caption carries (<see cref="QueueStagePaneProps.WaitingNote"/>).</summary>
+    Func<string>? _waitingNote;
     float _s = 1f;
     bool _video;
     bool _stills;   // StageCtx.VideosPlay: a track with a video shows its still
@@ -94,6 +96,7 @@ internal sealed class ClassicQueueStagePane : Component
         var props = UseProps<QueueStagePaneProps>();
         var lane = props.Lane;
         _queue = props.Queue;
+        _waitingNote = props.WaitingNote;
         _setAutoplay ??= props.Verbs.SetAutoplay;
         _setCrossfade ??= props.Verbs.SetCrossfade;
         bool crossfadeOn = props.Crossfade;
@@ -526,6 +529,10 @@ internal sealed class ClassicQueueStagePane : Component
     Element StageHeader(QueueSection section)
     {
         string title = ClassicQueue.SectionTitle(section);
+        Element eyebrow = R.Type.Eyebrow(title) with { Size = Px(12f), Color = Ink.InkTertiary, MaxLines = 1, Trim = TextTrim.CharacterEllipsis };
+        Element count = new TextEl(FormatCache.Int(_queue.Counts.Of(section))) { Size = Px(12f), LineHeight = Px(16f), Weight = 600, Color = Ink.InkTertiary };
+        // Offline (8.3, 10.5): "Waiting for connection" after the queue's count while a queued row cannot play now; out of the row otherwise.
+        Func<string>? waiting = section == QueueSection.Queue ? _waitingNote : null;
         return new BoxEl
         {
             Key = "stagehdr:" + QueueSections.Tag(section),
@@ -533,11 +540,17 @@ internal sealed class ClassicQueueStagePane : Component
             Padding = new Edges4(Px(Spacing.S), 0f, Px(Spacing.S), Px(Spacing.XS)),
             Layout = LayoutTransition.Slide,
             BlocksDragArm = true,                                              // a slot, never a handle
-            Children =
-            [
-                R.Type.Eyebrow(title) with { Size = Px(12f), Color = Ink.InkTertiary, MaxLines = 1, Trim = TextTrim.CharacterEllipsis },
-                new TextEl(FormatCache.Int(_queue.Counts.Of(section))) { Size = Px(12f), LineHeight = Px(16f), Weight = 600, Color = Ink.InkTertiary },
-            ],
+            Children = waiting is null
+                ? [eyebrow, count]
+                :
+                [
+                    eyebrow, count,
+                    new TextEl("")
+                    {
+                        Text = Prop.Of(waiting), Visible = Prop.Of(() => waiting().Length > 0),
+                        Size = Px(12f), LineHeight = Px(16f), Color = Ink.InkSecondary, MaxLines = 1, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f, Shrink = 1f,
+                    },
+                ],
         };
     }
 

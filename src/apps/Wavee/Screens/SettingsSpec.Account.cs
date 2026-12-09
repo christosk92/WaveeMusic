@@ -1,7 +1,7 @@
 // ── Screens/SettingsSpec.Account.cs — Account & privacy: your Spotify account and what leaves this PC (the dials and their verbs) ──
 //
 // Role: CORE (settings rework phase 1). Account (the signed-in name and plan, the profile, Spotify's own account page, "Log out" with the
-// profile menu's confirm, the private session) · Privacy (what leaves this PC, the crash-report mode with its memory-snapshot switch, the
+// profile menu's confirm, the private session, Offline mode) · Privacy (what leaves this PC, the crash-report mode with its memory-snapshot switch, the
 // crash-service card, the policy link) · Crash reports (the saved reports and their verbs).
 //
 // The decisions the privacy dials make are `PrivacyRules` (`Settings.Privacy.cs`, engine-free). What a dial DOES — a store write, a
@@ -13,6 +13,7 @@ using FluentGpu.Localization;
 using PvFacts = Wavee.Strings.Settings.Privacy.Facts;
 using PvReports = Wavee.Strings.Settings.Privacy.Reports;
 using K = Wavee.SettingsRowKind;
+using OfflineModeText = Wavee.Strings.Settings.Account.OfflineMode;
 
 namespace Wavee;
 
@@ -38,6 +39,13 @@ public static partial class SettingsSpec
             Make("account.privateSession", K.Toggle, Strings.Profile.PrivateSession,
                 SettingsWriter.OfToggle("session.private", SettingsVerbs.SetPrivateSession), glyph: "RevealPassword",
                 captionKey: Strings.Settings.Account.PrivateSessionSub, value: BoolOf(Platform.Keys.PrivateSession), aliases: ["incognito"],
+                contexts: [SettingsSurfaces.ProfileMenu]),
+            // Offline mode (offline plan §10.8, Q16): nothing is sent until it is off. Its value is the connectivity host's signal, not the
+            // stored key, so this switch and the profile menu's (and any later door, the strip's "Go online") always show the one truth; the
+            // read subscribes the page, so a flip from elsewhere redraws the switch.
+            Make("account.offlineMode", K.Toggle, OfflineModeText.Title,
+                SettingsWriter.OfToggle("network.offlineMode", SettingsVerbs.SetOfflineMode), glyph: "ThisPc",
+                captionKey: OfflineModeText.Sub, value: static _ => Connectivity.OfflineModeOn.Value, aliases: ["offline", "airplane"],
                 contexts: [SettingsSurfaces.ProfileMenu])),
 
         Group("privacy", Strings.Settings.Groups.Account.Privacy, PvFacts.Subtitle,
@@ -140,6 +148,11 @@ public static partial class SettingsVerbs
         Playback.RepublishDeviceState();
         return true;
     }
+
+    /// <summary>Offline mode on or off through the shell's one door (<c>Shell.RequestOfflineMode</c>: the key, then the connectivity host).
+    /// Turning it on over a song this PC holds no copy of asks first; a Cancel re-reads the page, so the switch goes back. Returns
+    /// whether the page re-reads now (false while the confirm is open).</summary>
+    public static bool SetOfflineMode(bool on) => Shell.RequestOfflineMode(on, SettingsContext.Overlay, Settings.Bump);
 
     // ── Privacy ──────────────────────────────────────────────────────────────────────────────────────────────────────
 

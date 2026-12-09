@@ -79,6 +79,8 @@ internal static partial class WinUiPodcastShow
         float _paneShift;
         double _paneLastOffset = double.NaN;
         Action<bool>? _followToggle;
+        // Unfollowing asks first while the new-episode policy holds episodes (offline plan 14.4).
+        readonly Common.CommonDownloadsUnfollow _unfollow = new();
         string[] _filterLabels = [];
         string[]? _paneLabels;
         readonly ScrollHandle _scroll = new();
@@ -222,7 +224,7 @@ internal static partial class WinUiPodcastShow
             {
                 Eyebrow(h, lay),
                 title,
-                Meta(h),
+                MetaAndPolicy(h),
             };
             Element id = new BoxEl { Direction = 1, Gap = S.IdGap, Grow = 1f, Basis = 0f, MinWidth = 0f, Children = idKids.ToArray() };
             Element commands = Commands(v, lay, live);
@@ -326,6 +328,26 @@ internal static partial class WinUiPodcastShow
 
         const string Sep = "·";
 
+        /// <summary>The meta line, then the new-episode policy's caption ("Downloads new episodes · keeps 3", offline plan 14.4): a download glyph
+        /// and quiet words on a line reserved while the policy can run (off: the line stands empty, so the toggle moves nothing), in a drawer
+        /// that reveals or folds when the reservation comes or goes, its gap inside the drawer.</summary>
+        static Element MetaAndPolicy(PodcastShowHead h)
+        {
+            Element meta = Meta(h);
+            if (!h.NewEpisodesLine) return new BoxEl { Direction = 1, MinWidth = 0f, Children = [meta] };
+            Element caption = new BoxEl
+            {
+                Key = "hero:new-episodes", Opacity = h.NewEpisodes.Length > 0 ? 1f : 0f, Direction = 0, Gap = S.TagGap, AlignItems = FlexAlign.Center, MinWidth = 0f, ClipToBounds = true,
+                Padding = new Edges4(0f, S.IdGap, 0f, 0f), Animate = Design.Reveal.Drawer,
+                Children =
+                [
+                    Icon(Icons.Download, S.MetaStar, Tok.TextSecondary),
+                    Caption(h.NewEpisodesShown) with { Color = Tok.TextSecondary, MaxLines = 1, Trim = TextTrim.CharacterEllipsis, Shrink = 1f, MinWidth = 0f },
+                ],
+            };
+            return new BoxEl { Direction = 1, MinWidth = 0f, Children = [meta, caption] };
+        }
+
         Element Commands(PodcastShowView v, WinUiPodcastShowLayout lay, bool live)
         {
             var h = v.Head;
@@ -335,8 +357,9 @@ internal static partial class WinUiPodcastShow
                 new BoxEl
                 {
                     Key = "cmd:follow", Shrink = 0f,
-                    Children = [ToggleButton.Controlled(Loc.Get(Strings.Podcast.Pages.Follow), h.Following, _followToggle ??= _ => _p.ToggleFollow(),
-                        checkedLabel: Loc.Get(Strings.Podcast.Pages.Following), style: WinUiDetailKit.NeutralToggle(size))],
+                    Children = [_unfollow.Anchor(ToggleButton.Controlled(Loc.Get(Strings.Podcast.Pages.Follow), h.Following,
+                        _followToggle ??= _ => _unfollow.Press(_overlay, _p),
+                        checkedLabel: Loc.Get(Strings.Podcast.Pages.Following), style: WinUiDetailKit.NeutralToggle(size)))],
                 },
             };
             if (h.Following)

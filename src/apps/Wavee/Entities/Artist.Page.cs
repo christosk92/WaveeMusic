@@ -1,4 +1,4 @@
-// ── Entities/Artist.Page.cs ────────────────────────────────────────────────────────────────────────────────────────
+﻿// ── Entities/Artist.Page.cs ────────────────────────────────────────────────────────────────────────────────────────
 // The artist PAGE's CORE HOST (0.2.9 Features/Detail/ArtistPage.cs, ArtistCompactBar.cs): owner N's one install method, the route's mount point, and the
 // host component — demand on mount, readiness, the Retry state, the watched chrome accent, the section plan and the pivot's membership, the page-owned
 // section-anchor registry and its scroll spy, the shell tint, and the Play / Shuffle / Radio decisions. The PICTURE is the structure's since T10b1: the host
@@ -85,6 +85,54 @@ public readonly partial struct Artist
     }
 
     sealed record PageProps(EntityUri Subject, string RouteKey, uint Visit);
+
+    // ══ 1b. OFFLINE: A PAGE THAT IS ONLY PARTLY SAVED (offline plan §6.6) ═══════════════════════════════════════════
+
+    /// <summary>Is the app offline, in the voice the vacancies speak (<see cref="Shell.FrameRules.VoiceNow"/>)? TRACKED: it
+    /// reads the published connectivity state, so a render or memo that asks re-runs when the connection comes or goes.</summary>
+    public static bool IsOffline()
+        => Shell.FrameRules.VoiceNow(Controls.VacancyVoice.Error) == Controls.VacancyVoice.Offline;
+
+    /// <summary>Does this section stand for a list this PC never saved, while offline? Then the section keeps its heading
+    /// and its body is the one-line "Not saved on this PC" (<see cref="NotSavedLine"/>), at one row's height, so the page
+    /// does not move when the network returns and the list replaces it. Only lists: the pick, the upcoming release, the
+    /// tour and the chart line are absent offline as they are for an artist who has none. TRACKED (the relation's
+    /// readiness and the connection).</summary>
+    public static bool SectionNotSaved(Artist a, ArtistSection section)
+    {
+        if (!a.IsValid) return false;
+        var e = Entities.Current.Edges;
+        EdgeTableBase? edge = section switch
+        {
+            ArtistSection.Albums => e.ArtistAlbums,
+            ArtistSection.Singles => e.ArtistSingles,
+            ArtistSection.Compilations => e.ArtistCompilations,
+            ArtistSection.AppearsOn => e.ArtistAppearsOn,
+            ArtistSection.Related => e.ArtistRelated,
+            _ => null,
+        };
+        if (edge is null) return false;
+        return edge.Observe(a.Slot) == EdgeState.Failed && edge.Count(a.Slot) == 0 && IsOffline();
+    }
+
+    /// <summary>The heading a not-saved section keeps (<see cref="SectionNotSaved"/>): the words its loaded body's header uses.</summary>
+    public static string NotSavedTitle(ArtistSection section) => section switch
+    {
+        ArtistSection.Albums => Loc.Get(Strings.Artist.Albums),
+        ArtistSection.Singles => Loc.Get(Strings.Artist.SinglesEps),
+        ArtistSection.Compilations => Loc.Get(Strings.Artist.Compilations),
+        ArtistSection.AppearsOn => Loc.Get(Strings.Artist.AppearsOn),
+        _ => Loc.Get(Strings.Detail.FansAlsoLike),
+    };
+
+    /// <summary>The one-line vacancy of a list that is not saved on this PC (offline plan §6.6): the theme's track-meta
+    /// role (<c>R.Type.TrackMeta</c>), vertically centred in exactly <paramref name="rowHeight"/>, the height of the one row it stands for.</summary>
+    public static Element NotSavedLine(float rowHeight = Design.Size.TrackRowH) => new BoxEl
+    {
+        Height = rowHeight, Shrink = 0f, MinWidth = 0f, AlignItems = FlexAlign.Center, Key = "not-saved",
+        Children = [R.Type.TrackMeta(Loc.Get(Strings.Net.Vacancy.NotSaved)) with
+            { MaxLines = 1, Trim = TextTrim.CharacterEllipsis, Shrink = 1f, MinWidth = 0f }],
+    };
 
     // ══ 2. THE PAGE ═══════════════════════════════════════════════════════════════════════════════════════════════════
 
@@ -176,7 +224,9 @@ public readonly partial struct Artist
         /// input landing in any of them re-reads it (the owner's Fly By Midnight artist, 2026-11-07: the charted rows were the
         /// last answer, and a hand-written subscription list had left them out). Equality-cut: the page re-renders only when
         /// the verdict moves.</summary>
-        readonly record struct Gate(GroupState Overview, ArtistReadiness.ChartVerdict Chart, ArtistReadiness.ChartGateReason Reason);
+        /// <para><c>SavedOnly</c> (offline plan §6.6): the overview stopped while OFFLINE, but the header is on this PC — the page shows what
+        /// was saved (header, stats, bio, the saved lists) instead of the whole-page vacancy, which stays for an artist nothing is known of.</para>
+        readonly record struct Gate(GroupState Overview, ArtistReadiness.ChartVerdict Chart, ArtistReadiness.ChartGateReason Reason, bool SavedOnly = false);
         readonly Func<Gate> _gateFn;
         /// <summary>The failure this page last logged (`page.failed`), so the line is said once per stop, not per render.</summary>
         GroupState _failedNoted = GroupState.Unasked;
@@ -344,8 +394,8 @@ public readonly partial struct Artist
 
             // The overview renders as a unit; a stopped overview (Absent: the answers settled without it; Failed: the ask
             // failed, the session unreachable) is the page's error vacancy with Retry. No timer decides it: the store's state does.
-            _ready = gate.Overview == GroupState.Known;
-            _failed = !a.IsValid || PageReadiness.Stopped(gate.Overview);
+            _ready = gate.Overview == GroupState.Known || gate.SavedOnly;
+            _failed = !a.IsValid || (PageReadiness.Stopped(gate.Overview) && !gate.SavedOnly);
             NoteFailed(p.RouteKey, gate.Overview);
 
             string routeKey = p.RouteKey;
@@ -731,7 +781,9 @@ public readonly partial struct Artist
             var a = _artist;
             if (!a.IsValid) return new Gate(GroupState.Failed, ArtistReadiness.ChartVerdict.Pending, ArtistReadiness.ChartGateReason.ChartPending);
             var chart = ArtistReadiness.Explain(a);
-            return new Gate(ArtistReadiness.OverviewState(a), chart.Verdict, chart.Reason);
+            GroupState overview = ArtistReadiness.OverviewState(a);
+            bool savedOnly = PageReadiness.Stopped(overview) && IsOffline() && a.Knows(ArtistFields.Identity | ArtistFields.Header);
+            return new Gate(overview, chart.Verdict, chart.Reason, savedOnly);
         }
 
         /// <summary>`page.failed route= waiting= state=`: the page turned into its error vacancy, and why (the overview's state: Absent = the answers
@@ -749,6 +801,9 @@ public readonly partial struct Artist
             var a = _artist;
             if (!a.IsValid) return;
             var e = Entities.Current.Edges;
+            // Disk before network (offline plan §6.6): the artist's saved lists land while nothing has answered them, so
+            // an offline page shows what was saved; the asks below revalidate online and fail fast offline.
+            Store.OfferArtistLists(Entities.Current, a.Slot);
             Entities.Ensure(a, ArtistFields.All);
             if (e.ArtistPopular.State(a.Slot) == EdgeState.Unknown) Entities.EnsureEdge(FetchEdge.ArtistPopular, a.Slot);
             DemandDiscography(a);

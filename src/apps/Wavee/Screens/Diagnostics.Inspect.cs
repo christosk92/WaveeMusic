@@ -465,6 +465,12 @@ public static partial class Diagnostics
                     return UsageVerb(id, name, a);    // the usage count's statics and settings: no mount, no network
                 case Inspect.Verb.DjTts:
                     return DjTtsVerb(id, name, a);  // the TTS client's statics: no mount
+                case Inspect.Verb.Downloads:
+                    return DownloadsVerb(id, name, a);   // the board and the engine's statics: no mount (step runs frames when mounted)
+                case Inspect.Verb.Offline:
+                    return OfflineVerb(id, name, a);   // the offline manager and the fixture provider: no mount
+                case Inspect.Verb.Outbox:
+                    return OutboxVerb(id, name, a);   // the memory outbox and the fixture action provider: no mount (replay needs one, and says so)
             }
 
             // Everything below needs a mount (the verb table says so: NeedsMount).
@@ -662,8 +668,19 @@ public static partial class Diagnostics
                         // on every mount), report (Report a problem) through its own chrome. A developer's probe; `esc` closes it. The reply's `over` names the page
                         // underneath.
                         string kind = a.Str("kind").ToLowerInvariant();
-                        if (kind is not ("crash" or "hang" or "report" or "lightbox" or "rename")) return Inspect.Reply.Fail(id, name, "dialog wants kind=crash|hang|report|lightbox|rename, not '" + kind + "'");
+                        if (kind is not ("crash" or "hang" or "report" or "lightbox" or "rename" or "signin")) return Inspect.Reply.Fail(id, name, "dialog wants kind=crash|hang|report|lightbox|rename|signin, not '" + kind + "'");
                         if (kind == "report") Feedback.Open(Feedback.ReportKind.Bug);
+                        // signin: the sign-in door a signed-out profile opens (offline plan 10.10, run V17), which the --fake host never mounts. Stage the network
+                        // first (`state kind=net value=offline account=signin`) to see its offline face. The host's wire is refused for the process, so a code it
+                        // asks for once online fails in place; `code=staged` shows a made-up live pairing code instead (in memory, no thread, no request).
+                        else if (kind == "signin")
+                        {
+                            var overlay = Track.DrawerOverlay;
+                            if (Controls.IsNullOverlay(overlay)) return Inspect.Reply.Fail(id, name, "the shell's overlay host is not bound yet (run frames 30 and try again)");
+                            string code = a.Str("code", "none").ToLowerInvariant();
+                            if (code is not ("none" or "staged")) return Inspect.Reply.Fail(id, name, "dialog kind=signin wants code=none|staged, not '" + code + "'");
+                            Setup.OpenSignInForInspect(overlay, code == "staged");
+                        }
                         else
                         {
                             var overlay = Track.DrawerOverlay;
@@ -705,6 +722,12 @@ public static partial class Diagnostics
                         // "Your files and Spotify" (#240 phase 1): the index, the fake catalogue's albums as files, and the matcher run over them.
                         if (kind == "spotify-match") return SpotifyMatchState(id, name, a);
                         if (kind == "linked-video") return LinkedVideoState(id, name, a);
+                        // The connectivity state staged in place of the fold (offline plan 11.1; Diagnostics.Inspect.Net.cs).
+                        if (kind == "net") return NetStateVerb(id, name, a);
+                        // How long ago the open page last answered, staged (offline plan 6.3, 10.4, run V8; Diagnostics.Inspect.Stale.cs).
+                        if (kind == "stale") return StaleState(id, name, a);
+                        // A made-up Downloads board through Transfers.Stage, no engine (transfer plan 13.1; Diagnostics.Inspect.Downloads.cs).
+                        if (kind == "downloads") return DownloadsState(id, name, a);
                         // A detail page's header unknown in place (an artist's: its chart rows still in flight), then its landing (Entities.Fake.Cold.cs, audit B7 r2).
                         if (kind == "head")
                         {
@@ -1114,6 +1137,10 @@ public static partial class Diagnostics
             RestoreAiLyrics();   // a `state kind=ai` staged the AI lyrics card
             RestoreRuntime();    // a `state kind=runtime` staged the Playback runtime card
             Wavee.Video.Hdcp.InspectReset();   // a `state kind=hdcp` blocked the video's screen
+            RestoreNet();        // a `state kind=net` staged a connectivity state
+            RestoreStale();      // a `state kind=stale` staged a page's age
+            RestoreDownloads();  // a `state kind=downloads` staged a Downloads board
+            RestoreOutbox();     // an `outbox do=` put the outbox in memory mode on the fixture
             Entities.RestoreStagedShelves();   // a `state page=<library tab>` staged the account's relations
             Stage.Close(null, "inspect-mount");
             if (!keepRoute) InspectKit.ResetTabs();

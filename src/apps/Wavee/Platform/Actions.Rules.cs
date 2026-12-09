@@ -65,7 +65,7 @@ public static partial class Actions
 
     /// <summary>One row slot of the profile menu, in order.</summary>
     /// <remarks>Append new rows at the END: the order of <see cref="ProfileRules.Rows"/> is the menu's, the enum's only an id.</remarks>
-    public enum ProfileRow : byte { Settings, Play, Separator, Notifications, Friends, AppMode, LogOut, Profile, PrivateSession, Support }
+    public enum ProfileRow : byte { Settings, Play, Separator, Notifications, Friends, AppMode, LogOut, Profile, PrivateSession, Support, OfflineMode }
 
     public static class ProfileRules
     {
@@ -78,8 +78,8 @@ public static partial class Actions
         /// profile's "Open account" button now, not a row — then Settings always; <c>Play ▸</c> only
         /// when the build can play something of its own (ABSENT, never disabled); Notifications and Friends only once the
         /// chrome ladder has folded them out of the trailing island (never both places, never neither), behind a
-        /// separator that exists only for them; then App mode (System · Light · Dark, the Settings dial itself) with Private session and
-        /// Support (rate Wavee in the Store, or star it on GitHub: <c>RateNudge.DoorPrimary</c>, every install), and Log out, each group
+        /// separator that exists only for them; then App mode (System · Light · Dark, the Settings dial itself) with Private session,
+        /// Offline mode (offline plan §10.8, under Private session) and Support (rate Wavee in the Store, or star it on GitHub: <c>RateNudge.DoorPrimary</c>, every install), and Log out, each group
         /// behind its own separator (design 5.4).</summary>
         public static ProfileRow[] Rows(bool canPlay, bool actionsInMenu, bool hasNotifications, bool hasProfile)
         {
@@ -94,6 +94,7 @@ public static partial class Actions
             rows.Add(ProfileRow.Separator);
             rows.Add(ProfileRow.AppMode);
             rows.Add(ProfileRow.PrivateSession);
+            rows.Add(ProfileRow.OfflineMode);
             rows.Add(ProfileRow.Support);
             rows.Add(ProfileRow.Separator);
             rows.Add(ProfileRow.LogOut);
@@ -103,6 +104,15 @@ public static partial class Actions
         /// <summary>The tier row renders only once the tier is KNOWN — 0.3 never prints "Spotify Free" speculatively
         /// (ch 19 §7; 0.2.9 did).</summary>
         public static bool ShowsTier(Spotify.Tier tier) => tier != Spotify.Tier.Unknown;
+    }
+
+    /// <summary>Offline mode's one decision (offline plan §10.8): turning it ON while something plays that this PC holds no copy of
+    /// asks first ("The song that's playing isn't saved on this PC and will stop."). Turning it off, or on over silence, a pause or
+    /// a local or saved song, never asks. PURE.</summary>
+    public static class OfflineModeRules
+    {
+        public static bool NeedsConfirm(bool turningOn, bool playing, bool hasItem, bool localCopy)
+            => turningOn && playing && hasItem && !localCopy;
     }
 
     // ══ 3. THE DESTINATION PICKER'S PURE HALF ═══════════════════════════════════════════════════════════════════════

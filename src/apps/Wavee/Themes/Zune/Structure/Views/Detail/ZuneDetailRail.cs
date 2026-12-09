@@ -48,6 +48,8 @@ internal static class ZuneDetailRail
         float gutter = ZuneTiers.FrameOf(facts).Gutter;
         float w = stacked ? float.NaN : p.RailWidth > 0f ? p.RailWidth : lay.RailW;
         var spec = p.Spec;
+        // The page's status line (offline-app-behaviour 10.4) and its play verdict (R7, a tracked read: the verdict re-renders the rail).
+        var pageStatus = ctx.Hooks.UseContext(Detail.Status);
         // A Short window gives the column little height: a playlist's description closes it there, as every other kind's does, so the rings (play, saved)
         // stand above the play bar at rest (V4: Z-Playlist-Owned-Followed-Small) and the description scrolls under them. The stacked header folds to the
         // name over the rings there.
@@ -56,7 +58,7 @@ internal static class ZuneDetailRail
         // so the identity never re-parents).
         Element region = new SkelRegionEl(
             Pending: stacked ? K.Never : p.Pending, Failed: K.Never,
-            Content: () => Column(spec, p, lay, w, shortWindow, enter, stacked, gutter),
+            Content: () => Column(spec, p, lay, w, shortWindow, enter, stacked, gutter, pageStatus),
             ShimmerSource: () => Skeleton(spec, column, stacked ? column.RailW : w),
             OnFailed: null, Reveal: SkelReveal.FadeOnly, Style: Design.Skeleton, Group: null, SmoothResize: false);
         return new BoxEl
@@ -71,8 +73,10 @@ internal static class ZuneDetailRail
     /// closes the column instead of leading it and the status rows follow the rings (the same keyed rows, moved), so the rings stand above the play bar at
     /// rest. STACKED (the fixed header): the cover BESIDE the facts (bottom-aligned), the ledger, the rings across the page, the countdown and the release
     /// facts, on the frame's gutter; a Short window folds it to the name over the rings.</summary>
-    static Element Column(Detail.FrameSpec spec, DetailRailProps p, ZuneDetailLayout lay, float w, bool shortWindow, EnterExit? enter, bool stacked, float gutter)
+    static Element Column(Detail.FrameSpec spec, DetailRailProps p, ZuneDetailLayout lay, float w, bool shortWindow, EnterExit? enter, bool stacked, float gutter,
+        Detail.PageStatus? pageStatus)
     {
+        bool playable = pageStatus?.NothingPlayable != true;
         var id = spec.Identity;
         var cfg = spec.Config;
         var slots = spec.Slots;
@@ -106,6 +110,8 @@ internal static class ZuneDetailRail
             info.Add(K.LateRow("rail:meta", p.Shown is { } shown
                 ? Embed.Comp(new MetaProps(id, w, lay, metaLines), () => new MetaLine(shown))
                 : K.Meta(id, w, lay, metaLines)));
+            // The page's status line under the meta (10.4): one reserved line, used or not.
+            if (!stacked) info.Add(K.Row("rail:status-line", K.StatusLine("rail:status-line:line", pageStatus, w, lay)));
 
             var coverKids = new List<Element>(3)
             {
@@ -144,7 +150,7 @@ internal static class ZuneDetailRail
         if (!statusAfter) kids.AddRange(status);
         // The ring row eases its height (a Short window's play and saved can wrap it onto a second line), so the rows under it glide. Across the page
         // (stacked) it springs its trailing rings to the far edge.
-        kids.Add(K.Row("rail:actions", K.Rings(Z.ActionsKey, id, cfg, acts, p.Accent, p.Play, lay, spring: stacked)) with { Layout = K.GrowShove });
+        kids.Add(K.Row("rail:actions", K.Rings(Z.ActionsKey, id, cfg, acts, p.Accent, p.Play, lay, spring: stacked, playable: playable)) with { Layout = K.GrowShove });
         if (statusAfter) kids.AddRange(status);
         if (!fold && id.UpcomingAtUnixSeconds > 0 && slots.PreRelease is { } pre) kids.Add(K.LateRow("rail:prerelease", pre()));
         if (!fold && cfg.Badges == BadgeStyle.TypeYear && slots.ReleasePanel is { } release)
@@ -182,6 +188,7 @@ internal static class ZuneDetailRail
         kids.Add(K.CoverSkeleton(id.CoverUrl, w));
         kids.Add(new BoxEl { Height = lay.ArtistLine, Direction = 0, AlignItems = FlexAlign.Center, Children = [K.Bar(w * Z.SkelArtistFraction, lay.ArtistSize)] });
         kids.Add(new BoxEl { Height = lay.MetaLine, Direction = 0, AlignItems = FlexAlign.Center, Children = [K.Bar(w * Z.SkelMetaFraction, lay.MetaSize)] });
+        kids.Add(new BoxEl { Height = lay.MetaLine, Shrink = 0f });   // the status line's reserved row (10.4), empty while loading
         kids.Add(K.RingsSkeleton("skel:actions", K.RingCount(id, spec.Config, spec.Actions, lay), lay));
         return new BoxEl { Direction = 1, Gap = lay.RailGap, Width = w, Shrink = 0f, Children = kids.ToArray() };
     }

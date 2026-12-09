@@ -49,6 +49,12 @@ public static partial class Setup
     static readonly RootState<OverlayHandle?> s_signInState = new("Setup.SignInDoor");   // ROOT-LIFETIME (RootScope.cs)
     static OverlayHandle? s_signIn { get => s_signInState.Value; set => s_signInState.Value = value; }
 
+    /// <summary>The auth state the door last saw. PROCESS-LIFETIME, like <c>Shell.Auth</c> it follows: a theme switch remounts the
+    /// frame root (a new RootScope), and a component ref or a root slot would start at null again and read the standing
+    /// SignInRequired as a new entry (the dismissed surface reopened on every switch, each time asking the provider for a new
+    /// pairing code; V7 real-window run, 2026-12-09). UI THREAD.</summary>
+    static Shell.AuthState? s_signInSeen;
+
     const string SpotifySignUpUrl = "https://www.spotify.com/signup";
     internal const string SpotifyPremiumUrl = "https://www.spotify.com/premium/";
     const string PrivacyUrl = "https://github.com/christosk92/WaveeMusic/blob/main/PRIVACY.md";
@@ -62,14 +68,13 @@ public static partial class Setup
             Shell.AuthState auth = Shell.Auth.Value;
             Spotify.SessionPhase phase = Spotify.Status.Value;
             var lastRequest = UseRef(request);
-            var lastAuth = UseRef<Shell.AuthState?>(null);
 
             UseEffect(() =>
             {
                 bool requested = request != lastRequest.Value;
                 lastRequest.Value = request;
-                bool entered = auth == Shell.AuthState.SignInRequired && lastAuth.Value != Shell.AuthState.SignInRequired;
-                lastAuth.Value = auth;
+                bool entered = auth == Shell.AuthState.SignInRequired && s_signInSeen != Shell.AuthState.SignInRequired;
+                s_signInSeen = auth;
                 // WP-6.R: never a second sign-in surface beside the wizard's own Sign in page.
                 if (!WizardRules.OwnsSignIn(Gating.IsPending(Platform.Settings), WizardOpen.Peek(), s_wizardShown)
                     && SignInRules.OpensDoor(requested, entered, Platform.HasStoredCredential(), s_signIn is { IsOpen: true }))
@@ -103,6 +108,7 @@ public static partial class Setup
             d.Closed = static _ =>
             {
                 s_signIn = null;
+                SignInHost.StagedPhase = null;
                 Spotify.SignIn.Reset();
                 Log.Event(WaveeLogLevel.Info, "ui", "signin.close", "Sign-in surface closed", null, -1, null,
                     WaveeLogField.Of("phase", Spotify.Status.Peek().ToString()));
@@ -111,6 +117,22 @@ public static partial class Setup
     }
 
     static void CloseSignIn() => s_signIn?.Close();
+
+    /// <summary>The inspector's door (<c>dialog kind=signin</c>, offline plan 11.1 run V17): the surface a signed-out profile opens, which the
+    /// <c>--fake</c> host never mounts (<see cref="SignInDoor"/>). The sign-in state starts Idle, or with a made-up live pairing code
+    /// (<paramref name="stagedCode"/>: in memory, no thread, no request), so the facts the views read are the ones a real door reads. UI THREAD.</summary>
+    internal static void OpenSignInForInspect(IOverlayService overlay, bool stagedCode)
+    {
+        Spotify.SignIn.State.Value = stagedCode
+            ? Spotify.SignInState.Idle with
+            {
+                Code = Spotify.SignInStage.Waiting, UserCode = "WAVE-E123", VerificationUri = "https://www.spotify.com/pair",
+                VerificationUriComplete = "https://www.spotify.com/pair?code=WAVEE123", CodeExpiresAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + 300_000L,
+            }
+            : Spotify.SignInState.Idle;
+        SignInHost.StagedPhase = Spotify.SessionPhase.Offline;   // the --fake session is signed in: the surface reads a signed-out one until it closes
+        if (s_signIn is not { IsOpen: true }) OpenSignIn(overlay, "inspect");
+    }
     static void OpenExternal(string url) => InputHooks.Current.Default.OpenUri?.Invoke(url);
     // StartBrowser / StartPairing / CancelBrowser / RetryFor / SwitchAccount: the sign-in verbs, in WizardModel.cs (C14); the views reach them through `SignInHost` (Setup.SignInHost.cs).
 

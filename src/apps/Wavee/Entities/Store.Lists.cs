@@ -238,6 +238,11 @@ public static partial class Store
                 bool show = run.Relation == Relation.ShowEpisodes;
                 int parent = SlotOf(staging, show ? scope.Shows : scope.Playlists, in run.Parent);
                 if (parent == Table.None) continue;
+                // A live answer for a playlist: its age is its header's again, not the disk copy's (offline plan 6.3, O7).
+                if (!show && run.Offset < 0) Fetch.ListAnswered(scope.Playlists.Id[parent]);
+                // Its outbox lane waits: the table shows the overlay (offline plan 7.5, Playlist.Overlay.cs), not the list the
+                // revision names. The next landing after the lane drains writes it.
+                if (!show && PlaylistOverlay.Waits(scope.Playlists.Id[parent].Text)) continue;
                 // Only a WHOLE-list rewrite (`Offset < 0`) is the list the revision describes; a page is a window.
                 ListSnapshot? list = Snapshot(scope, show ? EdgeRelation.ShowEpisodes : EdgeRelation.PlaylistTracks, parent,
                                               show ? ShowRevisionStagedFor(staging, scope.Shows, parent) : RevisionStagedFor(staging, scope.Playlists, parent), wholeAnswer: run.Offset < 0);
@@ -251,16 +256,53 @@ public static partial class Store
             for (int i = 0; i < lists.Length; i++)
             {
                 ref readonly StagedRootlist list = ref lists[i];
-                // A stream with no revision (the pathfinder's libraryV3) lands in memory and never on disk.
-                if (list.Revision.IsEmpty) continue;
                 int parent = SlotOf(staging, scope.Users, in list.Parent);
                 if (parent == Table.None) continue;
+                // A live rootlist answer: the library count lines' age is its again, not the disk copy's (plan 10.4, O7 R6).
+                // A disk landing passes here too; LandList registers the copy's age after its commit, so that one wins.
+                Fetch.ListAnswered(scope.Users.Id[parent]);
+                // A stream with no revision (the pathfinder's libraryV3) lands in memory and never on disk.
+                if (list.Revision.IsEmpty) continue;
                 ListSnapshot? snapshot = Snapshot(scope, EdgeRelation.Rootlist, parent, Utf16Of(staging, list.Revision),
                                                   wholeAnswer: true);
                 if (snapshot is not null) s_listJobs.Add(snapshot.Save);
             }
         }
+
+        PrepareEntityListsTouchedBy(staging, scope);
     }
+
+    /// <summary>UI THREAD, the entity-list half of <see cref="PrepareListsTouchedBy"/> (offline plan §5.1, O6): every
+    /// album or artist list this batch wrote — a whole run OR a page, because these lists carry no revision to vouch for
+    /// a window, and what is written is the LIVE list once it is a settled whole (the page that completed it included).
+    /// One save per (relation, parent) per batch: a batch may carry several runs for one artist (the chart merge appends
+    /// its own).</summary>
+    static void PrepareEntityListsTouchedBy(Staging staging, Scope scope)
+    {
+        if (staging.EdgesOrNull is not { RunCount: > 0 } edges) return;
+        ReadOnlySpan<StagedRun> runs = edges.Runs;
+        s_entitySeen.Clear();
+        for (int i = 0; i < runs.Length; i++)
+        {
+            ref readonly StagedRun run = ref runs[i];
+            if (!EntityLists.Persists(run.Relation)) continue;
+            Table? parents = EntityLists.ParentTable(scope, run.Relation);
+            if (parents is null) continue;
+            int parent = SlotOf(staging, parents, in run.Parent);
+            if (parent == Table.None) continue;
+            // A live album track list: the album's age is its header's again (O7 R5; a disk landing passes here too, and
+            // LandEntityList registers the copy's age after its commit, so that one wins).
+            if (run.Relation == Relation.AlbumTracks) Fetch.ListAnswered(parents.Id[parent]);
+            long seen = ((long)run.Relation << 32) | (uint)parent;
+            if (s_entitySeen.Contains(seen)) continue;
+            s_entitySeen.Add(seen);
+            ListSnapshot? list = SnapshotEntityList(scope, run.Relation, parent);
+            if (list is not null) s_listJobs.Add(list.Save);
+        }
+    }
+
+    /// <summary><see cref="PrepareEntityListsTouchedBy"/>'s per-batch dedupe. UI thread only (C1), reused (P8).</summary>
+    static readonly List<long> s_entitySeen = new(8);
 
     /// <summary>UI THREAD: queue what <see cref="PrepareListsTouchedBy"/> prepared, behind the row job just accepted.</summary>
     static void EnqueuePreparedLists()
@@ -619,12 +661,13 @@ public static partial class Store
     {
         Db? db = s_db;
         Staging? found = null;
+        int writtenAt = 0;
         if (db is not null)
         {
             Staging staging = Staging.Rent();
             try
             {
-                if (StageDiskList(db, relation, parentText, staging, epoch, out int rows))
+                if (StageDiskList(db, relation, parentText, staging, epoch, out int rows, out writtenAt))
                 {
                     found = staging;
                     s_readRows += rows;
@@ -635,13 +678,14 @@ public static partial class Store
         }
         s_reads++;
         if (found is null && then is null) return;
-        Post(() => LandList(scope, relation, parent, epoch, found, then));
+        Post(() => LandList(scope, relation, parent, epoch, found, writtenAt, then));
     }
 
     /// <summary>UI THREAD. C7 first; then the list lands through <c>Entities.Commit</c> only while it is still Unknown;
     /// then the continuation — in a <c>finally</c>, like <see cref="Read"/>'s, so a landing that throws still hands the
     /// parent to the network rather than leaving it asked forever.</summary>
-    static void LandList(Scope scope, EdgeRelation relation, EntityId parent, uint epoch, Staging? staging, Action<bool>? then)
+    static void LandList(Scope scope, EdgeRelation relation, EntityId parent, uint epoch, Staging? staging, int writtenAt,
+                         Action<bool>? then)
     {
         bool live = false, landed = false;
         try
@@ -652,6 +696,10 @@ public static partial class Store
             {
                 Entities.Commit(staging);
                 landed = true;
+                // The list's own age (offline plan 6.2, the stamp 10.4): yesterday's copy says how old it is until a live
+                // answer for it lands (PrepareListsTouchedBy → Fetch.ListAnswered). The rootlist's registers under the
+                // account's user id (its parent), which the library count lines read (Detail.LibraryStampTail, O7 R6).
+                if (relation is EdgeRelation.PlaylistTracks or EdgeRelation.Rootlist) Fetch.ListWritten(parent, writtenAt);
             }
         }
         finally
@@ -679,16 +727,17 @@ public static partial class Store
     /// (<see cref="ListWrite.Trusts"/>, a malformed revision), a member with no uri, or a row count that disagrees with the
     /// head: the transaction makes the last impossible, and a list that is not exactly what was written is not a list to
     /// paint.</summary>
-    static bool StageDiskList(Db db, EdgeRelation relation, string parentText, Staging s, uint epoch, out int rows)
+    static bool StageDiskList(Db db, EdgeRelation relation, string parentText, Staging s, uint epoch, out int rows, out int writtenAt)
     {
         rows = 0;
+        writtenAt = 0;
         string key = relation == EdgeRelation.Rootlist ? ListWrite.RootlistKey(parentText) : parentText;
         string revision;
         int total;
         byte[]? mix;
         using (var head = db.Read.CreateCommand())
         {
-            head.CommandText = "SELECT revision,total,written_by,mix FROM list_head WHERE scope_id=$s AND list=$l;";
+            head.CommandText = "SELECT revision,total,written_by,mix,written_at FROM list_head WHERE scope_id=$s AND list=$l;";
             head.Parameters.Add(new SqliteParameter("$s", s_scopeId));
             head.Parameters.Add(new SqliteParameter("$l", key));
             using SqliteDataReader r = head.ExecuteReader();
@@ -697,6 +746,7 @@ public static partial class Store
             total = r.IsDBNull(1) ? -1 : (int)r.GetInt64(1);
             if (total < 0 || !ListWrite.IsWellFormedRevision(revision) || !ListWrite.Trusts(ColumnText(r, 2))) return false;
             mix = relation == EdgeRelation.PlaylistTracks && !r.IsDBNull(3) ? (byte[])r.GetValue(3) : null;
+            writtenAt = r.IsDBNull(4) ? 0 : Store.ToApp(r.GetInt64(4));
         }
 
         s.Epoch = epoch;
@@ -871,5 +921,322 @@ public static partial class Store
         byte[] scratch = ArrayPool<byte>.Shared.Rent(max);
         try { return s.AddText(scratch.AsSpan(0, Encoding.UTF8.GetBytes(text, scratch))); }
         finally { ArrayPool<byte>.Shared.Return(scratch); }
+    }
+}
+
+// ── 3. CORE + SHELL: album and artist lists (offline plan §5.1, package O6) ──────────────────────────────────────────
+//
+// An album's track list and an artist's lists (popular songs, albums, singles, compilations, appears on, related
+// artists) were never written: a restart, or an offline launch, found the album's header and no songs (F6). They are
+// NEW LIST KINDS — rows of the same two tables under a new `list` spelling, `<kind>:<parent uri>` — so the schema and
+// the file name do not move (plan §5.5). These lists carry no provider revision: the head's revision is EMPTY and the
+// list is judged by `written_at` (plan §6.2). Everything else is the playlist's rule: only a settled whole is written
+// (Complete, every row present, no optimistic row, no hole), it lands only on a list that is still Unknown, and a
+// live answer is never overwritten by the disk.
+//
+// R7, CONFIRMED (2026-12-09, V1 on a real profile): an album member's disc and number live on the EDGE
+// (`AlbumTrackEdge(byte Disc, ushort Number)`), never on the track row (`track` has no such column). `list_item.depth`
+// (INT) carries the disc and `wire_pos` (INT) the number; both were read only by the rootlist. "Appears on"'s
+// release kind (`DiscographyEdge.Kind`, a byte) rides `flags`. No DDL change.
+
+/// <summary>Which relations are persisted as entity lists, and how each one's <c>list</c> key is spelled. Pure.</summary>
+public static class EntityLists
+{
+    /// <summary>The key prefix of a relation's lists, or null for a relation that is not one.</summary>
+    public static string? Prefix(Relation relation) => relation switch
+    {
+        Relation.AlbumTracks => "album.tracks:",
+        Relation.ArtistPopular => "artist.popular:",
+        Relation.ArtistAlbums => "artist.albums:",
+        Relation.ArtistSingles => "artist.singles:",
+        Relation.ArtistCompilations => "artist.compilations:",
+        Relation.ArtistAppearsOn => "artist.appears:",
+        Relation.ArtistRelated => "artist.related:",
+        _ => null,
+    };
+
+    /// <summary>Is this relation written to disk as an entity list?</summary>
+    public static bool Persists(Relation relation) => Prefix(relation) is not null;
+
+    /// <summary>The <c>list</c> key of one parent's list: the prefix, then the parent's uri.</summary>
+    public static string Key(Relation relation, string parentUri) => Prefix(relation) + parentUri;
+
+    /// <summary>The relation an edge-door ask reads from disk first, or null for one that is not an entity list.</summary>
+    public static Relation? Of(FetchEdge edge) => edge switch
+    {
+        FetchEdge.AlbumTracks => Relation.AlbumTracks,
+        FetchEdge.ArtistPopular => Relation.ArtistPopular,
+        FetchEdge.ArtistAlbums => Relation.ArtistAlbums,
+        FetchEdge.ArtistSingles => Relation.ArtistSingles,
+        FetchEdge.ArtistCompilations => Relation.ArtistCompilations,
+        FetchEdge.ArtistRelated => Relation.ArtistRelated,
+        _ => null,
+    };
+
+    /// <summary>The table the relation's PARENTS live in.</summary>
+    public static Table? ParentTable(Scope scope, Relation relation) => relation switch
+    {
+        Relation.AlbumTracks => scope.Albums,
+        Relation.ArtistPopular or Relation.ArtistAlbums or Relation.ArtistSingles or Relation.ArtistCompilations
+            or Relation.ArtistAppearsOn or Relation.ArtistRelated => scope.Artists,
+        _ => null,
+    };
+
+    /// <summary>The table the relation's CHILDREN live in.</summary>
+    public static Table? ChildTable(Scope scope, Relation relation) => relation switch
+    {
+        Relation.AlbumTracks or Relation.ArtistPopular => scope.Tracks,
+        Relation.ArtistAlbums or Relation.ArtistSingles or Relation.ArtistCompilations or Relation.ArtistAppearsOn => scope.Albums,
+        Relation.ArtistRelated => scope.Artists,
+        _ => null,
+    };
+
+    /// <summary>The live relation in <paramref name="scope"/>.</summary>
+    public static EdgeTableBase? Edges(Scope scope, Relation relation) => relation switch
+    {
+        Relation.AlbumTracks => scope.Edges.AlbumTracks,
+        Relation.ArtistPopular => scope.Edges.ArtistPopular,
+        Relation.ArtistAlbums => scope.Edges.ArtistAlbums,
+        Relation.ArtistSingles => scope.Edges.ArtistSingles,
+        Relation.ArtistCompilations => scope.Edges.ArtistCompilations,
+        Relation.ArtistAppearsOn => scope.Edges.ArtistAppearsOn,
+        Relation.ArtistRelated => scope.Edges.ArtistRelated,
+        _ => null,
+    };
+
+    /// <summary>The artist lists an artist page offers to the disk on mount (the popular list and the facets also ride the
+    /// edge door; the overview's two never do).</summary>
+    public static ReadOnlySpan<Relation> ArtistRelations =>
+    [
+        Relation.ArtistPopular, Relation.ArtistAlbums, Relation.ArtistSingles, Relation.ArtistCompilations,
+        Relation.ArtistAppearsOn, Relation.ArtistRelated,
+    ];
+}
+
+public static partial class Store
+{
+    // ── the write ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+    /// <summary>UI THREAD (C1). One parent's album or artist list as text, gated as a playlist's is minus the revision
+    /// (<see cref="ListWrite.IsSettled"/>): null when the store is closed, the list is not a settled whole, or a member
+    /// has no identity (a hole: an album page that did not arrive, a member the commit skipped).</summary>
+    static ListSnapshot? SnapshotEntityList(Scope scope, Relation relation, int parent)
+    {
+        if (!s_open) return null;
+        Table? parents = EntityLists.ParentTable(scope, relation), children = EntityLists.ChildTable(scope, relation);
+        if (parents is null || children is null || parent <= Table.None || parent >= parents.Count) return null;
+        string parentUri = KeyText(parents.Id[parent]);
+        if (parentUri.Length == 0) return null;
+        ListRow[]? rows;
+        EntityId[] ids;
+        switch (relation)
+        {
+            case Relation.AlbumTracks:
+                {
+                    var edges = scope.Edges.AlbumTracks;
+                    rows = EntityRows(edges, parent, children, out ids);
+                    if (rows is null) return null;
+                    ReadOnlySpan<AlbumTrackEdge> payload = edges.Payload(parent);
+                    for (int i = 0; i < rows.Length; i++)
+                        rows[i] = rows[i] with { Depth = payload[i].Disc, WirePos = payload[i].Number };
+                    break;
+                }
+            case Relation.ArtistAppearsOn:
+                {
+                    var edges = scope.Edges.ArtistAppearsOn;
+                    rows = EntityRows(edges, parent, children, out ids);
+                    if (rows is null) return null;
+                    ReadOnlySpan<DiscographyEdge> payload = edges.Payload(parent);
+                    for (int i = 0; i < rows.Length; i++) rows[i] = rows[i] with { Flags = payload[i].Kind };
+                    break;
+                }
+            case Relation.ArtistPopular: rows = EntityRows(scope.Edges.ArtistPopular, parent, children, out ids); break;
+            case Relation.ArtistAlbums: rows = EntityRows(scope.Edges.ArtistAlbums, parent, children, out ids); break;
+            case Relation.ArtistSingles: rows = EntityRows(scope.Edges.ArtistSingles, parent, children, out ids); break;
+            case Relation.ArtistCompilations: rows = EntityRows(scope.Edges.ArtistCompilations, parent, children, out ids); break;
+            case Relation.ArtistRelated: rows = EntityRows(scope.Edges.ArtistRelated, parent, children, out ids); break;
+            default: return null;
+        }
+        if (rows is null) return null;
+        // No revision (an empty head revision: judged by written_at), no playlist row count to rewrite, no Mix half.
+        return new ListSnapshot(EntityLists.Key(relation, parentUri), "", rows, ids, null, Entities.Now, BuildStamp);
+    }
+
+    /// <summary>The members of one settled list: a text-form member's uri here, a GID member's packed id for the store
+    /// thread to format (<see cref="KeyOf"/>). Null for a list that is not a settled whole or holds a hole.</summary>
+    static ListRow[]? EntityRows<TEdge>(EdgeTable<TEdge> edges, int parent, Table children, out EntityId[] ids) where TEdge : unmanaged
+    {
+        ids = [];
+        ReadOnlySpan<int> targets = edges.Targets(parent);
+        if (!ListWrite.IsSettled(edges.State(parent), targets.Length, edges.Total(parent), ListWrite.AnyPending(edges.Pending(parent))))
+            return null;
+        int n = targets.Length;
+        ListRow[] rows = n == 0 ? Array.Empty<ListRow>() : new ListRow[n];
+        EntityId[] packed = n == 0 ? Array.Empty<EntityId>() : new EntityId[n];
+        for (int i = 0; i < n; i++)
+        {
+            int target = targets[i];
+            if (target <= Table.None || target >= children.Count) return null;
+            EntityId id = children.Id[target];
+            if (id.Form == EntityForm.None) return null;
+            string uri = id.Form == EntityForm.Text ? Entities.Strings.Resolve(id.TextId) : "";
+            packed[i] = id;
+            rows[i] = new ListRow(uri, null, 0, null, 0, 0, 0, 0, RootlistKind.Item, 0, 0, null, null);
+        }
+        ids = packed;
+        return rows;
+    }
+
+    // ── the read ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+    /// <summary>Read one parent's persisted album or artist list back and land it — <see cref="ReadList"/>'s twin for the
+    /// entity lists (the edge door's disk leg, <c>Fetch.PlanEdge</c>, and the artist page's mount). The landing is the
+    /// same: through <c>Entities.Commit</c>, Complete with its total, only while the live list is still Unknown, then
+    /// <paramref name="then"/> (true when it landed). An artist's popular list restores the chart's answered bit with it
+    /// (<see cref="ArtistFields.Chart"/> at <see cref="Authority.Thin"/>): the chart IS that list, and without the bit an
+    /// offline page could never show the songs it has.
+    /// <para>False when there is no store, the relation is not an entity list, or the queue refused (C8): the caller
+    /// goes to the network. True means <paramref name="then"/> will run on the UI thread unless the scope was replaced (C7).</para></summary>
+    public static bool ReadEntityList(Scope scope, Relation relation, EntityId parent, Action<bool>? then = null)
+    {
+        if (!s_open || parent.IsEmpty || !EntityLists.Persists(relation)) return false;
+        string parentText = KeyText(parent);                 // UI thread: a text-form id resolves here, and only here
+        return parentText.Length > 0 && ReadEntityListJob(scope, relation, parentText, parent, then);
+    }
+
+    /// <summary>The artist page's mount (offline plan §6.6): offer each of the artist's lists to the disk ONCE per scope
+    /// (the edge door's own <see cref="EdgeTableBase.MarkDiskAsked"/> mark, so the door and the page never read one list
+    /// twice), for every list nothing has answered yet. The overview's two lists (appears on, related) have no edge ask
+    /// of their own, so without this they could never come from disk.</summary>
+    public static void OfferArtistLists(Scope scope, int artist)
+    {
+        if (!s_open || artist <= Table.None || artist >= scope.Artists.Count) return;
+        EntityId id = scope.Artists.Id[artist];
+        if (id.IsEmpty) return;
+        ReadOnlySpan<Relation> relations = EntityLists.ArtistRelations;
+        for (int i = 0; i < relations.Length; i++)
+        {
+            EdgeTableBase? edges = EntityLists.Edges(scope, relations[i]);
+            if (edges is null || edges.State(artist) != EdgeState.Unknown || edges.WasDiskAsked(artist)) continue;
+            edges.MarkDiskAsked(artist);
+            ReadEntityList(scope, relations[i], id);
+        }
+    }
+
+    // The closure in its own method: `ReadListJob`'s reason.
+    static bool ReadEntityListJob(Scope scope, Relation relation, string parentText, EntityId parent, Action<bool>? then)
+    {
+        uint epoch = scope.Epoch;
+        return Enqueue(() => ReadEntityListCore(scope, relation, parentText, parent, epoch, then));
+    }
+
+    /// <summary>STORE THREAD. Stage the list, then post the landing (a miss with nobody to tell posts nothing).</summary>
+    static void ReadEntityListCore(Scope scope, Relation relation, string parentText, EntityId parent, uint epoch, Action<bool>? then)
+    {
+        Db? db = s_db;
+        Staging? found = null;
+        int writtenAt = 0;
+        if (db is not null)
+        {
+            Staging staging = Staging.Rent();
+            try
+            {
+                if (StageEntityList(db, relation, parentText, staging, epoch, out int rows, out writtenAt))
+                {
+                    found = staging;
+                    s_readRows += rows;
+                }
+            }
+            catch (Exception ex) { s_faults++; Fault("list.read", ex); }
+            if (found is null) Staging.Return(staging);
+        }
+        s_reads++;
+        if (found is null && then is null) return;
+        Post(() => LandEntityList(scope, relation, parent, epoch, found, writtenAt, then));
+    }
+
+    /// <summary>UI THREAD. <see cref="LandList"/>'s rule for an entity list: C7, then the commit only while the live list
+    /// is still Unknown, then the continuation in a <c>finally</c>.</summary>
+    static void LandEntityList(Scope scope, Relation relation, EntityId parent, uint epoch, Staging? staging, int writtenAt,
+                               Action<bool>? then)
+    {
+        bool live = false, landed = false;
+        try
+        {
+            if (scope.Epoch != epoch || !ReferenceEquals(scope, Entities.Current)) return;   // C7
+            live = true;
+            if (staging is not null && EntityLists.ParentTable(scope, relation) is { } parents
+                && parents.TryGetSlot(parent, out int slot) && EntityLists.Edges(scope, relation) is { } edges
+                && edges.State(slot) == EdgeState.Unknown)
+            {
+                Entities.Commit(staging);
+                landed = true;
+                // An album's track list says how old it is (offline plan 6.2/6.3, O7 R5): registered under the album, which
+                // the page's stamp reads (Fetch.AnsweredAt) until a live answer lands (PrepareEntityListsTouchedBy). Only the
+                // album's: an artist's six lists share one parent id, and none of them is the page's stamp.
+                if (relation == Relation.AlbumTracks) Fetch.ListWritten(parent, writtenAt);
+            }
+        }
+        finally
+        {
+            if (staging is not null) Staging.Return(staging);
+            if (live) then?.Invoke(landed);
+        }
+    }
+
+    /// <summary>STORE THREAD. The head, then the rows in order, staged as ONE whole-list run (Complete, total = rows)
+    /// exactly as a wire answer stages it: the disc and number on <c>B0</c>/<c>U0</c> for an album, the release kind on
+    /// <c>B0</c> for "appears on". False — a miss — for no head, a head this build does not trust
+    /// (<see cref="ListWrite.Trusts"/>), a member with no uri, or a row count that disagrees with the head.</summary>
+    static bool StageEntityList(Db db, Relation relation, string parentText, Staging s, uint epoch, out int rows, out int writtenAt)
+    {
+        rows = 0;
+        writtenAt = 0;
+        string key = EntityLists.Key(relation, parentText);
+        int total;
+        using (var head = db.Read.CreateCommand())
+        {
+            head.CommandText = "SELECT total,written_by,written_at FROM list_head WHERE scope_id=$s AND list=$l;";
+            head.Parameters.Add(new SqliteParameter("$s", s_scopeId));
+            head.Parameters.Add(new SqliteParameter("$l", key));
+            using SqliteDataReader r = head.ExecuteReader();
+            if (!r.Read()) return false;
+            total = r.IsDBNull(0) ? -1 : (int)r.GetInt64(0);
+            if (total < 0 || !ListWrite.Trusts(ColumnText(r, 1))) return false;
+            writtenAt = r.IsDBNull(2) ? 0 : Store.ToApp(r.GetInt64(2));
+        }
+
+        s.Epoch = epoch;
+        s.Authority = Authority.Thin;
+        ListMark mark = MarkOf(s);
+        StagedId parent = Stage(s, parentText);
+        if (parent.IsEmpty) return false;
+        using (var items = db.Read.CreateCommand())
+        {
+            items.CommandText = "SELECT uri,flags,depth,wire_pos FROM list_item WHERE scope_id=$s AND list=$l ORDER BY position;";
+            items.Parameters.Add(new SqliteParameter("$s", s_scopeId));
+            items.Parameters.Add(new SqliteParameter("$l", key));
+            using SqliteDataReader read = items.ExecuteReader();
+            while (read.Read())
+            {
+                StagedId target = Stage(s, ColumnText(read, 0));
+                if (target.IsEmpty) { Rewind(s, in mark); return false; }
+                ref StagedEdge edge = ref s.Edges.Add();
+                edge.Target = target;
+                if (relation == Relation.AlbumTracks)
+                {
+                    edge.B0 = (byte)ColumnInt(read, 2);
+                    edge.U0 = (ushort)ColumnInt(read, 3);
+                }
+                else if (relation == Relation.ArtistAppearsOn) edge.B0 = (byte)ColumnInt(read, 1);
+                rows++;
+            }
+        }
+        if (rows != total) { Rewind(s, in mark); return false; }
+        s.Edges.Run(relation, in parent, mark.Edges, rows, EdgeState.Complete, rows);
+        // The chart is the popular list: the bit that says "the chart answered" comes back with it (Thin: any live
+        // answer replaces it), so an offline artist page shows the songs it saved (offline plan §6.6).
+        if (relation == Relation.ArtistPopular) s.Artists.RowFor(parent, Authority.Thin, (uint)ArtistFields.Chart);
+        return true;
     }
 }

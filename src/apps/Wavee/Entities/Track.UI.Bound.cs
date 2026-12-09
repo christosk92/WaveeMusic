@@ -231,13 +231,27 @@ public readonly partial struct Track
     /// <summary>The ONE not-yet-out / unavailable predicate: the dim, the play gate and the duration lane never disagree.</summary>
     internal static bool Withheld(in RowPresentation p, long now) => p.Track.NotYetOut(now) || p.Track.Unplayable();
 
-    /// <summary>The offline fact rows read (a subscribing read): the session is down (a stored credential, no connection), or the
-    /// <c>--inspect state kind=offline-rows</c> probe is on. Indicator only (owner NQ4): no playback path reads it.</summary>
-    internal static bool OfflineNow => Shell.Auth.Value == Shell.AuthState.Offline || Shell.InspectOffline.Value;
+    /// <summary>The reason word a row that steps back offline states in its time lane (offline plan 10.5), in place of the old "Not on PC": the
+    /// one playability rule's short word (<see cref="PlayabilityRules.ReasonKey"/>: "Needs a connection" while no provider offers downloads, then
+    /// "Not downloaded", "Go online to renew", "Download needs repair", "No longer available"). The tooltip keeps
+    /// <see cref="Strings.Track.NotOnThisPcReason"/>.</summary>
+    internal static string OfflineReason(Track t)
+        => t.IsValid && PlayabilityRules.ReasonKey(Playback.Playability.Of(new EntityRef(EntityKind.Track, t.Slot))) is { Length: > 0 } key
+            ? Loc.Get(key) : "";
 
-    /// <summary>Does this row step back because the session is down and its audio is not on this PC (a local file always is)? A theme that
-    /// draws it dims the row to <see cref="RowNotYetOutOpacity"/> and states <see cref="Strings.Track.NotOnThisPc"/> in the time lane.</summary>
-    internal static bool OfflineGone(Track t, bool onThisPc) => !onThisPc && !t.IsLocal && OfflineNow;
+    /// <summary>The bound row's <see cref="OfflineReason(Track)"/>.</summary>
+    internal static string OfflineReason(in RowPresentation p) => OfflineReason(p.Track);
+
+    /// <summary>Does this row step back because the app is local-only (no network, a portal, or Offline mode: offline plan 4.5, 8.1; with the
+    /// service down media hosts may still answer, so rows do not dim) and the one playability rule says it cannot play now? A theme that draws
+    /// it dims the row to <see cref="RowNotYetOutOpacity"/> and states <see cref="OfflineReason(Track)"/> in the time lane. The local-only read
+    /// is tracked (<see cref="Playback.Playability.LocalOnlyTracked"/>), so the theme BINDS it (the row's opacity and its time lane's text): a
+    /// state change re-renders no row. <paramref name="onThisPc"/> no longer decides (the cache plays offline only when the provider says so,
+    /// which the verdict already reads); it stays for the callers. <c>--inspect state kind=net value=offline</c> (or the old name
+    /// <c>kind=offline-rows</c>) stages it. Indicator only (owner NQ4): no playback path reads it.</summary>
+    internal static bool OfflineGone(Track t, bool onThisPc)
+        => t.IsValid && Playback.Playability.LocalOnlyTracked
+           && Playback.Playability.Of(new EntityRef(EntityKind.Track, t.Slot)) is not (Playable.Yes or Playable.Withheld);
 
     /// <summary>The bound row's <see cref="OfflineGone(Track, bool)"/>.</summary>
     internal static bool OfflineGone(in RowPresentation p) => OfflineGone(p.Track, p.State.OnThisPc);

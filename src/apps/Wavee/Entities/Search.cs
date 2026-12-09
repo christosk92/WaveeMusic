@@ -348,12 +348,18 @@ public static partial class Entities
     /// <summary>The subject for one (query, facet). The uri is <c>wavee:search:&lt;facet&gt;:&lt;query&gt;</c>; a query
     /// longer than the stack buffer is truncated rather than refused, because a 500-character search box is a user
     /// mistake and not a reason to throw on the UI thread.</summary>
-    public static Search Search(ReadOnlySpan<char> query, SearchFacet facet)
+    public static Search Search(ReadOnlySpan<char> query, SearchFacet facet) => Search(query, facet, local: false);
+
+    /// <summary>The subject for one (query, facet) of the network answer, or, <paramref name="local"/>, of the answer from what this
+    /// PC holds (<c>wavee:search-local:&lt;facet&gt;:&lt;query&gt;</c>, offline plan 6.4: <see cref="LocalSearch"/>). Two rows, so
+    /// coming back online re-binds the network row by the page's normal loading path.</summary>
+    public static Search Search(ReadOnlySpan<char> query, SearchFacet facet, bool local)
     {
         Span<char> uri = stackalloc char[EntityUri.StackChars];
         int n = 0;
-        Wavee.Search.Prefix.AsSpan().CopyTo(uri);
-        n += Wavee.Search.Prefix.Length;
+        string prefix = local ? LocalSearch.Prefix : Wavee.Search.Prefix;
+        prefix.AsSpan().CopyTo(uri);
+        n += prefix.Length;
         uri[n++] = (char)('0' + (int)facet / 10);
         uri[n++] = (char)('0' + (int)facet % 10);
         uri[n++] = ':';
@@ -378,6 +384,7 @@ public static partial class Entities
     /// <inheritdoc cref="Ensure(Table,ReadOnlySpan{int},uint,FetchPriority)"/>
     public static void Ensure(Search row, SearchFields wanted, FetchPriority priority = FetchPriority.Visible)
     {
+        if (LocalSearch.IsLocal(row)) { LocalSearch.Ensure(row); return; }   // offline plan 6.4: answered from this PC, never the planner
         if (FakeSearchAnswer(row, wanted)) return;   // --fake answers a query from the fake catalogue (Entities.Fake.Home.cs)
         int slot = row.Slot;
         Ensure(Current.Searches, new ReadOnlySpan<int>(in slot), (uint)wanted, priority);

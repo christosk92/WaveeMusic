@@ -21,6 +21,13 @@ public static class HomeVerbs
     /// <summary>The empty facet's action: Browse.</summary>
     public static void OpenBrowse() => Shell.GoTo(new Shell.Route(Shell.RouteKind.Browse));
 
+    /// <summary>The empty facet's action for its zone: Browse, or "Go to Your Library" for a facet offline (offline plan 6.5).</summary>
+    public static Action EmptyFacetAction(string zoneKey)
+        => zoneKey.StartsWith(HomeScreen.OfflineFacetKey, StringComparison.Ordinal) ? s_goToLibrary : s_browse;
+
+    static readonly Action s_browse = OpenBrowse;
+    static readonly Action s_goToLibrary = static () => Shell.GoTo(new Shell.Route(Shell.RouteKind.Liked));   // as Shell.UI.cs s_goToLibrary
+
     /// <summary>"Customize Home" (the facets' link, the palette command): Home's All facet with the theme's own way to change it open: WinUI's
     /// add band, Classic's Edit Home, Zune's customize (<see cref="IHomeBoardInspect.Customize"/>). On Home already, at once; elsewhere Home
     /// opens and the board enters it as it mounts. Nothing while <see cref="CanCustomize"/> is false.</summary>
@@ -116,6 +123,8 @@ public static class HomeVerbs
     /// zone with no single backing section) — the header's tools then carry no "See all" link.</summary>
     public static Action? SeeAll(Zone zone)
     {
+        // The offline Home's local feed (LocalFeed, offline plan 6.5): "Your downloads" opens Downloads; its other sections have no "See all".
+        if (zone.Key.StartsWith("home:section:" + LocalFeed.Prefix, StringComparison.Ordinal)) return LocalFeed.SeeAllOf(zone);
         // A followed release's section holds its one album, which the Release Spotlight already shows whole: nothing more to see.
         if (zone.SectionSlot < 0 || zone.Kind == ZoneKind.ReleaseSpotlight) return null;
         // "From artists you follow" is ONE list made of many sections (each followed release is a section of its own, holding its one album), so

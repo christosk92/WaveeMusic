@@ -573,9 +573,10 @@ public readonly partial struct Playlist(int slot) : IEquatable<Playlist>
     /// <summary>The shared half the two OWNER affordances (invite, the ⋯ menu) gate on beside <see cref="IsOwner"/>.</summary>
     public bool Live => Notice == DetailNotice.None;
 
-    /// <summary>0.2.9 <c>SpotifyEditsLive</c>: a Spotify account scope with a session that can send. The page ANDs it into
-    /// the invite pill and the ⋯ menu (item 58: under <c>--fake</c> both are absent on an owned playlist). Pure.</summary>
-    public static bool SpotifyEditsLiveOf(bool accountScope, bool online) => accountScope && online;
+    /// <summary>0.2.9 <c>SpotifyEditsLive</c>: a Spotify account scope. The page ANDs it into the invite pill and the ⋯
+    /// menu (item 58: under <c>--fake</c> both are absent on an owned playlist). No online term any more (offline plan
+    /// §7.3): edits are written down and wait for the connection, and the verbs that need one gate themselves. Pure.</summary>
+    public static bool SpotifyEditsLiveOf(bool accountScope) => accountScope;
 
     /// <summary>Unknown capabilities read as "may view": the page renders, read-only. NEVER as "revoked" — a
     /// rootlist-seeded thin header carries no capability block, and 0.2.9's all-false <c>default</c> is why one could
@@ -1385,7 +1386,7 @@ public readonly partial struct Playlist
 // ── 8. the ported rule sets (ch 06 §8, verbatim; inputs are values, never engine types) ──────────────────────────────
 
 /// <summary>Which EDIT failed. The kind says what went wrong; the verb says what the user was doing.</summary>
-public enum PlaylistEditVerb : byte { Generic = 0, Add, Remove, Reorder, Rename, Cover }
+public enum PlaylistEditVerb : byte { Generic = 0, Add, Remove, Reorder, Rename, Cover, Delete, Sharing }
 /// <summary>The one failure vocabulary a playlist write surfaces (0.2.9 <c>SeamPorts.PlaylistMutationFailure</c>).</summary>
 public enum PlaylistMutationFailure : byte { Unknown = 0, Conflict, Forbidden, Deleted, Offline, Pending, NotSupported, NoOp, Invalid }
 /// <summary>The ONLY failure type a playlist mutation surfaces to the UI.</summary>
@@ -1429,7 +1430,14 @@ public static class PlaylistEditErrorKinds
         PlaylistMutationFailure.Conflict => verb == PlaylistEditVerb.Reorder ? Strings.Detail.Edit.ReorderConflict : Strings.Detail.Edit.Conflict,
         PlaylistMutationFailure.Forbidden => Strings.Detail.Edit.Forbidden,
         PlaylistMutationFailure.Deleted => Strings.Detail.Edit.DeletedElsewhere,
-        PlaylistMutationFailure.Offline => Strings.Detail.Edit.QueuedOffline,
+        // Offline is the refusal of an ONLINE-ONLY verb (offline plan §7.3): a deferrable edit is written down instead.
+        PlaylistMutationFailure.Offline => verb switch
+        {
+            PlaylistEditVerb.Delete => "detail.edit.deleteNeedsConnection",
+            PlaylistEditVerb.Sharing => "detail.edit.sharingNeedsConnection",
+            PlaylistEditVerb.Cover => "detail.edit.coverNeedsConnection",
+            _ => Strings.Detail.Edit.QueuedOffline,
+        },
         PlaylistMutationFailure.Pending => verb == PlaylistEditVerb.Reorder ? Strings.Drag.StillSyncing : Strings.Detail.Edit.PendingSync,
         PlaylistMutationFailure.NotSupported => Strings.Detail.Edit.OfflineSpotifyEdits,
         PlaylistMutationFailure.NoOp => verb == PlaylistEditVerb.Reorder ? Strings.Drag.AlreadyThere : Strings.Detail.Edit.Failed,

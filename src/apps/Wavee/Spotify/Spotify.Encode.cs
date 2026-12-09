@@ -959,7 +959,7 @@ public sealed class PinWriteMarks
 
     /// <summary>The live account is <paramref name="accountKey"/>. Another account's marks describe ITS pins, so they go;
     /// the same account keeps them. An old account's write that settles AFTER this call still lands here:
-    /// <c>SettleCollection</c> notes the settle before its scope check (it must — on a same-account market switch the
+    /// <c>Spotify.Library.Answered</c> notes the settle before its scope check (it must — on a same-account market switch the
     /// in-flight mark would otherwise never clear), so it leaves a <see cref="GraceMs"/> mark in the new account's set.
     /// That only delays a sweep of that uri by a minute, and is harmless.</summary>
     public void Rebind(string accountKey)

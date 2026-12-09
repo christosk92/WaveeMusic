@@ -392,6 +392,19 @@ public static partial class Shell
                 InContextDoors.ChipMounted(drawer, +1);
                 return () => InContextDoors.ChipMounted(drawer, -1);
             }, DepKey.Empty);
+            // The account's own row is asked for, not only read: nothing else Ensures it, and the welcome that fills it online never
+            // comes offline. An offline start used to show the identity only when the page happened to be one of the account's own
+            // playlists (its owner ask read the row off disk), so the chip stayed a skeleton on any other page. The disk leg answers
+            // first; a row the store already knows sends nothing.
+            UseSignalEffect(() =>
+            {
+                _ = Entities.ScopeEpoch.Value;
+                var scope = Entities.Current;
+                _ = scope.Users.Changed.Value;
+                int me = scope.MeSlot;
+                if (me > Table.None && me < scope.Users.Count && !scope.Users.Knows(me, (uint)UserFields.Identity))
+                    Entities.Ensure(scope.Users, new ReadOnlySpan<int>(in me), (uint)UserFields.Identity);
+            });
             var asked = UseRef(ProfileMenuRequest.Peek());
             UseSignalEffect(() =>
             {
@@ -518,6 +531,20 @@ public static partial class Shell
                     items.Add(MenuFlyoutItem.Toggle(Loc.Get(Strings.Profile.PrivateSession), privateOn,
                         () => s_privateSession.WriteToggle(!privateOn, SettingsSurfaces.ProfileMenu), Icons.RevealPassword));
                     break;
+                case Actions.ProfileRow.OfflineMode:
+                    // Offline mode (offline plan §10.8): the Settings switch's own dial and writer, so both read Connectivity.OfflineModeOn and
+                    // flip together; its state shows at rest. Peeked: the menu body is a one-shot thunk (see OpenMenu).
+                    bool offlineOn = Connectivity.OfflineModeOn.Peek();
+                    items.Add(MenuFlyoutItem.Toggle(Loc.Get(Strings.Settings.Account.OfflineMode.Title), offlineOn,
+                        () =>
+                        {
+                            close();
+                            // The dial's writer asks its confirm over THIS overlay (the Settings page's may not be mounted).
+                            s_offlineConfirmOverlay = overlay;
+                            try { s_offlineMode.WriteToggle(!offlineOn, SettingsSurfaces.ProfileMenu); }
+                            finally { s_offlineConfirmOverlay = null; }
+                        }, Icons.ThisPc));
+                    break;
                 case Actions.ProfileRow.Support:
                     // The rate & star door (rate-nudge-implementation.md §6): a Store install rates, every other install stars; the same flow as
                     // the card's primary and the About door (RateNudge.DoorPrimary), never a second copy.
@@ -540,7 +567,8 @@ public static partial class Shell
         });
     }
 
-    static readonly SettingsDial s_appMode = SettingsSpec.Dial("appearance.appMode"), s_privateSession = SettingsSpec.Dial("account.privateSession");
+    static readonly SettingsDial s_appMode = SettingsSpec.Dial("appearance.appMode"), s_privateSession = SettingsSpec.Dial("account.privateSession"),
+        s_offlineMode = SettingsSpec.Dial("account.offlineMode");
 
     /// <summary>The App mode group: its name, then System · Light · Dark as radio rows (the dial's own choices, its value checked), each
     /// written through the dial with the profile menu as the source.</summary>
@@ -601,6 +629,51 @@ public static partial class Shell
             }),
             FlyoutPlacement.BottomCenter,
             new PopupOptions(FocusTrap: true, DismissBehavior: DismissBehavior.Modal, Chrome: PopupChrome.Modal));
+    }
+
+    // ══ 7b. OFFLINE MODE (offline plan §4.5, §10.8, Q16) ══════════════════════════════════════════════════════════
+
+    /// <summary>Offline mode on or off, the ONE door both toggles (Settings › Account, the profile menu) and any later one go through:
+    /// write <c>network.offlineMode</c>, then <see cref="Connectivity.SetOfflineMode"/>, whose <c>OfflineModeOn</c> both toggles show.
+    /// Turning it ON while a song plays that this PC holds no copy of asks first (<see cref="Actions.OfflineModeRules"/>): "Turn on"
+    /// applies it, Cancel or Escape leaves everything as it was and runs <paramref name="declined"/> (the Settings page re-reads, so
+    /// its switch goes back). Returns true when the mode was set now; false when the confirm is open or nothing changed.</summary>
+    public static bool RequestOfflineMode(bool on, IOverlayService? overlay, Action? declined = null)
+    {
+        if (s_offlineConfirmOverlay is { } asking) overlay = asking;   // a write from the profile menu confirms where the menu stood
+        if (Controls.IsNullOverlay(overlay)) overlay = null;
+        if (Connectivity.OfflineModeOn.Peek() == on) return false;
+        // "Has a local copy" is the one playability rule asked for the Offline mode state (§8.1): a file on this PC, a linked file,
+        // a ready download, or a cache the provider lets play offline.
+        EntityRef playing = Playback.Current.Peek();
+        bool localCopy = !playing.IsNone && Playback.Playability.Of(playing, NetState.OfflineMode) == Playable.Yes;
+        if (overlay is null || !Actions.OfflineModeRules.NeedsConfirm(on, Playback.IsPlaying.Peek(), !playing.IsNone, localCopy))
+        {
+            ApplyOfflineMode(on);
+            return true;
+        }
+        bool confirmed = false;
+        ContentDialog.Show(overlay, d =>
+        {
+            d.Title = Loc.Get(Strings.Settings.Account.OfflineMode.ConfirmTitle);
+            d.Message = Loc.Get(Strings.Settings.Account.OfflineMode.ConfirmBody);
+            d.PrimaryText = Loc.Get(Strings.Settings.Account.OfflineMode.ConfirmYes);
+            d.CloseText = Loc.Get(Strings.Auth.Cancel);
+            d.DefaultButton = ContentDialog.DefaultBtn.Close;   // Enter cancels: the song keeps playing unless the user says so
+            OverlayFit.Dialog(d, Controls.DialogWidthCompact);
+            d.PrimaryClick = () => { confirmed = true; ApplyOfflineMode(true); };
+            d.Closed = _ => { if (!confirmed) declined?.Invoke(); };
+        });
+        return false;
+    }
+
+    /// <summary>The profile menu's overlay for the length of its write (UI thread): the dial's writer reaches the confirm through it.</summary>
+    static IOverlayService? s_offlineConfirmOverlay;
+
+    static void ApplyOfflineMode(bool on)
+    {
+        Platform.Settings.Set(Platform.Keys.OfflineMode, on);
+        Connectivity.SetOfflineMode(on);
     }
 
     // ══ 8. THE PLAY-A-LINK DIALOG (ch 19 W9–W13, §6.7) ════════════════════════════════════════════════════════════

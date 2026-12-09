@@ -1543,7 +1543,7 @@ public static partial class Controls
     /// <para>The copy is VERBATIM and lives in the loc table; a caller overrides <paramref name="title"/> /
     /// <paramref name="subtitle"/> only where the surface genuinely knows something the grammar does not.</para>
     /// <para>THE OFFLINE VOICE (tuned Classic X1): an Error vacancy is a failure while ONLINE. While the session is offline
-    /// (<see cref="Shell.FrameRules.VoiceFor"/>) the same mount speaks the Offline voice instead, live: a page-scale vacancy becomes the
+    /// (<see cref="Shell.FrameRules.VoiceNow"/>) the same mount speaks the Offline voice instead, live: a page-scale vacancy becomes the
     /// theme's offline vacancy (<c>Overlay.OfflineVacancy</c>: "&lt;page&gt; needs a connection", Retry, Go to Your Library), a
     /// rail-scale one the compact Offline shape with the same reconnecting Retry. A page that has its content saved never gets here:
     /// it keeps its rows under the offline strip.</para></summary>
@@ -1555,8 +1555,8 @@ public static partial class Controls
         if (voice != VacancyVoice.Error) return picture;
         Element offline = scale == VacancyScale.Page
             ? FluentGpu.Theming.Slots.View(Theming.Contracts.ViewKeys.OverlayOfflineVacancy, Shell.OfflineVacancyFor(onAction))
-            : VacancyPicture(VacancyVoice.Offline, scale, null, null, null, Shell.ReconnectThen(onAction));
-        return Flow.Show(static () => Shell.FrameRules.VoiceFor(VacancyVoice.Error, Shell.Auth.Value) == VacancyVoice.Offline, offline, picture);
+            : VacancyPicture(VacancyVoice.Offline, scale, null, null, null, null);   // the shell's strip owns Retry while it is up (offline plan 10.7)
+        return Flow.Show(static () => Shell.FrameRules.VoiceNow(VacancyVoice.Error) == VacancyVoice.Offline, offline, picture);
     }
 
     /// <summary>The theme's picture of a vacancy (<see cref="Theming.Contracts.ViewKeys.StateVacancy"/>).</summary>

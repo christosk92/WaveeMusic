@@ -1855,6 +1855,51 @@ public static partial class Playback
     public static void Step(ref State s, in Input i, ref Effects fx)
     {
         if (s.Hold != EndHold.None && HoldSwallows(ref s, in i)) return;   // the end hold's own filter; no hold: never taken
+        QueueCursor walkedFrom = s.Cursor;
+        EntityRef deckBefore = s.Current;
+        FoldInput(ref s, in i, ref fx);
+        if (WalksQueue(i.Kind) && s.Cursor.Index > walkedFrom.Index + 1) KeepWaiting(ref s, walkedFrom, deckBefore);
+    }
+
+    /// <summary>The inputs whose step may WALK the queue forward from the deck row (Next, the natural end, the pump's handoff,
+    /// a resume that starts the next row, the end hold's release): the list under the cursor is the one the walk read. A play,
+    /// a restore, a mirror or a re-cursor names a cursor in a list the host may just have rewritten, and is never one.</summary>
+    static bool WalksQueue(InputKind kind)
+        => kind is InputKind.Next or InputKind.Ended or InputKind.AudioSignal or InputKind.Resume or InputKind.EndHold or InputKind.Tick;
+
+    /// <summary>Offline (offline-app-behaviour 8.3): "Rows queued earlier that cannot play now stay in the queue, and the deck takes
+    /// the first playable queued row instead. They are next when the connection returns. Nothing the user queued is consumed by a
+    /// skip." The walk (<see cref="Queue.NextPlayable"/> over <see cref="RowPlayable"/>) steps past them like any row that cannot
+    /// play now, and the rows behind the cursor become history (<see cref="Queue.Follow(in QueueCursor)"/>); so the user-queued ones
+    /// it passed move to straight behind the landed row (<see cref="Queue.KeepWaiting"/>), the cursor following the deck row. Only
+    /// while local-only, and only when the list still names the old deck row where the walk started (a list the host rewrote
+    /// under the step is left alone). The rows after the landed row keep their indices, so what the step armed next stays right.</summary>
+    static void KeepWaiting(ref State s, QueueCursor from, EntityRef deckBefore)
+    {
+        if (!Playability.LocalOnly || from.IsNone || deckBefore.IsNone || Entities.Current is null) return;
+        if ((uint)s.Cursor.Index >= (uint)Queue.Count || Queue.RefAt(from.Index) != deckBefore) return;
+        int at = Queue.KeepWaiting(from.Index, s.Cursor.Index, default(WaitingRows));
+        if (at == s.Cursor.Index) return;
+        Log.Info("playback", "net.queue kept " + (s.Cursor.Index - at) + " waiting row(s) behind the deck");
+        s.Cursor = Queue.CursorOf(at);
+    }
+
+    /// <summary>A user-queued row the walk passed WAITS when it cannot play now for a reason the connection mends (8.1: no local
+    /// copy, a renewal, a repair). A row the catalogue withholds, or one the user banned, is dead in every state and is consumed
+    /// as before. Stateless, so <c>default</c> is the instance.</summary>
+    readonly struct WaitingRows : Queue.IWaitingRows
+    {
+        public bool Waits(int index)
+        {
+            EntityRef row = Queue.RefAt(index);
+            if (row.IsNone || Spotify.Library.IsBanned(row.Id)) return false;
+            return Playability.Of(row) is not (Playable.Yes or Playable.Withheld);
+        }
+    }
+
+    /// <summary>The dispatch of <see cref="Step"/>: one input, folded.</summary>
+    static void FoldInput(ref State s, in Input i, ref Effects fx)
+    {
         switch (i.Kind)
         {
             case InputKind.Play: DoPlay(ref s, in i, ref fx); break;
@@ -2217,6 +2262,10 @@ public static partial class Playback
         if (s.Hold != EndHold.None) { ReleaseHold(ref s, in i, ref fx); return; }   // the end hold: play = the next row, now
         if (s.Parked || s.Phase == Phase.Ended || s.Error != Fault.None)
         {
+            // Offline (8.6): a deck row that cannot play now (a restored catalogue row with no local copy) moves on to the next
+            // playable row of the context; with none, nothing (the bar's primary is disabled then, PlayerBarOffline.PrimaryOf).
+            bool movesOn = Playability.LocalOnly && !RowPlayable(s.Current);
+            if (movesOn && NaturalNext(in s, out _).IsNone) return;
             // No host holds this row (a restore, a stop, a lost ownership, the end): resuming it is LOADING it — a
             // new playback as far as the newest-starter rule goes, so it restamps.
             //
@@ -2249,6 +2298,13 @@ public static partial class Playback
                 fromMs = 0;
             }
             else fromMs = verdict.Ms;
+            if (movesOn && row == s.Current)
+            {
+                // The next playable row of the context, from its top (the walk filters the rows that cannot play, 8.3).
+                EntityRef playable = NaturalNext(in s, out QueueCursor playableCursor);
+                if (s.Repeat == RepeatMode.Context && playableCursor.Index <= s.Cursor.Index) fx.Lap = true;   // a wrap: the next lap
+                row = playable; id = playable.Id; cursor = playableCursor; fromMs = 0;
+            }
 
             PutOnDeck(ref s, in i, row, id, cursor, DeckKind(in s, row), fromMs, paused: false);
             s.StartReason = PlayReason.PlayButton;

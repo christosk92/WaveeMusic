@@ -69,8 +69,10 @@ public static class NavRowFacts
 
 public sealed partial class NavModel
 {
-    /// <summary>Is the session online? An unavailable pin is "offline" only while it is not.</summary>
-    public bool IsOnline => Spotify.Current.IsOnline;
+    /// <summary>Is the app online? An unavailable pin is "offline" only while it is not: while the shell's strip is up (no network, a portal,
+    /// the service down, Offline mode) a pinned page that is not on this PC is quieted, "Not available offline" (offline plan 10.5). A tracked
+    /// read of <see cref="Connectivity"/>.</summary>
+    public bool IsOnline => !Shell.FrameRules.ShowsStripNow();
 
     /// <summary>The wall clock the age badge reads (unix ms). A test replaces it.</summary>
     public Func<long> Clock { get; set; } = static () => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();

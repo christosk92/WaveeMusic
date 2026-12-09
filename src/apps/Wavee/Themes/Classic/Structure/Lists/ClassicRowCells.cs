@@ -32,6 +32,8 @@ using static FluentGpu.Dsl.Ui;
 
 namespace Wavee.Themes.Classic;
 
+using Wavee.Themes.Common;
+
 using CellKey = global::Wavee.Track.CellKey;
 using ColumnSet = global::Wavee.Track.ColumnSet;
 using Format = global::Wavee.Track.Format;
@@ -92,19 +94,49 @@ internal static class ClassicRowCells
             cells[i++] = Track.RowCenterCell(Controls.Artwork(Track.RowArtUrl(d), art, art, Radii.Control,
                                                         decodePx: Track.RowArtDecodePx), CellKey.Art);
 
-        bool showMeta = !classic && (artistInTitle || o.ShowAlbumInMeta || badge);
+        // The Compact row form has no time lane (RowMetrics.ShowDuration): a download that needs attention says "Failed" at the end of the Modern
+        // subline instead, in critical ink, as the bound table's Compact row does (InlineFailed); a withheld or unreachable row keeps its step-back.
+        bool inlineFailed = !withheld && !gone && !RowMetrics.ShowDuration(in set) && OfflineUi.MarkOf(t, false) == DownloadMark.Attention;
+        bool showMeta = !classic && (artistInTitle || o.ShowAlbumInMeta || badge || inlineFailed);
         // A video is the small film glyph right after the title in both row styles, never a trailing lane (tuned Classic L3).
         Element titleLine = classic
             ? ClassicTitleLine(d, title, artistInTitle, t.HasVideo, badge, classicNow)
             : t.HasVideo ? ModernTitleWithVideo(title, st.IsNow) : title;
+        // The row's own actions waiting or failed (offline plan 10.5) trail the title in both row styles, as the linked-file mark does.
+        // The download mark (M5) shares that slot, after the sync marks (offline plan 10.5): stored, moving, waiting, paused, failed, the cache's ring.
+        SyncMark sync = SyncUi.MarkOf(t);
+        if (sync == SyncMark.None && OfflineUi.MarkOf(t, st.OnThisPc) != DownloadMark.None)
+        {
+            EntityId markId = t.Id;
+            bool cached = st.OnThisPc;
+            titleLine = new BoxEl
+            {
+                Direction = 0, AlignItems = FlexAlign.Center, Gap = Spacing.XS, Grow = 1f, Basis = 0f, MinWidth = 0f, ClipToBounds = true,
+                Children =
+                [
+                    new BoxEl { Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, ClipToBounds = true, Children = [titleLine] },
+                    Common.CommonDownloadsMarks.Row(() => markId, () => cached, static () => false, ClassicTrackRowLayout.RowMark,
+                        classicNow ? Tok.AccentTextPrimary : Tok.TextTertiary),
+                ],
+            };
+        }
+        if (sync != SyncMark.None)
+            titleLine = new BoxEl
+            {
+                Direction = 0, AlignItems = FlexAlign.Center, Gap = Spacing.XS, Grow = 1f, Basis = 0f, MinWidth = 0f, ClipToBounds = true,
+                Children =
+                [
+                    new BoxEl { Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, ClipToBounds = true, Children = [titleLine] },
+                    SyncMarkGlyph(sync, classicNow ? Tok.AccentTextPrimary : Tok.TextTertiary, SyncUi.MarkTip(t)),
+                ],
+            };
         var titleCol = new BoxEl
         {
             // MinWidth 0: the STAR track collapses first under pressure; without the floor override the stack keeps its
             // natural width and the runs paint across the row.
             Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, Gap = Spacing.XXS,
-            Opacity = withheld || gone ? Track.RowNotYetOutOpacity : 1f,
             Children = showMeta
-                ? [titleLine, MetadataLine(d, artistInTitle, o.ShowAlbumInMeta, badge, classicNow ? Tok.AccentTextPrimary : null)]
+                ? [titleLine, MetadataLine(d, artistInTitle, o.ShowAlbumInMeta, badge, classicNow ? Tok.AccentTextPrimary : null, inlineFailed)]
                 : [titleLine],
         };
         cells[i++] = new BoxEl
@@ -137,14 +169,17 @@ internal static class ClassicRowCells
 
         // The clock, or a withheld row's SHORT reason ("Unavailable", the release date) at the reason rung with the LONG
         // reason as its tooltip (tuned Classic L4) — the bound table's lane, word for word (`Track.DurationLabel`).
-        string durationText = gone ? Loc.Get(Strings.Track.NotOnThisPc) : Track.DurationLabel(t, now);
-        if (RowMetrics.ShowDuration(in set)) cells[i++] = Track.RowEndCell(withheld || gone
-            ? ToolTip.Wrap(new TextEl(durationText)
-              {
-                  Size = ClassicTrackRowLayout.ReasonSize, LineHeight = classic ? ClassicTrackRowLayout.BodyLine : ClassicTrackRowLayout.CaptionLine,
-                  Color = Tok.TextTertiary, Wrap = TextWrap.NoWrap, MaxLines = 1, Trim = TextTrim.CharacterEllipsis,
-              }, Track.WithheldReason(t, now) ?? Loc.Get(Strings.Track.NotOnThisPcReason))
-            : RowFactualText(durationText, classic, classicNow ? Tok.AccentTextPrimary : Tok.TextSecondary), CellKey.Duration);
+        string durationText = gone ? Track.OfflineReason(t) : Track.DurationLabel(t, now);
+        // The reason breaks balanced over two lines and takes the column gap before the lane, in an unclipped time cell (CommonReasonLane).
+        if (RowMetrics.ShowDuration(in set)) cells[i++] = withheld || gone
+            ? CommonReasonLane.TimeCell(CommonReasonLane.Bleed(
+                ToolTip.Wrap(ReasonStyle(classic) with { Text = CommonReasonLane.Break(durationText, ReasonStyle(classic)) },
+                             Track.WithheldReason(t, now) ?? Loc.Get(Strings.Track.NotOnThisPcReason)),
+                RowMetrics.ColGapFor(set.Tier)))
+            : Track.RowEndCell(
+                // A download that needs attention says "Failed" in the lane, in critical ink (visuals concept section 2); the mark says which.
+                OfflineUi.MarkOf(t, false) == DownloadMark.Attention ? FailedLane(classic)
+                : RowFactualText(durationText, classic, classicNow ? Tok.AccentTextPrimary : Tok.TextSecondary), CellKey.Duration);
 
         // Trailing chrome AFTER Duration so the "…" never wedges between Album and Tempo.
         // A caller-supplied cell that already carries the lane's key (the table row builds it once with `CellKey.More` /
@@ -158,12 +193,17 @@ internal static class ClassicRowCells
         // Modern pads PadX − RowInset: with the skin's RowInset margin the first column still starts at PadX, aligned
         // under the header's "#". Classic has no inset (margin 0), so it pads the full PadX.
         float inner = classic ? padX : padX - RowMetrics.RowInset;
-        return new GridEl
+        var grid = new GridEl
         {
             Columns = tracks, ColGap = RowMetrics.ColGapFor(set.Tier), RowHeight = rowH, Grow = 1f,
             Padding = new Edges4(inner, 0f, inner, 0f),
             Children = cells,
         };
+        // A withheld or offline-gone row steps back whole (its art, heart and lanes with its title, as Zune's and WinUI's do); the grid has no opacity,
+        // so a dimmed row (a rare, static fact here) wraps it in one box.
+        return withheld || gone
+            ? new BoxEl { Direction = 0, Grow = 1f, AlignItems = FlexAlign.Stretch, MinWidth = 0f, Opacity = Track.RowNotYetOutOpacity, Children = [grid] }
+            : grid;
     }
 
     /// <summary>The eager row's title element (ch 01 W3): ONE plain ellipsis <c>TextEl</c> (a marquee per row was ~24 of ~60
@@ -341,7 +381,7 @@ internal static class ClassicRowCells
     /// run whose artist and album parts are separate LINKS. Artists come from <c>Edges.TrackArtists</c> — one span per
     /// artist, ", " joined — never the flat <c>ArtistLineId</c> (ch 01 §9 "Where the plan is wrong" 1). An EPISODE row
     /// always carries its show. The press lands on the text leaf, so a link navigates without playing or selecting.</summary>
-    public static Element MetadataLine(Track t, bool showArtists, bool showAlbum, bool explicitBadge, ColorF? ink)
+    public static Element MetadataLine(Track t, bool showArtists, bool showAlbum, bool explicitBadge, ColorF? ink, bool failed = false)
     {
         bool episode = t.IsPodcast;
         int artistCount = showArtists ? t.DisplayArtistCount : 0;
@@ -349,7 +389,7 @@ internal static class ClassicRowCells
         bool album = (showAlbum || episode) && container.Name.Length > 0;
         TextSpan[]? spans = Track.BuildLinkSpans(t, artistCount, album ? container : default);
 
-        int kidCount = (episode ? 1 : 0) + (explicitBadge ? 1 : 0) + (spans is null ? 0 : 1);
+        int kidCount = (episode ? 1 : 0) + (explicitBadge ? 1 : 0) + (spans is null ? 0 : 1) + (failed ? 1 : 0);
         var kids = new Element[kidCount];
         int k = 0;
         if (episode)
@@ -363,9 +403,20 @@ internal static class ClassicRowCells
             {
                 Size = ClassicTrackRowLayout.CaptionSize, LineHeight = ClassicTrackRowLayout.CaptionLine, Color = ink ?? Tok.TextSecondary,
                 Wrap = TextWrap.NoWrap, Trim = TextTrim.CharacterEllipsis, MaxLines = 1,
-                Grow = 1f, Basis = 0f, MinWidth = 0f,
+                Grow = failed ? 0f : 1f, Basis = failed ? float.NaN : 0f, Shrink = 1f, MinWidth = 0f,   // with "Failed" after it the run hugs its words, so the word follows them
                 OnSpanClick = Track.LinkClick(t, artistCount, album),
             };
+        // A Compact row's "Failed" (no time lane): held whole while the run before it ellipsizes; the lead's " · " is the gap.
+        if (failed)
+        {
+            string word = Loc.Get(Strings.Downloads.Mark.Failed);
+            kids[k++] = ToolTip.Wrap(new TextEl(spans is null ? word : ClassicTrackRowLayout.InlineDurationLead + word)
+            {
+                Size = ClassicTrackRowLayout.CaptionSize, LineHeight = ClassicTrackRowLayout.CaptionLine, Color = Prop.Of(static () => Tok.SystemFillCritical),
+                Wrap = TextWrap.NoWrap, MaxLines = 1, Shrink = 0f,
+                Margin = spans is null ? default : new Edges4(-ClassicTrackRowLayout.MetaGap, 0f, 0f, 0f),
+            }, Loc.Get(Strings.Downloads.Mark.Attention));
+        }
         return new BoxEl
         {
             Direction = 0, AlignItems = FlexAlign.Center, Gap = ClassicTrackRowLayout.MetaGap, MinWidth = 0f, ClipToBounds = true,
@@ -465,6 +516,37 @@ internal static class ClassicRowCells
     /// <summary>Classic's one-line Title cell (ch 01 W8). With the artists folded in: ONE span run — title 600 · [film
     /// glyph] · "  ·  " · linked artists — ellipsized as a whole. With a dedicated Artist lane: the caller's title plus a
     /// 12-DIP film glyph. The EXPLICIT word-mark is pinned to the trailing edge behind a gap of 8 either way.</summary>
+    /// <summary>A sync mark (offline plan 10.5): the pending glyph in the given ink ("Waiting to sync"), or the caution glyph in the caution ink
+    /// ("Didn't sync · {reason}"), in a 14 slot.</summary>
+    internal static Element SyncMarkGlyph(SyncMark mark, Prop<ColorF> ink, string tip) => ToolTip.Wrap(new BoxEl
+    {
+        Width = ClassicTrackRowLayout.SyncMark, Height = ClassicTrackRowLayout.SyncMark, Shrink = 0f, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center,
+        Children = [Icon(mark == SyncMark.Failed ? Icons.Warning : Icons.Refresh, ClassicTrackRowLayout.SyncGlyph) with { Color = mark == SyncMark.Failed ? Tok.SystemFillCaution : ink }],
+    }, tip);
+
+    /// <summary>The bound table's sync marks: both glyphs in the one slot, each shown by its own bound flip, the tooltip bound.</summary>
+    internal static Element[] SyncMarkBound(Track.BoundRow r, Prop<ColorF> ink)
+    {
+        // Each glyph's flip rides a plain box around its tooltip host: a hidden glyph then leaves the line's flow and costs no gap (a flip inside
+        // the bound tooltip's host still did: 8 DIP before every row's artists).
+        Prop<string?> tip = Prop.Of<string?>(() => SyncUi.MarkTip(r.P.Track));
+        return
+        [
+            SyncSlot(Prop.Of(() => SyncUi.MarkOf(r.P.Track) == SyncMark.Pending), ToolTip.Wrap(new BoxEl
+            {
+                Width = ClassicTrackRowLayout.SyncMark, Height = ClassicTrackRowLayout.SyncMark, Shrink = 0f, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center,
+                Children = [Icon(Icons.Refresh, ClassicTrackRowLayout.SyncGlyph) with { Color = ink }],
+            }, tip)),
+            SyncSlot(Prop.Of(() => SyncUi.MarkOf(r.P.Track) == SyncMark.Failed), ToolTip.Wrap(new BoxEl
+            {
+                Width = ClassicTrackRowLayout.SyncMark, Height = ClassicTrackRowLayout.SyncMark, Shrink = 0f, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center,
+                Children = [Icon(Icons.Warning, ClassicTrackRowLayout.SyncGlyph) with { Color = Tok.SystemFillCaution }],
+            }, tip)),
+        ];
+    }
+
+    static BoxEl SyncSlot(Prop<bool> visible, Element glyph) => new() { Direction = 0, AlignItems = FlexAlign.Center, Shrink = 0f, Visible = visible, Children = [glyph] };
+
     static Element ClassicTitleLine(Track t, Element title, bool showArtists, bool showVideo, bool showExplicit,
                                     bool nowPlaying)
     {
@@ -544,7 +626,25 @@ internal static class ClassicRowCells
 
     /// <summary>A caller-built cell keyed for its lane: returned as-is when it already carries <paramref name="key"/>
     /// (the table row builds its "…" and chevron cells once, keyed), cloned with the key only otherwise.</summary>
+    /// <summary>The time lane of a row whose download needs attention: "Failed" at the reason rung in critical ink, "Download failed" as its tooltip
+    /// (visuals concept section 2: the lane speaks only for faults). Shared with the bound table.</summary>
+    internal static Element FailedLane(bool classic)
+        => ToolTip.Wrap(new TextEl(Loc.Get(Strings.Downloads.Mark.Failed))
+        {
+            Size = ClassicTrackRowLayout.ReasonSize, LineHeight = classic ? ClassicTrackRowLayout.BodyLine : ClassicTrackRowLayout.CaptionLine,
+            Color = Prop.Of(static () => Tok.SystemFillCritical), Wrap = TextWrap.NoWrap, MaxLines = 1, TextAlign = TextAlign.End, Trim = TextTrim.CharacterEllipsis,
+            MinWidth = 0f, Shrink = 1f,
+        }, Loc.Get(Strings.Downloads.Mark.Attention));
+
     static Element Keyed(Element cell, string key) => cell.Key == key ? cell : cell with { Key = key };
+
+    /// <summary>A dimmed row's reason rung (tuned Classic L4: 11, on the skin's line, tertiary, end-aligned, at most two lines; never shrunk). Shared with
+    /// the bound table.</summary>
+    internal static TextEl ReasonStyle(bool classic) => new("")
+    {
+        Size = ClassicTrackRowLayout.ReasonSize, LineHeight = classic ? ClassicTrackRowLayout.BodyLine : ClassicTrackRowLayout.CaptionLine,
+        Color = Tok.TextTertiary, Wrap = TextWrap.Wrap, MaxLines = 2, TextAlign = TextAlign.End, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f, Shrink = 1f,   // a reason longer than the lane (offline: "Needs a connection") takes a second line, right-aligned, inside the row
+    };
 
     /// <summary>The ONE factual rung (ch 01 §0.6): Caption 12/16 Modern, 14/20 Classic, for every number, album, adder,
     /// date, count, tempo and duration.</summary>

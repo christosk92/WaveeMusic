@@ -5,6 +5,8 @@
 // and Common), so there is one copy of each view and a theme that wants its own simply registers its own template under the same key instead.
 //
 //   Pages.History          the navigation log                              CommonHistory
+//   Pages.Downloads        the transfer engine's page                      CommonDownloads
+//   Shell.DownloadsIndicator  the global downloads activity slot + flyout  CommonDownloadsIndicator
 //   Shell.Fps              the frame-rate overlay (developer mode)         CommonFps
 //   Pages.Diagnostics.*    the playback, connect and capture pages         CommonDiagnostics
 //   Pages.Logs             the log files page                              CommonLogs
@@ -40,9 +42,15 @@ public static class CommonBlocks
         ViewTemplate<ExplainerProps>? explainer = null, string explainerTemplateId = "common.hint.explainer",
         ViewTemplate<HintProps>? hint = null, string hintTemplateId = "common.hint",
         ViewTemplate<LocalFilesEmptyProps>? localFilesEmpty = null, string localFilesEmptyTemplateId = "common.local-files.empty",
-        ViewTemplate<LocalFindProps>? localFilesFind = null, string localFilesFindTemplateId = "common.local-files.find")
+        ViewTemplate<LocalFindProps>? localFilesFind = null, string localFilesFindTemplateId = "common.local-files.find",
+        ViewTemplate<DownloadsPageProps>? downloads = null, string downloadsTemplateId = "common.downloads",
+        ViewTemplate<DownloadsIndicatorProps>? downloadsIndicator = null, string downloadsIndicatorTemplateId = "common.downloads.indicator")
     {
         views.Add(ViewKeys.HistoryPage, history ?? CommonHistory.Template, historyTemplateId);
+        // The transfer engine's page and the global activity indicator (transfer plan 12.1, visuals concept 4b): one picture in every theme, read
+        // through the style's roles, case and control styles; a structure that draws its own passes its template here.
+        views.Add(ViewKeys.DownloadsPage, downloads ?? CommonDownloads.Template, downloadsTemplateId);
+        views.Add(ViewKeys.DownloadsIndicator, downloadsIndicator ?? CommonDownloadsIndicator.Template, downloadsIndicatorTemplateId);
         views.Add(ViewKeys.ShellFps, CommonFps.Template, "common.fps");
         CommonDiagnostics.Register(views);
         CommonLogs.Register(views);

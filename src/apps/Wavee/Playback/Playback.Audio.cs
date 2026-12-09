@@ -1152,8 +1152,9 @@ public static partial class Playback
             // renders into its own silent session, and a paused one (a paused restore or reload) would only stop the adopted stream
             // again, so both stop the outgoing stream as before.
             // An AI DJ narration clip (SourceRoute.Tts) is real bytes even under --fake: the fake TTS service served them, so they decode; so
-            // is a DJ fixture track (Playback.Audio.FakeTracks.cs), so its talk-over and radio joins run headless.
-            bool fake = id.Provider == EntityProvider.Fake || (Platform.Args.Fake && !FakeHasBytes(id));
+            // is a DJ fixture track (Playback.Audio.FakeTracks.cs), so its talk-over and radio joins run headless; so is a downloaded
+            // copy the offline manager holds Ready (the fixture provider's tones), so a headless run plays and seeks the real file.
+            bool fake = id.Provider == EntityProvider.Fake || (Platform.Args.Fake && !FakeHasBytes(id) && !Offline.HoldsReady(id));
             bool play;
             lock (s_gate) play = s_playIntent;
             await DisposeSessionAsync(forLoad: true, handOver: !fake && play).ConfigureAwait(false);
@@ -3304,7 +3305,7 @@ public static partial class Playback
                 lock (s_gate) { session = s_session; backend = s_backend; activeKind = s_activeKind; silent = s_silent; activeExact = s_opened.DurationExact; }
                 if (session is null || backend is null || silent || token.IsCancellationRequested) return;   // nothing to hand off from
                 // Under --fake only a narration clip has bytes (a clip playing before a demo track): the track loads silently at the boundary.
-                if (id.Provider == EntityProvider.Fake || (Platform.Args.Fake && !FakeHasBytes(id))) return;
+                if (id.Provider == EntityProvider.Fake || (Platform.Args.Fake && !FakeHasBytes(id) && !Offline.HoldsReady(id))) return;
 
                 // `prepared`: the next ring is sized for the hand-off out of the shared read-ahead budget (Vorbis plan §5.3).
                 bytes = Open(id, token, out Opened opened, out Fault fault, prepared: true);
@@ -4403,7 +4404,7 @@ public static partial class Playback
         /// <see cref="Fault.Unsupported"/>, which offers no Retry, instead of "This track isn't available" with one. Any other
         /// source keeps its fault: a streamed body's open can fail for reasons a retry fixes.</summary>
         static Fault LocalOpenFault(Fault fault, IMediaByteSource bytes)
-            => bytes is FileByteSource or Mp4AdtsSource && fault is Fault.Unavailable or Fault.DecodeFailed ? Fault.Unsupported : fault;
+            => bytes is FileByteSource or Mp4AdtsSource or Offline.LeasedSource && fault is Fault.Unavailable or Fault.DecodeFailed ? Fault.Unsupported : fault;
 
         static Fault MapError(MediaError err) => err.Category switch
         {
@@ -4610,11 +4611,33 @@ public static partial class Playback
             _ => SourceRoute.None,
         };
 
+        /// <summary>The two ways the deck opens a track (offline plan 8.2, the owner design's terms).</summary>
+        public enum OpenMode : byte
+        {
+            /// <summary>A downloaded copy first (8.1: a ready one plays locally in every state), then the network.</summary>
+            AllowNetwork,
+            /// <summary>No network (<c>NoNetwork</c>, <c>Portal</c>, <c>OfflineMode</c>): what is on this PC opens, anything else
+            /// is refused AT ONCE with a typed fault. Nothing waits on a connection, so nothing stalls for 90 s.</summary>
+            LocalOnly,
+        }
+
+        /// <summary>The mode the published connectivity state asks for. Any thread (one volatile read).</summary>
+        public static OpenMode ModeNow => Playability.LocalOnly ? OpenMode.LocalOnly : OpenMode.AllowNetwork;
+
+        /// <summary>Open the bytes for <paramref name="id"/> in the mode the published state asks for (<see cref="ModeNow"/>).</summary>
+        public static IMediaByteSource? Open(EntityId id, CancellationToken ct, out Opened opened, out Fault fault,
+            bool prepared = false)
+            => Open(id, ModeNow, ct, out opened, out fault, prepared);
+
         /// <summary>Open the bytes for <paramref name="id"/>. Blocks: metadata, the ladder, the CDN, the key. Runs on
         /// the pump, never on the UI thread. A failure answers a typed <see cref="Playback.Fault"/> and a null
         /// source; it never throws into the reducer. <paramref name="prepared"/>: the next track, opened ahead of a
-        /// hand-off — its read-ahead comes out of the shared budget sized for that (Vorbis plan §5.3).</summary>
-        public static IMediaByteSource? Open(EntityId id, CancellationToken ct, out Opened opened, out Fault fault,
+        /// hand-off — its read-ahead comes out of the shared budget sized for that (Vorbis plan §5.3).
+        /// <para><paramref name="mode"/> (8.2): a catalogue track asks the offline manager first, in both modes (a ready
+        /// download plays the local copy, leased). Under <see cref="OpenMode.LocalOnly"/> a track with no usable local copy is
+        /// refused at once (<see cref="DownloadFault"/>), before any network route is touched: the old path answered "offline"
+        /// from the network open and the deck parked on it as a network fault.</para></summary>
+        public static IMediaByteSource? Open(EntityId id, OpenMode mode, CancellationToken ct, out Opened opened, out Fault fault,
             bool prepared = false)
         {
             opened = default;
@@ -4623,21 +4646,27 @@ public static partial class Playback
             switch (RouteOf(id))
             {
                 case SourceRoute.Spotify:
-                    return SpotifySource(id, ct, prepared, out opened, out fault);
+                    return CatalogueSource(id, SourceRoute.Spotify, mode, ct, prepared, out opened, out fault);
                 case SourceRoute.Podcast:
-                    return PodcastSource(id, ct, prepared, out opened, out fault);
+                    return CatalogueSource(id, SourceRoute.Podcast, mode, ct, prepared, out opened, out fault);
                 case SourceRoute.Local:
                 {
                     var local = LocalSource(id, out opened, out fault);
-                    // A Spotify song's default file that cannot be opened (gone, an offline share): the song plays from Spotify, no dead end.
+                    // A Spotify song's default file that cannot be opened (gone, an offline share): the song plays from a download or
+                    // from Spotify, no dead end (under LocalOnly the download only).
                     if (local is null && id.Provider == EntityProvider.Spotify && id.Form != EntityForm.Text)
                     {
+                        Fault localFault = fault;
                         fault = Fault.None;
-                        return SpotifySource(id, ct, prepared, out opened, out fault);
+                        IMediaByteSource? other = CatalogueSource(id, SourceRoute.Spotify, mode, ct, prepared, out opened, out fault);
+                        if (other is null && mode == OpenMode.LocalOnly && fault == Fault.Network) fault = localFault;
+                        return other;
                     }
                     return local;
                 }
                 case SourceRoute.Module:
+                    // A module's playable is a stream off the network (a station, a video site): refused at once with no network.
+                    if (mode == OpenMode.LocalOnly) { fault = Fault.Network; Log.Info("audio", "audio.open refused: a module stream, LocalOnly"); return null; }
                     return ModuleSource(id, ct, out opened, out fault);
                 case SourceRoute.Tts:
                     return TtsSource(id, out opened, out fault);
@@ -4647,9 +4676,155 @@ public static partial class Playback
                     opened = new Opened(Spotify.Audio.Format.Unknown, 0, 0f, "", 0, false);
                     return null;
                 default:
-                    fault = Fault.Unavailable;
-                    return null;
+                    // No network route (an unmatched playlist file, a uri no transport owns): only a download can play it.
+                    return CatalogueSource(id, SourceRoute.None, mode, ct, prepared, out opened, out fault);
             }
+        }
+
+        // ── 15a. a downloaded copy (the offline manager, offline plan 8.1, 8.2, 14.1 link 4) ─────────────────────────
+
+        /// <summary>A catalogue track: the offline manager's local copy first, in both modes; then the network route under
+        /// <see cref="OpenMode.AllowNetwork"/>, or a refusal at once under <see cref="OpenMode.LocalOnly"/>.</summary>
+        static IMediaByteSource? CatalogueSource(EntityId id, SourceRoute route, OpenMode mode, CancellationToken ct, bool prepared,
+            out Opened opened, out Fault fault)
+        {
+            IMediaByteSource? local = DownloadSource(id, mode, ct, prepared, out opened, out fault, out bool decided);
+            if (decided) return local;
+            if (mode == OpenMode.LocalOnly)
+            {
+                // Not on this PC and no network: the item was known to be unplayable before the open (the deck's walk filters it,
+                // 8.3), so this is a race with a state change. Refused at once; the network route is never touched.
+                fault = route == SourceRoute.None ? Fault.Unavailable : Fault.Network;
+                Log.Info("audio", $"audio.open refused: no local copy, LocalOnly route={route} prepared={(prepared ? 1 : 0)}");
+                return null;
+            }
+            return route switch
+            {
+                SourceRoute.Spotify => SpotifySource(id, ct, prepared, out opened, out fault),
+                SourceRoute.Podcast => PodcastSource(id, ct, prepared, out opened, out fault),
+                _ => NoSource(out opened, out fault),
+            };
+
+            static IMediaByteSource? NoSource(out Opened opened, out Fault fault)
+            {
+                opened = default;
+                fault = Fault.Unavailable;
+                return null;
+            }
+        }
+
+        /// <summary>The offline manager's leased local source for <paramref name="id"/> (<c>Offline.OpenForPlayback</c>: the
+        /// published inventory, the grant, a read lease, the provider's <c>OpenLocal</c>; no SQLite, no network), probed for its
+        /// decoder like a dropped file. <paramref name="decided"/> false: nothing usable is held, or a refusal the network may
+        /// still serve under <see cref="OpenMode.AllowNetwork"/> (8.1: renewal and repair are the provider's job meanwhile).
+        /// Every refusal and every failed probe closes the source, which releases its lease.</summary>
+        static IMediaByteSource? DownloadSource(EntityId id, OpenMode mode, CancellationToken ct, bool prepared, out Opened opened,
+            out Fault fault, out bool decided)
+        {
+            opened = default;
+            fault = Fault.None;
+            decided = false;
+            LocalOpen local;
+            try { local = Offline.OpenForPlayback(id, prepared ? "prepare" : "deck", ct); }
+            catch (OperationCanceledException) { decided = true; return null; }
+            if (!local.Held) return null;
+            if (local.Source is not { } bytes)
+            {
+                if (mode == OpenMode.AllowNetwork)
+                {
+                    Log.Info("audio", $"audio.offline refused verdict={local.Verdict}: plays from the network ({local.Detail})");
+                    return null;
+                }
+                decided = true;
+                fault = DownloadFault(local.Verdict);
+                Log.Info("audio", $"audio.offline refused verdict={local.Verdict} fault={fault} LocalOnly ({local.Detail})");
+                return null;
+            }
+
+            if (ProbeDownload(bytes, out opened, out string why))
+            {
+                decided = true;
+                Log.Info("audio", $"audio.offline open fmt={opened.Format} durMs={opened.DurationMs} exact={(opened.DurationExact ? 1 : 0)} "
+                                  + $"len={local.Length} mode={mode} prepared={(prepared ? 1 : 0)} seekable={(bytes.Caps.Seekable ? 1 : 0)}");
+                return bytes;
+            }
+            try { bytes.Close(); } catch (Exception ex) { Log.Warn("audio", "audio.offline close after a failed probe threw", ex); }
+            Log.Warn("audio", "audio.offline unsupported: " + why);
+            if (mode == OpenMode.AllowNetwork) return null;
+            decided = true;
+            fault = Fault.Unsupported;
+            return null;
+        }
+
+        /// <summary>A LocalOnly refusal of a downloaded item, as the deck's fault: withdrawn is the row's own end
+        /// (<see cref="Fault.Unavailable"/>), a format no decoder reads is <see cref="Fault.Unsupported"/>, and the rest
+        /// (renewal, repair) wait for a connection (<see cref="Fault.Network"/>, Retry). PURE.</summary>
+        public static Fault DownloadFault(LocalVerdict verdict) => verdict switch
+        {
+            LocalVerdict.Ready => Fault.None,
+            LocalVerdict.Revoked => Fault.Unavailable,
+            LocalVerdict.Unsupported => Fault.Unsupported,
+            _ => Fault.Network,
+        };
+
+        /// <summary>A downloaded copy's content → its decoder, read through the source itself (the provider's bytes, never a
+        /// path): the same evidence as a dropped file (<see cref="ClassifyLocal"/>), PCM's layout walked for its exact length.
+        /// Leaves the source open at 0 (the decoder's own open seeks there). An MP4 container is refused: its AAC track is read
+        /// from a path, which a provider's source does not have.</summary>
+        static bool ProbeDownload(IMediaByteSource bytes, out Opened opened, out string why)
+        {
+            opened = default;
+            why = "";
+            try
+            {
+                if (!bytes.TryOpen(new DataSpec { Position = 0, Length = -1 })) { why = "the provider's source did not open"; return false; }
+                long length = bytes.Length ?? -1;
+                byte[] head = new byte[LocalProbeBytes];
+                int n = ReadAtSource(bytes, 0, head);
+                long id3 = Id3v2Length(head.AsSpan(0, n));
+                byte[] after = head;
+                int m = n;
+                if (id3 > 0 && (length < 0 || id3 < length))
+                {
+                    after = new byte[LocalProbeBytes];
+                    m = ReadAtSource(bytes, id3, after);
+                }
+                LocalProbe probe = ClassifyLocal(head.AsSpan(0, n), after.AsSpan(0, m));
+                if (probe.Kind != LocalKind.Decodable) { why = probe.Kind == LocalKind.Mp4 ? "an MP4 container (read from a path only)" : probe.Why; return false; }
+
+                long durationMs = 0;
+                string label = "";
+                if (probe.Format == Spotify.Audio.Format.Pcm)
+                {
+                    PcmLayout pcm = Pcm.Parse((at, dst) => ReadAtSource(bytes, at, dst) == dst.Length, length < 0 ? long.MaxValue : length);
+                    if (!pcm.Ok) { why = pcm.Why; return false; }
+                    durationMs = pcm.DurationMs;
+                    label = pcm.Label;
+                }
+                if (bytes.Seek(0) != 0) { why = "the provider's source did not seek back"; return false; }
+                opened = new Opened(probe.Format, durationMs, 0f, label.Length > 0 ? label : LabelFor(probe.Format, 0, 0), 0, IsLive: false,
+                    DurationExact: durationMs > 0);
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ObjectDisposedException or InvalidOperationException)
+            {
+                why = ex.GetType().Name + ": " + ex.Message;
+                return false;
+            }
+        }
+
+        /// <summary>Fill <paramref name="dst"/> from absolute <paramref name="offset"/> of a byte source (short only at its end).</summary>
+        static int ReadAtSource(IMediaByteSource bytes, long offset, Span<byte> dst)
+        {
+            if (bytes.Seek(offset) != offset) return 0;
+            int total = 0;
+            while (total < dst.Length)
+            {
+                int n = bytes.Read(dst[total..]);
+                if (n <= 0) break;
+                total += n;
+            }
+            return total;
         }
 
         /// <summary>A Wavee podcast episode: its enclosure url from the episode store, opened as a plain external body

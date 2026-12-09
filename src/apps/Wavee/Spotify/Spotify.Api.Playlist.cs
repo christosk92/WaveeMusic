@@ -8,14 +8,22 @@
 // Budget: 550 lines
 // Spec: ch 06 §6 / §0.12 ("optimistic, then honest"), W16, W17, W18, W22b, W24, W10; WP-5.O contract §4 A.4
 //
-// THE SHAPE OF EVERY VERB (0.2.9 PlaylistMutationSource + PlaylistEditErrors, re-cut for 0.3):
+// THE SHAPE OF EVERY ROW AND HEADER VERB (add · remove · move · rename · description), WITH THE OUTBOX (offline plan
+// §7, package O11):
 //
-//     UI thread                     api worker (Api.Run)                              UI thread (Spotify.Post)
-//     ─────────                     ────────────────────                              ────────────────────────
-//     gate (CanWrite, keyed rows)   read the playlist's head (GET v2, like Library's    scope still current?
-//     snapshot + OPTIMISTIC write   PostDeposit — nothing holds a writable head)       ok  → settle (+ refresh)
-//     Publish                  ──▶  POST /changes (Encode.PlaylistChanges)        ──▶  bad → REVERT + the mapped toast
-//                                   one retry on 409 where the op is keyed-exact        (PlaylistEditErrors.Raise)
+//     UI thread                                  offline.db (Library.Record)               the outbox's worker
+//     ─────────                                  ───────────────────────────               ───────────────────
+//     gate (CanEdit: an account scope — NOT      the actions are written down, in order;   Library.PlaylistActions:
+//     online; keyed rows)                        coalesced against the lane (§7.4)         read the head, POST the SAME
+//     snapshot + OPTIMISTIC write + Publish ──▶  recorded → the toast, settled(true)   ──▶  /changes as before, then the
+//                                                refused  → REVERT + why (§7.3)            refresh the old verbs did
+//
+// A verb no longer fails because the network is down: the action waits (§7.6), and a lost answer is resolved, never
+// blindly resent (7.6.1). What stays ONLINE-ONLY and is refused offline with the plan's sentence (§7.3): delete
+// ("Deleting a playlist needs a connection." — except a playlist that exists only on this PC: its create and every action
+// behind it are cancelled), the sharing settings (collaborative, visibility, invite: "Sharing settings need a
+// connection.") and the cover ("Changing the cover needs a connection."); tune, recommendations and invites need the
+// server's answer to show anything. Those keep the direct runner at the bottom of this file.
 //
 // The Local Files playlist has no remote: its row writes settle in place. Nothing here holds a span across a post.
 //
@@ -124,13 +132,26 @@ public static partial class Spotify
 
         static Library.Transport Net => Library.Net;
 
-        /// <summary>A write may go out: an account scope and a session that can send (Library's own gate).</summary>
+        /// <summary>An ONLINE-ONLY write may go out now: an account scope and a session that can send (delete, sharing,
+        /// cover, tune, recommendations, invites).</summary>
         public static bool CanWrite(out Scope scope, out string username)
+            => CanEdit(out scope, out username) && Current.IsOnline;
+
+        /// <summary>A deferrable edit may be written down: an account scope. The outbox's own gate decides when it goes
+        /// (§7.3: the online term is the outbox's, not the verb's).</summary>
+        public static bool CanEdit(out Scope scope, out string username)
         {
             scope = Entities.Current;
             username = scope is not null && scope.Key.Provider == "spotify" && scope.MeSlot > Table.None ? scope.Key.Account : "";
-            return username.Length > 0 && Current.IsOnline;
+            return username.Length > 0;
         }
+
+        /// <summary>Why an online-only verb is refused: offline (the plan's sentence for <paramref name="verb"/>) or not
+        /// signed in.</summary>
+        static PlaylistMutationFailure RefusedNow() => CanEdit(out _, out _) ? PlaylistMutationFailure.Offline : PlaylistMutationFailure.NotSupported;
+
+        /// <summary>The target an action on <paramref name="p"/> names (its local uri while its create waits).</summary>
+        static string TargetOf(Playlist p) => Library.TargetOf(p.Uri.Text);
 
         static bool IsLocal(Playlist p) => p.Uri.Provider == EntityProvider.Local;
         static string IdOf(Playlist p) => new(EntityUri.IdOf(p.Uri.Text.AsSpan()));
@@ -204,7 +225,7 @@ public static partial class Spotify
                 members.Add(MemberAt(in before, at));
             }
             if (members.Count == 0) return;
-            if (!IsLocal(p) && !CanWrite(out _, out _)) { Fail(PlaylistMutationFailure.NotSupported, PlaylistEditVerb.Remove); return; }
+            if (!IsLocal(p) && !CanEdit(out _, out _)) { Fail(PlaylistMutationFailure.NotSupported, PlaylistEditVerb.Remove); return; }
 
             var scope = Entities.Current;
             int kept = before.Targets.Length - members.Count;
@@ -218,9 +239,17 @@ public static partial class Spotify
             int count = members.Count;
             if (IsLocal(p)) { Removed(count); return; }
 
-            var op = new PlaylistOp(PlaylistOpKind.Remove, Items: members, ItemsAsKey: true);
-            Post(p, scope, op, retry409: true, ok: () => Removed(count),
-                 failed: kind => { Restore(scope, p, in before); Fail(kind, PlaylistEditVerb.Remove); });
+            // ONE action per row, by item identity; sent as ONE keyed REM (Library.PlaylistActions).
+            string target = TargetOf(p);
+            var drafts = new List<ActionDraft>(count);
+            foreach (PlaylistMember m in members)
+                drafts.Add(new ActionDraft(ActionKind.ListRemove, target, m.Uri, new ActionPayload { ItemId = m.ItemId }));
+            Library.Record(drafts, refusal =>
+            {
+                if (refusal == OutboxRefusal.None) { Removed(count); return; }
+                Restore(scope, p, in before);
+                Library.SayRefusal(refusal);
+            });
 
             static void Removed(int n) => Notify.Say(Strings.Detail.Edit.RemovedFromPlaylist(n), InfoBarSeverity.Success);
         }
@@ -262,21 +291,31 @@ public static partial class Spotify
                 members.Add(MemberAt(in before, i));
             }
             if (!local && anchor >= 0 && before.Payload[anchor].ItemId.IsEmpty) { Fail(PlaylistMutationFailure.Pending, PlaylistEditVerb.Reorder); return false; }
-            if (!local && !CanWrite(out _, out _)) { Fail(PlaylistMutationFailure.NotSupported, PlaylistEditVerb.Reorder); return false; }
+            if (!local && !CanEdit(out _, out _)) { Fail(PlaylistMutationFailure.NotSupported, PlaylistEditVerb.Reorder); return false; }
 
             var scope = Entities.Current;
             LandOptimistic(p, targets, payload, before.State, before.Total);
             Entities.Publish();
             if (local) return true;
 
-            var op = anchor < 0
-                ? new PlaylistOp(PlaylistOpKind.Move, Items: members, ItemsAsKey: true, Anchor: PlaylistMoveAnchor.First)
-                : new PlaylistOp(PlaylistOpKind.Move, Items: members, ItemsAsKey: true, Anchor: PlaylistMoveAnchor.AfterItem,
-                                 AnchorItemId: Entities.Strings.Resolve(before.Payload[anchor].ItemId),
-                                 AnchorUri: MemberAt(in before, anchor).Uri);
-            // A reorder that lost a race is REPORTED (its own sentence), never silently rebased onto a moved list.
-            Post(p, scope, op, retry409: false, ok: null,
-                 failed: kind => { Restore(scope, p, in before); Fail(kind, PlaylistEditVerb.Reorder); });
+            // ONE action per moved row, chained: the first goes after the anchor row (or first), each next after the one
+            // before it — sent as ONE keyed MOV (Library.PlaylistActions). A reorder whose item or anchor is gone by then
+            // is dropped with one notice (§7.7); one that loses a race is rebased once by the outbox.
+            string target = TargetOf(p);
+            string? after = anchor < 0 ? null : Entities.Strings.Resolve(before.Payload[anchor].ItemId);
+            int to = anchor + 1;
+            var drafts = new List<ActionDraft>(members.Count);
+            foreach (PlaylistMember m in members)
+            {
+                drafts.Add(new ActionDraft(ActionKind.ListMove, target, m.Uri, new ActionPayload { ItemId = m.ItemId, Anchor = after, To = to++ }));
+                after = m.ItemId;
+            }
+            Library.Record(drafts, refusal =>
+            {
+                if (refusal == OutboxRefusal.None) return;
+                Restore(scope, p, in before);
+                Library.SayRefusal(refusal);
+            });
             return true;
         }
 
@@ -289,9 +328,14 @@ public static partial class Spotify
             if (!Gate(p, PlaylistEditVerb.Rename, settled)) return;
             var scope = Entities.Current;
             WriteTitle(p, name);
-            Post(p, scope, new PlaylistOp(PlaylistOpKind.UpdateList, Patch: new PlaylistListPatch(Name: name)), retry409: true,
-                 ok: () => settled?.Invoke(true),
-                 failed: kind => { if (ReferenceEquals(scope, Entities.Current)) WriteTitle(p, previous); settled?.Invoke(false); Fail(kind, PlaylistEditVerb.Rename); });
+            // The text the user saw goes with it: a rename is applied only while the server still has it (§7.7, 7.6.1).
+            Library.Record([new ActionDraft(ActionKind.ListRename, TargetOf(p), null, new ActionPayload { Name = name, Seen = previous })], refusal =>
+            {
+                if (refusal == OutboxRefusal.None) { settled?.Invoke(true); return; }
+                if (ReferenceEquals(scope, Entities.Current)) WriteTitle(p, previous);
+                settled?.Invoke(false);
+                Library.SayRefusal(refusal);
+            });
         }
 
         /// <summary>The description; an empty string clears it (0.2.9 wrote <c>null</c>).</summary>
@@ -300,10 +344,13 @@ public static partial class Spotify
             if (!Gate(p, PlaylistEditVerb.Generic, settled)) return;
             var scope = Entities.Current;
             WriteDescription(p, description);
-            var patch = description.Length == 0 ? new PlaylistListPatch(ClearDescription: true) : new PlaylistListPatch(Description: description);
-            Post(p, scope, new PlaylistOp(PlaylistOpKind.UpdateList, Patch: patch), retry409: true,
-                 ok: () => settled?.Invoke(true),
-                 failed: kind => { if (ReferenceEquals(scope, Entities.Current)) WriteDescription(p, previous); settled?.Invoke(false); Fail(kind, PlaylistEditVerb.Generic); });
+            Library.Record([new ActionDraft(ActionKind.ListDescribe, TargetOf(p), null, new ActionPayload { Name = description, Seen = previous })], refusal =>
+            {
+                if (refusal == OutboxRefusal.None) { settled?.Invoke(true); return; }
+                if (ReferenceEquals(scope, Entities.Current)) WriteDescription(p, previous);
+                settled?.Invoke(false);
+                Library.SayRefusal(refusal);
+            });
         }
 
         /// <summary>Collaborative on/off — optimistic-only (W17): the ack or a dealer push re-publishes in place.
@@ -317,7 +364,7 @@ public static partial class Spotify
         /// dealer's own push (or the next open's <c>/diff</c>) is what converges the head.</para></summary>
         public static void SetCollaborative(Playlist p, bool on, Action<bool>? settled = null)
         {
-            if (!Gate(p, PlaylistEditVerb.Generic, settled)) return;
+            if (!GateOnline(p, PlaylistEditVerb.Sharing, settled)) return;
             var scope = Entities.Current;
             WriteCaps(p, PlaylistCaps.IsCollaborative, on);
             Post(p, scope, new PlaylistOp(PlaylistOpKind.UpdateList, Patch: new PlaylistListPatch(Collaborative: on)), retry409: true,
@@ -326,11 +373,23 @@ public static partial class Spotify
                  refreshRows: false);
         }
 
+        /// <summary>A deferrable header edit (rename, description): an account scope and the capability.</summary>
         static bool Gate(Playlist p, PlaylistEditVerb verb, Action<bool>? settled)
+        {
+            if (p.IsValid && p.EditableMetadata && CanEdit(out _, out _)) return true;
+            settled?.Invoke(false);
+            if (p.IsValid) Fail(PlaylistMutationFailure.NotSupported, verb);
+            return false;
+        }
+
+        /// <summary>An online-only header edit (the sharing settings): refused offline with the plan's sentence (§7.3) —
+        /// the answer decides who can see or change the playlist, so the UI must not show a state that is not true for
+        /// other people.</summary>
+        static bool GateOnline(Playlist p, PlaylistEditVerb verb, Action<bool>? settled)
         {
             if (p.IsValid && p.EditableMetadata && CanWrite(out _, out _)) return true;
             settled?.Invoke(false);
-            if (p.IsValid) Fail(PlaylistMutationFailure.NotSupported, verb);
+            if (p.IsValid) Fail(p.EditableMetadata ? RefusedNow() : PlaylistMutationFailure.NotSupported, verb);
             return false;
         }
 
@@ -362,7 +421,7 @@ public static partial class Spotify
 
         public static void SetVisibility(Playlist p, bool isPublic, Action<bool>? settled = null)
         {
-            if (!Gate(p, PlaylistEditVerb.Generic, settled)) return;
+            if (!GateOnline(p, PlaylistEditVerb.Sharing, settled)) return;
             var scope = Entities.Current;
             WritePublic(p, isPublic);
             string id = IdOf(p);
@@ -435,7 +494,8 @@ public static partial class Spotify
         /// row back if the server refuses. The caller has already confirmed.</summary>
         public static void Delete(Playlist p)
         {
-            if (!p.IsValid || !p.IsOwner || !CanWrite(out var scope, out string username)) { Fail(PlaylistMutationFailure.NotSupported, PlaylistEditVerb.Generic); return; }
+            if (p.IsValid && p.IsOwner && CanEdit(out var local, out _) && Library.IsLocalOnly(p.Uri.Text)) { DeleteLocal(local, p); return; }
+            if (!p.IsValid || !p.IsOwner || !CanWrite(out var scope, out string username)) { Fail(p.IsValid && p.IsOwner ? RefusedNow() : PlaylistMutationFailure.NotSupported, PlaylistEditVerb.Delete); return; }
             var me = new User(scope.MeSlot);
             var entries = new List<RootlistEntry>();
             Encode.RootlistEntries(me, entries);
@@ -469,6 +529,31 @@ public static partial class Spotify
                 Library.ReadRootlistBack(scope);
                 Fail(PlaylistMutationFailure.Offline, PlaylistEditVerb.Generic);
             }
+        }
+
+        /// <summary>A playlist that exists only on this PC (its create has not left): the create and every action behind
+        /// it are cancelled, nothing is sent (§7.3, §7.4), and its row leaves the sidebar now.</summary>
+        static void DeleteLocal(Scope scope, Playlist p)
+        {
+            string uri = p.Uri.Text;
+            Outbox.CancelLocal(Library.LocalPlaylistPrefix + EntityUri.IdOf(uri.AsSpan()).ToString()).ContinueWith(t =>
+            {
+                bool cancelled = t.IsCompletedSuccessfully && t.Result;
+                Post(() =>
+                {
+                    if (!ReferenceEquals(scope, Entities.Current)) return;
+                    if (!cancelled) { Fail(RefusedNow(), PlaylistEditVerb.Delete); return; }   // it left meanwhile: a real delete
+                    var entries = new List<RootlistEntry>();
+                    Encode.RootlistEntries(new User(scope.MeSlot), entries);
+                    if (Encode.RootlistRemove(entries, uri) is { } removal)
+                    {
+                        Library.LandRootlistTree(scope, Encode.ApplyLocally(entries, [removal]));
+                        Entities.Publish();
+                    }
+                    if (Actions.Services.CurrentRoute?.Invoke() is { Kind: Shell.RouteKind.Playlist } shown && shown.Subject == p.Uri)
+                        Actions.Services.Go?.Invoke(new Shell.Route(Shell.RouteKind.Home));
+                });
+            }, TaskScheduler.Default);
         }
 
         static Api.Result DeleteRootlistEntry(Library.Transport net, string username, string uri, PlaylistOp? removal, string revisionText, long now)
@@ -547,7 +632,8 @@ public static partial class Spotify
         /// <paramref name="ok"/> gets the new cover's CDN url, <paramref name="failed"/> the mapped failure kind.</summary>
         public static void SetCover(Playlist p, byte[] jpeg, Action<string> ok, Action<PlaylistMutationFailure> failed)
         {
-            if (!p.IsValid || !p.EditableMetadata || !CanWrite(out var scope, out _)) { failed(PlaylistMutationFailure.NotSupported); return; }
+            // Online only (§7.3): the caller rolls the preview back and says "Changing the cover needs a connection.".
+            if (!p.IsValid || !p.EditableMetadata || !CanWrite(out var scope, out _)) { failed(p.IsValid && p.EditableMetadata ? RefusedNow() : PlaylistMutationFailure.NotSupported); return; }
             string id = IdOf(p);
             int slot = p.Slot;
             var net = Net;
@@ -582,7 +668,7 @@ public static partial class Spotify
         /// an empty <c>values</c> and <c>no_value = [LIST_PICTURE]</c>, as captured.</summary>
         public static void ClearCover(Playlist p, Action ok, Action<PlaylistMutationFailure> failed)
         {
-            if (!p.IsValid || !p.EditableMetadata || !CanWrite(out var scope, out _)) { failed(PlaylistMutationFailure.NotSupported); return; }
+            if (!p.IsValid || !p.EditableMetadata || !CanWrite(out var scope, out _)) { failed(p.IsValid && p.EditableMetadata ? RefusedNow() : PlaylistMutationFailure.NotSupported); return; }
             Post(p, scope, new PlaylistOp(PlaylistOpKind.UpdateList, Patch: new PlaylistListPatch(ClearPicture: true)), retry409: true,
                  ok: ok, failed: failed, refreshRows: false);
         }
@@ -650,58 +736,110 @@ public static partial class Spotify
             Entities.Publish();
         }
 
-        /// <summary>The rec row's [+]: an ADD add_last with a client item id; the card stays until the write is confirmed,
-        /// then leaves the batch (which refills when it empties — the section's own effect).</summary>
+        /// <summary>The rec row's [+]: an add (sent as ADD add_last with a client item id); the row appears in the list
+        /// now and the card leaves the batch once the action is written down (the batch refills when it empties — the
+        /// section's own effect). Recommendations themselves need a connection; the add does not.</summary>
         public static void AddRecommendation(Playlist p, Track track, Action<bool>? settled)
         {
-            if (!p.IsValid || !track.IsValid || !p.Editable || !CanWrite(out var scope, out _))
+            if (!p.IsValid || !track.IsValid || !p.Editable || !CanEdit(out var scope, out _))
             { settled?.Invoke(false); Fail(PlaylistMutationFailure.NotSupported, PlaylistEditVerb.Add); return; }
-            var member = new PlaylistMember(track.Id.Text, Api.NewItemId(), NowMs());
             int trackSlot = track.Slot;
-            Post(p, scope, Encode.AppendTracks([member]), retry409: true,
-                 ok: () =>
-                 {
-                     settled?.Invoke(true);
-                     if (!ReferenceEquals(scope, Entities.Current)) return;
-                     var recs = scope.Edges.PlaylistRecs.Targets(p.Slot).ToArray();
-                     p.ApplyRecommendations(Array.FindAll(recs, s => s != trackSlot));
-                     Entities.RefreshEdge(FetchEdge.PlaylistTracks, p.Slot);
-                     Entities.Publish();
-                 },
-                 failed: kind => { settled?.Invoke(false); Fail(kind, PlaylistEditVerb.Add); });
+            AddMembers(p, scope, [track], null, null, ok =>
+            {
+                settled?.Invoke(ok);
+                if (!ok || !ReferenceEquals(scope, Entities.Current)) return;
+                var recs = scope.Edges.PlaylistRecs.Targets(p.Slot).ToArray();
+                p.ApplyRecommendations(Array.FindAll(recs, s => s != trackSlot));
+                Entities.Publish();
+            });
         }
 
         // ── deposits at a slot, and the cross-playlist move ───────────────────────────────────────────────────────
 
-        /// <summary>Add tracks at a PRE-move insertion slot (<paramref name="at"/> null = append): ONE ADD with a
-        /// client-minted item id per row (a046), then "Added to {name}", the MRU remember and a membership refresh.</summary>
+        /// <summary>Add tracks at a PRE-move insertion slot (<paramref name="at"/> null = append): the rows appear now,
+        /// pending (§7.3), with a client-minted item id each (a046); then "Added to {name}" and the MRU remember once the
+        /// actions are written down. Sent as ONE ADD (Library.PlaylistActions), after the row above the slot when it is
+        /// still there, otherwise at the end (§7.7).</summary>
         public static void AddTracks(Playlist p, IReadOnlyList<Track> tracks, int? at, Action<bool>? settled = null, IReadOnlyList<string>? episodes = null)
         {
-            if (!p.IsValid || !p.Editable || !CanWrite(out var scope, out _)) { settled?.Invoke(false); Fail(PlaylistMutationFailure.NotSupported, PlaylistEditVerb.Add); return; }
+            if (!p.IsValid || !p.Editable || !CanEdit(out var scope, out _)) { settled?.Invoke(false); Fail(PlaylistMutationFailure.NotSupported, PlaylistEditVerb.Add); return; }
+            string name = Entities.Strings.Resolve(p.TitleId), uri = p.Uri.Text;
+            AddMembers(p, scope, tracks, at, episodes, ok =>
+            {
+                settled?.Invoke(ok);
+                if (!ok) return;
+                Playlist.RememberDeposit(uri);
+                Notify.Say(Loc.Format("detail.addedToPlaylist", ("name", name)), InfoBarSeverity.Success);
+            });
+        }
+
+        /// <summary>The add itself: one action per item, chained (each after the one before it, the first after the row
+        /// above <paramref name="at"/>), the optimistic rows on a complete list, and the revert of those rows when the
+        /// actions are refused. <paramref name="done"/> hears whether they were written down (UI thread).</summary>
+        static void AddMembers(Playlist p, Scope scope, IReadOnlyList<Track> tracks, int? at, IReadOnlyList<string>? episodes, Action<bool> done)
+        {
             long now = NowMs();
             var members = new List<PlaylistMember>(tracks.Count);
+            var slots = new List<int>(tracks.Count);
             for (int i = 0; i < tracks.Count; i++)
-                if (global::Wavee.Playlist.PlaylistItemUriOf(tracks[i]) is { } itemUri) members.Add(new PlaylistMember(itemUri, Api.NewItemId(), now));   // a local file: its spotify:local: name (D12)
+                if (global::Wavee.Playlist.PlaylistItemUriOf(tracks[i]) is { } itemUri)   // a local file: its spotify:local: name (D12)
+                {
+                    members.Add(new PlaylistMember(itemUri, Api.NewItemId(), now));
+                    slots.Add(tracks[i].Slot);
+                }
             // A podcast row's episodes (their uris, read by the caller on the UI thread) after the tracks, in drop order.
-            if (episodes is not null) foreach (string ep in episodes) members.Add(new PlaylistMember(ep, Api.NewItemId(), now));
+            if (episodes is not null) foreach (string ep in episodes) { members.Add(new PlaylistMember(ep, Api.NewItemId(), now)); slots.Add(Table.None); }
             if (members.Count == 0)
             {
-                settled?.Invoke(false);
+                done(false);
                 Notify.Say(Loc.Get("library.nothingToAdd"), InfoBarSeverity.Informational, dedupeKey: "library.nothing-to-add");
                 return;
             }
-            string name = Entities.Strings.Resolve(p.TitleId), uri = p.Uri.Text;
-            var op = at is { } slot && slot < p.TrackSlots.Length
-                ? new PlaylistOp(PlaylistOpKind.Add, FromIndex: Math.Max(0, slot), Items: members)
-                : Encode.AppendTracks(members);
-            Post(p, scope, op, retry409: at is null,
-                 ok: () =>
-                 {
-                     settled?.Invoke(true);
-                     Playlist.RememberDeposit(uri);
-                     Notify.Say(Loc.Format("detail.addedToPlaylist", ("name", name)), InfoBarSeverity.Success);
-                 },
-                 failed: kind => { settled?.Invoke(false); Fail(kind, PlaylistEditVerb.Add); });
+
+            var before = Snapshot(p);
+            int n = before.Targets.Length;
+            int? slot = at is { } a && a < p.TrackSlots.Length ? Math.Max(0, a) : null;
+            int insert = slot is { } s0 ? Math.Min(s0, n) : n;
+            string? after = slot is { } s1 && s1 > 0 && s1 - 1 < n && !before.Payload[s1 - 1].ItemId.IsEmpty
+                ? Entities.Strings.Resolve(before.Payload[s1 - 1].ItemId) : null;
+
+            // The rows appear now, on a list that is held whole (a partial one would show them in the wrong place).
+            bool landed = false;
+            if (before.State == EdgeState.Complete && !slots.Contains(Table.None))
+            {
+                var targets = new int[n + members.Count];
+                var payload = new PlaylistTrackEdge[n + members.Count];
+                before.Targets.AsSpan(0, insert).CopyTo(targets);
+                before.Payload.AsSpan(0, insert).CopyTo(payload);
+                int addedAt = (int)(now / 1000);
+                for (int k = 0; k < members.Count; k++)
+                {
+                    targets[insert + k] = slots[k];
+                    payload[insert + k] = new PlaylistTrackEdge(Entities.Intern(Encoding.UTF8.GetBytes(members[k].ItemId)), addedAt, scope.MeSlot, 0, 0, 0, 0);
+                }
+                before.Targets.AsSpan(insert).CopyTo(targets.AsSpan(insert + members.Count));
+                before.Payload.AsSpan(insert).CopyTo(payload.AsSpan(insert + members.Count));
+                LandOptimistic(p, targets, payload, before.State, before.Total + members.Count);
+                p.Refold();
+                Entities.Publish();
+                landed = true;
+            }
+
+            string target = TargetOf(p);
+            var drafts = new List<ActionDraft>(members.Count);
+            foreach (PlaylistMember m in members)
+            {
+                drafts.Add(new ActionDraft(ActionKind.ListAdd, target, m.Uri, new ActionPayload { ItemId = m.ItemId, Anchor = after, Position = slot }));
+                after = m.ItemId;
+                slot = null;
+            }
+            Library.Record(drafts, refusal =>
+            {
+                if (refusal == OutboxRefusal.None) { done(true); return; }
+                if (landed) Restore(scope, p, in before);
+                done(false);
+                Library.SayRefusal(refusal);
+            });
         }
 
         /// <summary><c>Track.MenuSeams.MoveRows</c>: add to the target, THEN remove from the source — a failed add leaves
@@ -723,7 +861,10 @@ public static partial class Spotify
             AddTracks(destination, tracks, null, ok => { if (ok && ReferenceEquals(scope, Entities.Current)) RemoveRows(source, rows); });
         }
 
-        // ── the one /changes runner ───────────────────────────────────────────────────────────────────────────────
+        // ── the online-only /changes runner (collaborative, cover) ─────────────────────────────────────────────────
+        //
+        // The deferrable edits (rows, name, description) do not come here: they are written down and sent by the outbox's
+        // adapter (Library.PlaylistActions), which runs this same read-the-head-then-POST shape.
 
         /// <summary>API THREAD for the work, UI thread for the verdict: read the head, POST the op, retry ONCE on 409 when
         /// the op is keyed-exact. <paramref name="ok"/> then a membership refresh; <paramref name="failed"/> gets the kind.

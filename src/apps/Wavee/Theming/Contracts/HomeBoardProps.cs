@@ -411,4 +411,7 @@ public sealed record HomeTileVacantProps
     /// (<c>Slots.DerivableView</c>), which the theme shimmers in a <c>Skel.Region</c> so the placeholder is the loaded tile's own shape and
     /// size (title lines, cover squares, rows), flat. Null for any other vacancy.</summary>
     public Func<Element>? Skeleton { get; init; }
+
+    /// <summary>The offline feed slot with nothing on this PC (offline plan 6.5): "Open local files". Null for every other vacancy. Appended.</summary>
+    public Action? OpenLocal { get; init; }
 }

@@ -140,15 +140,16 @@ public readonly partial struct User
         }
 
         /// <summary>The board's head: "sort" and its four words (the lit one primary), or under the layout ladder's pane rung the sort as ONE button (Z-Library-Playlists-Small:
-        /// the lit word and a chevron opening the words as a radio menu), then the two create words, then the find field and the count at the end.</summary>
-        Element MasterHead(NavModel model, string count, bool sortMenu)
+        /// the lit word and a chevron opening the words as a radio menu), then the two create words, then the "Downloaded" chip (only while something is
+        /// downloaded: it takes the spacer's room, so nothing before it moves), the find field and the count at the end.</summary>
+        Element MasterHead(NavModel model, string count, bool sortMenu, Element? chip = null)
         {
             // The slot's ONE child is an unkeyed column holding the keyed form: a slot's lone child reconciles in place (its key ignored), a children list matches by
             // key, so the leaving form exits and the entering one enters.
             Element form = sortMenu
                 ? Embed.Comp(new SortButtonProps(_sort), static () => new SortButton()) with { Key = "library-playlists-sort-button" }
                 : SortWords();
-            var kids = new List<Element>(6)
+            var kids = new List<Element>(7)
             {
                 new BoxEl
                 {
@@ -158,6 +159,10 @@ public readonly partial struct User
                 Word(LibraryPlaylistsRules.NewPlaylistKey, Loc.Get(Strings.Sidebar.CreatePlaylistTooltip), () => model.CreatePlaylist(null, true)),
                 Word(LibraryPlaylistsRules.NewFolderKey, Loc.Get(Strings.Sidebar.CreateFolder), () => model.CreateFolder(null)),
                 new BoxEl { Grow = 1f, MinWidth = 0f },
+            };
+            if (chip is not null) kids.Add(chip);
+            kids.AddRange(new Element[]
+            {
                 // The find field is the head's give: it rests at its width and narrows toward its floor where the head would run past a narrow Small page (the
                 // magnifier and the field follow the slot the row leaves it).
                 new BoxEl
@@ -172,8 +177,8 @@ public readonly partial struct User
                         Embed.Comp(new FindFieldProps(_find, _findW), static () => new FindField()),
                     ],
                 },
-                R.Type.DenseMeta(count) with { Color = Tok.TextTertiary, Case = R.Case.For(LabelKind.Label), MaxLines = 1, Wrap = TextWrap.NoWrap, Shrink = 0f },
-            };
+                R.Type.DenseMeta("") with { Text = Prop.Of(() => count + Detail.LibraryStamp.Current()), Color = Tok.TextTertiary, Case = R.Case.For(LabelKind.Label), MaxLines = 1, Wrap = TextWrap.NoWrap, Shrink = 0f },
+            });
             return new BoxEl
             {
                 Direction = 0, Height = LibraryPlaylistsMasterRules.HeadH, Shrink = 0f, AlignItems = FlexAlign.Center, Gap = 24f, MinWidth = 0f, Children = kids.ToArray(),

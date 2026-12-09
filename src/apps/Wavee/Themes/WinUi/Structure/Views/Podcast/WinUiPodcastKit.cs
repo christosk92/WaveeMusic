@@ -341,7 +341,7 @@ internal static class WinUiPodcastKit
         RowProps _p = null!;
         string? _shownId;
         readonly Func<RowShape> _shapeOf;
-        readonly Func<string> _title, _date, _length, _desc, _numeral, _numeralSigned, _lock;
+        readonly Func<string> _title, _date, _length, _desc, _numeral, _numeralSigned, _lock, _episodeUri;
         readonly Func<ContextMenuModel?> _menu;
         readonly Action _click, _play, _save, _exit;
         readonly Action<Point2> _move;
@@ -363,6 +363,7 @@ internal static class WinUiPodcastKit
             _length = () => Vm is { } v ? v.State == PodcastRowState.InProgress && v.Left.Length > 0 ? v.Left : v.Length : "";
             _desc = () => Vm?.Blurb ?? "";
             _lock = () => Vm?.Lock ?? "";
+            _episodeUri = () => Vm?.Id ?? "";
             _menu = () => _p.Verbs.Menu(Id);
             _click = Click;
             _play = () => _p.Verbs.Play(Id);
@@ -517,7 +518,10 @@ internal static class WinUiPodcastKit
             cells.Add(new BoxEl { Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, Gap = lead ? K.LeadGap : 0f, Children = text.ToArray() });
             // The date and the length at the row's end (the lead and a narrow list write them as their meta line).
             if (wide && !lead) cells.Add(RowMeta(s, _date, _length, _lock, end: true));
-            cells.Add(new BoxEl { Direction = 0, Shrink = 0f, AlignItems = FlexAlign.Center, Children = [save, more] });
+            // The episode's own download button, left of the "…" (visuals concept 4.5): there at rest while the provider downloads episodes; it reads
+            // the episode the row holds (a rebind follows without a row render).
+            Element download = Common.CommonDownloadsMarks.EpisodeButton(_episodeUri, act, "row:download");
+            cells.Add(new BoxEl { Direction = 0, Shrink = 0f, AlignItems = FlexAlign.Center, Children = [save, download, more] });
             Element line = new BoxEl { Direction = 0, AlignItems = FlexAlign.Center, Gap = K.RowColGap, MinWidth = 0f, Children = cells.ToArray() };
 
             // Keyed `ep` (one family, never the episode: a recycled slot keeps its row): the row is the instance its verbs act on (the lint's subject,

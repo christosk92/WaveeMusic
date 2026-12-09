@@ -73,7 +73,12 @@ public sealed class WinUiLintGuide : IThemeLintGuide
         new(LintIntent.Allow, HeaderRuleKey,
             "a list's column header draws its rule across the row plates under it, so where the plates hang left of the column (the library's Your Episodes, as a ListView row's) the rule hangs with them",
             Rule: "align.inset"),
+        new(LintIntent.RepeatOk, GoOnlineKey,
+            "offline plan 10.7 and the OfflineVacancies board: in Offline mode the vacancy's first action is Go online, beside the strip's own Go online (10.2)"),
     ];
+
+    /// <summary>The offline vacancy's Go online (`WinUiOfflineVacancy`), shown only in Offline mode.</summary>
+    private const string GoOnlineKey = "offline-vacancy:go-online";
 
     /// <summary>The stock ListView row's selection pill (`SelectorVisualsBound.AccentPill`) and a bound grid card's selection ring (its plate).</summary>
     private const string ListPillKey = "lv-pill", CardRingKey = "ic-ring";

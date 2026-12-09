@@ -220,6 +220,33 @@ internal static class ZunePodcastEpisode
             Children = [K.MetaWord(name) with { Case = TextCase.AsWritten, HoverColor = Tok.TextPrimary, PressedColor = Tok.TextTertiary, Trim = TextTrim.CharacterEllipsis, Shrink = 1f, MinWidth = 0f }],
         };
 
+        /// <summary>The download command in K.Button's look (the outline square, the lowercase word), the mark as its glyph; the word's lane is as wide
+        /// as the widest state ("downloading 100%"), so a state change never moves Share.</summary>
+        static Element DownloadCommand(Common.DownloadControlFrame f, float t, bool words)
+        {
+            TextEl word = new("")
+            {
+                Text = f.Label, Size = Z.ButtonTextSize, LineHeight = Z.ButtonTextLine, Color = Tok.TextPrimary, Case = R.Case.For(LabelKind.Command),
+                MaxLines = 1, Wrap = TextWrap.NoWrap, Trim = TextTrim.CharacterEllipsis, Shrink = 1f, MinWidth = 0f,
+            };
+            BoxEl box = new()
+            {
+                Key = "cmd:download", Direction = 0, Gap = Z.ButtonGap, AlignItems = FlexAlign.Center, Justify = words ? FlexJustify.Start : FlexJustify.Center,
+                Height = t, MinWidth = words ? 0f : t, Width = words ? float.NaN : t, Shrink = 0f,
+                Padding = words ? new Edges4(Z.ButtonPadX, 0f, Z.ButtonPadX, 0f) : default,
+                Fill = ColorF.Transparent, HoverFill = Prop.Of(static () => Tok.TextPrimary with { A = Z.ButtonHoverAlpha }),
+                PressedFill = Prop.Of(static () => Tok.TextPrimary with { A = Z.ButtonPressedAlpha }),
+                BorderWidth = 1f, BorderColor = Prop.Of(static () => Tok.TextPrimary with { A = Z.ButtonRingAlpha }),
+                Role = AutomationRole.Button, Focusable = f.Enabled, IsEnabled = f.Enabled, Cursor = f.Enabled ? CursorId.Hand : CursorId.Arrow,
+                AllowFocusOnInteraction = false, BlocksDragArm = true, Opacity = f.Enabled ? 1f : ZuneBandRules.DisabledOpacity,
+                OnClick = f.Enabled ? f.Press : null, OnRealized = f.Realized,
+                Children = words
+                    ? [f.Glyph, new BoxEl { Direction = 0, Width = Common.CommonDownloadsMarks.LabelWidth(word), Shrink = 1f, MinWidth = 0f, Children = [word] }]
+                    : [f.Glyph],
+            };
+            return K.Named(box, f.Label, words);
+        }
+
         static Element Commands(PodcastEpisodePageProps p, PodcastEpisodeView v, ZunePodcastLayout lay)
         {
             var e = v.Episode;
@@ -230,6 +257,10 @@ internal static class ZunePodcastEpisode
             {
                 K.Named(K.Button("cmd:save", lay.Words ? save : null, e.Saved ? Icons.HeartFill : Icons.Heart, p.ToggleSaved, t, on: e.Saved), save, lay.Words),
                 K.Named(K.Button("cmd:mark", lay.Words ? mark : null, Icons.Check, p.ToggleCompleted, t, on: e.State == PodcastRowState.Played), mark, lay.Words),
+                // Download after Mark as played (visuals concept 4.5, the Zune board): today's square outline command, the row's mark inside, its word
+                // reserved at its widest; no provider, no command.
+                Common.CommonDownloadsMarks.EpisodeControl(e.Id, Common.DownloadControlForm.Framed, t, ZuneListRules.DownloadMark, "cmd:download-slot",
+                    frame: f => DownloadCommand(f, t, lay.Words)),
             };
             if (p.Share is { } share) kids.Add(K.Named(K.Button("cmd:share", null, Icons.Share, share, t), Loc.Get(Strings.Podcast.Pages.Share), false));
             kids.Add(K.More("cmd:more", p.Menu, t));

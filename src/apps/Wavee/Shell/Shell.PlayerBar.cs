@@ -739,4 +739,26 @@ public static partial class Shell
             return (remaining, remaining >= 1000L);
         }
     }
+
+    // ══ 5. OFFLINE (offline-app-behaviour sections 8.3, 8.6, 10.11) ══════════════════════════════════════════════════════
+
+    /// <summary>What the bar says while the state is local-only. The rules are pure; the two live reads are
+    /// <see cref="Playback.Playability"/>'s tracked helpers, for a bound text's thunk.</summary>
+    public static class PlayerBarOffline
+    {
+        /// <summary>The bar's status line (the line under the title): the deck row's reason word when it cannot play (a restored
+        /// track: "Not downloaded"), else "Nothing else here is on this PC." when nothing after it can, else "". PURE.</summary>
+        public static string NoteOf(string deckReason, string nothingElse) => deckReason.Length > 0 ? deckReason : nothingElse;
+
+        /// <summary>The bar's primary while local-only: a deck row that cannot play moves on to the next playable row (8.6),
+        /// so the primary stays Play while one exists, and is disabled when none does. PURE.</summary>
+        public static PrimaryVerb PrimaryOf(PrimaryVerb primary, bool deckPlays, bool anythingAfter)
+            => primary == PrimaryVerb.TogglePlay && !deckPlays && !anythingAfter ? PrimaryVerb.None : primary;
+
+        /// <summary>The note, live (TRACKED: the state, the deck row, the phase, the queue).</summary>
+        public static string Note() => NoteOf(Playback.Playability.DeckReason(), Playback.Playability.NothingElseLine());
+
+        /// <summary>The title dims: the deck row cannot play now (TRACKED).</summary>
+        public static bool TitleDimmed() => Playback.Playability.DeckReason().Length > 0;
+    }
 }

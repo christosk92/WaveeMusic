@@ -406,7 +406,10 @@ public static partial class Shell
         /// <c>RowActions</c> nav buttons at once (bell, friends, pin; a structure may state a fourth) REGARDLESS of whether pin actually applies to the current destination:
         /// a page that gains/loses a pin row must not reflow the whole trailing island, and an element tree that
         /// disagrees with the budget reflows the island on every navigation. There is no "…" reservation — Forward
-        /// simply hides below its own threshold instead of moving to an overflow menu.</summary>
+        /// simply hides below its own threshold instead of moving to an overflow menu.
+        /// <para>The global downloads indicator (visuals concept 4b) is one nav button charged at EVERY stage and in every state: it stands
+        /// in the title bar's right group on every route (with the trailing island, or alone where the account lives in the drawer), and an
+        /// idle indicator keeps its slot, so work starting or ending never re-allocates the row.</para></summary>
         public static float FixedBudget(bool name, bool actionsInRow, bool forward, bool back, bool newTab, bool trailing,
             FrameRules.ChipForm chip = FrameRules.ChipForm.Profile, ChromeBudget? budget = null)
         {
@@ -418,6 +421,7 @@ public static partial class Shell
                  + (trailing ? ChipWidth(chip, b) : 0f)
                  + (trailing && name && chip == FrameRules.ChipForm.Profile ? b.ProfileNameW : 0f)
                  + (actionsInRow ? b.RowActions * b.NavButtonW : 0f)
+                 + b.NavButtonW
                  + 2f * b.GutterMinW
                  + b.MinDragStripW
                  + b.CaptionClusterW;

@@ -472,8 +472,7 @@ public static partial class Spotify
             if (!LibrarySyncLedger.CanApplyDelta(possible, newSyncToken)) return false;    // fall back, quietly, on any doubt
 
             outcome.Note(200);
-            int baselineCount = stored.ItemCount;
-            Spotify.Post(() => Library.ApplyCollectionDelta(set, username, items, baselineCount, newSyncToken));
+            Spotify.Post(() => Library.ApplyCollectionDelta(set, username, items, stored, newSyncToken));
             return true;
         }
 

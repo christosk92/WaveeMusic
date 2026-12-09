@@ -551,6 +551,11 @@ public static partial class Entities
 /// column follows the same rule: written whenever EITHER group is known, so a date-only batch's year is not silently
 /// dropped by gating it on Identity alone.</para>
 ///
+/// <para><b>The track list is not this shape's.</b> Since the offline plan's O6 it IS on disk, as an entity list
+/// (<c>list_item</c> under <c>album.tracks:&lt;uri&gt;</c>, Store.Lists.cs §3), with each member's disc and number on the
+/// list row (R7: <c>depth</c>, <c>wire_pos</c>) because the track row carries neither. It lands through the edge door's
+/// disk leg, Complete, and <see cref="AlbumFields.TopTrack"/> re-derives from it as from any landing.</para>
+///
 /// <para>STORE THREAD (both halves) — see <see cref="ShowShape"/>'s note.</para></summary>
 public sealed class AlbumShape : KindShape
 {

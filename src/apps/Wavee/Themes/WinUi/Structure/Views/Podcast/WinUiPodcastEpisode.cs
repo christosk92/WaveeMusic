@@ -210,6 +210,10 @@ internal static class WinUiPodcastEpisode
             kids.Add(lay.MarkWord
                 ? Button.Create(markLabel, p.ToggleCompleted, ButtonAppearance.Standard, glyph: Icons.Check) with { Height = h, Shrink = 0f, MinWidth = 0f }
                 : Controls.Named(Bordered(Icons.Check, p.ToggleCompleted, h), markLabel));
+            // Download between Mark as played and Share (visuals concept 4.5): the playlists' reserved-width control where the row has words, its square
+            // where it folds; no provider, no control.
+            kids.Add(Common.CommonDownloadsMarks.EpisodeControl(e.Id, lay.MarkWord ? Common.DownloadControlForm.Worded : Common.DownloadControlForm.Square, h,
+                WinUiDetailRules.DownloadMark, "pe-download", Body("")));
             if (p.Share is { } share) kids.Add(Controls.Named(Bordered(Icons.Share, share, h), Loc.Get(Strings.Podcast.Pages.Share)));
             kids.Add(WinUiDetailKit.MoreButton(p.Menu, h, WinUiDetailKit.MoreLook.Bordered));
             var row = new BoxEl

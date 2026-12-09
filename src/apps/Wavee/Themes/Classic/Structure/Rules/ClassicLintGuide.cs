@@ -25,7 +25,12 @@ public sealed class ClassicLintGuide : IThemeLintGuide
         new(LintIntent.RepeatOk, HeroShufflePrefix,
             "owner decision 2026-10-25 (the B8 r3 reversal): Classic keeps BOTH Shuffles from Small up on album and playlist pages, the hero's under Play " +
             "(C-Album, C-Playlist) and the list bar's inline one; never fold them"),
+        new(LintIntent.RepeatOk, GoOnlineKey, GoOnlineReason),
     ];
+
+    /// <summary>The offline vacancy's Go online (`ClassicOfflineVacancy`, Offline mode only), beside the strip's.</summary>
+    private const string GoOnlineKey = "offline-vacancy:go-online",
+        GoOnlineReason = "offline plan 10.7 and the OfflineVacancies board: in Offline mode the vacancy's first action is Go online, beside the strip's own Go online (10.2)";
 
     /// <inheritdoc />
     public IReadOnlyList<LintEdge> Edges(LintContext context) => [];
@@ -34,6 +39,11 @@ public sealed class ClassicLintGuide : IThemeLintGuide
     public IReadOnlyList<LintPolicy> Policies(LintContext context)
         => context.Window >= WidthTier.Small && context.Route is { } route && Array.IndexOf(s_bothShuffles, route) >= 0 ? s_shuffles : s_shelf;
 
-    /// <summary>The Spine Shelf's turned words (Home/SpineShelf): laid out unturned, drawn along the spine.</summary>
-    static readonly LintPolicy[] s_shelf = [new(LintIntent.Allow, Wavee.HomeUi.SpineShelfView.SpineKey, Wavee.HomeUi.SpineShelfView.SpineLintReason, Rule: "text.clip")];
+    /// <summary>The Spine Shelf's turned words (Home/SpineShelf): laid out unturned, drawn along the spine. The offline vacancy's Go online
+    /// (`ClassicOfflineVacancy`, Offline mode only) beside the strip's.</summary>
+    static readonly LintPolicy[] s_shelf =
+    [
+        new(LintIntent.Allow, Wavee.HomeUi.SpineShelfView.SpineKey, Wavee.HomeUi.SpineShelfView.SpineLintReason, Rule: "text.clip"),
+        new(LintIntent.RepeatOk, GoOnlineKey, GoOnlineReason),
+    ];
 }

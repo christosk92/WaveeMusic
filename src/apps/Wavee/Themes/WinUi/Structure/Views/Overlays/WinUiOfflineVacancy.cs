@@ -1,18 +1,23 @@
 // ── Themes/WinUi/Structure/Views/Overlays/WinUiOfflineVacancy.cs — WinUI's `Overlay.OfflineVacancy` (tuned Classic X1) ───────────
 //
-// The offline voice of a page that has NOTHING saved (board C-Offline): the page's error vacancy speaks it while the session is offline
-// (the core decides: `Shell.FrameRules.VoiceFor`). A page with its content saved keeps its rows under the offline strip instead.
+// The offline voice of a page that has NOTHING saved (board C-Offline, OfflineVacancies; offline plan 10.7): the page's error vacancy speaks it
+// while the shell's strip is up (the core decides: `Shell.FrameRules.VoiceNow`). A page with its content saved keeps its rows under the strip
+// instead. The title follows the state ("You're offline", "Network sign-in needed", "Can't reach {provider}", "Offline mode is on") as a BIND, so
+// the vacancy stays mounted while the state moves; the sentence and the way out are the route's (the core's). The strip owns Retry, so while it
+// is up the core passes none and the vacancy offers navigation only.
 //
 //   centred column  gap 4, lifted 120 above the centre
 //   ├─ the cloud-off glyph, 40, tertiary
 //   ├─ "You're offline"                                            the page-hero rung (28/36/600), 12 below the glyph
-//   ├─ "<Page> needs a connection. Your downloads and …"           the metadata rung, at most 360 wide, wrapping
-//   └─ [ Retry ]  Go to Your Library                               the standard button and a link, 12 apart, 16 below
+//   ├─ "<Page> isn't saved on this PC yet. …"                      the metadata rung, at most 360 wide, wrapping
+//   └─ [ Go online ] [ Retry ]  Go to Your Library | Open local files   Offline mode's accent (only in the mode), the standard button (none while the
+//                                                                       strip is up) and a link, 12 apart, 16 below
 
 using FluentGpu.Controls;
 using FluentGpu.Dsl;
 using FluentGpu.Foundation;
 using FluentGpu.Localization;
+using FluentGpu.Signals;
 using FluentGpu.Theming;
 using Wavee.Theming;
 using Wavee.Theming.Contracts;
@@ -29,30 +34,41 @@ internal static class WinUiOfflineVacancy
         var facts = ctx.Tier();
         var tier = WinUiOverlayTiers.For(facts.Window);
         bool glyph = WinUiOverlayTiers.VacancyShowsGlyph(facts.Height);   // a Short window gives the decoration up: the words and the actions fit its 210 DIP
-        string caption = props.Page.Length > 0 ? Strings.Common.OfflineNeeds(props.Page) : Loc.Get(Strings.Common.OfflineNeedsAny);
+        string caption = props.Body ?? (props.Page.Length > 0 ? Strings.Common.OfflineNeeds(props.Page) : Loc.Get(Strings.Common.OfflineNeedsAny));
+        Prop<string> title = props.Title is { } bound ? Prop.Of(bound) : Loc.Get(Strings.Common.OfflineTitle);
         var kids = new List<Element>(4);
         if (glyph) kids.Add(Icon(WinUiOverlayRules.OfflineGlyph, WinUiOverlayRules.OfflineVacancyGlyph, Tok.TextTertiary));
         kids.AddRange(new Element[]
         {
             // Compact (board C-Offline-Compact): the 20/28 rung, not the page hero.
-            (tier.VacancyQuietTitle ? Subtitle(Loc.Get(Strings.Common.OfflineTitle)) : R.Type.PageHero(Loc.Get(Strings.Common.OfflineTitle))) with
+            (tier.VacancyQuietTitle ? Subtitle("") : R.Type.PageHero("")) with
             {
-                Wrap = TextWrap.Wrap, Margin = new Edges4(0f, glyph ? WinUiOverlayRules.OfflineVacancyTitleTop : 0f, 0f, 0f),
+                Text = title, Wrap = TextWrap.Wrap, Margin = new Edges4(0f, glyph ? WinUiOverlayRules.OfflineVacancyTitleTop : 0f, 0f, 0f),
             },
             R.Type.TrackMeta(caption) with { Wrap = TextWrap.Wrap, MaxWidth = WinUiOverlayRules.OfflineVacancyCaptionMaxW },
         });
 
         // The actions: one row at the standard bands; a column of 40-tall targets at Compact (Retry at least 120 wide, the link a full-height tap area).
         float target = tier.VacancyActionHeight;
-        var actions = new List<Element>(2);
+        var actions = new List<Element>(3);
+        // Offline mode's first action (offline plan 10.7, board OfflineVacancies: the accent "Go online" before the way out), shown while the state is the
+        // mode: a bound Visible, as the vacancy stays mounted while the state moves.
+        if (props is { OnGoOnline: { } goOnline, GoOnlineLabel: { } goLabel })
+        {
+            var on = Button.Accent(goLabel, goOnline);
+            on = target > 0f ? on with { MinWidth = WinUiOverlayRules.OfflineVacancyRetryMinW, Height = target, MinHeight = target, Justify = FlexJustify.Center } : on;
+            actions.Add(on with { Key = "offline-vacancy:go-online", Visible = props.GoOnlineShown is { } shown ? Prop.Of(shown) : true });
+        }
         if (props.OnRetry is not null)
         {
             var retry = Button.Standard(Loc.Get(Strings.Common.Retry), props.OnRetry);
             actions.Add(target > 0f ? retry with { MinWidth = WinUiOverlayRules.OfflineVacancyRetryMinW, Height = target, MinHeight = target, Justify = FlexJustify.Center } : retry);
         }
-        if (props.GoToLibrary is not null)
+        (string Label, Action Go)? way = props is { OnAction: { } go, ActionLabel: { } label } ? (label, go)
+            : props.GoToLibrary is { } lib ? (Loc.Get(Strings.Common.GoToLibrary), lib) : null;
+        if (way is { } w)
         {
-            var link = HyperlinkButton.Create(Loc.Get(Strings.Common.GoToLibrary), props.GoToLibrary);
+            var link = HyperlinkButton.Create(w.Label, w.Go);
             actions.Add(target > 0f ? link with { MinHeight = target, Justify = FlexJustify.Center, AlignItems = FlexAlign.Center } : link);
         }
         if (actions.Count > 0)

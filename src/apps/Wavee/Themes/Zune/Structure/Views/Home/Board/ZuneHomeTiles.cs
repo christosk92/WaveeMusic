@@ -881,6 +881,11 @@ internal static class ZuneHomeTiles
             // In the tile's chrome (a hold still customizes it), filling the packed cell as the loaded face does; no plate under it (the derived
             // view draws none either: its art is a bar).
             return Tile(f, new BoxEl { Direction = 1, Grow = 1f, MinWidth = 0f, AlignItems = FlexAlign.Stretch, Children = [Controls.Shimmer(skeleton, f.Entry)] }, plate: false);
+        // Offline with nothing on this PC (offline plan 6.5): the app's one vacancy in the feed slot, with the plan's words and "Open local files"
+        // (the strip owns Retry).
+        if (p.OpenLocal is { } open)
+            return Tile(f, Controls.Vacancy(Controls.VacancyVoice.Offline, title: Loc.Get(Strings.Home.Local.NothingSaved), subtitle: Loc.Get(Strings.Home.Local.NothingSavedBody),
+                actionLabel: Loc.Get(Strings.Net.Vacancy.OpenLocalFiles), onAction: open), plate: false);
         string word = Loc.Get(p.Reason switch
         {
             HomeTileVacancy.Unavailable => Strings.Theme.Zune.Home.Unavailable,

@@ -1,16 +1,16 @@
 // ── Themes/Classic/Structure/Views/Frame/ClassicContentState.cs — Classic's `Shell.ContentState` (themes plan 6.1, T4a) ────
 //
 // From `Shell.UI.cs`: `PageBody`'s body box, `OfflineLane`. The core content host decides WHICH state the
-// content region is in (`Shell.FrameRules.ContentBodyFor` / `ShowsOfflineStrip`: a page, an empty body, the not-found page, the offline lane) and builds
+// content region is in (`Shell.FrameRules.ContentBodyFor` / `ShowsStrip`: a page, an empty body, the not-found page, the offline lane) and builds
 // the page; this template DRAWS the state it was handed. The elements, keys and numbers are what the shell built before the move:
 //
 //   Page / EmptyBody   one body box keyed `props.Key` (`page:<route>` / `page-empty:<route>`) that fills the card; a page stands in
 //                      it under the page's loading bar (`Themes\Common\CommonPageBusy`, 3 px on the card's top edge, clipped to its corners).
 //   NotFound           the Common not-found page (`Themes\Common\CommonNotFound`, T11c): a centred column keyed
 //                      `page-notfound:<route>|<arg>` with the destination's own glyph, the not-found line and Go home.
-//   OfflineLane        the strip in the flow ABOVE the kept content (tuned Classic X1, board C-Offline): the core stacks the lane over the
-//                      page column, so the page opens under the strip instead of under a floating card; caution-tinted, the chrome's
-//                      accent Reconnect is the loud layer.
+//   OfflineLane        the strip in the flow ABOVE the kept content (tuned Classic X1, board C-Offline; offline plan 10.2): the core stacks the
+//                      lane over the page column inside its reveal (a clip box on the disclosure motion), so the page opens under the strip and
+//                      rides its height in and out; the strip is the one loud layer (caution, or neutral in Offline mode).
 
 using FluentGpu.Controls;
 using FluentGpu.Dsl;

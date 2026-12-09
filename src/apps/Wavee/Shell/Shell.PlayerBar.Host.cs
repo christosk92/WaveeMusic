@@ -75,7 +75,7 @@ public static partial class Shell
             Verbs = PlayerVerbs.Default,
             // the bound title channels hold under the full-screen stage (HeldUnderStage), as the render does (Use)
             TitleText = HeldUnderStage(static () => BarTitleText()),
-            TitleInk = HeldUnderStage(static () => PlayerBarRules.InkOf(BarStateNow())),
+            TitleInk = HeldUnderStage(static () => BarTitleInk()),   // offline: a restored row that cannot play reads secondary (8.6)
             TitleHasRoute = HeldUnderStage(static () => !BarTitleRoute().IsNone),
             DragPayload = static () => BarDragPayload(),
             DeviceIsRemote = static () =>
@@ -356,7 +356,7 @@ public static partial class Shell
                 CanTransport = facts.CanTransport,
                 PrevEnabled = facts.PrevEnabled,
                 NextEnabled = facts.NextEnabled,
-                Primary = facts.Primary,
+                Primary = BarPrimary(facts.Primary),   // offline: disabled, same size, when the deck row and every row after it cannot play (8.6)
                 PauseGlyph = pauseGlyph,
                 Shuffle = shuffle,
                 RepeatOn = repeat != RepeatMode.Off,

@@ -22,8 +22,11 @@ is not part of its CLI or catalog.
 
 **Parts.** A file larger than 64 MiB (67,108,864 bytes) is split into `<name>.part00`, `<name>.part01`, ... Every part
 except the last is exactly 64 MiB. A smaller file is one object under its own name. The manifest lists each file with
-its total size and SHA-256, and each part with its own size and SHA-256. The app downloads the parts with HTTP Range
-resume, checks every part and then the whole file.
+its total size and SHA-256, and each part with its own size and SHA-256. The app downloads on its transfer engine (the
+`ai-lyrics` provider, `AiLyrics.PackProvider`; `docs/plans/wavee/offline-transfer-engine-implementation.md` section 14.3): each
+file is one transfer whose sources are its parts, fetched in order with HTTP Range resume, every part checked as it
+completes and then the whole file. The rows show on the Downloads page while they run, and wait (offline, low disk,
+battery saver) instead of failing.
 
 **Object metadata.** Every object is uploaded with:
 

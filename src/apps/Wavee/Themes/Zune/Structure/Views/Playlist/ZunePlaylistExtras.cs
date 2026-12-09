@@ -106,6 +106,8 @@ internal static partial class ZunePlaylist
         var kids = new List<Element>(p.Rows.Count + 2);
         if (p.Lead is { } lead) kids.Add(EmptyLead(lead, lay));
         kids.Add(RecsHeader(p, lay));
+        // Offline with no batch on this PC (offline plan 10.5): the heading, then one recommendation-high "Not saved on this PC" at the rows' inset.
+        if (p.NotSaved) kids.Add(new BoxEl { Key = "rec:not-saved", MinWidth = 0f, Padding = new Edges4(Z.RecsInset, 0f, Z.RecsInset, 0f), Children = [Artist.NotSavedLine(s_recShape.MinHeight)] });
         for (int i = 0; i < p.Rows.Count; i++)
             kids.Add(ctx.View(ViewKeys.PlaylistRecRow, p.Rows[i]) with { Key = Z.RecRowPrefix + p.Rows[i].Slot });
         return new BoxEl { Key = Z.RecsKey, Direction = 1, MinWidth = 0f, Children = kids.ToArray() };
@@ -145,7 +147,8 @@ internal static partial class ZunePlaylist
         };
     }
 
-    /// <summary>The heading row: "recommended songs", the "no suggestions" note after an empty reply, then the spinner (asked) or the "refresh" word.</summary>
+    /// <summary>The heading row: "recommended songs", the "no suggestions" note after an empty reply, then the spinner (asked) or the "refresh" word.
+    /// Offline with nothing saved (<see cref="PlaylistRecsProps.NotSaved"/>) it is the heading alone: "refresh" asks the network, and the strip owns Retry.</summary>
     static Element RecsHeader(PlaylistRecsProps p, ZunePlaylistLayout lay)
     {
         float target = lay.Target;
@@ -162,7 +165,8 @@ internal static partial class ZunePlaylist
                         Size = Z.NoteSize, Color = Tok.TextTertiary, MaxLines = 1, Wrap = TextWrap.NoWrap, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f, Shrink = 1f,
                     }
                     : new BoxEl(),
-                p.Loading
+                p.NotSaved ? new BoxEl()
+                : p.Loading
                     ? new BoxEl { Width = target, Height = target, Shrink = 0f, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center, Children = [Track.Spinner()] }
                     : Word("recs:refresh", Loc.Get(Strings.Theme.Zune.Detail.Refresh), accent: false, p.Refresh, target),
             ],

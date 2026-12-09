@@ -994,16 +994,19 @@ public static partial class Playback
     /// its load can only fail, and a natural end that lands there strands the session on "3:33 / 0:00". An unruled
     /// row, a row with no slot yet (a foreign device's track), a slot from a retired scope and every episode are
     /// playable — a verdict nobody gave is not a verdict, and refusing to play what we merely have not asked about
-    /// would empty a cold queue.</summary>
+    /// would empty a cold queue.
+    /// <para>Offline (section 8.3): while the state is local-only, a row that cannot play now (<see cref="Playability.PlaysNow"/>:
+    /// a catalogue row with no local copy) is not landed on either. A filter over known facts, not a try-and-skip, so the
+    /// three-faults guard is not involved; Next, Previous, the end of a track and repeat-all all walk the playable rows only.</para></summary>
     public static bool RowPlayable(EntityRef row)
     {
         if (row.IsNone) return false;
         if (Entities.Current is null) return true;
         if (Spotify.Library.IsBanned(row.Id)) return false;
-        if (row.Kind == EntityKind.Episode) return (new Episode(row.Slot).Flags & EpisodeFlags.Unplayable) == 0;
-        if (row.Kind != EntityKind.Track) return true;
+        if (row.Kind == EntityKind.Episode) return (new Episode(row.Slot).Flags & EpisodeFlags.Unplayable) == 0 && Playability.PlaysNow(row);
+        if (row.Kind != EntityKind.Track) return Playability.PlaysNow(row);
         var t = new Track(row.Slot);
-        return !t.IsValid || !t.Unplayable();
+        return (!t.IsValid || !t.Unplayable()) && Playability.PlaysNow(row);
     }
 
     /// <summary>The live queue's rows answered through <see cref="RowPlayable"/> — what the reducer hands
@@ -1293,7 +1296,8 @@ public static partial class Playback
     {
         if (!i.Context.Equals(s.Context)) return;
         bool waiting = s.Autoplay == AutoplayPhase.Waiting;
-        s.MorePages = i.IntArg > 0 && i.LongArg != 0;
+        // Offline (8.4) a page that brought nothing may still say more follow: the link is kept for when the connection is back.
+        s.MorePages = i.LongArg != 0 && (i.IntArg > 0 || Playability.LocalOnly);
         s.Autoplay = AutoplayPhase.None;
         if (i.IntArg <= 0)
         {
@@ -1697,6 +1701,15 @@ public static partial class Playback
         // Nothing more of the context to page and autoplay may not continue it (repeat on, or the setting off): playback
         // ends here, with no ask (#215).
         if (!s.MorePages && !AutoplayAllowed(in s)) { EndOfQueue(ref s, in i, ref fx, why); return; }
+        // Offline (8.4, Q9): the context stops here. A context with no saved list keeps its next page for when the connection
+        // is back (MorePages stays), and autoplay defers as it does for a session that is not online; SessionOnline asks again.
+        // A saved list still pages, from disk (RequestPage).
+        if (Playability.LocalOnly && (!s.MorePages || !Playability.HasSavedList(s.Context)))
+        {
+            if (!s.MorePages && s.Autoplay is AutoplayPhase.None or AutoplayPhase.Exhausted) s.Autoplay = AutoplayPhase.Deferred;
+            EndOfQueue(ref s, in i, ref fx, why);
+            return;
+        }
         // Exhausted with an autoplay page still held pages it; deferred (offline) ends here and SessionOnline asks again.
         bool exhausted = s.Autoplay == AutoplayPhase.Exhausted && !s.MorePages && !s.AutoplayPages;
         if (exhausted || s.Autoplay == AutoplayPhase.Deferred || s.Context.IsEmpty) { EndOfQueue(ref s, in i, ref fx, why); return; }

@@ -7,7 +7,8 @@
 //   TABS ON (88)   row 1 (40, the window's material under the strip's tone, the selected tab cut out of it: see `Bar`): the TabView strip (Chrome tabs, the tier's form: Ladder 240 / 200 / 160 -> 110 then scroll, or
 //                  Compact's 140 selected + 36 icon tabs) and "+", the drag band, the caption buttons (row-tall)
 //                  row 2 (48): ≡ · Back · Forward | the search (centred on the window at 520 / 640; filling the middle at Small; the
-//                  magnifier at Compact) | pin · Friends · bell (badge) · avatar (+ the name at Huge); Small folds pin and Friends into ⋯
+//                  magnifier at Compact) | pin · Friends · downloads (pane closed, a rail or Compact) · bell (badge) · avatar (+ the name
+//                  at Huge); Small folds pin and Friends into ⋯
 //   TABS OFF (48)  the toolbar alone, the captions at its end; after Forward the Wavee mark (not at Compact). The strip is hidden, not the
 //                  tabs: the workspace is kept (`ShellCapabilities.HiddenTabStrip`) and comes back in place.
 //
@@ -415,19 +416,34 @@ internal static class WinUiTitleBar
     }
 
     /// <summary>The bell and, at Small, the ⋯ after it (`WinUiFrameRules.MoreSlotMotion`): the ⋯ mounts in a slot that eases its width
-    /// 0 <-> 44 (the cluster gap and the button) and fades, so the bell and everything left of it glide across the 1008 edge.</summary>
+    /// 0 <-> 44 (the cluster gap and the button) and fades, so the bell and everything left of it glide across the 1008 edge.
+    /// <para>Before the bell, the downloads indicator's slot (visuals concept 4b): while the pane is open its home is the pane's footer row; with
+    /// the pane a rail, closed or at Compact (the sidebar's presented mode is not Expanded) the square stands here. The slot is always laid out
+    /// and eases its width the same way, so a pane toggle glides the search's flank instead of jumping it.</para></summary>
     private sealed class BellCluster(ShellTitleBarProps props) : Component
     {
+        /// <summary>The downloads indicator's slot before the bell.</summary>
+        internal const string DownloadsSlotKey = "winui.titlebar.downloads-slot";
+
         public override Element Render()
         {
             bool more = WinUiTiers.TitleBarOf(TierContext.DrawnIn(UseContext(ThemeFactsContext.Signal)).Value.Tiers).More;
+            bool downloadsHere = props.Downloads is not null && Sidebar.Mode.Value != SidebarPaneMode.Expanded;
             Element bell = Embed.Comp(() => new BellButton(props)) with { Key = WinUiFrameRules.BellKey };
-            if (!more) return new BoxEl { Direction = 0, AlignItems = FlexAlign.Center, Shrink = 0f, Children = [bell] };
+            var downloads = new BoxEl
+            {
+                Key = DownloadsSlotKey, Direction = 0, AlignItems = FlexAlign.Center, Shrink = 0f, ClipToBounds = true,
+                Padding = downloadsHere ? new Edges4(0f, 0f, WinUiFrameRules.ToolGap, 0f) : default,
+                Animate = Design.Reduced ? null : WinUiFrameRules.MoreSlotMotion,
+                Children = downloadsHere ? [props.Downloads!(DownloadsIndicatorForm.Button)] : [],
+            };
+            if (!more) return new BoxEl { Direction = 0, AlignItems = FlexAlign.Center, Shrink = 0f, Children = [downloads, bell] };
             return new BoxEl
             {
                 Direction = 0, AlignItems = FlexAlign.Center, Shrink = 0f,
                 Children =
                 [
+                    downloads,
                     bell,
                     new BoxEl
                     {

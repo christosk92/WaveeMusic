@@ -73,6 +73,9 @@ public static partial class Diagnostics
                 case DiagCommand.Xm: QueryExtensions(v.Uris ?? [], v.Kinds ?? [], v.Tag); break;
                 case DiagCommand.HomeCap: CaptureHome(v.Tag); break;
                 case DiagCommand.Drive: Drive.Apply(v); break;
+                case DiagCommand.Net: NetDoors.Apply(v.Mode); break;   // the connectivity snapshot / force (Diagnostics.Inspect.Net.cs)
+                case DiagCommand.Downloads: DownloadsDoors.Apply(v); break;   // the transfer engine's snapshot and fixture (Diagnostics.Inspect.Downloads.cs)
+                case DiagCommand.Run: InspectSession.Live.Apply(v); break;      // the inspector's state doors on this real window (Diagnostics.Live.cs)
                 case DiagCommand.Connect:
                     // --fake, or a profile with no account (the "fake" catalog scope): never a signed-in session's real Connect roster.
                     if (!Platform.Args.Fake && Platform.Scope.Provider != "fake") { Reply("connect", "refused", "--fake or a signed-out profile only"); break; }

@@ -391,7 +391,7 @@ public static partial class Spotify
             StringId head = held ? scope.Playlists.Revision[slot] : default;
             string? stored = head.IsEmpty ? null : Entities.Strings.Resolve(head);
             bool resident = held && edges.State(slot) == EdgeState.Complete;
-            bool pending = held && ListWrite.AnyPending(edges.Pending(slot));
+            bool pending = held && (ListWrite.AnyPending(edges.Pending(slot)) || PlaylistOverlay.Waits(uri));
             bool open = held && OpenPlaylist(scope) == slot;
 
             ListPush.Verdict verdict;

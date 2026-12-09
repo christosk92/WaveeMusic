@@ -445,7 +445,26 @@ public static partial class Settings
     }
 
     /// <summary>The library.db cache-tier census 0.2.9 read from `CachedStore.GetCacheStats()` (ch 27 G3). The budget
-    /// governs the EVICTABLE slice only, so the sentence shows it against that, never against the gross cache bytes.</summary>
+    /// governs the EVICTABLE slice only, so the sentence shows it against that, never against the gross cache bytes.
+    /// <para><c>PinnedBytes</c> / <c>PinnedRows</c> are the "kept offline" figure (offline plan §5.4): the library and
+    /// downloads tiers, which the sweep never evicts and the budget never counts. Built by <see cref="KeptOffline"/>
+    /// from <c>Store.MetadataCensus</c>.</para></summary>
     public readonly record struct MetadataCacheSnapshot(long DbBytes, long CacheBytes, long PinnedBytes, int EntityRows,
         int PinnedRows, int OverviewRows, int ExtensionRows, long EvictableBytes, long BudgetBytes);
+
+    /// <summary>THE "kept offline" figure (offline plan §5.4): the file's bytes split between the pinned tiers and the
+    /// cache tier by their share of the rows — an estimate, since sqlite does not say which page a row sits on (Q12: to be
+    /// measured on a real profile before the pinned tier gets a cap, if ever). The cache tier is what the budget governs,
+    /// so it is also the evictable slice. <paramref name="lists"/> counts the saved lists (playlists, album and artist
+    /// lists), the sentence's "extras".</summary>
+    public static MetadataCacheSnapshot KeptOffline(long fileBytes, int rows, int pinnedRows, int artistRows, int lists, long budgetBytes)
+    {
+        fileBytes = Math.Max(0L, fileBytes);
+        rows = Math.Max(0, rows);
+        pinnedRows = Math.Clamp(pinnedRows, 0, rows);
+        long pinned = rows == 0 ? 0L : (long)((double)fileBytes * pinnedRows / rows);
+        long cache = fileBytes - pinned;
+        return new MetadataCacheSnapshot(fileBytes, cache, pinned, rows, pinnedRows, Math.Max(0, artistRows), Math.Max(0, lists),
+                                         cache, Math.Max(0L, budgetBytes));
+    }
 }

@@ -69,11 +69,15 @@ internal static partial class ClassicPodcastShow
         Memo<HeadView>? _head;
         Func<bool>? _pending, _failed;
         readonly ScrollHandle _scroll = new();
+        // Unfollowing asks first while the new-episode policy holds episodes (offline plan 14.4).
+        readonly Common.CommonDownloadsUnfollow _unfollow = new();
+        Action? _followPress;
 
         public override Element Render()
         {
             _p = UseProps<PodcastShowPageProps>();
             var p = _p;
+            _followPress ??= () => _unfollow.Press(_overlay, _p);   // the list's overlay service (UseList)
             var facts = TierContext.DrawnIn(UseContext(ThemeFactsContext.Signal)).Value.Tiers;
             var lay = ClassicPodcastTiers.Of(in facts);
             _project ??= () => HeadOf(_p.View.Value);
@@ -134,7 +138,18 @@ internal static partial class ClassicPodcastShow
             if (h.Publisher.Length > 0) words.Add(ClassicPodcastKit.Sub(h.Publisher));
             if (h.Rating.Length > 0) words.Add(Rating(h, lay, accent));
             string counts = h.Count.Length > 0 && h.Cadence.Length > 0 ? h.Count + P.Dot + h.Cadence : h.Count + h.Cadence;
-            if (counts.Length > 0) words.Add(ClassicPodcastKit.Line(new TextSpan(counts)));
+            // The new-episode policy's caption (offline plan 14.4) under the counts: its line is reserved while the policy can run (the toggle
+            // writes or clears the words; nothing moves), in a drawer that reveals or folds when the reservation comes or goes, its gap inside it.
+            var countsLine = new List<Element>(2);
+            if (counts.Length > 0) countsLine.Add(ClassicPodcastKit.Line(new TextSpan(counts)));
+            if (h.NewEpisodesLine)
+                countsLine.Add(new BoxEl
+                {
+                    Key = "cp-new-episodes", Direction = 1, MinWidth = 0f, ClipToBounds = true,
+                    Padding = new Edges4(0f, countsLine.Count > 0 ? P.FactsRowGap : 0f, 0f, 0f), Animate = Design.Reveal.Drawer,
+                    Children = [ClassicPodcastKit.Line(new TextSpan(h.NewEpisodesShown))],
+                });
+            if (countsLine.Count > 0) words.Add(new BoxEl { Key = "cp-counts", Direction = 1, MinWidth = 0f, Children = countsLine.ToArray() });
             kids.Add(new BoxEl { Key = "cp-id", Direction = 1, Gap = P.FactsRowGap, MinWidth = 0f, Children = words.ToArray() });
             if (v.Ledger.Played + v.Ledger.InProgress + v.Ledger.ToGo + v.Ledger.New > 0) kids.Add(ClassicPodcastKit.Ledger(v.Ledger, accent));
             kids.Add(Up(v, lay, accent, live));
@@ -199,8 +214,8 @@ internal static partial class ClassicPodcastShow
             // Following is a state at rest: the check and the word while followed, Add and Follow while not (a standard button, not an accent).
             var kids = new List<Element>(4)
             {
-                Button.Create(Loc.Get(h.Following ? Strings.Podcast.Pages.Following : Strings.Podcast.Pages.Follow), _p.ToggleFollow,
-                    glyph: !lay.FollowGlyph ? null : h.Following ? Icons.Check : Icons.Add) with { Key = "cmd:follow", Height = lay.Target, Shrink = 0f, MinWidth = 0f },
+                _unfollow.Anchor(Button.Create(Loc.Get(h.Following ? Strings.Podcast.Pages.Following : Strings.Podcast.Pages.Follow), _followPress!,
+                    glyph: !lay.FollowGlyph ? null : h.Following ? Icons.Check : Icons.Add) with { Key = "cmd:follow", Height = lay.Target, Shrink = 0f, MinWidth = 0f }),
             };
             if (h.Following)
                 kids.Add(ClassicPodcastKit.Glyph("cmd:bell", Icons.Bell, Loc.Get(Strings.Podcast.Pages.NotifyUnavailable), null, lay.Target));

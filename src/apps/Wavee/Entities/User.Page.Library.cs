@@ -697,6 +697,7 @@ public readonly partial struct User
                 Groups = !collapsed && GroupingOn ? GroupsProps() : null,
                 Episodes = !collapsed && EpisodesFirst ? EpisodesProps() : null,
                 SavedCountText = IsPodcasts ? SavedCountText() : (Prop<string>?)null,
+                StampTail = Detail.LibraryStamp,
             });
         }
 

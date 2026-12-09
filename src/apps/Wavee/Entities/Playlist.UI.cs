@@ -843,14 +843,17 @@ public readonly partial struct Playlist
             var recs = scope.Edges.PlaylistRecs;
             var p = new Playlist(props.Slot);
             var slots = p.RecommendationSlots;
-            bool loading = recs.State(p.Slot) == EdgeState.Unknown && !recs.IsFailed(p.Slot);
-            bool empty = !loading && slots.Length == 0;
+            // Recommendations are network-only (offline plan 6.1): not online and no batch here, the section keeps its heading over the
+            // not-saved line (10.5) instead of a spinner that never ends (V6) or "No suggestions right now". TRACKED: the connection.
+            bool notSaved = slots.Length == 0 && Artist.IsOffline();
+            bool loading = !notSaved && recs.State(p.Slot) == EdgeState.Unknown && !recs.IsFailed(p.Slot);
+            bool empty = !notSaved && !loading && slots.Length == 0;
 
             // The `Playlist.Recs` view: the header over one slot per row (a row reads the track table, so a title landing re-renders that row and not the
             // section; a row's props are plain data with this section's two stable handlers, so an untouched row re-renders nothing).
             var rows = new PlaylistRecRowProps[slots.Length];
             for (int i = 0; i < rows.Length; i++) rows[i] = new PlaylistRecRowProps(slots[i], adding == slots[i], _add, _play);
-            return ViewSlots.View(ViewKeys.PlaylistRecs, new PlaylistRecsProps(loading, empty, _refresh, rows) { Lead = stamp.ListEmpty ? s_lead : null });
+            return ViewSlots.View(ViewKeys.PlaylistRecs, new PlaylistRecsProps(loading, empty, _refresh, rows) { Lead = stamp.ListEmpty ? s_lead : null, NotSaved = notSaved });
         }
 
         void Demand()
@@ -860,6 +863,9 @@ public readonly partial struct Playlist
             _ = recs.Changed.Value;
             var p = new Playlist(_slot);
             if (!p.IsValid) return;
+            // Not while offline: the ask would fail (or never be sent) and leave the batch failed for good. The read is TRACKED, so the
+            // connection's return runs this again and the first ask goes out then.
+            if (Artist.IsOffline()) return;
             int n = recs.Count(p.Slot);
             if (n > 0) _hadRows = true;
             bool firstAsk = recs.State(p.Slot) == EdgeState.Unknown && !recs.WasAsked(p.Slot, 0) && !recs.IsFailed(p.Slot);

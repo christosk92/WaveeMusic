@@ -122,6 +122,11 @@ public static class ZuneListRules
     /// <summary>The "on this PC" mark that leads a row's subline (Z-Liked: a 14 ring, 2 stroke, the 8 DIP arrow glyph inside, 6 before the artist; the
     /// subline's own gap is <see cref="MetaGap"/>, so the mark adds the rest). A row that is dimmed offline says its reason in the time lane.</summary>
     public const float OnPcMark = 14f, OnPcRing = 2f, OnPcGlyph = 8f, OnPcAfter = 2f;
+    /// <summary>The download mark in the 14 slot (M5, visuals section 2): the ring's geometry and Zune's own arrow, every state.</summary>
+    internal static Common.DownloadMarkLook DownloadMark => new(OnPcMark, OnPcRing, OnPcGlyph, OnPcArrow);
+
+    /// <summary>The sync marks in the same 14 slot (offline plan 10.5): the pending and the caution glyph at 12, no ring.</summary>
+    public const float SyncGlyph = 12f;
 
     /// <summary>The arrow the ring carries (Z-Liked draws the plain "arrow down", not a download tray): the icon font's Down glyph, so the 8-DIP
     /// mark is an icon, not text under the 11-DIP type floor.</summary>
@@ -469,9 +474,11 @@ public static class ZuneListRules
     /// <summary>A liked track's resting heart in the time lane: its glyph and its gap to the time.</summary>
     public const float RestHeartGlyph = 12f, RestHeartGap = 6f;
 
-    /// <summary>The time lane where the heart and the "..." stand on row hover: the core's 64 widened so a withheld row's resting heart, its gap and
-    /// "not on PC" (11, about 50) fit at rest without touching or clipping (12 + 6 + 50).</summary>
-    public const float HoverTimeLane = 68f;
+    /// <summary>The time lane where the heart and the "..." stand on row hover: the core's 64 widened so a dimmed row's resting heart, its gap and its
+    /// reason's longest line fit at rest without touching or clipping. With the column gap's share the reason takes (CommonReasonLane.Bleed, 8 at
+    /// Standard, 4 in a narrow list) the reason has 76 - 12 - 6 + 4 = 62 at least: "downloaded" (11, about 59) and "needs repair" (about 61), the
+    /// widest halves of the offline reasons, read whole.</summary>
+    public const float HoverTimeLane = 76f;
 
     /// <summary>An album's number sits this far in from its lane's start (Z-Album: 4), and the hover "..." target in the time lane.</summary>
     public const float NumberInset = 4f, HoverMoreBox = 28f;

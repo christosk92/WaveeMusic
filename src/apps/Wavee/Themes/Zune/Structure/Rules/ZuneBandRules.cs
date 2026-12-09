@@ -113,6 +113,9 @@ public static class ZuneBandRules
         PinPlayKeyPrefix = "zune-band-pin-play:", PinDropKey = "zune-band-pin-drop", ViewKeyPrefix = "zune-band-view:", ActionKeyPrefix = "zune-band-action:",
         Row2TitleKey = "zune-band-title";
 
+    /// <summary>How far (DIP) a run's scroll may sit from where it belongs before the band moves it (a reveal, the carousel's rest at 0).</summary>
+    public const double RunStill = 0.5;
+
     /// <summary>The material's parts: the flat ground, the artwork wash, the bleed, the mix.</summary>
     public const string GroundKey = "zune.material.ground", WashKey = "zune.material.wash", BleedKey = "zune.material.bleed",
         MixKey = "zune.material.mix";
@@ -259,6 +262,15 @@ public static class ZuneBandRules
 
     /// <summary>The pins' art decode size (the 4K art at 2x).</summary>
     public const int PinDecodePx = 80;
+
+    /// <summary>A pin's download badge (visuals concept 4.6, the Zune canvas "pinned tile badges"): a 12 square on the art's bottom right
+    /// corner (flush: the pins' strip clips), its glyph 8 (the pause bars, the "!", the arrow), the downloading line 2 tall and 10 across its foot, 1 in from its edges,
+    /// the waiting and paused plates outlined 1.</summary>
+    public const float PinBadge = 12f, PinBadgeGlyph = 8f, PinBadgeLine = 2f, PinBadgeInset = 1f, PinBadgeTrack = 10f, PinBadgeOutline = 1f;
+    /// <summary>The badge's outline and the downloading line's track: the primary ink at 20 % and 16 % (the canvas).</summary>
+    public const float PinBadgeOutlineAlpha = 0.2f, PinBadgeTrackAlpha = 0.16f;
+    /// <summary>The badge's key (+ the pin's id).</summary>
+    public const string PinBadgeKeyPrefix = "zune-band-pin-badge:";
 
     /// <summary>The "more" word's menu width floor.</summary>
     public const float MoreMenuMinW = 200f;

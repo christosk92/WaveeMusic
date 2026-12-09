@@ -1,23 +1,20 @@
 // ── AiLyrics/AiLyrics.Pack.cs ────────────────────────────────────────────────────────────────────────────────────────
-// PackManifest, PackFile, SetupError, SetupException, DownloadProgress, Pack
+// PackManifest, PackFile, SetupError, SetupException, DownloadProgress, Pack, PackProvider
 //
-// Role: HOST (runs on a background task; reports progress through a callback, never touches UI state itself)
+// Role: HOST (the provider's calls run on the transfer engine's threads; nothing here touches UI state)
 //
-// The one-time download (plan §5). Everything is pinned by the embedded manifest (AiLyrics.PackManifest.cs): sizes and
+// The one-time download (plan §5) runs on the transfer engine (transfer plan §14.3): each pack file is one transfer of
+// the "ai-lyrics" provider, under the "ai-lyrics" root (the AI folder itself, so the engine's .staging folder is on the
+// same volume as the models). Everything is pinned by the embedded manifest (AiLyrics.PackManifest.cs): sizes and
 // SHA-256 of the two runtime wheels (PyPI) and every model file (models.cproducts.dev, 64 MiB parts).
 //
-//   resumable   a file downloads into .partial\<sha256>.part; a pause, a crash or a dropped connection resumes it with
-//               HTTP Range (the hash of the bytes already on disk is recomputed first)
-//   verified    each 64 MiB part's SHA-256 is checked as its byte range completes (a bad part is cut off again, so a
-//               retry resumes from the last good one); the whole file's SHA-256 must match before it moves into place
-//   stall-proof a read that brings no byte for ReadIdle fails as a network error (a half-open connection), and resumes
+//   the engine  fetches, resumes (HTTP Range from the last durable point), checks each 64 MiB part's SHA-256 as it
+//               completes and the whole file's before the commit, waits behind its gates (offline, disk, battery
+//               saver) and retries; the plan below tells it the parts and the digests
+//   commit      PackProvider.CommitAsync moves a model into place or unpacks a wheel (InstallOne), then records it
 //   atomic      installed.json records what is verified; a file is "installed" only when listed there with its hash
-//   roomy       free space for the download and the compiled NPU caches is checked before the first byte
 
 using System.IO.Compression;
-using System.Net;
-using System.Net.Http.Headers;
-using System.Net.NetworkInformation;
 using System.Security.Cryptography;
 using System.Text.Json;
 
@@ -36,8 +33,11 @@ public static partial class AiLyrics
 
     public enum DownloadPhase { Checking, Downloading, Verifying, Installing }
 
-    /// <summary>Overall progress across every file being fetched. <see cref="Label"/> names the part in plain words.</summary>
-    public readonly record struct DownloadProgress(DownloadPhase Phase, long Done, long Total, double BytesPerSecond, string Label);
+    /// <summary>Overall progress across every file being fetched. <see cref="Label"/> names the part in plain words.
+    /// <see cref="Waiting"/> says why nothing moves (the engine's gate in words: "No connection", "Not enough space"); ""
+    /// while bytes move.</summary>
+    public readonly record struct DownloadProgress(DownloadPhase Phase, long Done, long Total, double BytesPerSecond, string Label,
+        string Waiting = "");
 
     public sealed record PackPart(string Path, long Bytes, string Sha256);
 
@@ -115,6 +115,18 @@ public static partial class AiLyrics
             };
         }
 
+        /// <summary>The pack file named <paramref name="name"/> (a runtime id or a model file name); null when the manifest
+        /// has none.</summary>
+        public PackFile? Find(string name)
+        {
+            foreach (var f in Runtime) if (string.Equals(f.Name, name, StringComparison.OrdinalIgnoreCase)) return f;
+            foreach (var f in Common) if (string.Equals(f.Name, name, StringComparison.OrdinalIgnoreCase)) return f;
+            foreach (string l in LanguageOrder)
+                foreach (var f in Languages[l])
+                    if (string.Equals(f.Name, name, StringComparison.OrdinalIgnoreCase)) return f;
+            return null;
+        }
+
         /// <summary>What a set of languages needs, runtime first.</summary>
         public IReadOnlyList<PackFile> FilesFor(IEnumerable<string> languages)
         {
@@ -125,73 +137,8 @@ public static partial class AiLyrics
         }
     }
 
-    /// <summary>The per-part SHA-256 check of one model file: its bytes are fed in file order, and each manifest part is
-    /// verified the moment its byte range completes. Bytes past the last part are not checked here (the whole-file hash
-    /// covers them).</summary>
-    public sealed class PartHashes : IDisposable
-    {
-        readonly IReadOnlyList<PackPart> _parts;
-        readonly IncrementalHash _hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        int _part;
-        long _pos, _partStart, _partEnd;
-
-        public PartHashes(IReadOnlyList<PackPart> parts)
-        {
-            _parts = parts;
-            _partEnd = parts.Count > 0 ? parts[0].Bytes : long.MaxValue;
-        }
-
-        /// <summary>The parts verified so far.</summary>
-        public int Verified => _part;
-
-        /// <summary>Feeds the next bytes of the file. Returns -1 while every completed part matched, otherwise the file
-        /// offset where the first mismatching part starts (where the file must be cut back to); feed nothing after
-        /// that.</summary>
-        public long Append(ReadOnlySpan<byte> data)
-        {
-            while (data.Length > 0 && _part < _parts.Count)
-            {
-                int take = (int)Math.Min(data.Length, _partEnd - _pos);
-                _hash.AppendData(data[..take]);
-                _pos += take;
-                data = data[take..];
-                if (_pos < _partEnd) continue;
-                string sha = Convert.ToHexStringLower(_hash.GetHashAndReset());
-                if (!string.Equals(sha, _parts[_part].Sha256, StringComparison.OrdinalIgnoreCase)) return _partStart;
-                _part++;
-                _partStart = _pos;
-                _partEnd = _part < _parts.Count ? _pos + _parts[_part].Bytes : long.MaxValue;
-            }
-            return -1;
-        }
-
-        public void Dispose() => _hash.Dispose();
-    }
-
     public static class Pack
     {
-        const int Buffer = 1 << 20;
-
-        /// <summary>A read that brings no byte for this long fails as <see cref="SetupError.Network"/>: a half-open
-        /// connection otherwise stalls the download forever. Retry resumes from the bytes on disk.</summary>
-        public static readonly TimeSpan ReadIdle = TimeSpan.FromSeconds(60);
-        static HttpClient? s_http;
-
-        static HttpClient Http
-        {
-            get
-            {
-                if (Volatile.Read(ref s_http) is { } live) return live;
-                var c = new HttpClient(Wire.Handler("ai-lyrics", new SocketsHttpHandler
-                {
-                    PooledConnectionLifetime = TimeSpan.FromMinutes(5), ConnectTimeout = TimeSpan.FromSeconds(15),
-                    AutomaticDecompression = DecompressionMethods.None,
-                })) { Timeout = Timeout.InfiniteTimeSpan };                 // a 64 MiB part on a slow link takes minutes
-                c.DefaultRequestHeaders.UserAgent.TryParseAdd("Wavee");
-                return Interlocked.CompareExchange(ref s_http, c, null) ?? c;
-            }
-        }
-
         static string InstalledPath => Path.Combine(Root, "installed.json");
 
         /// <summary>file name (or runtime id) -> SHA-256 of what is verified and in place.</summary>
@@ -206,6 +153,21 @@ public static partial class AiLyrics
                 return map;
             }
             catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return new(StringComparer.OrdinalIgnoreCase); }
+        }
+
+        /// <summary>Two pack files commit at once on the engine (its host window starts at 2): installed.json is read,
+        /// changed and written under this lock.</summary>
+        static readonly object s_installedLock = new();
+
+        /// <summary>Records <paramref name="f"/> as verified and in place.</summary>
+        internal static void MarkInstalled(PackFile f)
+        {
+            lock (s_installedLock)
+            {
+                var installed = Installed();
+                installed[f.Name] = f.Sha256;
+                SaveInstalled(installed);
+            }
         }
 
         static void SaveInstalled(Dictionary<string, string> map)
@@ -237,176 +199,21 @@ public static partial class AiLyrics
             return missing;
         }
 
-        /// <summary>Bytes on disk once installed: the files plus the compiled NPU caches (about the size of each model).</summary>
-        public static long DiskNeed(IReadOnlyList<PackFile> files)
-        {
-            long n = 0;
-            foreach (var f in files) n += f.IsWheel ? f.Bytes * 3 : f.Bytes * 2;    // wheels unpack ~2.5x; models + their cache
-            return n;
-        }
-
         public static long DownloadBytes(IReadOnlyList<PackFile> files) { long n = 0; foreach (var f in files) n += f.Bytes; return n; }
 
-        /// <summary>Downloads, verifies and installs <paramref name="files"/>. Throws <see cref="SetupException"/>.
-        /// <paramref name="alreadyDone"/> is the bytes of the set that an earlier run already installed, so a resumed
-        /// download continues the bar from where it was instead of starting again from zero.</summary>
-        public static async Task InstallAsync(IReadOnlyList<PackFile> files, string modelBase, Action<DownloadProgress> progress, CancellationToken ct,
-            long alreadyDone = 0)
+        /// <summary>Puts a verified file in place: a model moves into <see cref="ModelsDir"/>, a wheel unpacks into
+        /// <see cref="RuntimeDir"/> and its archive is deleted. <paramref name="partial"/> is the engine's staged file.</summary>
+        internal static void InstallOne(PackFile f, string partial)
         {
-            if (files.Count == 0) return;
-            // the user downloads again: a removal deferred by a loaded runtime DLL no longer applies
-            try { File.Delete(Path.Combine(Root, ".remove")); } catch (IOException) { } catch (UnauthorizedAccessException) { }
-            progress(new DownloadProgress(DownloadPhase.Checking, alreadyDone, alreadyDone + DownloadBytes(files), 0, ""));
-            if (!NetworkInterface.GetIsNetworkAvailable()) throw new SetupException(SetupError.Offline, "no network");
-            Directory.CreateDirectory(PartialDir); Directory.CreateDirectory(ModelsDir); Directory.CreateDirectory(RuntimeDir);
-            long need = DiskNeed(files);
-            var drive = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(Root))!);
-            if (drive.AvailableFreeSpace < need + need / 10)
-                throw new SetupException(SetupError.DiskFull, Rules.FormatBytes(need + need / 10) + "|" + drive.Name);
-
-            long total = alreadyDone + DownloadBytes(files), doneBefore = alreadyDone;
-            var meter = new Rules.SpeedMeter();
-            foreach (var f in files)
-            {
-                ct.ThrowIfCancellationRequested();
-                string label = f.IsWheel ? f.Label : f.Name;
-                try
-                {
-                    await FetchAsync(f, modelBase, (fileDone) =>
-                    {
-                        long done = doneBefore + fileDone;
-                        if (meter.Sample(done, Environment.TickCount64))
-                            progress(new DownloadProgress(DownloadPhase.Downloading, done, total, meter.BytesPerSecond, label));
-                    }, ct).ConfigureAwait(false);
-                    progress(new DownloadProgress(DownloadPhase.Installing, doneBefore + f.Bytes, total, meter.BytesPerSecond, label));
-                    InstallOne(f);
-                    var installed = Installed();
-                    installed[f.Name] = f.Sha256;
-                    SaveInstalled(installed);
-                }
-                // every failure names its file, so the host can tell one language's failure from the shared files'
-                catch (SetupException ex) when (ex.FileName.Length == 0) { throw new SetupException(ex.Kind, ex.Message) { FileName = f.Name }; }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && !ct.IsCancellationRequested)
-                {
-                    throw new SetupException(SetupError.Unknown, ex.Message) { FileName = f.Name };
-                }
-                doneBefore += f.Bytes;
-            }
-        }
-
-        static async Task FetchAsync(PackFile f, string modelBase, Action<long> onBytes, CancellationToken ct)
-        {
-            string partial = Path.Combine(PartialDir, f.Sha256 + ".part");
-            long have = File.Exists(partial) ? new FileInfo(partial).Length : 0;
-            if (have > f.Bytes) { File.Delete(partial); have = 0; }
-            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            using var parts = f.IsWheel ? null : new PartHashes(f.Parts);
-            var buf = new byte[Buffer];
-            long cut = -1;                                                    // where a bad part starts: cut back to it
-            if (have > 0)
-            {
-                // the bytes already on disk are re-hashed, and the parts they complete re-verified
-                using var existing = new FileStream(partial, FileMode.Open, FileAccess.Read, FileShare.Read, Buffer);
-                int n;
-                while ((n = await existing.ReadAsync(buf, ct).ConfigureAwait(false)) > 0)
-                {
-                    hash.AppendData(buf, 0, n);
-                    if (parts is not null && (cut = parts.Append(buf.AsSpan(0, n))) >= 0) break;
-                }
-            }
-            if (cut >= 0) CutBack(partial, cut, f);
-            onBytes(have);
-
-            var segments = f.IsWheel
-                ? new List<(string Url, long Start, long Bytes)> { (f.Url!, 0, f.Bytes) }
-                : SegmentsOf(f, modelBase);
-            using var idle = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            await using (var fs = new FileStream(partial, FileMode.Append, FileAccess.Write, FileShare.Read, Buffer, useAsync: true))
-            {
-                foreach (var (url, start, bytes) in segments)
-                {
-                    long end = start + bytes;
-                    if (have >= end) continue;
-                    long skip = have - start;
-                    using var req = new HttpRequestMessage(HttpMethod.Get, url);
-                    if (skip > 0) req.Headers.Range = new RangeHeaderValue(skip, null);
-                    HttpResponseMessage resp;
-                    idle.CancelAfter(ReadIdle);
-                    try { resp = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, idle.Token).ConfigureAwait(false); }
-                    catch (HttpRequestException ex) { throw new SetupException(SetupError.Network, ex.Message); }
-                    catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw Stalled(url); }
-                    using (resp)
-                    {
-                        if (resp.StatusCode == HttpStatusCode.NotFound) throw new SetupException(SetupError.NotFound, url);
-                        if (!resp.IsSuccessStatusCode) throw new SetupException(SetupError.Network, "HTTP " + (int)resp.StatusCode + " " + url);
-                        long toDrop = skip > 0 && resp.StatusCode != HttpStatusCode.PartialContent ? skip : 0;   // the server ignored the range
-                        try
-                        {
-                            await using var body = await resp.Content.ReadAsStreamAsync(idle.Token).ConfigureAwait(false);
-                            while (true)
-                            {
-                                idle.CancelAfter(ReadIdle);                         // re-armed per read: an idle deadline, not a total one
-                                int n = await body.ReadAsync(buf, idle.Token).ConfigureAwait(false);
-                                if (n <= 0) break;
-                                int off = 0;
-                                if (toDrop > 0) { int d = (int)Math.Min(toDrop, n); toDrop -= d; off = d; if (off == n) continue; }
-                                int len = (int)Math.Min(n - off, end - have);
-                                if (len <= 0) break;
-                                await fs.WriteAsync(buf.AsMemory(off, len), ct).ConfigureAwait(false);
-                                hash.AppendData(buf, off, len);
-                                have += len;
-                                onBytes(have);
-                                if (parts is not null && (cut = parts.Append(buf.AsSpan(off, len))) >= 0) break;
-                            }
-                        }
-                        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw Stalled(url); }
-                        catch (IOException ex) when (!ct.IsCancellationRequested) { throw new SetupException(SetupError.Network, ex.Message); }
-                        catch (HttpRequestException ex) { throw new SetupException(SetupError.Network, ex.Message); }
-                    }
-                    if (cut >= 0) break;
-                    if (have < end) throw new SetupException(SetupError.Network, "the download ended early: " + url);
-                }
-                await fs.FlushAsync(ct).ConfigureAwait(false);
-            }
-            if (cut >= 0) CutBack(partial, cut, f);
-            string sha = Convert.ToHexStringLower(hash.GetHashAndReset());
-            if (!string.Equals(sha, f.Sha256, StringComparison.OrdinalIgnoreCase))
-            {
-                File.Delete(partial);
-                throw new SetupException(SetupError.HashMismatch, f.Name);
-            }
-        }
-
-        static SetupException Stalled(string url)
-            => new(SetupError.Network, "no data for " + (int)ReadIdle.TotalSeconds + " s: " + url);
-
-        /// <summary>A part failed its hash: drop it and everything after it, so a retry downloads it again and keeps
-        /// every good part before it.</summary>
-        [System.Diagnostics.CodeAnalysis.DoesNotReturn]
-        static void CutBack(string partial, long at, PackFile f)
-        {
-            using (var t = new FileStream(partial, FileMode.Open, FileAccess.Write, FileShare.None)) t.SetLength(at);
-            throw new SetupException(SetupError.HashMismatch, f.Name + " @" + at);
-        }
-
-        static List<(string, long, long)> SegmentsOf(PackFile f, string modelBase)
-        {
-            var list = new List<(string, long, long)>();
-            long start = 0;
-            foreach (var p in f.Parts) { list.Add((modelBase + p.Path, start, p.Bytes)); start += p.Bytes; }
-            return list;
-        }
-
-        static void InstallOne(PackFile f)
-        {
-            string partial = Path.Combine(PartialDir, f.Sha256 + ".part");
             if (!f.IsWheel)
             {
                 string dst = Path.Combine(ModelsDir, f.Name);
+                Directory.CreateDirectory(ModelsDir);
                 LoadedModels.DeleteCompiled(dst);                           // a new file needs a new NPU compile
                 File.Move(partial, dst, overwrite: true);
                 return;
             }
+            Directory.CreateDirectory(RuntimeDir);
             using (var zip = System.IO.Compression.ZipFile.OpenRead(partial))
             {
                 foreach (var e in zip.Entries)
@@ -444,7 +251,7 @@ public static partial class AiLyrics
 
             static byte[] HashOf(string path)
             {
-                using var s = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, Buffer);
+                using var s = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 20);
                 return SHA256.HashData(s);
             }
         }
@@ -455,6 +262,12 @@ public static partial class AiLyrics
         public static void RemoveLanguage(string language)
         {
             if (!PackManifest.Embedded.Languages.TryGetValue(language, out var files)) return;
+            lock (s_installedLock) RemoveLanguageFiles(files);
+            Log.Info("ai-lyrics", $"ai.remove.language language={language} files={files.Count}");
+        }
+
+        static void RemoveLanguageFiles(IReadOnlyList<PackFile> files)
+        {
             var installed = Installed();
             foreach (var f in files)
             {
@@ -469,7 +282,6 @@ public static partial class AiLyrics
             }
             try { SaveInstalled(installed); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Warn("ai-lyrics", "ai.remove.language installed.json not saved", ex); }
-            Log.Info("ai-lyrics", $"ai.remove.language language={language} files={files.Count}");
         }
 
         /// <summary>Deletes every downloaded file and result. A runtime DLL already loaded in this process cannot be
@@ -507,5 +319,81 @@ public static partial class AiLyrics
             }
             catch (IOException) { return 0; }
         }
+    }
+
+    /// <summary>The pack on the transfer engine (transfer plan §14.3). Each <see cref="PackFile"/> is one transfer: a
+    /// model's parts are its sources (contiguous, each with its own digest), a wheel is one source, and the whole file's
+    /// SHA-256 is the plan's integrity. The engine fetches, resumes, verifies and waits; the commit puts the file in place
+    /// exactly as the old downloader did once its last byte was checked.</summary>
+    internal sealed class PackProvider : ITransferProvider
+    {
+        public const string ProviderId = "ai-lyrics", RootId = "ai-lyrics";
+
+        /// <summary>The one group of the pack's transfers: one download at a time (the host's rule).</summary>
+        public const string GroupId = "ai-lyrics";
+
+        public string Id => ProviderId;
+
+        public TransferProviderFacts Facts { get; } = new()
+        {
+            WireClient = "ai-lyrics",                 // the Wire log's client name of the pack's downloads
+            CountsAgainstQuota = false,               // a pack is not offline music
+            ResumesAfterRestart = false,              // a restart shows the card's Paused state: the user resumes it
+        };
+
+        public static TransferRequest RequestOf(PackFile f, string groupLabel, GateOverride gates) => new()
+        {
+            Id = new TransferId("ai-lyrics:" + f.Sha256), ProviderId = ProviderId, RootId = RootId,
+            GroupId = GroupId, GroupLabel = groupLabel, Label = f.IsWheel ? f.Label : f.Name,
+            LengthHint = f.Bytes, Override = gates, Payload = f.Name,
+        };
+
+        public ValueTask<TransferPlan> PlanTransferAsync(TransferRequest request, CancellationToken ct)
+        {
+            PackManifest m = PackManifest.Embedded;
+            PackFile f = m.Find(request.Payload)
+                ?? throw new TransferFaultException(TransferFault.Gone, "not in the manifest: " + request.Payload);
+            var sources = new List<SourceUrl>(f.IsWheel ? 1 : f.Parts.Count);
+            if (f.IsWheel) sources.Add(new SourceUrl { Url = new Uri(f.Url!), Offset = 0, Length = f.Bytes });
+            else
+            {
+                long at = 0;
+                foreach (PackPart p in f.Parts)
+                {
+                    sources.Add(new SourceUrl { Url = new Uri(m.Base + p.Path), Offset = at, Length = p.Bytes, Part = Integrity.Sha256(p.Sha256) });
+                    at += p.Bytes;
+                }
+            }
+            return new(new TransferPlan
+            {
+                Length = f.Bytes, Integrity = Integrity.Sha256(f.Sha256), Sources = sources, Stamp = f.Sha256,
+                // on disk once installed: a wheel unpacks to about 2.5x (3x counted), a model gets its compiled NPU cache
+                // (2x); the file itself is one of them
+                CommitExtraBytes = f.IsWheel ? f.Bytes * 2 : f.Bytes,
+            });
+        }
+
+        public ValueTask<CommitResult> CommitAsync(TransferRequest request, StagedFile staged, CancellationToken ct)
+        {
+            if (PackManifest.Embedded.Find(request.Payload) is not { } f)
+                return new(new CommitResult(CommitOutcome.Rejected, Detail: "not in the manifest: " + request.Payload));
+            try
+            {
+                // the user downloads again: a removal deferred by a loaded runtime DLL no longer applies
+                try { File.Delete(Path.Combine(Root, ".remove")); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                Pack.InstallOne(f, staged.Path);
+                Pack.MarkInstalled(f);
+                return new(new CommitResult(CommitOutcome.Committed, StoredBytes: f.Bytes));
+            }
+            catch (InvalidDataException ex) { return new(new CommitResult(CommitOutcome.Corrupt, Detail: ex.Message)); }   // a wheel that does not open
+            catch (IOException ex) when ((uint)ex.HResult is 0x80070020 or 0x80070021)                                     // sharing or lock violation
+            {
+                return new(new CommitResult(CommitOutcome.Busy, Detail: ex.Message));
+            }
+        }
+
+        public ValueTask<bool> IsCommittedAsync(TransferRequest request, CancellationToken ct)
+            => new(Pack.Installed().TryGetValue(request.Payload, out string? sha) && sha.Length > 0
+                   && request.Id.Value.EndsWith(sha, StringComparison.OrdinalIgnoreCase));
     }
 }

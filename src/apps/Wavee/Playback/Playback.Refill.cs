@@ -55,6 +55,11 @@ public static partial class Playback
             }
         }
 
+        /// <summary>May an ask of <paramref name="kind"/> go out while local-only (section 8.4)? Only a context's next page, and
+        /// only when its list is saved on this PC (<paramref name="savedList"/>): that page is read from disk. Autoplay and an
+        /// unsaved context's page wait for the connection.</summary>
+        public static bool AsksOffline(RefillKind kind, bool savedList) => kind == RefillKind.PageContext && savedList;
+
         public static bool NearlyConsumed(int total, int ahead)
             => total > 0 && (ahead <= MinAhead || ahead * ConsumedDen < total * (ConsumedDen - ConsumedNum));
 
@@ -93,8 +98,12 @@ public static partial class Playback
     static void CheckRefill(ref State s, ref Effects fx)
     {
         if (!Queue.LocalQueueWritable(s.Own.Kind) || !s.HasCurrent || s.Context.IsEmpty || s.Cursor.IsNone || Entities.Current is null) return;
-        switch (Refill.Decide(Queue.Rows, s.Cursor.Index, s.Autoplay, s.PagesKnown, s.MorePages, s.AutoplayPages, s.Repeat,
-                Platform.Settings.Get(Platform.Keys.AutoplayEnabled), Dj.PagesAhead(s.Context, Queue.Rows, s.Cursor.Index)))
+        RefillKind kind = Refill.Decide(Queue.Rows, s.Cursor.Index, s.Autoplay, s.PagesKnown, s.MorePages, s.AutoplayPages, s.Repeat,
+            Platform.Settings.Get(Platform.Keys.AutoplayEnabled), Dj.PagesAhead(s.Context, Queue.Rows, s.Cursor.Index));
+        // Offline (section 8.4): only a context whose list is saved pages (from disk, RequestPage); every other ask is deferred
+        // until the state leaves local-only (SessionOnline re-runs this), its next-page link kept.
+        if (kind != RefillKind.None && Playability.LocalOnly && !Refill.AsksOffline(kind, Playability.HasSavedList(s.Context))) return;
+        switch (kind)
         {
             case RefillKind.PageContext:
                 s.Autoplay = AutoplayPhase.Requested;

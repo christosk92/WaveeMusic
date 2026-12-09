@@ -667,6 +667,12 @@ public static partial class Entities
 /// (the rows are <c>Edges.ArtistPopular</c>). A cold-started artist page re-asks the overview for all of these, same
 /// as any row this store has never seen.</para>
 ///
+/// <para><b>The artist's LISTS are on disk since the offline plan's O6</b>, beside this shape and not in it: popular songs,
+/// albums, singles, compilations, appears on and related artists are entity lists (Store.Lists.cs §3), offered to the
+/// disk when the page mounts (<c>Store.OfferArtistLists</c>). The popular list brings <see cref="ArtistFields.Chart"/>
+/// back with it at <see cref="Authority.Thin"/> — the bit's whole meaning is "the chart's rows are here" — so an offline
+/// page shows the songs it saved; this shape still writes no Chart column.</para>
+///
 /// <para>STORE THREAD (both halves) — see <see cref="ShowShape"/>'s note.</para></summary>
 public sealed class ArtistShape : KindShape
 {

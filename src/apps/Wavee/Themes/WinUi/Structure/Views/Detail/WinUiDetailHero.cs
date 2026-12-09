@@ -111,6 +111,10 @@ internal static partial class WinUiDetailFrame
             float availW = parts.ColumnWidth > 0f ? parts.ColumnWidth : VerticalLayout.FallbackW;
             float row = MathF.Max(0f, availW - 2f * inset);
             _hooks = UseContext(InputHooks.Current);   // the probe's seam (the host's fonts and strings)
+            // The page's status line (offline-app-behaviour 10.4) and its play verdict (R7): nothing on the page plays now, so Play and Shuffle draw
+            // disabled, same size (an Identity that says "nothing to start", the hero's one switch for both). A tracked read: the verdict re-renders the hero.
+            var status = UseContext(Detail.Status);
+            if (status?.NothingPlayable == true && !id.Empty) id = id with { Empty = true };
 
             // ── the words' column, row by row (each keyed; a late row fades up, every row FLIPs) ──
             // A LIST's stacked hero (W-Playlist-Compact, W-PlaylistFollowed-Compact) keeps the cover centred and starts its words at the gutter; an album's centres both.
@@ -135,7 +139,8 @@ internal static partial class WinUiDetailFrame
             var balance = form.Stacked
                 ? new WinUiHeroBalance.Result(form.Cover, form.TitleSize, form.TitleLine, 1, 0f, false)
                 : WinUiHeroBalance.Solve(form, row, new WinUiHeroBalance.Rows(eyebrowH, hasDescription ? WinUiDetailRules.DescriptionLine : 0f,
-                    hasFacts ? WinUiDetailRules.AttributionRow(avatar) : 0f, pulses ? Controls.FlipCompactRowHeight : 0f, form.ActionTop + tier.Target),
+                    FactsAndStatus(form, hasFacts ? WinUiDetailRules.AttributionRow(avatar) : 0f), pulses ? Controls.FlipCompactRowHeight : 0f,
+                    form.ActionTop + tier.Target),
                     _linesAt ??= LinesAt, _stepped);
             _stepped = balance.Stepped;
             float measure = form.Stacked ? row : MathF.Max(0f, row - balance.Cover - form.Gap);
@@ -165,6 +170,8 @@ internal static partial class WinUiDetailFrame
             // stays reserved and empty, and the words fade in whole.
             if (hasFacts)
                 rows.Add(Block("hero-attribution", FactsOrStatus(faces, id.Meta, settled, metaLine, avatar, measure, form, center, spec.Slots.Status)));
+            // The page's status line under the facts (10.4): one reserved caption line, used or not, so a status arriving moves nothing.
+            rows.Add(Block("hero-status-line", StatusLine(status, measure, tier, center)));
             // A daylist's strip under the facts (its countdown, or "Your next daylist is running late"): the page's pulse slot, as Classic's rail draws it.
             if (pulses) rows.Add(Block("hero-daylist", PulseRow(spec.Slots.Pulse!(), center)));
             rows.Add(Block("hero-actions", Actions(id, spec.Config, spec.Actions, spec.PlayAll, tier, form, fold, center)));
@@ -180,7 +187,7 @@ internal static partial class WinUiDetailFrame
             // ── the STICKY BAR: the title over the byline, Play on the right; NO scrolling of its own (the offset model: the rows are clipped under it) ──
             float heroH = parts.HeroHeight > 1f ? parts.HeroHeight : Detail.HeroBandHeight(spec, availW);
             float cd = VerticalLayout.CollapseDistance(heroH, WinUiDetailRules.BandHeight);
-            Element normalBar = Bar(spec, parts, availW, inset);
+            Element normalBar = Bar(spec with { Identity = id }, parts, availW, inset);
             Element barContent = normalBar;
             if (parts.SelectionBar is { } selectionBar)
             {
@@ -248,7 +255,9 @@ internal static partial class WinUiDetailFrame
             float invite = acts.Invite is null ? 0f
                 : WinUiDetailRules.ButtonChrome + WinUiDetailRules.GlyphChrome + LabelW(Loc.Get(Strings.Detail.Edit.Invite));
             float tune = acts.Tune is not null && TuneInHero(tier) ? WinUiDetailRules.TuneChrome + LabelW(Loc.Get(Strings.Detail.Tuning.Tune)) : 0f;
-            return new(play, shuffle, save, invite, tune, WinUiDetailKit.ShareActionFor(id) is not null, acts.More is not null, target);
+            // The Download control (M5) at its widest state's words: a state change never needs a refold.
+            float download = Common.CommonDownloadsMarks.Offered(id.Subject) ? Common.CommonDownloadsMarks.WordedWidth(Body(""), WinUiDetailRules.DownloadMark.Edge) : 0f;
+            return new(play, shuffle, save, invite, tune, WinUiDetailKit.ShareActionFor(id) is not null, acts.More is not null, target, download);
         }
 
         /// <summary>A label's width in the action row's type, probed once.</summary>
@@ -377,6 +386,17 @@ internal static partial class WinUiDetailFrame
         };
     }
 
+    /// <summary>The page status line (offline-app-behaviour 10.4) in WinUI's dress: Caption 12/16 in Text 2, the critical ink for a failure, the accent for its
+    /// action, centred under a centred stack's words.</summary>
+    static Element StatusLine(Detail.PageStatus? status, float measure, WinUiDetailTier tier, bool center)
+        => Common.CommonStatusLine.Line("hero-status-line:line", status, measure, new Common.CommonStatusLine.Look(
+            WinUiDetailRules.StatusSize, WinUiDetailRules.StatusLine, WinUiDetailRules.StatusLine, WinUiDetailRules.StatusGap, WinUiDetailRules.StatusGlyph,
+            Tok.TextSecondary, Tok.TextSecondary, Tok.SystemFillCritical, Tok.AccentTextPrimary, Lower: false, tier.Target, Center: center));
+
+    /// <summary>The balance's facts row with the status line under it (10.4): the line is always there, one gap below the facts where they are.</summary>
+    static float FactsAndStatus(WinUiHeroForm form, float facts)
+        => facts > 0f ? facts + form.InfoGap + WinUiDetailRules.StatusLine : WinUiDetailRules.StatusLine;
+
     /// <summary>Are the stacked hero's words centred? An album's, a show's, an episode's (W-Album-Compact); a list's start at the gutter under the centred cover
     /// (W-Playlist-Compact). The horizontal forms never centre.</summary>
     static bool Centered(WinUiHeroForm form, DetailKind kind) => form.Stacked && kind is not (DetailKind.Playlist or DetailKind.Liked);
@@ -464,8 +484,24 @@ internal static partial class WinUiDetailFrame
         bool foldTune = fold.Tune && tune is not null && acts.More is not null;
         bool foldShare = fold.Share && share is not null && acts.More is not null;
         var shown = foldTune || foldShare ? acts with { More = FoldedMore(acts.More!, foldTune ? tune : null, foldShare ? share : null) } : acts;
-        IReadOnlyList<Element> fixedGroup = WinUiDetailKit.FixedActions("vhero-", id, cfg.Heart != HeartMode.None, shown, target, fold.Words,
-            shuffleGlyph: ShuffleGlyph(tier, id.Kind), invite: acts.Invite, tune: foldTune ? null : tune, share: !foldShare);
+        // The Download control (M5, visuals 4.1) between Save/Tune and Share: worded while the row is, a square in the glyph forms; the stacked (Compact)
+        // hero has no room for it, so the row ends with the state mark after "..." and the verb moves into the "..." menu.
+        Element? download = null, downloadMark = null;
+        if (Common.CommonDownloadsMarks.Offered(id.Subject))
+        {
+            if (form.Stacked)
+            {
+                if (shown.More is { } more) shown = shown with { More = Common.CommonDownloadsMarks.WithDownloadRow(more, id.Subject) };
+                downloadMark = Common.CommonDownloadsMarks.Control(id.Subject, Common.DownloadControlForm.Mark, target, WinUiDetailRules.DownloadMark)
+                    with { Key = "vhero-download-mark" };
+            }
+            else
+                download = Common.CommonDownloadsMarks.Control(id.Subject, fold.Words ? Common.DownloadControlForm.Worded : Common.DownloadControlForm.Square,
+                    target, WinUiDetailRules.DownloadMark, Body(""));
+        }
+        List<Element> fixedGroup = WinUiDetailKit.FixedActions("vhero-", id, cfg.Heart != HeartMode.None, shown, target, fold.Words,
+            shuffleGlyph: ShuffleGlyph(tier, id.Kind), invite: acts.Invite, tune: foldTune ? null : tune, share: !foldShare, download: download);
+        if (downloadMark is not null) fixedGroup.Add(downloadMark);
         return WinUiDetailKit.ActionRow("vhero-actions", primary, fixedGroup, form.ActionTop, center: center);
     }
 
@@ -665,6 +701,8 @@ internal static partial class WinUiDetailFrame
             Height = WinUiDetailRules.MetaLine, Direction = 0, AlignItems = FlexAlign.Center, AlignSelf = FlexAlign.Center,
             Children = [Bone(WinUiDetailRules.SkelNameW, WinUiDetailRules.MetaLine, center)],
         });
+        // The status line's reserved row (10.4), empty while the header loads: the swap to the loaded hero moves nothing.
+        rows.Add(new BoxEl { Height = WinUiDetailRules.StatusLine, Shrink = 0f });
         if (Pulses(spec)) rows.Add(PulseRow(Bone(WinUiDetailRules.SkelNameW, WinUiDetailRules.AttributionLine, center), center));
         rows.Add(SkeletonActions(spec, tier, form, center, fold));
         return rows.ToArray();

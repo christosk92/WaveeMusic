@@ -124,6 +124,8 @@ public static class EmptyFacetCopy
 {
     public static (string Title, string Body, string Action) Keys(string zoneKey)
     {
+        if (zoneKey.StartsWith(HomeScreen.OfflineFacetKey, StringComparison.Ordinal))
+            return (Strings.Home.Local.FacetOffline, Strings.Home.Local.FacetOfflineBody, Strings.Common.GoToLibrary);
         if (zoneKey.StartsWith("home:audiobooks", StringComparison.Ordinal))
             return (Strings.Home.Empty.AudiobooksTitle, Strings.Home.Empty.AudiobooksBody, Strings.Home.Empty.AudiobooksAction);
         if (zoneKey.StartsWith("podcasts", StringComparison.Ordinal))

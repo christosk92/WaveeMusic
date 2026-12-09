@@ -673,7 +673,7 @@ transport do=pause
 timecode samples=8 every=500          # runs on ~2 s (the headless queue), then playing:false and held
 ```
 
-### `state {kind, page?, ai?, error?, lang?}` and `dialog {kind}`
+### `state {kind, page?, ai?, error?, lang?, value?}` and `dialog {kind}`
 
 `state kind=home-refresh` lands the pinned Home's next answer (the `second` fixture) over the one the page shows: a removed
 section keeps its place as a hidden entry, a new one sits after its server neighbour, a hidden one stays hidden.
@@ -714,7 +714,7 @@ started" (the switch off and disabled). `state kind=ai ai=<case> error=<kind> la
 the rows `zs:ai:rows` in Zune), with
 no module behind it: while it stands every module verb is inert, so a click on Try again, Remove, a language or the switch downloads
 nothing, loads nothing and never touches the profile's `ai\lyrics` folder. The cases: `off`, `unavailable` (not an Arm64 PC: the
-switch off and disabled), `setup` (needs its download), `downloading` (40 %, a speed and a file), `paused`, `preparing` (the first
+switch off and disabled), `setup` (needs its download), `downloading` (40 %, a speed and a file), `waiting` (40 %, held by a transfer gate: the line says "No connection"), `paused`, `preparing` (the first
 NPU compile, 3 of 8), `ready` (default; English and Spanish installed), `lang-failed` (a language added to a ready feature failed:
 the card stays Ready, with that language's own bar `ai:lang-failed` / `zs:ai:lang-failed`), `setup-failed` (a first setup stopped
 on a language's file: the whole card is the error, naming it), `error` (the whole feature: a shared file, the runtime, the NPU, the
@@ -744,11 +744,42 @@ mount w=480 h=860 theme=zune route=settings arg=playback
 state kind=runtime runtime=problem issue=wrongarch
 ```
 
+**The Downloads page: `state kind=downloads`.** The server never starts the transfer engine, so the board is empty.
+`state kind=downloads value=<board>` publishes a made-up board whole (rows, totals, recent issues and the running rows' figures)
+through `Transfers.Stage` (`Diagnostics.Inspect.Downloads.cs`), with no engine behind it: while it stands every engine verb is
+inert, so a click on Pause all, Retry, Download now or ✕ changes nothing. Mount `route=downloads` first. The boards:
+`none` (the real board back), `empty` (no rows), `waiting` (the `active` board before anything started: 7 rows, all Waiting),
+`active` (2 groups, 3 running at fixed figures, 4 waiting), `blocked-storage` (6 rows on Storage, the Storage banner, 3.4 GB free and
+3.1 GB short), `blocked-metered` (1 running with a Download now override, 5 on Metered, the Metered banner), `blocked-offline` (all
+Offline, the Offline banner, unless the shell's offline strip shows: one loud layer), `paused` (paused all, the Paused banner),
+`error` (2 Failed: checksum and not found, 1 retrying in 12 s, 6 recent issues), `mixed` (default: one row of every reason and
+every state, Committing, Done and Failed included, in three groups, one of them group-paused: the alignment picture) and `many`
+(2,000 rows in 40 groups: the virtual list). Issue times are fixed (today, 13:20 to 14:02), so a picture repeats. The reply:
+`{"kind":"downloads","value":"active","rows":9,"items":7,"groups":2,"running":3,"waiting":4,"problems":0,"issues":0,"banner":"none"}`
+(`rows` counts the list's lines, group headers included). `downloads do=step n=` moves the staged figures (below). The next
+`mount` (or `reset`) puts the real board back.
+
+```text
+mount w=1440 h=960 theme=winui route=downloads
+state kind=downloads value=mixed
+render path=C:/WAVEE/scratch/dl-mixed-1440.png
+state kind=downloads value=waiting
+state kind=downloads value=active trace=90 prefix=downloads:row:     # a row that starts swaps its status box in place
+```
+
 `dialog kind=crash|hang|report|lightbox` opens the crash prompt (over a made-up bundle, through the shell's own
 overlay host), Report a problem, or the artist gallery's lightbox over the bundled photographs (the bright one first: text and chrome over a
 photograph) over the **current** page: it never navigates, and the reply's `over` names the page underneath. **The lightbox needs a
 `mount ... images=real`**: under the default fake decoder its photographs are flat gradients and it cannot be reviewed. Lint the lightbox with `root=` its key,
 so the page under the modal is not judged. `key esc` closes it.
+
+`dialog kind=signin code=none|staged` opens the signed-out sign-in dialog over the current page with the session staged as
+signed out (the fake session is otherwise signed in, and the dialog would show "Is this you?"). `code=staged` lays a made-up
+pairing code (`WAVE-E123`) so the phone card shows its QR; `code=none` leaves the card asking for one (headless, the ask is
+refused and the card falls to Failed). Pair it with `state kind=net value=offline account=signin` for the offline face (offline
+plan 10.10: the notice in its reserved slot above the cards, the browser card disabled, Open local files, Close and Retry), and
+trace the slot with `state kind=net value=online account=signin trace=90 prefix=signin` (`zsignin` in Zune) under `--gate`.
+Use `code=staged` for the trace: with `code=none` the refused ask grows the dialog and every key moves.
 
 **A page's own loading and empty state: `page=`.** `state kind=loading|empty page=<p>` shows the page's OWN state instead of the
 shared vacancy: `page=albums|artists|podcasts|audiobooks` (`library` is albums) writes the account's relations behind that Library tab
@@ -969,6 +1000,58 @@ Settings › Privacy › Anonymous usage count can be drawn in each state.
 ```
 usage sim=2026-11-28,2026-11-28,2026-11-29,2026-11-30,2026-12-01 fresh=true
 ```
+
+### `downloads {do, n?, frames?, files?, bytes?, group?, class?, parts?, fault?, ...}`
+
+The transfer engine's behaviour door (`Diagnostics.Inspect.Downloads.cs`; offline-transfer-engine-implementation.md §13.2). No
+mount needed (`step` runs frames when one is up).
+
+| `do=` | Arguments | Does |
+|---|---|---|
+| `snapshot` (default) | | the engine's JSON, the same object `wavee://diag?cmd=downloads&mode=snapshot` writes: `at`, `schema`, `lock`, `totals`, `reasons`, `rowsTotal`, `rows` (at most 200: state, reason, length, durable, received, bps, retryInMs, lastFault, lastStatus, liveSlot), `log` (the recent issues), the fixture's counters; `env`, `policy`, `hosts`, `volumes`, `sweep`, `move` come with the engine (null or empty before) |
+| `step` | `n` (ticks), `frames` (per tick, default 15) | a staged board only: advance its running rows' figures `n` ticks of the engine's 4 Hz publish (a quarter second at each row's rate; a staged row never finishes) and the totals with them. Only the figure signals change, never the rows: the reply's `fraction`, `speed`, `done`, `etaS` are the head's |
+| `start` | `idle?`, `connect?` (ms), `flush?` (bytes) | `Transfers.Use` with `Immediate`, the fixture provider registered, a staged environment (online, unmetered, plugged in, idle) |
+| `add` | `files`, `bytes` (8m), `group?`, `class?`, `parts?`, `fault?` | enqueue fixture files `tone-<n>.wav` (ids `fixture:tone-<n>`) |
+| `env` | `online?`, `portal?`, `metered?`, `battery?`, `saver?`, `playback?`, `minute?`, `free?`, `total?` | the staged environment and drive facts |
+| `policy` | `metered?`, `battery?`, `window?` (60-420), `cap?` (KiB/s), `quota?`, `paused?` | `Transfers.SetPolicy` |
+| `verb` | `verb=pause\|resume\|cancel\|retry\|boost\|forget`, `id?`, `group?`, `gates?` | the public verbs |
+| `wait` | `until=idle\|done\|blocked\|failed`, `max` (ms) | frames paced to the wall clock until the condition holds |
+| `suspend`, `resume`, `sweep`, `stop`, `crash` | | the power commands, the orphan sweep, `Transfers.Shutdown()`, the engine dropped without a flush |
+| `move` | `to`, `mode=move\|empty-delete\|empty-keep` | `Transfers.MoveRoot` on the fixture's root |
+
+**Until the engine is wired (WP-6) every engine verb (`start` to `move`) fails with `engine not running`**; `add` still checks its
+`bytes=` and `fault=` first. The fixture (`Transfers/Transfers.Fixture.cs`) serves WAV tones from the in-process host
+`fixture.local` (no socket: `networkLeaks` stays 0), honours `Range` and `If-Range`, and takes a fault list
+`kind[@offset][xN][:arg]`, comma-separated: `reset@4m`, `stall@2m`, `short@7m`, `long`, `503x3`, `500x2`, `404`, `403x1`, `408`,
+`429:5`, `416`, `norange`, `etag@6m`, `html`, `badhashx2`, `badpart:2` (with `parts=`), `expire:5`, `planfailx2`, `slow:256k`,
+`percon:1m`, `rtt:300`, `connectx5`, `diskfull@3m`, `sharingx2`, `corrupt`, `crashcommit`. `slow`, `percon` and `rtt` hold while
+listed; every other fault fires its count and is spent.
+
+```text
+state kind=downloads value=active
+downloads do=step n=8
+trace 120 prefix=downloads:         # only the bar fills and the figure texts move
+```
+
+In a real window (developer mode), `wavee://diag?cmd=downloads&mode=snapshot&tag=<t>` writes
+`logs\evidence\downloads\<stamp>-<t>.json` and replies `downloads ok <path>`; `mode=fault&kinds=<list>` replaces the fixture's
+fault list for every file's next requests; `mode=clear` forgets the fixture's files and faults and deletes
+`<LocalFolder>\Offline\fixture`; `mode=fixture&file=<script>` (the `add` / `env` / `policy` / `verb` lines, one per line) joins
+the fixture's root to the window's running engine and runs the lines.
+
+The lifecycle runs (transfer plan 13.5, runs 20 to 26) go through the live run door, `wavee://diag?cmd=run&file=<script>&tag=<t>`,
+whose `downloads` lines take the engine verbs on the window's own engine: `downloads do=add|env|policy|verb|suspend|resume|sweep|move ...`
+(the first one joins the fixture to the engine, once per process; after a restart that is what registers it again, so its
+recovered rows and an unfinished root move continue), `downloads do=wait until=idle|done|blocked|failed max=<ms>`,
+`downloads do=snapshot`, and `downloads do=killcommit`, which arms the `crashcommit` fault to END THE PROCESS right after the
+commit moved the file (no database write, as a crash). `start`, `stop` and `crash` are the inspector's: a window's engine
+starts and stops with the process, so a kill (TerminateProcess on your own PID) is the crash and a graceful quit is the stop.
+Two things to know: the fixture numbers files from 1 in every process, so an `add` after a restart reuses ids the database
+already holds (a run that spans a restart gets its own `--profile`, or adds more files than the database has); and a root
+move on one volume is a rename per file, too quick to kill mid-way: `to=\\?\C:\...` counts as another volume and takes the
+copy path. A second window on the same profile hands its arguments to the first and exits; the read-only engine of run 24
+is reached with an `inspect.py --profile <same folder>` server while the window runs (its snapshot says `"lock":"refused"`,
+its rows `ReadOnly`, and `add` / `verb` / `policy` / `sweep` / `move` reply `refused`).
 
 ### `drop {path, import?}`
 

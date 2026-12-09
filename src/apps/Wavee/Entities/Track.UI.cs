@@ -112,6 +112,12 @@ public readonly partial struct Track
         return true;
     }
 
+    /// <summary>A play attempt on a row that cannot play while the state is local-only (a catalogue song with no copy on this PC):
+    /// refused with the row's reason ("This song isn’t downloaded. Connect to play it."). True when it refused
+    /// (<see cref="Playback.Playability.Refuse"/>, the one door the queue verbs share).</summary>
+    public static bool RefuseOffline(Track t)
+        => t.IsValid && Playback.Playability.Refuse(new EntityRef(EntityKind.Track, t.Slot));
+
     /// <summary>Does the catalog withhold this CATALOG row (not out yet, or ruled unplayable)? A local file and a playlist's local
     /// item answer false: their reasons are a folder's (<see cref="RefuseWithheld"/>).</summary>
     public static bool WithheldTrack(Track t)
@@ -126,6 +132,9 @@ public readonly partial struct Track
         if (refuseWithheld && RefuseWithheld(t)) return;
         var playing = Playback.CurrentId.Peek();
         bool deckRow = t.Slot > 0 && !playing.IsEmpty && playing == t.Id;
+        // Offline (section 8.3): a row that is not on this PC is refused with its reason; the deck does not change. The deck row
+        // itself still toggles (a restored track's Play is the bar's, which moves on to what plays).
+        if (!deckRow && RefuseOffline(t)) return;
         // The deck row under a FAULT is a dead row: the reducer's Resume returns while `Error != None`, so a toggle
         // there is a click that does nothing. `Shell.PlayerBarRules.RowVerb` says so once; Start runs the host's play,
         // which goes through `PutOnDeck` and clears the fault (the same heal the bar's Retry performs).

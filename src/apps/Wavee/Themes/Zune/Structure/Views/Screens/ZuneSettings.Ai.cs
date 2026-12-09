@@ -8,7 +8,9 @@
 // The phase decides the main row's words and controls: off / unavailable (the switch alone, greyed with its reason), the one-time download offer, downloading
 // (the live line, the bar, pause and cancel), paused, preparing (the first compile, by weight), ready (the switch on, then the three behaviour switches, the
 // languages and the files) and the failure. The rows of one phase are the same two nodes whatever the phase (the main row and the extras below it), so a phase
-// change re-words the row in place and the ready extras come and go below it: nothing above or beside them moves.
+// change re-words the row in place and the ready extras come and go below it: nothing above or beside them moves. A language's Download (or its Try again)
+// takes the extras away under the user's scroll offset, which would leave the main row above the view: the phase change that a click in the rows started glides
+// the rows back into view (a minimal move; none when they are still on screen).
 
 using System.Globalization;
 using FluentGpu.Controls;
@@ -16,6 +18,7 @@ using FluentGpu.Dsl;
 using FluentGpu.Foundation;
 using FluentGpu.Hooks;
 using FluentGpu.Localization;
+using FluentGpu.Scroll.Runtime;
 using FluentGpu.Signals;
 using Wavee.Theming;
 using static FluentGpu.Dsl.Ui;
@@ -42,6 +45,14 @@ internal static partial class ZuneSettings
         readonly Signal<bool> _details = new(false);
         readonly Signal<bool> _langDetails = new(false);
 
+        /// <summary>A language's install was started from inside the rows: the next phase change brings them into view.</summary>
+        static bool s_follow;
+
+        NodeHandle _column;
+        readonly Action<NodeHandle> _columnRealized;
+
+        public AiLyricsRow() => _columnRealized = h => _column = h;
+
         public override Element Render()
         {
             var k = new ZuneKit(UseLayout());
@@ -55,6 +66,14 @@ internal static partial class ZuneSettings
             UseActivation(onActivated: static () => AiLyrics.SettingsCardVisible = true, onDeactivated: static () => AiLyrics.SettingsCardVisible = false);
             _ = SettingsFacts.AiLyricsEpoch.Value;
             var st = AiLyrics.Current.Value;
+            var phase = st.Phase;
+            UseLayoutEffect(() =>
+            {
+                bool follow = s_follow;
+                s_follow = false;
+                if (follow && phase != AiLyrics.SetupPhase.Ready)
+                    Context.Scene?.BringIntoView(_column, float.NaN, Design.Reduced ? ScrollMove.Immediate : ScrollMove.Glide, ScrollEdgeCueResolver.DefaultBandDip);
+            }, DepKey.From((int)phase));
             // A link to one of the card's switches while the card is in a phase that does not draw them lands on the main row (the arrival's fallback), so
             // the main row's label is the one that lights.
             var focus = _args.Focus;
@@ -125,6 +144,7 @@ internal static partial class ZuneSettings
             return new BoxEl
             {
                 Key = "zs:ai:rows", Direction = 1, Gap = Z.RowGap, AlignSelf = FlexAlign.Stretch, MinWidth = 0f, Animate = ZuneMotion.ColumnCollapse,
+                OnRealized = _columnRealized,
                 Children = kids.ToArray(),
             };
         }
@@ -201,12 +221,19 @@ internal static partial class ZuneSettings
             actions.Add(k.Cmd(Loc.Get(AiS.Retry), () =>
             {
                 _langDetails.Value = false;                                        // the next failure opens with its details shut
-                DownloadThen(LanguageBytes(lang), () => AiLyrics.InstallLanguage(lang));
+                DownloadThen(LanguageBytes(lang), () => InstallFollowed(lang));
             }, accent: true) with { Key = "zs:ai:retry" });
             return ZuneKit.Notice(InfoBarSeverity.Error, AiS.LangError.Title(AiLyrics.LanguageName(lang)),
                 Join(Loc.Get(AiLyrics.Rules.LanguageErrorKey(failure.Kind)), _langDetails.Value && detail.Length > 0 ? AiS.Error.Detail(detail) : ""),
                 new BoxEl { Direction = 0, Gap = Z.ControlGap, AlignItems = FlexAlign.Center, Wrap = true, MinWidth = 0f, Children = actions.ToArray() })
                 with { Key = "zs:ai:lang-failed" };
+        }
+
+        /// <summary>A language's install from inside the rows: the phase change it causes brings the rows into view.</summary>
+        static void InstallFollowed(string lang)
+        {
+            s_follow = true;
+            AiLyrics.InstallLanguage(lang);
         }
 
         static string Join(string a, string b) => b.Length == 0 ? a : a.Length == 0 ? b : a + " " + b;
@@ -245,7 +272,7 @@ internal static partial class ZuneSettings
                     : ZuneText.Meta(AiLyrics.Rules.FormatBytes(size));
                 Element action = have
                     ? installed.Count > 1 ? k.Cmd(Loc.Get(AiS.Lang.Remove), () => AiLyrics.RemoveLanguage(lang)) : new BoxEl()
-                    : k.Cmd(Loc.Get(AiS.Lang.Download), () => DownloadThen(size, () => AiLyrics.InstallLanguage(lang)), accent: true);
+                    : k.Cmd(Loc.Get(AiS.Lang.Download), () => DownloadThen(size, () => InstallFollowed(lang)), accent: true);
                 rows[i] = new BoxEl
                 {
                     Key = "zs:ai:lang:" + lang, Direction = 0, AlignItems = FlexAlign.Center, Gap = Z.ControlGap, MinHeight = Z.AiLanguageRowHeight,

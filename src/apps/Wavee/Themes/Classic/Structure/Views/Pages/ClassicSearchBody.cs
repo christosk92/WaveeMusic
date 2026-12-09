@@ -628,7 +628,7 @@ internal static class ClassicSearchBody
         if (facet == SearchFacet.Genres) return new BoxEl();
         return Search.EmptyKey(facet) is { } key
             ? Controls.Vacancy(Controls.VacancyVoice.NoMatch, title: Loc.Get(key), subtitle: "")
-            : Controls.Vacancy(Controls.VacancyVoice.NoMatch, title: Loc.Get(Strings.Search.NoResults), subtitle: Strings.Search.NoResultsSub(query));
+            : Controls.Vacancy(Controls.VacancyVoice.NoMatch, title: Loc.Get(Strings.Search.NoResults), subtitle: Search.NoMatchSubtitle(query));
     }
 
     /// <summary>A section-level failure on the All tab (the genre section and the related queries alike, gap 2): the

@@ -109,7 +109,9 @@ internal static class ZuneTrackTable
         if (set.Plays) cells[i++] = Track.RowEndCell(PlaysCell(r), CellKey.Plays);
         if (RowMetrics.ShowTempo(in set)) cells[i++] = Track.RowEndCell(TempoCell(r), CellKey.Tempo);
         if (RowMetrics.ShowHeartTrailing(in set)) cells[i++] = Track.RowControlCell(HeartReveal(r, set.Quiet), CellKey.HeartTrailing);
-        if (RowMetrics.ShowDuration(in set)) cells[i++] = Track.RowEndCell(DurationCell(r, set.HoverActions, set.Quiet, Track.DurationLaneOf(in set)), CellKey.Duration);
+        // The time cell is unclipped: a dimmed row's reason takes the column gap before the lane (CommonReasonLane).
+        if (RowMetrics.ShowDuration(in set))
+            cells[i++] = CommonReasonLane.TimeCell(DurationCell(r, set.HoverActions, set.Quiet, Track.DurationLaneOf(in set), RowMetrics.ColGapFor(set.Tier)));
         // The Compact row's "..." is a 40 target shown on every row (Z-State-Rows-Compact): there is no hover to reveal it.
         if (set.Actions) cells[i++] = set.Compact
             ? Track.MoreCell(true, classic: true, CellKey.More, () => r.Focused, box: ZuneListRules.CompactTarget, atRest: true)
@@ -329,10 +331,10 @@ internal static class ZuneTrackTable
         var film = Glyph(Icons.Movie, ZuneListRules.FilmGlyph, RowInk(r, static () => Tok.TextTertiary), Prop.Of(() => r.P.Track.HasVideo)) with { Shrink = 0f };
         // The "on this PC" ring leads the subline where the subline has words; a row whose subline would hold the ring alone (an album's table, a
         // queue) carries it after the title instead, so the row keeps one line and every row of the table one height (V15: 42 / 50 rows).
-        var lone = ZuneRowCells.OnThisPcMark(RowInk(r, static () => Tok.TextSecondary)) with
-        {
-            Visible = Prop.Of(() => r.P.State.OnThisPc && !SublineSpeaks(r.P, setArtist, setAlbum, durationInline)),
-        };
+        // (M5: the download mark, every state, the cache's ring among them.)
+        var lone = DownloadMark(r, RowInk(r, static () => Tok.TextSecondary), () => !SublineSpeaks(r.P, setArtist, setAlbum, durationInline));
+        // The row's own actions waiting or failed (offline plan 10.5) take the same slot first, where the ring would ride.
+        var loneSync = ZuneRowCells.SyncMarkBound(r, RowInk(r, static () => Tok.TextSecondary), () => !SublineSpeaks(r.P, setArtist, setAlbum, durationInline));
         var line = new BoxEl
         {
             Direction = 0, AlignItems = FlexAlign.Center, Gap = Spacing.XS, MinWidth = 0f, ClipToBounds = true,
@@ -341,7 +343,7 @@ internal static class ZuneTrackTable
             Children =
             [
                 new BoxEl { Direction = 0, Shrink = 1f, MinWidth = 0f, ClipToBounds = true, Children = [title, marquee] }, CommonLocalFiles.RowTag(r), film,
-                CommonLocalFiles.LinkedFileMark(r, ZuneListRules.FilmGlyph, RowInk(r, static () => Tok.TextTertiary)), lone,
+                CommonLocalFiles.LinkedFileMark(r, ZuneListRules.FilmGlyph, RowInk(r, static () => Tok.TextTertiary)), lone, .. loneSync,
             ],
         };
         var subline = Subline(r, setArtist, setAlbum, durationInline);
@@ -400,6 +402,17 @@ internal static class ZuneTrackTable
         };
     }
 
+    static bool InlineFailed(BoundRow r)
+    {
+        var p = r.P;
+        return !Track.Dimmed(in p, Track.NowUnix) && OfflineUi.MarkOf(p.Track, false) == Wavee.DownloadMark.Attention;
+    }
+
+    /// <summary>The time lane's words (or the Compact subline's, which has no lane): the length, a withheld row's short reason ("Unavailable", the release
+    /// date), or the offline reason (Track.OfflineReason) of a row only the offline session cannot reach.</summary>
+    static string LaneWords(in RowPresentation p)
+        => !Track.Withheld(in p, Track.NowUnix) && Track.OfflineGone(in p) ? Track.OfflineReason(in p) : Track.DurationLabel(in p, Track.NowUnix);
+
     static Element Subline(BoundRow r, bool setArtist, bool setAlbum, bool durationInline)
     {
         var buffer = new SpanBuffer();
@@ -422,7 +435,8 @@ internal static class ZuneTrackTable
                     Visible = Prop.Of(() => r.P.Track.ForDisplay.IsPodcast),
                 },
                 // The "on this PC" ring leads the subline (Z-Liked). A Visible flip, not a mount: an absent mount would still cost the subline's gap.
-                ZuneRowCells.OnThisPcMark(ink) with { Visible = Prop.Of(() => r.P.State.OnThisPc && SublineSpeaks(r.P, setArtist, setAlbum, durationInline)) },
+                DownloadMark(r, ink, () => SublineSpeaks(r.P, setArtist, setAlbum, durationInline)),
+                .. ZuneRowCells.SyncMarkBound(r, ink, () => SublineSpeaks(r.P, setArtist, setAlbum, durationInline)),
                 ZuneRowCells.ExplicitMark() with { Visible = Prop.Of(() => Track.Badge(r.P)) },
                 new SpanTextEl(Prop.Of(() =>
                 {
@@ -455,13 +469,27 @@ internal static class ZuneTrackTable
                 {
                     var p = r.P;
                     bool lead = Track.CreditSpeaks(p.Track.ForDisplay, ArtistCount(in p), HasContainer(in p, p.Track.ForDisplay));
-                    string duration = Track.DurationLabel(in p, Track.NowUnix);
+                    string duration = LaneWords(in p);   // a dimmed offline row states its reason where the length stands
                     return lead ? ZuneListRules.InlineDurationLead + duration : duration;
                 }))
                 {
                     Size = meta.Size, LineHeight = meta.LineHeight, Color = ink,
                     Wrap = TextWrap.NoWrap, MaxLines = 1, Shrink = 0f,
-                    Visible = durationInline,
+                    Visible = durationInline ? Prop.Of(() => !InlineFailed(r)) : (Prop<bool>)false,
+                },
+                // A download that needs attention says "failed" where the inline length stands (the Compact row has no time lane), in critical ink.
+                new TextEl(Prop.Of(() =>
+                {
+                    var p = r.P;
+                    bool lead = Track.CreditSpeaks(p.Track.ForDisplay, ArtistCount(in p), HasContainer(in p, p.Track.ForDisplay));
+                    string failed = Loc.Get(Strings.Downloads.Mark.Failed);
+                    return lead ? ZuneListRules.InlineDurationLead + failed : failed;
+                }))
+                {
+                    Size = meta.Size, LineHeight = meta.LineHeight, Color = Prop.Of(static () => Tok.SystemFillCritical),
+                    Case = R.Case.For(Wavee.Theming.Roles.LabelKind.Label),
+                    Wrap = TextWrap.NoWrap, MaxLines = 1, Shrink = 0f,
+                    Visible = durationInline ? Prop.Of(() => InlineFailed(r)) : (Prop<bool>)false,
                 },
             ],
         };
@@ -556,31 +584,45 @@ internal static class ZuneTrackTable
     }
 
     /// <summary>The time, or for a withheld row its short reason at the reason rung with the long reason as its tooltip (a real mount on the
-    /// rare withheld flip, so a playable row carries no tooltip host). Z-State-Rows: "unavailable · 45% ink, says why in the time column".</summary>
-    static Element DurationCell(BoundRow r, bool hoverActions, bool quiet, float lane)
+    /// rare withheld flip, so a playable row carries no tooltip host). Z-State-Rows: "unavailable · 45% ink, says why in the time column".
+    /// The reason reads whole: it breaks balanced over two lines and its box is the lane plus the column gap before it, less the gap's air
+    /// (<see cref="CommonReasonLane"/>), fixed at rest, so a row going offline moves nothing.</summary>
+    static Element DurationCell(BoundRow r, bool hoverActions, bool quiet, float lane, float colGap)
     {
         Func<bool> withheld = () =>
         {
             var p = r.P;
             return Track.Dimmed(in p, Track.NowUnix);
         };
-        // A withheld row says why (unavailable / the release date); a row only the offline session cannot reach says "not on this PC".
-        var label = Prop.Of(() =>
+        // A withheld row says why (unavailable / the release date); a row only the offline session cannot reach states its offline reason word (Track.OfflineReason).
+        Func<string> labelOf = () =>
         {
             var p = r.P;
-            return !Track.Withheld(in p, Track.NowUnix) && Track.OfflineGone(in p)
-                ? Loc.Get(Strings.Track.NotOnThisPc)
-                : Track.DurationLabel(in p, Track.NowUnix);
-        });
-        var clock = Factual(label, RowInk(r, static () => Tok.TextSecondary), visible: Prop.Of(() => !withheld()));
-        var reason = new TextEl(label)
-        {
-            Size = ZuneListRules.ReasonSize, LineHeight = R.Type.DenseMeta("").LineHeight,
-            Color = Tok.TextTertiary, Wrap = TextWrap.NoWrap, MaxLines = 1, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f,
+            return LaneWords(in p);
         };
+        var label = Prop.Of(labelOf);
+        // A download that needs attention says "failed" here, in critical ink (visuals concept section 2); a withheld row's reason outranks it.
+        Func<bool> failed = () =>
+        {
+            var p = r.P;
+            return !Track.Dimmed(in p, Track.NowUnix) && OfflineUi.MarkOf(p.Track, false) == Wavee.DownloadMark.Attention;
+        };
+        var clock = Factual(label, RowInk(r, static () => Tok.TextSecondary), visible: Prop.Of(() => !withheld() && !failed()));
+        // A reason longer than the lane ("Not downloaded", "Go online to renew") takes a second line, right-aligned, broken balanced (never one word alone).
+        var reason = ZuneRowCells.ReasonStyle with { Text = Prop.Of(() => CommonReasonLane.Break(labelOf(), ZuneRowCells.ReasonStyle)) };
+        // On row hover (and focus) the heart and "..." take the lane, the reason with the clock (never one over the other). The resting
+        // heart's gap stands before the reason as before the clock ("not on PC" touched the heart); the lane is the tier's HoverTimeLane.
+        BoxEl Lane(Element words) => new()
+        {
+            Direction = 0, MinWidth = 0f, Shrink = 1f, AlignItems = FlexAlign.Center, Justify = FlexJustify.End,
+            Margin = new Edges4(hoverActions ? ZuneListRules.RestHeartGap : 0f, 0f, 0f, 0f),
+            Opacity = hoverActions ? Prop.Of(() => r.Focused ? 0f : 1f) : 1f, HoverOpacity = hoverActions ? 0f : float.NaN,
+            Children = [words],
+        };
+        // The lane plus the gap's share (CommonReasonLane.Bleed): the time box fills it, so the reason (with the resting heart before it) has that room.
         var time = new BoxEl
         {
-            Direction = 0, AlignItems = FlexAlign.Center, Justify = FlexJustify.End, MinWidth = 0f,
+            Direction = 0, AlignItems = FlexAlign.Center, Justify = FlexJustify.End, Grow = 1f, Shrink = 1f, MinWidth = 0f,
             Children =
             [
                 hoverActions
@@ -598,30 +640,24 @@ internal static class ZuneTrackTable
                         ],
                     }
                     : clock,
-                Flow.Show(withheld, new BoxEl
-                {
-                    // On row hover (and focus) the heart and "..." take the lane, the reason with the clock (never one over the other). The resting
-                    // heart's gap stands before the reason as before the clock ("not on PC" touched the heart); the lane is the tier's HoverTimeLane.
-                    Direction = 0, MinWidth = 0f, AlignItems = FlexAlign.Center, Justify = FlexJustify.End,
-                    Margin = new Edges4(hoverActions ? ZuneListRules.RestHeartGap : 0f, 0f, 0f, 0f),
-                    Opacity = hoverActions ? Prop.Of(() => r.Focused ? 0f : 1f) : 1f, HoverOpacity = hoverActions ? 0f : float.NaN,
-                    Children = [ToolTip.Wrap(reason, Prop.Of<string?>(() => Track.WithheldReason(r.P.Track, Track.NowUnix) ?? Loc.Get(Strings.Track.NotOnThisPcReason)))],
-                }),
+                Flow.Show(withheld, Lane(ToolTip.Wrap(reason, Prop.Of<string?>(() => Track.WithheldReason(r.P.Track, Track.NowUnix) ?? Loc.Get(Strings.Track.NotOnThisPcReason))))),
+                Flow.Show(failed, Lane(ZuneRowCells.FailedLane())),
             ],
         };
-        if (!hoverActions) return time;
+        if (!hoverActions) return CommonReasonLane.Bleed(time, colGap);
         // The heart and the "..." take the time's place on row hover and focus (Z-Album, Z-Liked): no lane of their own, no reserve.
         return new BoxEl
         {
             ZStack = true, Width = lane, MinWidth = 0f, AlignSelf = FlexAlign.Stretch, AlignItems = FlexAlign.Center, Justify = FlexJustify.End,
             Children =
             [
-                time with { Width = lane, AlignSelf = FlexAlign.Stretch },
+                CommonReasonLane.Bleed(time, colGap) with { AlignSelf = FlexAlign.Stretch, JustifySelf = FlexAlign.Stretch },
                 // The cluster overlays the reserved time lane (this ZStack's fixed width), so mounting it on the row's first
                 // hover / focus (Track.Affordance) moves nothing: about twenty nodes the row no longer mounts up front.
                 Track.Affordance(r, () => new BoxEl
                 {
-                    Direction = 0, AlignItems = FlexAlign.Center, Justify = FlexJustify.End, MinWidth = 0f, Grow = 1f, AlignSelf = FlexAlign.Stretch,
+                    // Clipped to the lane, as the time cell clipped it before the reason's bleed: the cluster is wider than the lane.
+                    Direction = 0, AlignItems = FlexAlign.Center, Justify = FlexJustify.End, MinWidth = 0f, Grow = 1f, AlignSelf = FlexAlign.Stretch, ClipToBounds = true,
                     Opacity = Prop.Of(() => r.Focused ? 1f : 0f), HoverOpacity = 1f,
                     Children =
                     [
@@ -706,4 +742,10 @@ internal static class ZuneTrackTable
             ],
         };
     }
+
+    /// <summary>The row's download mark in the 14 slot (M5, visuals section 2), one small component per row that reads the row's track bound: a change of
+    /// the inventory re-renders the mark alone. A sync mark outranks it (offline plan 10.5); <paramref name="slot"/> says where the slot rides now.</summary>
+    static Element DownloadMark(BoundRow r, Prop<ColorF> ink, Func<bool> slot)
+        => Common.CommonDownloadsMarks.Row(() => r.P.Track.Id, () => r.P.State.OnThisPc,
+            () => !slot() || SyncUi.MarkOf(r.P.Track) != SyncMark.None, ZuneListRules.DownloadMark, ink, ZuneListRules.OnPcAfter);
 }

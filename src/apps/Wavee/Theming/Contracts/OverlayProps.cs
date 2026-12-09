@@ -39,6 +39,25 @@ public sealed record ProfileChipProps
     /// <summary>The chip is the nav drawer's account ROW (contract 1.15, TC2): the larger avatar, the name and its "Account and more" line,
     /// the row's width; false: the title bar's chip.</summary>
     public bool Drawer { get; init; }
+
+    /// <summary>The badge on the avatar's lower right corner (offline plan 10.3), read tracked: a bind, never a re-render. Caution while the
+    /// shell's strip says the network or the service is down, neutral in Offline mode, none otherwise. It adds no width. The core's own
+    /// reading by default (<see cref="Shell.FrameRules.ChipBadgeNow"/>).</summary>
+    public Func<ChipBadge> Badge { get; init; } = Shell.FrameRules.ChipBadgeNow;
+
+    /// <summary>The badge's words for the chip's tooltip ("Offline", "Network sign-in needed", ...; "" with no badge), read tracked.</summary>
+    public Func<string> BadgeTip { get; init; } = Shell.FrameRules.ChipBadgeTipNow;
+}
+
+/// <summary>The profile chip's badge (offline plan 10.3).</summary>
+public enum ChipBadge : byte
+{
+    /// <summary>No badge.</summary>
+    None,
+    /// <summary>The caution dot: no network, a portal, or the service is down.</summary>
+    Caution,
+    /// <summary>The neutral dot: Offline mode (the user chose it).</summary>
+    Neutral,
 }
 
 /// <summary>The props of <see cref="ViewKeys.OverlayProfileMenu"/>.</summary>
@@ -92,28 +111,98 @@ public sealed record ToastCardProps
     public required FloatSignal Progress { get; init; }
 }
 
-/// <summary>The props of <see cref="ViewKeys.OverlayOfflineStrip"/>.</summary>
-public sealed record OfflineStripProps
+/// <summary>Which connectivity state the offline strip speaks for (offline plan 10.2). The first three are caution; <see cref="Mode"/> is
+/// neutral, because the user chose it.</summary>
+public enum OfflineStripKind : byte
 {
-    /// <summary>The notice (null: the localized "You're offline · showing saved content.").</summary>
-    public string? Message { get; init; }
-
-    /// <summary>Retry (null: no button).</summary>
-    public Action? OnRetry { get; init; }
+    /// <summary>No network.</summary>
+    Offline,
+    /// <summary>A network that wants its own sign-in page first (a captive portal).</summary>
+    Portal,
+    /// <summary>The network works; the account's provider does not answer.</summary>
+    Service,
+    /// <summary>Offline mode is on.</summary>
+    Mode,
 }
 
-/// <summary>The props of <see cref="ViewKeys.OverlayOfflineVacancy"/> (contract 1.8, tuned Classic X1): a page that has nothing saved to show
-/// while the session is offline.</summary>
+/// <summary>The props of <see cref="ViewKeys.OverlayOfflineStrip"/> (offline plan 10.2, 10.12). The strip stays mounted while the state moves
+/// between the four kinds, so every member that follows the state is a tracked read the view BINDS (a text, a fill, an opacity), never reads in
+/// its render: a change swaps words and nothing else moves. The core builds every word.</summary>
+public sealed record OfflineStripProps
+{
+    /// <summary>A fixed notice in place of the bound words (null: the words follow <see cref="Kind"/>).</summary>
+    public string? Message { get; init; }
+
+    /// <summary>A fixed Retry in place of the bound action (null: the bound action, <see cref="OnAction"/>).</summary>
+    public Action? OnRetry { get; init; }
+
+    /// <summary>The state the strip speaks for, read tracked (the fill and the glyph's ink: caution, or neutral for <see cref="OfflineStripKind.Mode"/>).</summary>
+    public Func<OfflineStripKind> Kind { get; init; } = static () => OfflineStripKind.Offline;
+
+    /// <summary>The one-line notice (Classic: "You're offline · showing saved content."), read tracked.</summary>
+    public Func<string> Line { get; init; } = static () => "";
+
+    /// <summary>The InfoBar's title (WinUI: "You're offline"), read tracked.</summary>
+    public Func<string> Title { get; init; } = static () => "";
+
+    /// <summary>The InfoBar's body (WinUI: "Showing what's saved on this PC."), read tracked.</summary>
+    public Func<string> Body { get; init; } = static () => "";
+
+    /// <summary>The notice line at full width (Zune: "You're offline · showing what's on this PC"), read tracked.</summary>
+    public Func<string> Notice { get; init; } = static () => "";
+
+    /// <summary>The short form a compact window shows (Zune: "Offline"), read tracked.</summary>
+    public Func<string> Short { get; init; } = static () => "";
+
+    /// <summary>The action's label ("Retry", "Open sign-in page", "Go online", or "Trying…" while <see cref="Busy"/>), read tracked.</summary>
+    public Func<string> ActionLabel { get; init; } = static () => "";
+
+    /// <summary>Every label the action can show. The view sizes the action's slot to the widest, so a state change never moves the strip.</summary>
+    public IReadOnlyList<string> ActionLabels { get; init; } = [];
+
+    /// <summary>The action for the state on screen (the core dispatches: Retry, the network sign-in page, Offline mode off). Null: no action.</summary>
+    public Action? OnAction { get; init; }
+
+    /// <summary>A Retry is in flight (up to 5 s), read tracked: the action reads "Trying…", is disabled and keeps its width.</summary>
+    public Func<bool> Busy { get; init; } = static () => false;
+}
+
+/// <summary>The props of <see cref="ViewKeys.OverlayOfflineVacancy"/> (contract 1.8, tuned Classic X1; offline plan 10.7): a page that has nothing
+/// saved to show while the app is not online. The title follows the state while the vacancy stays mounted, so it is a tracked read the view binds.</summary>
 public sealed record OfflineVacancyProps
 {
     /// <summary>The page's own name ("Browse"), for "Browse needs a connection." Empty: the generic sentence.</summary>
     public string Page { get; init; } = "";
 
-    /// <summary>Retry: reconnect and load the page again (null: no button).</summary>
+    /// <summary>The title, read tracked: "You're offline", "Network sign-in needed", "Can't reach {provider}" or "Offline mode is on". Null:
+    /// the view's own "You're offline".</summary>
+    public Func<string>? Title { get; init; }
+
+    /// <summary>The sentence under the title, for the route on screen (null: the view's sentence from <see cref="Page"/>).</summary>
+    public string? Body { get; init; }
+
+    /// <summary>The route's own way out ("Open local files"); null: <see cref="GoToLibrary"/> is the way out.</summary>
+    public string? ActionLabel { get; init; }
+
+    /// <summary>The route's own way out, with <see cref="ActionLabel"/> (null: none).</summary>
+    public Action? OnAction { get; init; }
+
+    /// <summary>Retry: reconnect and load the page again (null: no button). Null while the shell's strip is up: the strip owns Retry.</summary>
     public Action? OnRetry { get; init; }
 
     /// <summary>Go to the saved library, which works offline (null: no link).</summary>
     public Action? GoToLibrary { get; init; }
+
+    /// <summary>Offline mode's way back, the vacancy's FIRST action while the state is Offline mode (offline plan 10.7: "in Offline mode the first action is
+    /// Go online"; board OfflineVacancies): its label, already worded by the core. Null: none. Shown only while <see cref="GoOnlineShown"/> reads true.</summary>
+    public string? GoOnlineLabel { get; init; }
+
+    /// <summary>Turns Offline mode off (the toggles' one door), with <see cref="GoOnlineLabel"/>.</summary>
+    public Action? OnGoOnline { get; init; }
+
+    /// <summary>A tracked read: the state is Offline mode now. The vacancy stays mounted while the state moves, so the view binds its button's
+    /// <c>Visible</c> to it.</summary>
+    public Func<bool>? GoOnlineShown { get; init; }
 }
 
 /// <summary>The props of <see cref="ViewKeys.StateVacancy"/> (contract 1.37): the vacancy the core decided on, in its words. The core has already chosen the voice's default

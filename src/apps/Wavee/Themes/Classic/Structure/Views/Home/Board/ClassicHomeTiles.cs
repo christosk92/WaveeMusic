@@ -643,6 +643,11 @@ internal static class ClassicHomeTiles
         if (p.Reason == HomeTileVacancy.Loading && p.Skeleton is { } skeleton)
             // In a box that fills the tile's packed cell, as the loaded tile does (a band's height is its body's).
             return new BoxEl { Direction = 1, Grow = 1f, MinWidth = 0f, AlignItems = FlexAlign.Stretch, Children = [Controls.Shimmer(skeleton, f.Entry)] };
+        // Offline with nothing on this PC (offline plan 6.5): the app's one vacancy in the feed slot, with the plan's words and "Open local files"
+        // (the strip owns Retry).
+        if (p.OpenLocal is { } open)
+            return Frame(ctx, f, Controls.Vacancy(Controls.VacancyVoice.Offline, title: Loc.Get(Strings.Home.Local.NothingSaved), subtitle: Loc.Get(Strings.Home.Local.NothingSavedBody),
+                actionLabel: Loc.Get(Strings.Net.Vacancy.OpenLocalFiles), onAction: open));
         string line = Loc.Get(p.Reason switch
         {
             HomeTileVacancy.Unavailable => Strings.Theme.Classic.Home.Board.Unavailable,

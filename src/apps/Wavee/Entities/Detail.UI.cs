@@ -582,6 +582,12 @@ public static partial class Detail
         readonly Action _retryHead;
         GroupState _headNoted = GroupState.Unasked;
 
+        // ── THE PAGE STATUS LINE (10.4) and the play verdict (R7): one object for the frame's life, provided to the views (`Detail.Status`);
+        //    its two memos are this host's hook cells, bound on the first render ──
+        readonly PageStatus _status = new();
+        readonly Func<StatusReading> _statusFn;
+        readonly Func<bool> _nothingPlayableFn;
+
         // trampolines into _latest
         readonly Action _tShuffle, _tCoverClick, _tGoLibrary, _tInvite, _tTune;
         readonly Func<bool> _tTuneLit;
@@ -625,6 +631,8 @@ public static partial class Detail
             _pageEstimate = PageEstimate;
             _railPending = () => _spec.Value?.Identity.HeaderPending ?? true;
             _headStateFn = ReadHead;
+            _statusFn = ReadStatus;
+            _nothingPlayableFn = ReadNothingPlayable;
             _retryHead = () => { if (_latest is { } live) DetailHead.Reask(live.Identity.Subject); };
 
             _tShuffle = () => _latest?.Actions.Shuffle?.Invoke();
@@ -684,6 +692,70 @@ public static partial class Detail
             return _spec.Value is { } spec ? DetailHead.State(spec.Identity.Subject) : GroupState.Unasked;
         }
 
+        /// <summary>The frame view under the two contexts its views read: the docked aside and the page's status line.</summary>
+        Element Provide(bool asideDocked, Element view) => Ctx.Provide(Status, _status, Ctx.Provide(AsideDocked, asideDocked, view));
+
+        /// <summary>THE STATUS LINE'S MEMO (10.4): every reading this page has now, the two highest kept. TRACKED: the pushed spec, the
+        /// registered sources' own reads, the play verdict, the connectivity state, the subject's table and the staged age. Runs on a mount, a
+        /// connectivity change and a publication of what it read, never on a timer (6.3).</summary>
+        StatusReading ReadStatus()
+        {
+            _ = Entities.ScopeEpoch.Value;
+            if (_spec.Value is not { } spec) return default;
+            EntityUri subject = spec.Identity.Subject;
+            StatusSegment first = default, second = default;
+            var sources = s_statusSources;
+            for (int i = 0; i < sources.Length; i++)
+                if (sources[i](subject, spec.Source, out StatusSegment seg)) Keep(seg, ref first, ref second);
+            // 4: the download state (M5): "5 of 12 · 40 MB of 96 MB", "Downloaded · 12 songs · 96 MB" (the inventory, tracked).
+            if (OfflineUi.StatusOf(subject, out StatusSegment download)) Keep(download, ref first, ref second);
+            if (_status.NothingPlayableSignal?.Value == true)
+                Keep(new StatusSegment(StatusPriority.NothingPlayable, Loc.Get(Strings.Net.Play.NothingHere)), ref first, ref second);
+            if (StampOf(subject) is { Length: > 0 } stamp)
+                Keep(new StatusSegment(StatusPriority.Stamp, stamp), ref first, ref second);
+            return new StatusReading(first, second);
+        }
+
+        /// <summary>Slot <paramref name="seg"/> into the two kept segments by priority (a lower number first; a tie keeps the earlier).</summary>
+        static void Keep(in StatusSegment seg, ref StatusSegment first, ref StatusSegment second)
+        {
+            if (seg.IsEmpty) return;
+            if (first.IsEmpty || seg.Priority < first.Priority) { second = first; first = seg; }
+            else if (second.IsEmpty || seg.Priority < second.Priority) second = seg;
+        }
+
+        /// <summary>The stamp (priority 6, section 6.3): the page's age in coarse words, shown only while the app is not online or the header's
+        /// revalidation failed (Q18), and never for a copy under an hour old. TRACKED: the state, the subject's table, the staged age.</summary>
+        static string StampOf(EntityUri subject)
+        {
+            int staged = StagedStaleAge.Value;
+            int now = Entities.Now;
+            if (staged >= 0) return StampWords(now - staged is var at0 && at0 != 0 ? at0 : -1, now);   // 0 is "never answered"
+            bool byState = StampsByState();
+            if (Entities.TableFor(subject.Kind) is { } table) _ = table.Changed.Value;
+            int at = Fetch.AnsweredAt(subject.Id, out bool failed);
+            return byState || failed ? StampWords(at, now) : "";
+        }
+
+        /// <summary>R7 (O13's request, plan 8.3): does nothing on the page play now? Local-only and a known list whose every row cannot play.
+        /// TRACKED: the published state first (online answers at once, no scan), then the list's rows. One pass over the rows per change.</summary>
+        bool ReadNothingPlayable()
+        {
+            if (!Playback.Playability.LocalOnlyTracked) return false;
+            if (_spec.Value is not { Source: { } rows }) return false;
+            rows.Subscribe();
+            int count = rows.Count;
+            if (count == 0) return false;
+            for (int i = 0; i < count; i++)
+            {
+                EntityRef row = rows.KindAt(i) == EntityKind.Episode
+                    ? new EntityRef(EntityKind.Episode, rows.EpisodeAt(i).Slot)
+                    : new EntityRef(EntityKind.Track, rows.At(i).Slot);
+                if (!row.IsNone && Playback.Playability.Of(row) == Playable.Yes) return false;
+            }
+            return true;
+        }
+
         /// <summary>`page.failed`, once per stop of the head (a Retry that re-asks it clears the note).</summary>
         void NoteHead(string route, EntityUri subject, GroupState stopped)
         {
@@ -731,6 +803,9 @@ public static partial class Detail
             // settled without it; Failed: the ask failed, or the session cannot reach the server) is the error vacancy with Retry (voiced Offline
             // by the shell while offline). The Retry re-asks the head; the re-ask publishes, and the page is back on its pending head next frame.
             GroupState headState = UseComputed(_headStateFn).Value;
+            // The status line's two memos (10.4, R7): read by the views through `Detail.Status`, never here, so a reading costs the frame no render.
+            _status.ReadingSignal = UseComputed(_statusFn);
+            _status.NothingPlayableSignal = UseComputed(_nothingPlayableFn);
             bool headStopped = id.HeaderPending && PageReadiness.Stopped(headState);
             NoteHead(spec.RouteKey, id.Subject, headStopped ? headState : GroupState.Unasked);
             if (headStopped)
@@ -877,7 +952,7 @@ public static partial class Detail
             //    aside. ──
             if (oneTree)
             {
-                return Ctx.Provide(AsideDocked, asideOn, ViewSlots.View(Contracts.ViewKeys.DetailFrame, new Contracts.DetailFrameProps
+                return Provide(asideOn, ViewSlots.View(Contracts.ViewKeys.DetailFrame, new Contracts.DetailFrameProps
                 {
                     Vertical = true, VerticalTracks = true, Form = form, PageAccent = _pageAccent, OnMeasured = _measure,
                     Tint = tint, Tone = tone, Notice = notice,
@@ -892,7 +967,7 @@ public static partial class Detail
             // ── mode 3: the vertical / hero system ──
             if (vertical)
             {
-                return Ctx.Provide(AsideDocked, asideOn, ViewSlots.View(Contracts.ViewKeys.DetailFrame, new Contracts.DetailFrameProps
+                return Provide(asideOn, ViewSlots.View(Contracts.ViewKeys.DetailFrame, new Contracts.DetailFrameProps
                 {
                     Aside = aside,
                     Vertical = true, VerticalTracks = verticalTracks, PageAccent = _pageAccent, OnMeasured = _measure,
@@ -912,7 +987,7 @@ public static partial class Detail
             // ── modes 0/1/2 of a page with NO rail (Liked Songs, tuned Classic D16): the page head over the content column ──
             if (!cfg.Rail)
             {
-                return Ctx.Provide(AsideDocked, false, ViewSlots.View(Contracts.ViewKeys.DetailFrame, new Contracts.DetailFrameProps
+                return Provide(false, ViewSlots.View(Contracts.ViewKeys.DetailFrame, new Contracts.DetailFrameProps
                 {
                     Vertical = false, VerticalTracks = false, PageAccent = _pageAccent, OnMeasured = _measure,
                     Tint = tint, Tone = tone, Notice = notice,
@@ -923,7 +998,7 @@ public static partial class Detail
             }
 
             // ── modes 0/1/2: the centred two-column row [rail | grip | right] ──
-            return Ctx.Provide(AsideDocked, asideOn, ViewSlots.View(Contracts.ViewKeys.DetailFrame, new Contracts.DetailFrameProps
+            return Provide(asideOn, ViewSlots.View(Contracts.ViewKeys.DetailFrame, new Contracts.DetailFrameProps
             {
                 Vertical = false, VerticalTracks = false, PageAccent = _pageAccent, OnMeasured = _measure,
                 Tint = tint, Tone = tone, Notice = notice,
@@ -1356,6 +1431,154 @@ public static partial class Detail
 
     /// <summary>The brush budget every accent consumer shares — a VALUE under reduced motion (0 ⇒ an instant swap).</summary>
     static float AccentTransitionMs => Design.Reduced ? 0f : Design.Motion.Standard;
+
+    // ══ 6. THE PAGE STATUS LINE (offline-app-behaviour 10.4; package O7) ═════════════════════════════════════════════════
+    //
+    // A reserved caption line under a detail page's meta line, ONE LINE HIGH USED OR NOT, so a status coming or going moves nothing.
+    // It carries the page's one status, by priority (10.4):
+    //
+    //   1 actions on this page failed      "{n} changes didn't sync"        Review (opens the Sync group)       O12 adds it
+    //   2 a playlist made offline, create failed   "Not synced"             Try again                           O12
+    //   3 actions waiting / being sent      "{n} changes waiting to sync" / "Syncing…"                          O12
+    //   4 the download state               "Downloaded · 50 songs · 412 MB" (OfflineUi.StatusOf, built in)        M5
+    //   5 nothing on the page can play now  "Nothing here is on this PC."                                       here
+    //   6 the copy is old and the app is not online, or its revalidation failed   "Updated …"                   here
+    //
+    // The core builds every word: the frame host's memo (`ReadStatus`) asks the built-in readings (5, 6) and every registered
+    // `StatusSource` (1-4 land through `AddStatusSource`, each at its own priority), and keeps the two highest. A theme draws them
+    // (`Themes/Common/CommonStatusLine.cs`): the first always, the second only when it FITS WHOLE (`StatusFits`); a segment is never cut by
+    // an ellipsis, it is left out. The line's action is the first segment's. The frame provides the page's `PageStatus` to its views
+    // (`Detail.Status`); a view reads it bound, so a reading that changes re-renders nothing but the line's words.
+    // R7 (O13): the same object says when NOTHING on the page plays now (`PageStatus.NothingPlayable`, tracked): the header's Play and
+    // Shuffle draw disabled, same size, and the line says why (priority 5).
+
+    /// <summary>The joiner between the line's two segments (10.4: "2 changes waiting to sync · Updated 3 days ago").</summary>
+    public const string StatusJoin = " · ";
+
+    /// <summary>The status line's priorities (10.4), highest first. Two readings may share a number (3: waiting and sending).</summary>
+    public enum StatusPriority : byte { None = 0, SyncFailed = 1, NotSynced = 2, Sync = 3, Download = 4, NothingPlayable = 5, Stamp = 6 }
+
+    /// <summary>How loud a segment is: <see cref="Quiet"/> in the line's own ink; <see cref="Attention"/> in the critical ink (a failure).</summary>
+    public enum StatusTone : byte { Quiet, Attention }
+
+    /// <summary>One segment of the status line: its priority, its words (built by the core), an optional glyph drawn before the line when the
+    /// segment is first (an <c>Icons</c> code point: the sync mark), its tone, and the line's action (drawn only for the first segment).</summary>
+    public readonly record struct StatusSegment(StatusPriority Priority, string Text, string? Glyph = null, StatusTone Tone = StatusTone.Quiet,
+        string? ActionLabel = null, Action? Action = null)
+    {
+        public bool IsEmpty => Priority == StatusPriority.None || Text.Length == 0;
+    }
+
+    /// <summary>What the line says now: the two highest-priority segments (either may be empty). The view keeps <see cref="Second"/> only when
+    /// it fits whole beside <see cref="First"/>.</summary>
+    public readonly record struct StatusReading(StatusSegment First, StatusSegment Second)
+    {
+        public bool IsEmpty => First.IsEmpty;
+    }
+
+    /// <summary>A reading of one priority for a page (O12's sync counts, M5's download state). Called inside the frame's memo, so it is TRACKED:
+    /// it subscribes to whatever it reads and the line follows. <paramref name="rows"/> is the page's list (null for a page without one).
+    /// False: nothing to say for this page.</summary>
+    public delegate bool StatusSource(EntityUri subject, Track.TableSource? rows, out StatusSegment segment);
+
+    static StatusSource[] s_statusSources = [];
+
+    /// <summary>Register a reading for every detail page's status line (at startup, UI thread). Its segment carries its own priority.</summary>
+    public static void AddStatusSource(StatusSource source)
+    {
+        var next = new StatusSource[s_statusSources.Length + 1];
+        s_statusSources.CopyTo(next, 0);
+        next[^1] = source;
+        s_statusSources = next;
+    }
+
+    /// <summary>The inspector's <c>state kind=stale age=…</c> (offline plan 11.1): the mounted page's copy reads this old (seconds) and its
+    /// revalidation as failed, so the stamp shows online. -1: nothing staged (the next mount puts it back).</summary>
+    public static readonly Signal<int> StagedStaleAge = new(-1);
+
+    /// <summary>Stage (or, with -1, clear) <see cref="StagedStaleAge"/>. UI thread.</summary>
+    public static void StageStale(int ageSeconds) => StagedStaleAge.Value = ageSeconds < 0 ? -1 : ageSeconds;
+
+    /// <summary>The page status a detail frame provides to its views (null outside a detail page).</summary>
+    public static readonly Context<PageStatus?> Status = new(null);
+
+    /// <summary>A detail page's status line and its play verdict, live. One per frame host, stable for its life; the reads are TRACKED.</summary>
+    public sealed class PageStatus
+    {
+        internal IReadSignal<StatusReading>? ReadingSignal;
+        internal IReadSignal<bool>? NothingPlayableSignal;
+
+        /// <summary>The two highest-priority segments now (tracked).</summary>
+        public StatusReading Reading => ReadingSignal?.Value ?? default;
+
+        /// <summary>Nothing on the page can play now (local-only and no row plays; R7): Play and Shuffle draw disabled. Tracked.</summary>
+        public bool NothingPlayable => NothingPlayableSignal?.Value ?? false;
+
+        /// <summary>The line's action (the first segment's), invoked at the press: the newest reading's.</summary>
+        public void Act() => ReadingSignal?.Peek().First.Action?.Invoke();
+
+        /// <summary>The first segment's words (a bound text's thunk).</summary>
+        public string FirstText() => Reading.First.Text;
+
+        /// <summary>The second segment's words with their joiner (" · Updated 3 days ago") where they fit whole after the first at
+        /// <paramref name="width"/> (the line's width less what else it holds) in <paramref name="style"/>; else "". A bound text's thunk: it
+        /// re-runs when the reading changes, and the view re-renders it at a new width.</summary>
+        public string SecondText(float width, TextEl style)
+        {
+            var r = Reading;
+            if (r.Second.IsEmpty) return "";
+            string joined = StatusJoin + r.Second.Text;
+            return StatusFits(r.First.Text, joined, width, style) ? joined : "";
+        }
+
+        /// <summary>The action's label ("" for none), a bound text's thunk.</summary>
+        public string ActionText() => Reading.First is { Action: not null, ActionLabel: { } label } ? label : "";
+
+        /// <summary>Does the line carry an action now (a bound <c>Visible</c>'s thunk)?</summary>
+        public bool HasAction() => Reading.First.Action is not null;
+
+        /// <summary>Is the first segment a failure (the critical ink)?</summary>
+        public bool Attention() => Reading.First.Tone == StatusTone.Attention;
+
+        /// <summary>The first segment's glyph ("" for none).</summary>
+        public string GlyphText() => Reading.First.Glyph ?? "";
+    }
+
+    /// <summary>Do <paramref name="first"/> and the joined <paramref name="second"/> fit one line of <paramref name="width"/> in
+    /// <paramref name="style"/>, the second WHOLE (10.4)? With no text seam (a headless text backend) nothing is measured: the second is
+    /// dropped, never cut.</summary>
+    public static bool StatusFits(string first, string second, float width, TextEl style)
+    {
+        if (second.Length == 0) return false;
+        if (width <= 0f || float.IsNaN(width)) return false;
+        bool lower = style.Case == TextCase.Lower;
+        float a = Controls.NaturalWidth(lower ? first.ToLowerInvariant() : first, style);
+        float b = Controls.NaturalWidth(lower ? second.ToLowerInvariant() : second, style);
+        return !float.IsNaN(a) && !float.IsNaN(b) && a + b <= width;
+    }
+
+    /// <summary>The coarse age words (6.3): "Updated today", "Updated yesterday", "Updated {n} days ago" (2 to 6), "Updated {date}" (7 days and
+    /// more), by the LOCAL calendar; "" for a copy under one hour old (the strip already says the app is offline). Never ticks: computed when
+    /// the line's memo re-runs (a mount, a connectivity change, the row's own publication). <paramref name="at"/> and <paramref name="now"/>
+    /// are app seconds.</summary>
+    public static string StampWords(int at, int now)
+    {
+        if (at == 0 || now - at < Fetch.HourSeconds) return "";
+        DateTime then = DateTimeOffset.FromUnixTimeSeconds(Store.ToUnix(at)).ToLocalTime().Date;
+        DateTime today = DateTimeOffset.FromUnixTimeSeconds(Store.ToUnix(now)).ToLocalTime().Date;
+        int days = (int)(today - then).TotalDays;
+        if (days <= 0) return Loc.Get(Strings.Net.Stamp.Today);
+        if (days == 1) return Loc.Get(Strings.Net.Stamp.Yesterday);
+        if (days < 7) return Strings.Net.Stamp.Days(days);
+        CultureInfo culture;
+        try { culture = CultureInfo.GetCultureInfo(Loc.CurrentCulture); }
+        catch (CultureNotFoundException) { culture = CultureInfo.InvariantCulture; }
+        return Strings.Net.Stamp.Date(then.ToString(then.Year == today.Year ? "MMM d" : "MMM d, yyyy", culture));
+    }
+
+    /// <summary>Is the app not online in the sense of 6.3 (no route, a portal, the service down, or Offline mode)? <c>Connecting</c> is not:
+    /// a start would flash every stamp. TRACKED.</summary>
+    static bool StampsByState() => Connectivity.State.Value is NetState.NoNetwork or NetState.Portal or NetState.ServiceDown or NetState.OfflineMode;
 }
 
 /// <summary>A detail page's HEAD in the store (album, playlist, show, episode): the group its header waits on, the bit its pending test reads

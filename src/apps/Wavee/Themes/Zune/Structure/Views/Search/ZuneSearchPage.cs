@@ -85,9 +85,27 @@ internal static class ZuneSearchPage
 
         return new BoxEl
         {
-            Key = S.PageKey, Direction = 1, Grow = 1f, MinWidth = 0f, MinHeight = 0f, AlignSelf = FlexAlign.Stretch, Children = [body],
+            Key = S.PageKey, Direction = 1, Grow = 1f, MinWidth = 0f, MinHeight = 0f, AlignSelf = FlexAlign.Stretch,
+            Children = [ZuneFrameRules.PageRow(LocalLine(), lay.Gutter), body],
         };
     }
+
+    /// <summary>The local-results line (offline plan 6.4): one line above the results, reserved while the state is not online
+    /// (<see cref="Search.LocalLineShown"/>), saying where the results come from (<see cref="Search.LocalLineText"/>). Both bound.</summary>
+    static BoxEl LocalLine() => new BoxEl
+    {
+        Key = "search-local-line", Direction = 0, AlignItems = FlexAlign.Center, Shrink = 0f, MinWidth = 0f, AlignSelf = FlexAlign.Stretch,
+        Padding = new Edges4(0f, Spacing.S, 0f, 0f),
+        Visible = FluentGpu.Signals.Prop.Of(static () => Search.LocalLineShown),
+        Children =
+        [
+            R.Type.TrackMeta("") with
+            {
+                Key = "search-local-line-text", Text = FluentGpu.Signals.Prop.Of(static () => Search.LocalLineText()),
+                MaxLines = 1, Trim = TextTrim.CharacterEllipsis, Shrink = 1f, MinWidth = 0f, Case = R.Case.For(Wavee.Theming.Roles.LabelKind.Label),
+            },
+        ],
+    };
 
     /// <summary>The facet body for the host's model (read inside the skeleton region's content binding).</summary>
     static Element Content(SearchPageProps props, ZuneSearchLayout lay, float firstW)
@@ -477,7 +495,7 @@ internal static class ZuneSearchPage
         if (facet == SearchFacet.Genres) return new BoxEl();
         return Search.EmptyKey(facet) is { } key
             ? Controls.Vacancy(Controls.VacancyVoice.NoMatch, title: Loc.Get(key), subtitle: "")
-            : Controls.Vacancy(Controls.VacancyVoice.NoMatch, title: Loc.Get(Strings.Search.NoResults), subtitle: Strings.Search.NoResultsSub(query));
+            : Controls.Vacancy(Controls.VacancyVoice.NoMatch, title: Loc.Get(Strings.Search.NoResults), subtitle: Search.NoMatchSubtitle(query));
     }
 
     /// <summary>The facet's own shape in bones: seed rows (the row's own geometry), or seed cards for a card facet.</summary>

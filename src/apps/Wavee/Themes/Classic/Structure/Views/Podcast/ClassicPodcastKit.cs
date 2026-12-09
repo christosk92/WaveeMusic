@@ -560,6 +560,7 @@ internal static class ClassicPodcastKit
         Action<Point2>? _move;
         Action<KeyEventArgs>? _key;
         Func<ContextMenuModel?>? _menu;
+        Func<string>? _episode;
         DragSource? _drag;
 
         public override Element Render()
@@ -686,7 +687,9 @@ internal static class ClassicPodcastKit
             cells.Add(new BoxEl { Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, Gap = lead ? P.LeadGap : 0f, Children = text.ToArray() });
             // The date over the length at the row's end (the lead and Compact write them as their meta line).
             if (wide && !lead) cells.Add(RowAside(vm, p.Accent));
-            cells.Add(new BoxEl { Direction = 0, Shrink = 0f, AlignItems = FlexAlign.Center, Children = [save, more] });
+            // The episode's own download button sits left of the "…" (visuals concept 4.5): there at rest while the provider downloads episodes.
+            Element download = Common.CommonDownloadsMarks.EpisodeButton(_episode ??= () => _p.Vm.Id, act, "row:download");
+            cells.Add(new BoxEl { Direction = 0, Shrink = 0f, AlignItems = FlexAlign.Center, Children = [save, download, more] });
             cells.Add(PlayButton(vm, pb, playing, hover, p.Accent, _play, strong: lead && !played && !progress));
             Element line = new BoxEl { Direction = 0, AlignItems = FlexAlign.Center, Gap = P.RowColGap, MinWidth = 0f, Children = cells.ToArray() };
 

@@ -123,6 +123,10 @@ public sealed record LibraryPageProps
     /// <see cref="CountText"/>. Null on every other kind. Contract 1.112; since 1.113 it words the mode instead of standing as a count row.</summary>
     public Prop<string>? SavedCountText { get; init; }
 
+    /// <summary>The count line's stamp with its joiner (" · Updated 3 days ago"), "" while the line carries none (offline plan 10.4: library pages have
+    /// no status line, the stamp joins the count line). A bound read: append it to the count's words. Null: no stamp. Appended.</summary>
+    public Prop<string>? StampTail { get; init; }
+
     // ── slots the core mounts ──────────────────────────────────────────────────────────────────────────────────────────────
 
     /// <summary>The page's head (<see cref="LibraryControlsStyle.Head"/>) is drawn ONCE above the library family's kinds by its host (<c>User.LibraryFamily</c>,

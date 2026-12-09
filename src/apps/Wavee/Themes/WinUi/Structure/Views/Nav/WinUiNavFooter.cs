@@ -7,6 +7,9 @@
 // Whether it shows is the layout document's Settings section (`Hidden`, the Outline's Show box): the component reads `Sidebar.LayoutVersion` and the
 // document itself, so the Outline's checkbox lands live. The selected state is the model's tracked `Selected` route. The rail draws it as a 40 x 36 tile
 // with the label as its tooltip.
+//
+// Above Settings, while the pane is open and docked (not the rail, not the Narrow / Compact drawer), the global downloads indicator (visuals concept
+// 4b): a two-line nav row, 52 tall in every state, so nothing moves. With the pane a rail, closed or at Compact its home is the title bar's square.
 
 using FluentGpu.Animation;
 using FluentGpu.Controls;
@@ -39,8 +42,17 @@ internal sealed class WinUiNavFooterRow : Component
         var props = UseProps<WinUiNavFooterProps>();
         var host = props.Host;
         _ = Sidebar.LayoutVersion.Value;                         // the Outline's Show box for Settings
+        // The indicator's row: the docked open pane only (the title bar carries it everywhere else, one home per form).
+        Element? downloads = props.Compact || host.InDrawer ? null : host.DownloadsIndicator(DownloadsIndicatorForm.NavRow) with { Key = "winui-nav-downloads" };
         if (Sidebar.Doc.Find(SidebarSectionKind.Settings) is not { Hidden: false })
-            return new BoxEl { Width = 0f, Height = 0f, Shrink = 0f, HitTestVisible = false };
+            return downloads is null
+                ? new BoxEl { Width = 0f, Height = 0f, Shrink = 0f, HitTestVisible = false }
+                : new BoxEl
+                {
+                    Key = "winui-nav-footer-box", Direction = 1, Shrink = 0f,
+                    Padding = new Edges4(WinUiNavGeometry.PaneEdge, 0f, WinUiNavGeometry.PaneEdge, WinUiNavGeometry.PaneEdge),
+                    Children = [downloads],
+                };
 
         bool selected = string.Equals(host.Model.Selected, WinUiNavFooter.SettingsRoute, StringComparison.Ordinal);   // tracked
         var dest = host.DestOf(WinUiNavFooter.SettingsRoute);
@@ -66,7 +78,7 @@ internal sealed class WinUiNavFooterRow : Component
         {
             Key = "winui-nav-footer-box", Direction = 1, Shrink = 0f,
             Padding = new Edges4(WinUiNavGeometry.PaneEdge, 0f, WinUiNavGeometry.PaneEdge, WinUiNavGeometry.PaneEdge),
-            Children = [Ui.ZStack(row, pill)],
+            Children = downloads is null ? [Ui.ZStack(row, pill)] : [downloads, Ui.ZStack(row, pill)],
         };
     }
 }

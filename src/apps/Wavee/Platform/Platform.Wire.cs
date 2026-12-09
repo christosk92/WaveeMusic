@@ -170,23 +170,44 @@ public static class Wire
     /// <summary>Whether <see cref="GoOffline"/> ran.</summary>
     public static bool IsOffline => Volatile.Read(ref s_offline) != 0;
 
-    /// <summary>How many requests <see cref="GoOffline"/> has refused.</summary>
+    /// <summary>How many requests <see cref="GoOffline"/> or the <see cref="Gate"/> has refused.</summary>
     public static int Refused => Volatile.Read(ref s_refused);
+
+    static int s_gated;
+    static string s_gateWhy = "";
+
+    /// <summary>THE REVERSIBLE GATE (offline-app-behaviour-implementation.md 4.5): while on, every request is refused exactly as
+    /// <see cref="GoOffline"/> refuses it, before any byte is sent. Armed by <c>Connectivity</c> while Offline mode is on (nothing
+    /// is sent at all: images, lyrics, update checks and reports included) or a diag <c>force=offline</c> keeps a real-window run
+    /// off the network; disarmed when they end. In-process transports are never refused.</summary>
+    public static void Gate(bool on, string why)
+    {
+        Volatile.Write(ref s_gateWhy, why);
+        if (Interlocked.Exchange(ref s_gated, on ? 1 : 0) == (on ? 1 : 0)) return;
+        Log.Info("wire", "wire.gate " + (on ? "on (" + why + ")" : "off"));
+    }
+
+    /// <summary>Whether the reversible <see cref="Gate"/> is on.</summary>
+    public static bool IsGated => Volatile.Read(ref s_gated) != 0;
+
+    /// <summary>A request leaving now is refused: the test host's life-long refusal, or the gate.</summary>
+    static bool Refusing => IsOffline || IsGated;
 
     static HttpRequestException Refuse(string client, HttpRequestMessage request)
     {
         Interlocked.Increment(ref s_refused);
+        string why = IsOffline ? "the shell test host is offline" : "the wire gate is on: " + Volatile.Read(ref s_gateWhy);
         Log.Info("wire", "wire.refused client=" + client + " "
             + WireRules.EndpointOf(request.Method.Method, request.RequestUri?.Host ?? "", PathOf(request))
-            + " (the shell test host is offline)");
-        return new HttpRequestException("the shell test host is offline");
+            + " (" + why + ")");
+        return new HttpRequestException(why);
     }
 
     sealed class LoggingHandler(string client, HttpMessageHandler inner, bool storms, bool inProcess) : DelegatingHandler(inner)
     {
         protected override HttpResponseMessage Send(HttpRequestMessage request, CancellationToken ct)
         {
-            if (IsOffline && !inProcess) throw Refuse(client, request);
+            if (!inProcess && Refusing) throw Refuse(client, request);
             long start = Stopwatch.GetTimestamp();
             long captureId = CaptureBegin(request);
             try
@@ -201,7 +222,7 @@ public static class Wire
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
-            if (IsOffline && !inProcess) throw Refuse(client, request);
+            if (!inProcess && Refusing) throw Refuse(client, request);
             long start = Stopwatch.GetTimestamp();
             long captureId = CaptureBegin(request);
             try
@@ -462,6 +483,10 @@ public static class Wire
         }
         else if (!inProcess)
             Routine.Note(sent + (responseBytes ?? 0), (long)ms);
+
+        // The connectivity evidence (offline plan 4.2): every outcome of a transport that leaves the process. Any thread, no
+        // allocation; the fake catalog's in-process transport never moves the state.
+        if (!inProcess) Connectivity.Report(client, status, error);
 
         if (!storms || inProcess) return;
         Storm(WireRules.EndpointOf(method, host, path));

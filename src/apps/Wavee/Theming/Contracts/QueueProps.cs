@@ -295,6 +295,16 @@ public sealed record QueuePanelProps
     /// <summary>The Crossfade row's note while a mixed playlist plays, "Mix is on for this playlist" (#48): drawn in place of the length link at
     /// rest (Mix decides the playlist's own pairs; Crossfade still covers a queued song). "" for none. Appended (Mix, #48).</summary>
     public string CrossfadeNote { get; init; } = "";
+
+    /// <summary>Offline (offline-app-behaviour 8.3, 10.5): the "Waiting for connection" note the "Next in queue" header carries while a
+    /// row the user queued cannot play now (it stays queued, dimmed, straight behind the deck row; the deck takes the first playable
+    /// row and these are next when the connection returns). A bound text: "" when none waits. Null: no note. Appended.</summary>
+    public Func<string>? WaitingNote { get; init; }
+
+    /// <summary>Offline (8.3, 10.5): the reason word a queued row states while it waits for the connection ("Needs a connection",
+    /// "Not downloaded", ...), "" while it plays now. A TRACKED read (the published state): bind the row's dim
+    /// (<c>Track.RowNotYetOutOpacity</c>) and its word to it, so no row re-renders. Null: no offline facts. Appended.</summary>
+    public Func<EntityRef, string>? Waiting { get; init; }
 }
 
 /// <summary>The props of <see cref="ViewKeys.QueueStagePane"/>: the fullscreen stage's Up next column (the stage's accent, scale and width
@@ -341,6 +351,16 @@ public sealed record QueueStagePaneProps
     /// <summary>The Crossfade row's note while a mixed playlist plays, "Mix is on for this playlist" (#48): drawn in place of the length link at
     /// rest (Mix decides the playlist's own pairs; Crossfade still covers a queued song). "" for none. Appended (Mix, #48).</summary>
     public string CrossfadeNote { get; init; } = "";
+
+    /// <summary>Offline (offline-app-behaviour 8.3, 10.5): the "Waiting for connection" note the "Next in queue" header carries while a
+    /// row the user queued cannot play now (it stays queued, dimmed, straight behind the deck row; the deck takes the first playable
+    /// row and these are next when the connection returns). A bound text: "" when none waits. Null: no note. Appended.</summary>
+    public Func<string>? WaitingNote { get; init; }
+
+    /// <summary>Offline (8.3, 10.5): the reason word a queued row states while it waits for the connection ("Needs a connection",
+    /// "Not downloaded", ...), "" while it plays now. A TRACKED read (the published state): bind the row's dim
+    /// (<c>Track.RowNotYetOutOpacity</c>) and its word to it, so no row re-renders. Null: no offline facts. Appended.</summary>
+    public Func<EntityRef, string>? Waiting { get; init; }
 }
 
 /// <summary>The props of <see cref="ViewKeys.QueueStageShelf"/>: the stage's Up next SHELF over the music video (Video mode, Cinema): the next

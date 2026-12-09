@@ -107,6 +107,10 @@ public sealed record ShellTitleBarProps
     /// <summary>The signed-in profile chip: its core host, which mounts <see cref="ViewKeys.OverlayProfileChip"/>.</summary>
     public required Func<Element> ProfileChip { get; init; }
 
+    /// <summary>The global downloads indicator (visuals concept 4b): its core host in a form, which mounts <see cref="ViewKeys.DownloadsIndicator"/>.
+    /// Null on a host that offers none. Each title bar reserves its slot whatever the state, so the indicator keeps its width.</summary>
+    public Func<DownloadsIndicatorForm, Element>? Downloads { get; init; }
+
     /// <summary>"Sign in" / "Reconnect".</summary>
     public required Action SignIn { get; init; }
 

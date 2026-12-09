@@ -105,10 +105,28 @@ internal static class ClassicSearchPage
                     // Compact's tab strip runs edge to edge (C-Search-Compact): it takes back the gutter, less the 4 its first tab keeps.
                     Children = [QueryEcho(props.Echo), layout.Flush ? new BoxEl { Direction = 1, MinWidth = 0f, AlignSelf = FlexAlign.Stretch, Margin = new Edges4(4f - layout.Gutter, 0f, 4f - layout.Gutter, 0f), Children = [chipRow] } : chipRow],
                 },
+                LocalLine(layout.Gutter),
                 body,
             ],
         };
     }
+
+    /// <summary>The local-results line (offline plan 6.4): one line above the results, reserved while the state is not online
+    /// (<see cref="Search.LocalLineShown"/>), saying where the results come from (<see cref="Search.LocalLineText"/>). Both bound.</summary>
+    static BoxEl LocalLine(float inset) => new BoxEl
+    {
+        Key = "search-local-line", Direction = 0, AlignItems = FlexAlign.Center, Shrink = 0f, MinWidth = 0f, AlignSelf = FlexAlign.Stretch,
+        Padding = new Edges4(inset, Spacing.S, inset, 0f),
+        Visible = FluentGpu.Signals.Prop.Of(static () => Search.LocalLineShown),
+        Children =
+        [
+            R.Type.TrackMeta("") with
+            {
+                Key = "search-local-line-text", Text = FluentGpu.Signals.Prop.Of(static () => Search.LocalLineText()),
+                MaxLines = 1, Trim = TextTrim.CharacterEllipsis, Shrink = 1f, MinWidth = 0f, Case = R.Case.For(Wavee.Theming.Roles.LabelKind.Label),
+            },
+        ],
+    };
 
     // ══ 1. THE FACET ROW (W3, §0.3-§0.5) ═════════════════════════════════════════════════════════════════════════════
 

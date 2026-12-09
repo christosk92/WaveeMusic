@@ -188,6 +188,10 @@ public static class WinUiDetailRules
     /// at this height from the first frame (the skeleton, a meta still loading, the facts arriving one by one), so nothing in the hero moves when its words land.</summary>
     public static float AttributionRow(float avatar) => avatar > 0f ? MathF.Max(avatar + 2f * AvatarRing, AttributionLine) : AttributionLine;
 
+    /// <summary>The page status line under the facts (offline-app-behaviour 10.4; the WinUI canvas's playlist offline): Caption 12/16 in Text 2, one line
+    /// reserved at its height whether it speaks or not, a 12 glyph 4 before its words, its action 4 after them.</summary>
+    public const float StatusSize = 12f, StatusLine = 16f, StatusGlyph = 12f, StatusGap = 4f;
+
     /// <summary>The Play SplitButton: the label half's padding (0 14: the board's, 0 20 at Compact), the 32 chevron half, the 1-px divider at 20 %.</summary>
     /// <summary>Segoe Fluent Icons' SOLID transport pair (the boards draw the filled triangle and the bars).</summary>
     public const string PlaySolid = "", PauseSolid = "";
@@ -196,6 +200,8 @@ public static class WinUiDetailRules
 
     /// <summary>The action row's gap (8), and a bordered action's padding (0 12), glyph (16) and gap to its word (8).</summary>
     public const float ActionGap = 8f, ActionPad = 12f, ActionGlyph = 16f, ActionWordGap = 8f;
+    /// <summary>The mark inside the header's Download control (M5; the Header board: a 16 ring, 2 stroke, the arrow at 9).</summary>
+    internal static Common.DownloadMarkLook DownloadMark => new(16f, 2f, 9f);
 
     // ── the balance and the fold (owner 2026-11-29, "go with concept 1": the hero-layout board's concept 1) ────────────────────────────────────────────────
 

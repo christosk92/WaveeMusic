@@ -139,6 +139,11 @@ public static class ClassicDetailTiers
     /// <summary>The cozy rung the Huge rows sit at, and the Compact row (C-TrackList): Modern, Classic, art.</summary>
     public const float RowModern = 56f, RowClassic = 44f, RowArt = 40f;
 
+    /// <summary>The time lane of every tier: the core's 52 widened so a dimmed row's offline reason reads whole at its 11 rung. With the column gap's
+    /// share the reason takes (CommonReasonLane.Bleed: 8, or 4 in a narrow list) its box is 64 at least: "downloaded" (about 59) and "needs repair"
+    /// (about 61), the widest halves of the offline reasons, fit. Fixed at rest, so a row going offline moves nothing.</summary>
+    public const float TimeLane = 60f;
+
     /// <summary>The rail's resting width at Huge where it was never dragged (C-Album-Huge, C-Playlist-Huge).</summary>
     public const float HugeRailRest = 320f;
 
@@ -173,7 +178,7 @@ public static class ClassicDetailTiers
     {
         Core = new DetailTierLayout(
             new DetailTableTier(CompactRows: true, AlbumColumn: false, PlaysColumn: false, DateColumn: false, RowModern, RowClassic, RowArt, ListIndex: false,
-                PageMenu: DetailPageMenu.ListBar),   // C-Album-Compact: ONE page "…", the list bar's "More list options" (audit B8 r2)
+                DurationWidth: TimeLane, PageMenu: DetailPageMenu.ListBar),   // C-Album-Compact: ONE page "…", the list bar's "More list options" (audit B8 r2)
             InsightsDocked: false, RailRest: 0f, HeroActionExtra: CompactActionExtra),
         Tier = WidthTier.Compact, Target = CompactTarget, SortLeadsBar = true, SelectionTinted = true, FilterGlyph = true, Lead = ClassicEmptyLead.Compact,
     };
@@ -182,7 +187,7 @@ public static class ClassicDetailTiers
     public static ClassicDetailTier Small { get; } = new()
     {
         Core = new DetailTierLayout(
-            new DetailTableTier(CompactRows: false, AlbumColumn: false, PlaysColumn: false, DateColumn: true),
+            new DetailTableTier(CompactRows: false, AlbumColumn: false, PlaysColumn: false, DateColumn: true, DurationWidth: TimeLane),
             InsightsDocked: false, RailRest: 0f, HeroActionExtra: 0f),
         Tier = WidthTier.Small, Target = Target, SortLeadsBar = false, SelectionTinted = false, SortGlyph = true, Rail = ClassicDetailRail.Small,
     };
@@ -190,7 +195,7 @@ public static class ClassicDetailTiers
     /// <summary>Standard: the tuned design.</summary>
     public static ClassicDetailTier Standard { get; } = new()
     {
-        Core = DetailTierLayout.Standard,
+        Core = DetailTierLayout.Standard with { Table = DetailTableTier.Standard with { DurationWidth = TimeLane } },
         Tier = WidthTier.Standard, Target = Target, SortLeadsBar = false, SelectionTinted = false,
     };
 
@@ -198,7 +203,7 @@ public static class ClassicDetailTiers
     public static ClassicDetailTier Huge { get; } = new()
     {
         Core = new DetailTierLayout(
-            new DetailTableTier(CompactRows: false, AlbumColumn: true, PlaysColumn: true, DateColumn: true, RowModern, RowClassic, RowArt),
+            new DetailTableTier(CompactRows: false, AlbumColumn: true, PlaysColumn: true, DateColumn: true, RowModern, RowClassic, RowArt, DurationWidth: TimeLane),
             InsightsDocked: true, RailRest: HugeRailRest, HeroActionExtra: 0f, AsideDocked: true, InsightsRestOpen: true),
         Tier = WidthTier.Huge, Target = Target, SortLeadsBar = false, SelectionTinted = false, Aside = ClassicDetailAside.Huge,
     };

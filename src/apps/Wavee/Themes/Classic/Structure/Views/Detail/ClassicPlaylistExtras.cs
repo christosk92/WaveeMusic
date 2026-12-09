@@ -106,6 +106,8 @@ internal static partial class ClassicPlaylist
         var kids = new List<Element>(p.Rows.Count + 2);
         if (p.Lead is { } lead) kids.Add(EmptyLead(lead, tier.Lead));
         kids.Add(RecsHeader(p, edge));
+        // Offline with no batch on this PC (offline plan 10.5): the heading, then one recommendation-high "Not saved on this PC" at the rows' gutter.
+        if (p.NotSaved) kids.Add(new BoxEl { Key = "rec:not-saved", Padding = new Edges4(Spacing.L, 0f, Spacing.L, 0f), Children = [Artist.NotSavedLine(s_recShape.MinHeight)] });
         for (int i = 0; i < p.Rows.Count; i++)
             kids.Add(ctx.View(ViewKeys.PlaylistRecRow, p.Rows[i]) with { Key = "rec:" + p.Rows[i].Slot });
         return new BoxEl { Direction = 1, Children = kids.ToArray() };
@@ -148,7 +150,8 @@ internal static partial class ClassicPlaylist
     };
 
     /// <summary>The header: the title, the "No suggestions right now" note after an empty reply, and the spinner (asked) or the refresh, each
-    /// <paramref name="edge"/> square (the tuned 32, the Compact 40).</summary>
+    /// <paramref name="edge"/> square (the tuned 32, the Compact 40). Offline with nothing saved (<see cref="PlaylistRecsProps.NotSaved"/>) it is the
+    /// title alone: a refresh asks the network, and the strip owns Retry.</summary>
     static Element RecsHeader(PlaylistRecsProps p, float edge) => new BoxEl
     {
         Key = "rec:header", Direction = 0, Gap = Spacing.M, AlignItems = FlexAlign.Center,
@@ -159,7 +162,8 @@ internal static partial class ClassicPlaylist
             p.Empty
                 ? new TextEl(Loc.Get(Strings.Detail.NoSuggestions)) { Size = ClassicPlaylistLayout.RecsNoteSize, Color = Tok.TextTertiary, MaxLines = 1 }
                 : new BoxEl(),
-            p.Loading
+            p.NotSaved ? new BoxEl()
+            : p.Loading
                 ? new BoxEl
                 {
                     Width = edge, Height = edge, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center,

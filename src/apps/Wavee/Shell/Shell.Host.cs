@@ -322,6 +322,10 @@ public static partial class Shell
                     ImageCacheDirectory = Path.Combine(Platform.LocalFolder, "cache", "images"),
                     // Every cover-art request in the same `wire.call` log as the api's (no storm count: a grid IS a burst).
                     ImageHttpHandler = static inner => Wire.Handler("images", inner, storms: false),
+                    // Offline, a cover past the disk cache's 30-day age is served and kept, not deleted into a miss that
+                    // nothing can refetch (offline plan 5.7, O8). Online the age rule is unchanged. Runs on an image
+                    // worker: Connectivity.Now is the any-thread snapshot, not the UI signal.
+                    ImageCacheStaleWhile = static () => Connectivity.Now.State != NetState.Online,
                     // The sign-in launch into the tray: the window exists, the tree mounts, nothing paints until the icon
                     // (or a second launch) shows it.
                     StartHidden = startHidden,
@@ -480,6 +484,7 @@ public static partial class Shell
         Wavee.Palette.Post = post;
         Lyrics.Store.ToUi = post;         // the lyrics document store's UI-thread hop (G-008)
         Diagnostics.StoreShot.ToUi = post;   // the Store shot's settle timer lands back on the UI thread
+        Transfers.Post = post;           // the download engine's board, figures and observers land on the UI thread
         s_marshal = post;
         Sidebar.Activate(post);          // the sidebar store's write completions and the binder's publishes land on the UI thread
 
@@ -513,6 +518,7 @@ public static partial class Shell
             s_marshal = Marshal;
             Sidebar.Activate(SidebarToUi);
             Fetch.WakeForDrain = WakeForDrain;
+            Transfers.Post = PlaybackToUi;   // between mounts the download engine's posts wait for the UI thread as playback's do (its default runs inline)
         }
     }
 
@@ -1252,6 +1258,8 @@ public static partial class Shell
             // On-device AI lyrics: the playhead for just-in-time commits, the decision effect (track, lyrics, battery
             // saver, preferences, setup phase), and the idle unload of the NPU sessions. Signal effects, so they run on
             // the UI thread and only post work; nothing here waits.
+            // The download engine's playback demand (transfer plan §5.5) reads a plain field off the UI thread: mirror the signal.
+            UseSignalEffect(static () => App.PlaybackBuffering = Playback.Buffering.Value);
             UseSignalEffect(AiLyrics.DriverPlayhead);
             UseSignalEffect(AiLyrics.DriverEvaluate);
         }

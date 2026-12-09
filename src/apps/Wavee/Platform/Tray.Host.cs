@@ -100,6 +100,8 @@ public static partial class Tray
             if (!s_armed || s_down) return;
             _ = s_seams.Value;
             _ = Shell.Auth.Value;
+            _ = Connectivity.State.Value;
+            _ = Connectivity.Account.Value;
             int epoch = Localization.CultureEpoch.Value;
             if (epoch != s_wordsEpoch)
             {
@@ -165,7 +167,8 @@ public static partial class Tray
             Play: Loc.Get(Strings.Taskbar.Play), Pause: Loc.Get(Strings.Taskbar.Pause), Next: Loc.Get(Strings.Taskbar.Next),
             Previous: Loc.Get(Strings.Taskbar.Previous), SaveToLiked: Loc.Get(Strings.Tray.SaveToLiked),
             Devices: Loc.Get(Strings.Tray.Devices), OpenWavee: Loc.Get(Strings.Tray.OpenWavee),
-            HideWavee: Loc.Get(Strings.Tray.HideWavee), HideIcon: Loc.Get(Strings.Tray.HideIcon), Quit: Loc.Get(Strings.Tray.Quit));
+            HideWavee: Loc.Get(Strings.Tray.HideWavee), HideIcon: Loc.Get(Strings.Tray.HideIcon), Quit: Loc.Get(Strings.Tray.Quit))
+        { OfflineMode = Loc.Get(Strings.Net.Chip.Mode) };
 
         // ══ 2. THE PUSH SINK (Playback.Os.Publish → here) ══════════════════════════════════════════════════════════
 
@@ -198,7 +201,7 @@ public static partial class Tray
                 Buffering: s.Buffering || s.Phase == Playback.Phase.Loading, IsLive: s.Live.IsLive, RemoteOwner: remote,
                 Title: title, Artist: artist, DeviceName: remote ? Playback.Devices.NameOf(s.ActiveDevice) : "",
                 Auth: Shell.Auth.Peek(), UpdateReady: s_updateReady, CanSkipPrev: s.CanSkipPrev, CanSkipNext: s.CanSkipNext,
-                Saved: null);
+                Saved: null) { Net = Connectivity.State.Peek(), Account = Connectivity.Account.Peek() };
         }
 
         /// <summary>Recompute the icon key and the tip from the last facts and push whatever differs. <paramref name="force"/>
@@ -206,10 +209,10 @@ public static partial class Tray
         static void Refresh(bool force)
         {
             if (s_icon is not { } icon) return;
-            s_facts = s_facts with { Auth = Shell.Auth.Peek(), UpdateReady = s_updateReady };
+            s_facts = s_facts with { Auth = Shell.Auth.Peek(), Net = Connectivity.State.Peek(), Account = Connectivity.Account.Peek(), UpdateReady = s_updateReady };
 
             // The icon's own cached shell facts (re-read on every broadcast, hidden or not), never a registry read per push.
-            IconKey key = IconFor(s_facts.Auth, s_facts.UpdateReady, icon.TaskbarUsesLightTheme, icon.TaskbarDpi);
+            IconKey key = IconFor(in s_facts, icon.TaskbarUsesLightTheme, icon.TaskbarDpi);
             if (force || !s_haveKey || key != s_lastKey)
             {
                 s_haveKey = true;
@@ -411,7 +414,7 @@ public static partial class Tray
             if (s_down || !TryEventOf(e, out IconEvent ev)) return;
             WindowFacts w = LiveWindow();
             bool anyHide = AnyHideModeOn();
-            Facts f = s_facts with { Auth = Shell.Auth.Peek() };
+            Facts f = s_facts with { Auth = Shell.Auth.Peek(), Net = Connectivity.State.Peek(), Account = Connectivity.Account.Peek() };
             TrayAction action = OnIconEvent(ev, in w, anyHide, in f);
             // ALWAYS-ON attribution (the SMTC button's rule): a window that appears or vanishes with nothing on screen
             // to explain it must be explainable from the log.
@@ -445,7 +448,7 @@ public static partial class Tray
         {
             if (s_icon is not { } icon || s_inMenu) return;
             bool? saved = ToggleCurrentSaved is not null && IsCurrentSaved is { } probe ? probe() : null;
-            Facts f = s_facts with { Auth = Shell.Auth.Peek(), UpdateReady = s_updateReady, Saved = saved };
+            Facts f = s_facts with { Auth = Shell.Auth.Peek(), Net = Connectivity.State.Peek(), Account = Connectivity.Account.Peek(), UpdateReady = s_updateReady, Saved = saved };
             int n = Menu(in f, in s_words, in w, anyHide, s_rows);
             for (int i = 0; i < n; i++) s_items[i] = ItemOf(in s_rows[i]);
 

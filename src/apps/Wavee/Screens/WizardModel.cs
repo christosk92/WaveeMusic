@@ -223,7 +223,8 @@ public static partial class Setup
         {
             Spotify.SignInState st = Spotify.SignIn.State.Value;
             var ctx = new WizardCtx(Page.Value, SignInRules.Project(in st, Spotify.Status.Value, Spotify.Fault.Value),
-                Model is { } m ? Commands.FacetFor(m.Phase.Value) : RuntimeFacet.Offer, Declined.Value);
+                Model is { } m ? Commands.FacetFor(m.Phase.Value) : RuntimeFacet.Offer, Declined.Value,
+                SignInRules.NotOnline(Connectivity.State.Value), SignInRules.IsOfflineMode(Connectivity.State.Value));
             return Commands.ResolveFor(in ctx, Model is not null);
         }
 
@@ -280,7 +281,13 @@ public static partial class Setup
                     break;
                 case WizardPage.SignIn:
                     Spotify.SignInState st = Spotify.SignIn.State.Peek();
-                    switch (SignInRules.Project(in st, Spotify.Status.Peek(), Spotify.Fault.Peek()))
+                    SignInFacet facet = SignInRules.Project(in st, Spotify.Status.Peek(), Spotify.Fault.Peek());
+                    if (SignInRules.ShowsOffline(facet, SignInRules.NotOnline(Connectivity.State.Peek())))
+                    {
+                        SignInHost.RetryLink();   // offline plan 10.10: the footer's "Retry", as the dialog's
+                        break;
+                    }
+                    switch (facet)
                     {
                         case SignInFacet.Idle: StartBrowser(); break;
                         case SignInFacet.Done:   // "Is this you?" — moving on is the user's own click, never automatic

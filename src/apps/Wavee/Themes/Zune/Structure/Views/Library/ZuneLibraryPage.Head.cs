@@ -158,7 +158,8 @@ internal static partial class ZuneLibraryPage
             R.Type.DenseMeta("") with
             {
                 // The board's "312 albums": the number and the kind's noun, one ICU plural per kind ("1 album", "18 albums"), cased by the label role.
-                Text = Prop.Of(() => p.CountKnown.Current() ? CountWords(p, p.Count.Current(), withArtists) : ""), Case = R.Case.For(LabelKind.Label), Color = Tok.TextTertiary, MaxLines = 1, Wrap = TextWrap.NoWrap, Shrink = 0f,
+                // Offline (plan 10.4): the stamp joins the count ("128 albums · updated 3 days ago").
+                Text = Prop.Of(() => p.CountKnown.Current() ? CountWords(p, p.Count.Current(), withArtists) + (p.StampTail?.Current() ?? "") : ""), Case = R.Case.For(LabelKind.Label), Color = Tok.TextTertiary, MaxLines = 1, Wrap = TextWrap.NoWrap, Shrink = 0f,
             },
         ],
     };
