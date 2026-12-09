@@ -274,7 +274,7 @@ internal sealed class ClassicQueuePanel : Component
         // The surface is built from the row's DATA (the verbs, the entry, the skin, the tier and the lane's digest of what the row shows) by a
         // static builder, so an unchanged row is an equal push and skips its render when the panel re-renders (WinUI and Zune do the same).
         var face = new RowFace(props.Verbs, props.Lane, row.Ref, row.ItemId, row.Index, row.Removable, row.Draggable, props.Queue.Viewer, art,
-                               _tier, _rowExtent, props.Lane.RowStamp(row.Ref));
+                               _tier, _rowExtent, props.Lane.RowStamp(row.Ref), props.Waiting);
         return new BoxEl
         {
             Key = props.Lane.RowKey("", row.ItemId, row.Index) + ":art=" + art,
@@ -282,13 +282,30 @@ internal sealed class ClassicQueuePanel : Component
             Enter = ClassicQueue.RowEnter,
             Exit = ClassicQueue.RowExit,
             Layout = LayoutTransition.Slide,
-            Children = [Controls.FromData(face, s_rowSurface)],
+            Children = [WaitingDim(Controls.FromData(face, s_rowSurface), props.Waiting, row.Ref)],
         };
     }
 
     /// <summary>What a Modern row's surface is built from (<see cref="SurfaceRow"/>).</summary>
     readonly record struct RowFace(IQueueVerbs Verbs, IQueueLane Lane, EntityRef R, ulong ItemId, int Index, bool Removable, bool Draggable,
-                                   bool Viewer, bool Art, ClassicPanelContentLayout Tier, float RowExtent, ulong Stamp);
+                                   bool Viewer, bool Art, ClassicPanelContentLayout Tier, float RowExtent, ulong Stamp, Func<EntityRef, string>? Waiting);
+
+    /// <summary>Offline (offline-app-behaviour 8.3, 10.5): a row waiting for the connection steps back as a dimmed track row does, bound to
+    /// <see cref="QueuePanelProps.Waiting"/> (no re-render). No offline facts: the row as it is.</summary>
+    static Element WaitingDim(Element row, Func<EntityRef, string>? waiting, EntityRef r) => waiting is null ? row : new BoxEl
+    {
+        Direction = 1, MinWidth = 0f,
+        Opacity = Prop.Of(() => waiting(r).Length > 0 ? Track.RowNotYetOutOpacity : 1f),
+        Children = [row],
+    };
+
+    /// <summary>Offline (10.5): the waiting row's reason word in the small ramp ("" while it plays now: out of the row). Null without offline facts.</summary>
+    static Element? WaitingWord(Func<EntityRef, string>? waiting, EntityRef r) => waiting is null ? null : new TextEl("")
+    {
+        Text = Prop.Of(() => waiting(r)), Visible = Prop.Of(() => waiting(r).Length > 0),
+        Size = ClassicQueueRules.SmallSize, LineHeight = ClassicQueueRules.SmallLine, Color = Tok.TextTertiary, MaxLines = 1, Trim = TextTrim.CharacterEllipsis,
+        MinWidth = 0f, Shrink = 1f,
+    };
 
     static readonly Func<RowFace, Element> s_rowSurface = RowSurface;
 
@@ -304,6 +321,16 @@ internal sealed class ClassicQueuePanel : Component
         Element trailing = RowTrailing(text.Uri, text.Title, d.Removable, () => verbs.Remove(itemId, index, r), d.Tier);
         var data = SurfaceData(r, text, d.Art, click: skip, play: skip, draggable: d.Draggable, queueItem: itemId,
                                menu: () => verbs.RowMenu(itemId, index, r, viewer), trailing: trailing);
+        // Offline (8.3, 10.5): a row waiting for the connection states its reason word on its second line, in place of the credits (bound).
+        if (WaitingWord(d.Waiting, r) is { } word && data.Subtitle is { } credits)
+            data = data with
+            {
+                Subtitle = new BoxEl
+                {
+                    Direction = 0, AlignItems = FlexAlign.Center, MinWidth = 0f,
+                    Children = [credits with { Visible = Prop.Of(() => d.Waiting!(r).Length == 0) }, word],
+                },
+            };
         var shape = Shape.Row(TrackRowRules.ArtEdge(ClassicQueueRules.QueueArt, d.Art)) with { MinHeight = d.RowExtent };
         return Controls.Surface(data, shape);
     }
@@ -321,13 +348,22 @@ internal sealed class ClassicQueuePanel : Component
         {
             Direction = 0, Grow = 1f, MinWidth = 0f, AlignItems = FlexAlign.Center, Gap = Spacing.S, MinHeight = ClassicQueueRules.HairlineExtent,
             Padding = new Edges4(Spacing.S, 0f, Spacing.XS, 0f),
-            Children =
-            [
-                HeartLane(text, _tier, ClassicQueueRules.HairlineExtent),
-                Identity(text, nowPlaying: false),
-                row.Removable ? CloseGlyph(() => verbs.Remove(itemId, index, r), hairline: true, _tier) : new BoxEl { Width = _tier.CloseBox, Shrink = 0f },
-            ],
+            Children = WaitingWord(props.Waiting, r) is { } word
+                ?
+                [
+                    HeartLane(text, _tier, ClassicQueueRules.HairlineExtent),
+                    Identity(text, nowPlaying: false),
+                    word,
+                    row.Removable ? CloseGlyph(() => verbs.Remove(itemId, index, r), hairline: true, _tier) : new BoxEl { Width = _tier.CloseBox, Shrink = 0f },
+                ]
+                :
+                [
+                    HeartLane(text, _tier, ClassicQueueRules.HairlineExtent),
+                    Identity(text, nowPlaying: false),
+                    row.Removable ? CloseGlyph(() => verbs.Remove(itemId, index, r), hairline: true, _tier) : new BoxEl { Width = _tier.CloseBox, Shrink = 0f },
+                ],
         };
+        if (props.Waiting is { } waiting) body = body with { Opacity = Prop.Of(() => waiting(r).Length > 0 ? Track.RowNotYetOutOpacity : 1f) };
         var el = new BoxEl
         {
             Key = props.Lane.RowKey("", itemId, index) + ":classic",
@@ -502,6 +538,13 @@ internal sealed class ClassicQueuePanel : Component
             new TextEl(props.Queue.Counts.Of(section).ToString()) { Size = ClassicQueueRules.SmallSize, LineHeight = ClassicQueueRules.SmallLine, Weight = 600, Color = Tok.TextTertiary },
             new BoxEl { Grow = 1f, MinWidth = 0f },
         };
+        // Offline (8.3, 10.5): "Waiting for connection" before "Clear" while a queued row cannot play now; out of the row otherwise.
+        if (section == QueueSection.Queue && props.WaitingNote is { } waiting)
+            top.Add(new TextEl("")
+            {
+                Text = Prop.Of(waiting), Visible = Prop.Of(() => waiting().Length > 0),
+                Size = ClassicQueueRules.SmallSize, LineHeight = ClassicQueueRules.SmallLine, Color = Tok.TextSecondary, MaxLines = 1, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f, Shrink = 1f,
+            });
         if (section == QueueSection.Queue && !props.Queue.Viewer)
             top.Add(new BoxEl
             {

@@ -116,7 +116,7 @@ internal static class WinUiTrackTable
         if (set.Plays) cells[i++] = Track.RowEndCell(PlaysCell(r), CellKey.Plays);
         if (RowMetrics.ShowTempo(in set)) cells[i++] = Track.RowEndCell(TempoCell(r), CellKey.Tempo);
         if (RowMetrics.ShowHeartTrailing(in set)) cells[i++] = Track.RowControlCell(HeartReveal(r, set.Compact), CellKey.HeartTrailing);
-        if (RowMetrics.ShowDuration(in set)) cells[i++] = Track.RowEndCell(DurationCell(r), CellKey.Duration);
+        if (RowMetrics.ShowDuration(in set)) cells[i++] = WinUiRowCells.TimeCell(DurationCell(r));
         // The Compact row's "..." is a 40 target shown on every row (W-RowStates-Compact): there is no hover to reveal it.
         if (set.Actions) cells[i++] = set.Compact
             ? Track.MoreCell(true, classic: true, CellKey.More, () => r.Focused, box: WinUiListRules.CompactTarget, atRest: true)
@@ -353,7 +353,10 @@ internal static class WinUiTrackTable
                 // A Spotify song a file in the music folders is linked to wears the file mark after its title ("Your files and Spotify").
                 CommonLocalFiles.LinkedFileMark(r, WinUiListRules.FilmGlyph, RowInk(r, static () => Tok.TextTertiary)),
                 // A row with no subline of its own (an album's one-line rows) wears the "on this PC" ring after its title.
-                .. oneLineMark ? new Element[] { WinUiRowCells.OnThisPcMark(RowInk(r, static () => Tok.TextSecondary)) with { Visible = Prop.Of(() => r.P.State.OnThisPc) } } : []
+                // (M5: the download mark in the same slot, every state, the cache's ring among them.)
+                .. oneLineMark ? new Element[] { DownloadMark(r, RowInk(r, static () => Tok.TextSecondary), static () => true) } : [],
+                // ... and its sync marks in the same slot, which outrank it (offline plan 10.5).
+                .. oneLineMark ? WinUiRowCells.SyncMarkBound(r, RowInk(r, static () => Tok.TextSecondary), static () => true) : []
             ],
         };
         var subline = oneLine ? null : Subline(r, setArtist, setAlbum, compact, oneLineMark);
@@ -374,6 +377,12 @@ internal static class WinUiTrackTable
         };
     }
 
+    /// <summary>The row's download mark in the 14 slot (M5, visuals section 2), one small component per row that reads the row's track bound: a change of
+    /// the inventory re-renders the mark alone. A sync mark outranks it (offline plan 10.5); <paramref name="extra"/> gates the slot by the row's form.</summary>
+    static Element DownloadMark(BoundRow r, Prop<ColorF> ink, Func<bool> extra)
+        => Common.CommonDownloadsMarks.Row(() => r.P.Track.Id, () => r.P.State.OnThisPc,
+            () => !extra() || SyncUi.MarkOf(r.P.Track) != SyncMark.None, WinUiListRules.DownloadMark, ink, WinUiListRules.OnPcAfter);
+
     /// <summary>The subline: [EPISODE] · the "on this PC" ring · the linked artists as one bound span run that collapses when it has nothing to say. A list
     /// whose album has no lane of its own closes the line with it ("artists · album": the Compact form, W-Playlist-Compact, W-MultiSelect-Compact, and the list
     /// column below 860, where the album folds and the date keeps its lane); a Compact album row with "598.9M plays" (W-Album-Compact).</summary>
@@ -393,7 +402,7 @@ internal static class WinUiTrackTable
             Visible = Prop.Of(() =>
             {
                 var p = r.P;
-                return (p.State.OnThisPc && !oneLineMark) || compact || Track.ArtistInTitle(in p, setArtist) || Track.ShowAlbumInMeta(in p, false, setAlbum)
+                return ((OfflineUi.MarkOf(p.Track, p.State.OnThisPc) != Wavee.DownloadMark.None || SyncUi.MarkOf(p.Track) != SyncMark.None) && !oneLineMark) || compact || Track.ArtistInTitle(in p, setArtist) || Track.ShowAlbumInMeta(in p, false, setAlbum)
                     || p.Track.ForDisplay.IsPodcast || Track.Withheld(in p, Track.NowUnix);   // a withheld row's line states why
             }),
             Children =
@@ -405,7 +414,10 @@ internal static class WinUiTrackTable
                     Visible = Prop.Of(() => r.P.Track.ForDisplay.IsPodcast),
                 },
                 // The "on this PC" ring leads the subline. A Visible flip, not a mount: an absent mount would still cost the subline's gap.
-                WinUiRowCells.OnThisPcMark(ink) with { Visible = Prop.Of(() => r.P.State.OnThisPc && !oneLineMark) },
+                // (M5: the download marks share it, every state: stored, moving, waiting, paused, failed, and the cache's ring where it plays.)
+                DownloadMark(r, ink, oneLineMark ? static () => false : static () => true),
+                // The sync marks share the slot and outrank the download mark (offline plan 10.5: failed, then pending, then the download marks).
+                .. WinUiRowCells.SyncMarkBound(r, ink, oneLineMark ? static () => false : static () => true),
                 new SpanTextEl(Prop.Of(() =>
                 {
                     buffer.Clear();
@@ -552,29 +564,36 @@ internal static class WinUiTrackTable
             var p = r.P;
             return Track.Dimmed(in p, Track.NowUnix);
         };
-        // A withheld row says why (unavailable / the release date); a row only the offline session cannot reach says "not on this PC".
-        var label = Prop.Of(() =>
+        // A withheld row says why (unavailable / the release date); a row only the offline session cannot reach states its offline reason word (Track.OfflineReason).
+        Func<string> labelOf = () =>
         {
             var p = r.P;
             return !Track.Withheld(in p, Track.NowUnix) && Track.OfflineGone(in p)
-                ? Loc.Get(Strings.Track.NotOnThisPc)
+                ? Track.OfflineReason(in p)
                 : Track.DurationLabel(in p, Track.NowUnix);
-        });
-        var clock = Factual(label, RowInk(r, static () => Tok.TextSecondary), visible: Prop.Of(() => !withheld()));
-        var reason = new TextEl(label)
-        {
-            Size = WinUiListRules.ReasonSize, LineHeight = R.Type.DenseMeta("").LineHeight,
-            Color = Tok.TextTertiary, Wrap = TextWrap.NoWrap, MaxLines = 1, Shrink = 0f,   // never ellipsised: the reason ("Unavailable", a release date) grows leftwards over the lane's air
         };
-        return new BoxEl
+        // A download that needs attention says "Failed" here, in critical ink (visuals concept section 2); a withheld row's reason outranks it.
+        Func<bool> failed = () =>
         {
-            Direction = 0, AlignItems = FlexAlign.Center, Justify = FlexJustify.End, MinWidth = 0f,
+            var p = r.P;
+            return !Track.Dimmed(in p, Track.NowUnix) && OfflineUi.MarkOf(p.Track, false) == Wavee.DownloadMark.Attention;
+        };
+        var label = Prop.Of(labelOf);
+        var clock = Factual(label, RowInk(r, static () => Tok.TextSecondary), visible: Prop.Of(() => !withheld() && !failed()));
+        // A reason word longer than the lane (offline: "Needs a connection") takes a second line, right-aligned, inside the row; two lines break
+        // balanced, never one word alone (WinUiRowCells.ReasonBreak: "Go online / to renew").
+        var reason = WinUiRowCells.ReasonStyle with { Text = Prop.Of(() => WinUiRowCells.ReasonBreak(labelOf())) };
+        // The lane plus a share of the gap before it (WinUiRowCells.ReasonBleed): the reason's longest word reads whole at Compact.
+        return WinUiRowCells.ReasonBleed(new BoxEl
+        {
+            Direction = 0, AlignItems = FlexAlign.Center, Justify = FlexJustify.End, Grow = 1f, MinWidth = 0f,
             Children =
             [
                 clock,
                 Flow.Show(withheld, ToolTip.Wrap(reason, Prop.Of<string?>(() => Track.WithheldReason(r.P.Track, Track.NowUnix) ?? Loc.Get(Strings.Track.NotOnThisPcReason)))),
+                Flow.Show(failed, WinUiRowCells.FailedLane()),
             ],
-        };
+        });
     }
 
     /// <summary>The versions chevron (only a row with versions shows it), rotating open with the drawer, accent while open.</summary>

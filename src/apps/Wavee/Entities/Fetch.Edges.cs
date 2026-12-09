@@ -85,8 +85,8 @@ public static partial class Fetch
                 continue;
             }
             edges.MarkAsked(parent, offset);
-            if (!refresh && offset == 0 && edge is (FetchEdge.PlaylistTracks or FetchEdge.ShowEpisodes) && Store.IsOpen
-                && edges.State(parent) == EdgeState.Unknown && !edges.WasDiskAsked(parent))
+            if (!refresh && offset == 0 && (edge is (FetchEdge.PlaylistTracks or FetchEdge.ShowEpisodes) || EntityLists.Of(edge) is not null)
+                && Store.IsOpen && edges.State(parent) == EdgeState.Unknown && !edges.WasDiskAsked(parent))
             {
                 edges.MarkDiskAsked(parent);
                 if (AskDisk(scope, edge, parent, id, priority)) { s_toDisk++; continue; }
@@ -103,7 +103,10 @@ public static partial class Fetch
     /// that declares it, and here it is built only for a parent that really goes to the disk — once per playlist per
     /// session — never on <see cref="PlanEdge"/>'s every call.</summary>
     static bool AskDisk(Scope scope, FetchEdge edge, int parent, EntityId id, FetchPriority priority)
-        => Store.ReadList(scope, edge == FetchEdge.ShowEpisodes ? EdgeRelation.ShowEpisodes : EdgeRelation.PlaylistTracks, id, _ => AfterDisk(scope, edge, parent, id, priority));
+        => EntityLists.Of(edge) is { } list
+            // An album's or an artist's list (offline plan §5.1, O6): same landing, same continuation.
+            ? Store.ReadEntityList(scope, list, id, _ => AfterDisk(scope, edge, parent, id, priority))
+            : Store.ReadList(scope, edge == FetchEdge.ShowEpisodes ? EdgeRelation.ShowEpisodes : EdgeRelation.PlaylistTracks, id, _ => AfterDisk(scope, edge, parent, id, priority));
 
     /// <summary>The disk answered about one parent's list — it landed, or there was none (UI thread, from the store's
     /// post). Either way THIS parent's network leg is bucketed now for the tick's drain, bypassing the ask mark
@@ -123,6 +126,9 @@ public static partial class Fetch
             if (EdgeTableOf(scope, edge) is { } relation && relation.State(parent) == EdgeState.Unknown) relation.MarkUnanswered(parent, 0);   // nobody can answer the network leg
             return;
         }
+        // A list restored from disk inside its TTL is fresh (offline plan 6.2): no network leg until it ages out. The list's own
+        // written_at (app seconds, ListWritten), not the page's age: an artist's lists register nothing, so they keep re-asking.
+        if (FreshFor(edge) is int ttl and > 0 && s_listWritten.TryGetValue(id, out int written) && written > 0 && Entities.Now - written < ttl) return;
         Bucket(table, FetchSubject.Edge, provider, 0, edge, 0, priority).Add(parent, id, s_door);
         s_toNetwork++;
         SendOrOwe(priority);                    // disk reads landing in one loop pass leave as one request per shape

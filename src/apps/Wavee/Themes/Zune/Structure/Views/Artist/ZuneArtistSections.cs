@@ -48,6 +48,8 @@ internal static class ZuneArtistSections
     public static Element Body(ArtistSection s, ArtistPageProps p, ZuneArtistLayout lay)
     {
         Artist a = p.Artist;
+        // Offline, a list this PC never saved keeps its heading over the one-line vacancy (offline plan §6.6).
+        if (Artist.SectionNotSaved(a, s)) return K.Section(K.Heading(Artist.NotSavedTitle(s), null, null), Artist.NotSavedLine());
         return s switch
         {
             ArtistSection.Popular => PopularBand(p, lay),

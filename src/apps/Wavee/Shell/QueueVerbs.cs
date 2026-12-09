@@ -84,6 +84,25 @@ public static partial class Shell
 
         // ══ THE EDITS ════════════════════════════════════════════════════════════════════════════════════════════════
 
+        /// <summary>Offline (section 8.3): the "Waiting for connection" note the "Next in queue" header carries while a row the user
+        /// queued cannot play now (it stays queued, dimmed; the deck takes the first playable row and these are next when the
+        /// connection returns); "" otherwise. TRACKED (the state, the queue, the deck row): a bound text's thunk
+        /// (<see cref="WaitingNoteText"/>), so the header never re-renders for it.</summary>
+        public static string WaitingNote()
+        {
+            if (!Playback.Playability.LocalOnlyTracked || Entities.Current is null) return "";
+            _ = Entities.Current.Edges.Queue.Changed.Value;
+            _ = Playback.Current.Value;
+            ReadOnlySpan<QueueEdge> rows = Queue.Rows;
+            for (int i = 0; i < rows.Length; i++)
+                if (rows[i].Bucket == (byte)QueueBucket.UserQueue && !Playback.Playability.PlaysNow(Queue.RefAt(i)))
+                    return Loc.Get(Strings.Net.Play.QueueWaiting);
+            return "";
+        }
+
+        /// <summary><see cref="WaitingNote"/> as the bound text the three themes' queue headers take.</summary>
+        public static readonly Func<string> WaitingNoteText = WaitingNote;
+
         /// <summary>A queue edit landed: publish it now (a click is a drain boundary) and let the deck re-arm what plays next.</summary>
         public static void Changed()
         {
@@ -95,6 +114,7 @@ public static partial class Shell
         {
             int at = Locate(itemId, index, row);
             if (at < 0) return;
+            if (Playback.Playability.Refuse(Queue.RefAt(at))) return;   // offline, a row waiting for the connection (section 8.3)
             EntityId context = Playback.ContextUri.Peek();
             if (QueueModel.IsViewer()) { Playback.PlayNow(Queue.RefAt(at), context, Queue.CursorOf(at)); return; }   // the reducer forwards it
             if (!Queue.SkipTo(at, Playback.Snap().Cursor, out QueueCursor cursor)) return;
@@ -219,6 +239,9 @@ public static partial class Shell
                     if (i < tracks.Length) { if (tracks[i].IsValid) refs[n++] = new EntityRef(EntityKind.Track, tracks[i].Slot); }
                     else if (episodes[i - tracks.Length] is { Kind: EntityKind.Episode } ep && new Episode(ep.Slot).IsValid) refs[n++] = ep;
                 }
+                // Offline (section 8.3): a row that cannot play now is not queued; with none left the drop is refused with the reason.
+                int refused = KeepPlayable(refs, ref n);
+                if (n == 0) { if (refused >= 0) Playback.Playability.Refuse(refs[refused]); return; }
                 if (QueueModel.IsViewer())
                 {
                     // G-248: another device plays — the rows go to its queue through Connect, not into a queue we do not own.
@@ -236,6 +259,38 @@ public static partial class Shell
                     ? Strings.Detail.AddedFirstToQueue(count)
                     : Strings.Detail.AddedToQueue(count), InfoBarSeverity.Success);
             });
+        }
+
+        /// <summary>Offline (section 8.3): the rows of a Play next or an Add to queue that can play now, in order; null when none can
+        /// (refused, with the reason, in a toast). Online: the rows as they are. A click's path: it copies.</summary>
+        public static EntityRef[]? PlayableOrRefuse(ReadOnlySpan<EntityRef> refs)
+        {
+            EntityRef[] copy = refs.ToArray();
+            int n = copy.Length;
+            int refused = KeepPlayable(copy, ref n);
+            if (n == 0)
+            {
+                if (refused >= 0) Playback.Playability.Refuse(copy[refused]);
+                return null;
+            }
+            return n == copy.Length ? copy : copy[..n];
+        }
+
+        /// <summary>Offline (section 8.3): drop from <paramref name="refs"/>[..<paramref name="n"/>] the rows that cannot play now, keeping
+        /// the order. Answers the index (in the compacted array's tail) of one refused row to state the reason, or −1. Online it keeps all.</summary>
+        static int KeepPlayable(EntityRef[] refs, ref int n)
+        {
+            if (!Playback.Playability.LocalOnly) return -1;
+            int kept = 0, refused = -1;
+            EntityRef firstRefused = default;
+            for (int i = 0; i < n; i++)
+            {
+                if (Playback.Playability.PlaysNow(refs[i])) { refs[kept++] = refs[i]; continue; }
+                if (firstRefused.IsNone) firstRefused = refs[i];
+            }
+            if (!firstRefused.IsNone && kept < refs.Length) { refs[kept] = firstRefused; refused = kept; }
+            n = kept;
+            return refused;
         }
 
         // ══ THE PLAYER BAR'S DROP (play next) ════════════════════════════════════════════════════════════════════════
@@ -275,8 +330,15 @@ public static partial class Shell
                 }
                 // The batch cap: take the FIRST MaxPlayNextDrop tracks of the drop (in drop order), still front-inserted
                 // last-first so the kept prefix plays in the order it was dropped.
+                // Offline (section 8.3): a row that cannot play now is not played next; with none left the drop is refused with the reason.
                 var valid = new bool[tracks.Length];
-                for (int i = 0; i < valid.Length; i++) valid[i] = tracks[i].IsValid;
+                int refused = -1;
+                for (int i = 0; i < valid.Length; i++)
+                {
+                    valid[i] = tracks[i].IsValid;
+                    if (valid[i] && !Playback.Playability.PlaysNow(new EntityRef(EntityKind.Track, tracks[i].Slot))) { valid[i] = false; if (refused < 0) refused = i; }
+                }
+                if (refused >= 0 && Array.IndexOf(valid, true) < 0) { Playback.Playability.Refuse(new EntityRef(EntityKind.Track, tracks[refused].Slot)); return; }
                 var plan = PlanPlayNext(valid);
                 foreach (int i in plan.Order) playNext(tracks[i].Uri);
                 if (plan.Count == 0) return;

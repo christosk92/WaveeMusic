@@ -34,14 +34,16 @@ internal static partial class WinUiSetup
 
     // ── the shared option cards (the door's body and the wizard's Sign in page) ────────────────────────────────────────
 
-    private static Element BrowserCard(ISetupSignInHost host, WinUiSetupLayout layout, bool wizard) => SettingsCard.Create(new SettingsCard.Options
+    /// <param name="enabled">False while the surface shows its offline face (offline plan 10.10): the card stays in its place, dimmed, and takes no click.</param>
+    private static Element BrowserCard(ISetupSignInHost host, WinUiSetupLayout layout, bool wizard, bool enabled = true) => SettingsCard.Create(new SettingsCard.Options
     {
         Header = Loc.Get(Strings.Setup.SignIn.BrowserCardTitle),
         Description = Loc.Get(Strings.Setup.SignIn.BrowserCardSub),
         HeaderIcon = Icons.Globe,
         ActionIcon = Icons.OpenInNewWindow,
-        IsClickEnabled = true,
-        OnClick = host.StartBrowser,
+        IsEnabled = enabled,
+        IsClickEnabled = enabled,
+        OnClick = enabled ? host.StartBrowser : null,
         Style = wizard ? SideCardStyle(layout) : null,
     });
 
@@ -123,13 +125,40 @@ internal static partial class WinUiSetup
             Direction = 1, Gap = Spacing.M,
             Children =
             [
-                head with { Key = "signin:head" },
-                BrowserCard(host, layout, wizard: false) with { Key = "signin:browser" },
+                NoticeSlot(head, f.Offline, f.OfflineMode) with { Key = "signin:head" },
+                BrowserCard(host, layout, wizard: false, enabled: !f.Offline) with { Key = "signin:browser" },
                 Embed.Comp(() => new PairingCard(host)) with { Key = "signin:pairing" },
                 PremiumRow(host, wizard: false, layout) with { Key = "signin:premium" },
             ],
         };
     }
+
+    // ── the offline notice (offline plan 10.10) ──────────────────────────────────────────────────────────────────────
+
+    /// <summary>The head slot above the sign-in button, ALWAYS reserved: the lead (or the facet's status) and the offline notice are two
+    /// layers of one stack, so the slot is as tall as the taller of them in both states and nothing below it moves when the network comes
+    /// or goes. The layer not shown is transparent and takes no click.</summary>
+    private static Element NoticeSlot(Element lead, bool offline, bool offlineMode) => new BoxEl
+    {
+        ZStack = true, MinWidth = 0f,
+        Children =
+        [
+            new BoxEl { Key = "signin:slot:lead", Direction = 1, MinWidth = 0f, Opacity = offline ? 0f : 1f, HitTestVisible = !offline, Children = [lead] },
+            new BoxEl { Key = "signin:slot:offline", Direction = 1, MinWidth = 0f, Opacity = offline ? 1f : 0f, HitTestVisible = offline, Children = [OfflineNotice(offlineMode)] },
+        ],
+    };
+
+    /// <summary>"You're offline. Signing in needs a connection." beside the caution glyph (Offline mode: "Offline mode is on. ..." beside the neutral info
+    /// glyph, the user chose it, offline plan 10.2): the status blocks' glyph column, one sentence.</summary>
+    private static Element OfflineNotice(bool offlineMode) => new BoxEl
+    {
+        Direction = 0, Gap = Spacing.M, AlignItems = FlexAlign.Start, MinWidth = 0f,
+        Children =
+        [
+            new TextEl(offlineMode ? Icons.Info : Icons.StatusWarning) { Size = WinUiSetupRules.StatusGlyphSize, FontFamily = Tok.Definition.Fonts.Icon, Color = offlineMode ? Tok.TextSecondary : Tok.SystemFillCaution, Shrink = 0f, Margin = WinUiSetupRules.StatusGlyphMargin },
+            new BoxEl { Direction = 1, Grow = 1f, Shrink = 1f, Basis = 0f, MinWidth = 0f, Children = [RuntimeText(Loc.Get(Setup.SignInRules.OfflineNoticeKey(offlineMode)), Tok.TextPrimary)] },
+        ],
+    };
 
     // ── the pairing-code card (its own component: the 1 Hz countdown re-renders THIS card at most, never a page) ────────
 
@@ -150,6 +179,15 @@ internal static partial class WinUiSetup
             if (!st.HasChallenge)
             {
                 bool working = st.Working;
+                if (st.Offline)   // offline plan 10.10: no code is asked for while the network is down, so there is nothing to wait for or to ask again
+                    return SettingsCard.Create(new SettingsCard.Options
+                    {
+                        Header = Loc.Get(Strings.Setup.SignIn.ScanCardTitleNeutral),
+                        Description = Loc.Get(Setup.SignInRules.LocCodeOffline),
+                        HeaderIcon = Icons.Camera,
+                        IsEnabled = false,
+                        Style = wizard ? SideCardStyle(layout) : null,
+                    });
                 return SettingsCard.Create(new SettingsCard.Options
                 {
                     Header = Loc.Get(Strings.Setup.SignIn.ScanCardTitleNeutral),
@@ -279,6 +317,12 @@ internal static partial class WinUiSetup
         SetupSignInFacts f = host.Facts();
         Element Standard(string text, Action onClick) => DoorStandard(text, onClick, layout);
         Element Accent(string text, Action onClick) => DoorAccent(text, onClick, layout);
+        // Offline plan 10.10 (Q10): Retry where the sign-in verb stands, so the accent never moves; Open local files at the leading edge.
+        if (f.Offline)
+            return DoorRow(
+                CommonTouch.Link(Loc.Get(Strings.Net.Vacancy.OpenLocalFiles), host.OpenLocalFiles, layout.Target) with { Margin = WinUiSetupRules.FlushLinkMargin },
+                Standard(Loc.Get(Strings.Auth.Close), host.CloseDoor),
+                Accent(Loc.Get(Setup.SignInRules.OfflineActionKey(f.OfflineMode)), host.RetryConnection));
         return f.Facet switch
         {
             Setup.SignInFacet.Busy => f.Handed
@@ -345,7 +389,7 @@ internal static partial class WinUiSetup
         }, DepKey.From((int)facet, StringComparer.Ordinal.GetHashCode(code)));
 
         Element body = (facet == Setup.SignInFacet.Busy ? BusyBody(host, f)
-            : Setup.SignInPresentation.ShowsIdleCards(facet) ? CardsBody(host, facet, failure, layout)
+            : Setup.SignInPresentation.ShowsIdleCards(facet) ? CardsBody(host, facet, failure, f.Offline, f.OfflineMode, layout)
             : DoneBody(host, layout)) with
         {
             Key = FacetKeys[(int)facet], Enter = BodyEnter, Exit = BodyExit, Transition = MotionTok.StandardEnter,
@@ -354,7 +398,7 @@ internal static partial class WinUiSetup
         return WizardFrame(Setup.WizardPage.SignIn, header, body, backAutoPadding: false);
     }
 
-    private static Element CardsBody(ISetupSignInHost host, Setup.SignInFacet facet, string failure, WinUiSetupLayout layout)
+    private static Element CardsBody(ISetupSignInHost host, Setup.SignInFacet facet, string failure, bool offline, bool offlineMode, WinUiSetupLayout layout)
     {
         Element lead = facet switch
         {
@@ -363,7 +407,8 @@ internal static partial class WinUiSetup
             Setup.SignInFacet.Premium => InfoBar.Create(InfoBarSeverity.Error, Loc.Get(Strings.Auth.PremiumTitle), Loc.Get(Strings.Auth.PremiumBody), isClosable: false),
             _ => SetupText.Lead(Loc.Get(Strings.Setup.SignIn.Lead)),
         };
-        Element browser = BrowserCard(host, layout, wizard: true);
+        lead = NoticeSlot(lead, offline, offlineMode) with { Key = "signin:lead" };   // offline plan 10.10: first run, not online
+        Element browser = BrowserCard(host, layout, wizard: true, enabled: !offline);
         Element scan = Embed.Comp(() => new PairingCard(host, wizard: true)) with { Key = "signin:scan" };
         // Small and Huge: the two cards share a row (the plate has no icon column to give up); Standard's 498-DIP column and Compact stack them.
         Element cards = layout.SignInSideBySide

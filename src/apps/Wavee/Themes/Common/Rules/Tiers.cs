@@ -76,7 +76,7 @@ public readonly record struct CommonDiagnosticsLayout(
     /// <summary>The layout of <paramref name="tier"/>.</summary>
     public static CommonDiagnosticsLayout For(in TierFacts tier)
     {
-        bool compact = CommonTiers.Stacks(tier.Content);
+        bool compact = tier.Content is WidthTier.Compact or WidthTier.Small;
         return new CommonDiagnosticsLayout(
             CommonDiagnosticsRules.PageMaxWidth, compact, CommonTiers.Target(tier.Content),
             compact ? CommonTiers.CompactFieldWidth : CommonDiagnosticsRules.WireBoxWidth,
@@ -130,6 +130,28 @@ public readonly record struct CommonHistoryLayout(float Gutter, float MaxWidth, 
     public static CommonHistoryLayout For(in TierFacts tier)
         => new(CommonTiers.WideGutter(tier.Content), CommonTiers.ColumnMax, CommonTiers.Stacks(tier.Content),
             CommonTiers.Short(tier.Height) || CommonTiers.Stacks(tier.Content), CommonTiers.Target(tier.Content));
+}
+
+/// <summary>The downloads page's tier layout (transfer plan 12.1).</summary>
+/// <param name="Gutter">The page's side gutter.</param>
+/// <param name="MaxWidth">The widest the page grows (0 = fill).</param>
+/// <param name="Compact">The narrow form, Compact and Small (the fixed columns, about 730 DIP, do not fit their column): the head stacks (title,
+/// counts, a full-width Pause all, two tiles a row), an item takes two lines.</param>
+/// <param name="HeaderScrolls">The narrow form or Short: the head scrolls with the list (the list's first, persistent item) instead of staying pinned
+/// over it.</param>
+/// <param name="Target">The smallest hit target: 40 in the narrow form (Compact's, and Small keeps it so nothing changes height at the Compact edge),
+/// 0 above it (the control's own size).</param>
+/// <param name="RowExtent">An item's extent: 48 on one line, 72 on two (the narrow form).</param>
+/// <param name="TilesPerRow">The figure tiles in a row: 4, or 2 in the narrow form.</param>
+public readonly record struct CommonDownloadsLayout(float Gutter, float MaxWidth, bool Compact, bool HeaderScrolls, float Target, float RowExtent, int TilesPerRow)
+{
+    /// <summary>The layout of <paramref name="tier"/>.</summary>
+    public static CommonDownloadsLayout For(in TierFacts tier)
+    {
+        bool compact = tier.Content is WidthTier.Compact or WidthTier.Small;
+        return new CommonDownloadsLayout(CommonTiers.WideGutter(tier.Content), CommonTiers.ColumnMax, compact, CommonTiers.Short(tier.Height) || compact,
+            compact ? CommonTiers.CompactTarget : 0f, compact ? CommonDownloadsRules.RowTwoLines : CommonDownloadsRules.RowOneLine, compact ? 2 : 4);
+    }
 }
 
 /// <summary>The module page's tier layout.</summary>

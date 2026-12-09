@@ -82,8 +82,10 @@ internal static partial class ClassicLibraryPage
             Children =
             [
                 R.Type.SurfaceDisplay(p.Title) with { MaxLines = 1, Wrap = TextWrap.NoWrap, Trim = TextTrim.CharacterEllipsis, Shrink = 1f, MinWidth = 0f },
-                new TextEl(p.CountText)
+                // Offline (plan 10.4): the stamp joins the count ("18 · Updated 3 days ago"); nothing while the count is unknown.
+                new TextEl("")
                 {
+                    Text = p.StampTail is { } stamp ? Prop.Of(() => p.CountText.Current() is { Length: > 0 } n ? n + stamp.Current() : "") : p.CountText,
                     Size = ClassicLibraryRules.CountSize, LineHeight = ClassicLibraryRules.CountLine, Color = Tok.TextTertiary, Shrink = 0f,
                 },
             ],

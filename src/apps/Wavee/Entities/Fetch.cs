@@ -49,9 +49,10 @@
 //                              and fails Chart, and Chart only). An un-ask is never silent, so "not asked" only ever means
 //                              "not asked YET". `Refresh` un-asks on demand (a Retry); the scope being replaced drops every
 //                              mark with its tables. An auth refusal (401/403, `Queue.SeedRetryOn`), and a bucket held
-//                              while its provider is UNREACHABLE (`Unreachable`, the session's own verdict), are failed AND
+//                              while its provider is UNREACHABLE (`CannotReach`: the machine offline, or the session's verdict), are failed AND
 //                              remembered (`s_refused`), so the next Online transition re-plans them (`Resume`) without a
-//                              remount.
+//                              remount. The held bucket's groups STAY asked (`FailHeld`): un-asked, the failure's own
+//                              publication re-ran the page's `Ensure` and re-planned them, once a frame, while offline.
 //   `Inflight[slot] == stamp`  a request for this row is out right now. STRUCTURAL: `Table.Seat` / `Table.Unseat` are its
 //                              only writers. `Table.Outstanding[slot]` counts the requests naming the row: a row-bucket
 //                              seat (carried onto the batch that sends it, given back when that batch settles through
@@ -494,6 +495,12 @@ public static partial class Fetch
     /// without a Retry when the session comes back. No timer decides it: the session's phase does. Null lets nothing count
     /// as unreachable (the fake catalog, modules, local files).</summary>
     public static Func<EntityProvider, bool>? Unreachable { get; set; }
+
+    /// <summary>A held bucket of this provider cannot be answered now: the machine has no way out (<see cref="Connectivity.Now"/> is offline:
+    /// no network, a portal, or Offline mode, offline plan 4.5), or the provider's transport says so (<see cref="Unreachable"/>). The ask then
+    /// fails fast as unreachable and is remembered for <see cref="Resume"/>, instead of a skeleton that waits for the length of the outage. One
+    /// volatile read; allocation-free.</summary>
+    static bool CannotReach(EntityProvider p) => Connectivity.Now.Offline || Unreachable?.Invoke(p) == true;
 
     /// <summary>The host's wake for an owed drain: called ONCE when a drain becomes owed (the first ask of a tick), never
     /// again until a pump has satisfied it. The GUI host posts its drain through the UI poster here, which wakes an idle
@@ -963,7 +970,9 @@ public static partial class Fetch
         s_pendingEdges.Clear();
         s_refused.Clear();            // every entry indexes the OLD table set; the new scope has no marks to resume
         s_misses.Clear();             // ditto (Fetch.Miss.cs) — a new scope's rows have missed nothing yet
-        s_held = false;               // a HELD bucket is dropped with the rest: its slots index the old set too (C7)
+        s_aged.Clear();               // aged rows wait in the OLD table set (6.2)
+        s_listWritten.Clear();        // and so do the restored lists' ages (6.3)
+        s_held = false;              // a HELD bucket is dropped with the rest: its slots index the old set too (C7)
         for (int i = 0; i < s_providers.Length; i++) s_providers[i]?.Abandon(scope.Epoch);
         // In-flight batches are NOT cancelled here: their answers are dropped by `Staging.Epoch` at the commit (C7),
         // and forgetting the tickets would leak the slots in `s_active`.
@@ -980,6 +989,8 @@ public static partial class Fetch
     /// away the queueing behind one-uri requests that <see cref="MaxInFlight"/> caused. UI THREAD.</summary>
     public static void Drain()
     {
+        // 6.2: rows aged while the link was unsteady are asked again on the first drain after it settles (one volatile read while any wait).
+        if (s_aged.Count > 0 && Connectivity.Now.Steady) ReviveAged();
         if (!s_drainOwed && !s_held && !AnyDue()) return;
         Pump(PumpVia.Drain);
     }
@@ -1000,7 +1011,7 @@ public static partial class Fetch
             Demand d = s_order[i];
             if (d.Count == 0 || d.ReadyAt > now || s_providers[(byte)d.Provider] is null) continue;
             if (canSend is null || canSend(d.Provider)) return true;
-            if (Unreachable?.Invoke(d.Provider) == true) return true;   // a pump fails it (Pump → FailHeld) instead of holding it
+            if (CannotReach(d.Provider)) return true;   // a pump fails it (Pump → FailHeld) instead of holding it
         }
         return false;
     }
@@ -1075,7 +1086,7 @@ public static partial class Fetch
                 if (s_providers[(byte)d.Provider] is null) continue;
                 if (canSend is not null && !canSend(d.Provider))
                 {
-                    if (Unreachable?.Invoke(d.Provider) == true) FailHeld(d);
+                    if (CannotReach(d.Provider)) FailHeld(d);
                     else s_held = true;
                     continue;
                 }
@@ -1548,10 +1559,13 @@ public static partial class Fetch
         if (any) table.MarkDirty();
     }
 
-    /// <summary>A bucket whose provider is UNREACHABLE (<see cref="Unreachable"/>): fail it terminally, exactly as a status-0
-    /// transport failure of the batch it would have become — each row gives back its seat, its groups are un-asked and
-    /// marked <c>Failed</c> (an edge parent's page is marked failed), and every ask is remembered for <see cref="Resume"/>
-    /// so the Online transition plans it again. One always-on <c>fetch.unreachable</c> line per bucket.</summary>
+    /// <summary>A bucket whose provider is UNREACHABLE (<see cref="Unreachable"/>): fail it terminally — each row gives back
+    /// its seat and its groups are marked <c>Failed</c> (an edge parent's page is marked failed), and every ask is
+    /// remembered for <see cref="Resume"/> so the Online transition plans it again. Unlike a status-0 transport failure
+    /// the groups STAY ASKED: nothing can carry them until the provider is back, and an un-asked group is re-planned by
+    /// the next <c>Ensure</c>, which the failure's own publication wakes — a loop that re-planned and re-failed every
+    /// visible row once a frame for as long as the machine was offline. <see cref="Resume"/> un-asks them; a Retry
+    /// (<see cref="Refresh"/>) un-asks them on purpose. One always-on <c>fetch.unreachable</c> line per bucket.</summary>
     static void FailHeld(Demand d)
     {
         Scope scope = Entities.Current;
@@ -1562,17 +1576,14 @@ public static partial class Fetch
         {
             int slot = d.Slots[k];
             if (slot <= Table.None || slot >= table.Count || table.Id[slot] != d.Ids[k]) continue;   // recycled since the plan
-            if (d.Subject == FetchSubject.Edge) edges?.MarkFailed(slot, d.Offset, EdgeTableBase.Transport);
+            if (d.Subject == FetchSubject.Edge) edges?.MarkHeldFailed(slot, d.Offset);
             else
             {
                 table.Unseat(slot);
-                uint groups = d.Wanted & ~table.Settled(slot);
-                table.Asked[slot] &= ~groups;
-                table.Failed[slot] |= groups;
+                table.Failed[slot] |= d.Wanted & ~table.Settled(slot);
                 any = true;
             }
-            if (s_refused.Count >= MaxRefused) s_refused.RemoveAt(0);
-            s_refused.Add(new RefusedAsk(table, slot, d.Ids[k], d.Wanted, d.Edge, d.Offset, d.Priority, s_scopeEpoch));
+            Remember(scope, new RefusedAsk(table, slot, d.Ids[k], d.Wanted, d.Edge, d.Offset, d.Priority, s_scopeEpoch));
         }
         if (any) table.MarkDirty();
         s_abandoned += d.Count;
@@ -1595,9 +1606,36 @@ public static partial class Fetch
         {
             int slot = batch.Slots[i];
             if (slot <= Table.None || slot >= table.Count || table.Id[slot] != batch.Ids[i]) continue;
-            if (s_refused.Count >= MaxRefused) s_refused.RemoveAt(0);
-            s_refused.Add(new RefusedAsk(table, slot, batch.Ids[i], batch.Wanted, batch.Edge, batch.Offset, batch.Priority, batch.Epoch));
+            Remember(Entities.Current, new RefusedAsk(table, slot, batch.Ids[i], batch.Wanted, batch.Edge, batch.Offset, batch.Priority, batch.Epoch));
         }
+    }
+
+    /// <summary>Add one entry to <see cref="s_refused"/>. When the list is full the oldest entry goes and is un-asked
+    /// (<see cref="Unhold"/>), so a held ask it named is re-planned by the next mount's <c>Ensure</c> instead of staying
+    /// asked for the rest of the scope: a dropped entry is a delay, never a loss.</summary>
+    static void Remember(Scope scope, RefusedAsk ask)
+    {
+        if (s_refused.Count >= MaxRefused)
+        {
+            RefusedAsk oldest = s_refused[0];
+            s_refused.RemoveAt(0);
+            Unhold(scope, in oldest);
+        }
+        s_refused.Add(ask);
+    }
+
+    /// <summary>Un-ask what <paramref name="p"/> names, if it still names the same identity in this scope and is still
+    /// failed: a row's failed groups, an edge parent's failed page. A row or page asked again since (its failure cleared
+    /// by that plan) is left alone, so a request out right now is not asked a second time. No publication: the plan
+    /// that follows (or the next <c>Ensure</c>) clears the failure and publishes.</summary>
+    static void Unhold(Scope scope, in RefusedAsk p)
+    {
+        if (p.Epoch != s_scopeEpoch || p.Slot <= Table.None || p.Slot >= p.Table.Count || p.Table.Id[p.Slot] != p.Id) return;
+        if (p.Edge != FetchEdge.None)
+        {
+            if (EdgeTableOf(scope, p.Edge) is { } edges && edges.IsFailed(p.Slot)) edges.Unask(p.Slot, p.Offset);
+        }
+        else p.Table.Asked[p.Slot] &= ~(p.Groups & p.Table.Failed[p.Slot] & ~p.Table.Settled(p.Slot));
     }
 
     /// <summary>The session is Online again: plan every ask an auth refusal un-asked, then forget them. UI THREAD, from
@@ -1632,6 +1670,7 @@ public static partial class Fetch
                         || p.Offset != head.Offset || p.Priority != head.Priority || p.Epoch != head.Epoch) break;
                     if (p.Epoch != s_scopeEpoch) continue;
                     if (p.Slot <= Table.None || p.Slot >= p.Table.Count || p.Table.Id[p.Slot] != p.Id) continue;
+                    Unhold(scope, in p);   // a held ask (FailHeld) kept its mark; an auth refusal's was already gone
                     slots[n++] = p.Slot;
                 }
                 i = j;
@@ -1702,6 +1741,185 @@ public static partial class Fetch
         s_door = DemandDoor.Invalidate;
         try { Plan(scope, table, slots, groups, priority); }
         finally { s_door = DemandDoor.Plan; }
+    }
+
+    // ── REVALIDATION BY AGE (offline-app-behaviour 6.2, 6.3; package O7) ──────────────────────────────────────────────────
+    //
+    // Before this, a group the disk filled was never asked again that session. Now the disk's own `fetched_at` comes with the
+    // row (`DiskAged`, from the cold read's continuation, after the commit and before `Continue`), and a group older than its
+    // kind's TTL (`FreshFor`, the one table) is marked `Stale`: the page stays painted from the copy, `Continue` re-asks the
+    // groups the reading page wanted, and the answer lands through the same row signals (text changes in place). The ask goes
+    // only while `Connectivity` is STEADY; a row aged while the link is not steady waits in `s_aged` (bounded) and is
+    // invalidated on the first drain after the link settles, so an old cache costs nothing until it is looked at and nothing
+    // asks into a flapping line. A failed revalidation keeps the copy, backs off on the existing ladder and leaves
+    // `Failed & Known` on the row (`RevalidationFailed`), which the page's stamp reads (6.3, Q18). A track row is never aged
+    // here: it changes with the list that names it (TTL 0).
+
+    /// <summary>One hour and one day, in the app seconds every stamp column holds (P7).</summary>
+    public const int HourSeconds = 3600, DaySeconds = 86400;
+
+    /// <summary>THE TTL TABLE (6.2, Q14), in seconds; 0 = no TTL (a playlist, the rootlist and the library edges move by revision,
+    /// push and reconnect; a track row changes with its list). <paramref name="group"/> is ONE bit of the kind's
+    /// <c>&lt;Kind&gt;Fields</c>. Not a setting.</summary>
+    public static int FreshFor(EntityKind kind, uint group) => kind switch
+    {
+        EntityKind.Album => 7 * DaySeconds,                                                     // header and track list: 7 days
+        EntityKind.Artist => group == (uint)ArtistFields.Bio ? 30 * DaySeconds : DaySeconds,    // header, stats: 24 h; bio: 30 days
+        EntityKind.Show => DaySeconds,                                                          // header: 24 h
+        EntityKind.Episode => 7 * DaySeconds,
+        EntityKind.User => DaySeconds,                                                          // a profile: 24 h
+        _ => 0,
+    };
+
+    /// <summary>The lists' half of the TTL table (6.2): an album's track list 7 days, an artist's lists 24 hours, a show's episode list
+    /// 1 hour; 0 for every relation that moves by revision, push or reconnect.</summary>
+    public static int FreshFor(FetchEdge edge) => edge switch
+    {
+        FetchEdge.AlbumTracks => 7 * DaySeconds,
+        FetchEdge.ArtistPopular or FetchEdge.ArtistRelated or FetchEdge.ArtistReleases => DaySeconds,
+        FetchEdge.ShowEpisodes => HourSeconds,
+        _ => 0,
+    };
+
+    /// <summary>Which of <paramref name="known"/>'s groups are past their TTL at <paramref name="ageSeconds"/>. PURE.</summary>
+    public static uint StaleByAge(EntityKind kind, uint known, int ageSeconds)
+    {
+        if (ageSeconds <= 0) return 0;
+        uint stale = 0;
+        for (uint rest = known; rest != 0; rest &= rest - 1)
+        {
+            uint bit = rest & (~rest + 1);
+            int ttl = FreshFor(kind, bit);
+            if (ttl > 0 && ageSeconds > ttl) stale |= bit;
+        }
+        return stale;
+    }
+
+    /// <summary>A row aged while the link was not steady: its stale groups, invalidated on the first drain after it settles.</summary>
+    readonly record struct AgedRow(Table Table, int Slot, EntityId Id, uint Groups, uint Epoch);
+
+    static readonly List<AgedRow> s_aged = new(16);
+    const int MaxAged = 512;
+    static int s_agedRows, s_revalidated;
+
+    /// <summary>Rows the disk filled past their TTL this session (marked, or waiting for a steady link).</summary>
+    public static int AgedRows => s_agedRows;
+    /// <summary>Aged rows waiting for a steady link.</summary>
+    public static int AgedWaiting => s_aged.Count;
+    /// <summary>Aged rows a steady link has asked for again.</summary>
+    public static int Revalidated => s_revalidated;
+
+    /// <summary>THE STALE MARK BY AGE (6.2). The cold read's continuation (<c>Store.ReadCore</c>) calls it on the UI thread after the commit and
+    /// BEFORE <see cref="Continue"/>, with each read slot's <c>fetched_at</c> as app seconds (0: the disk did not have the row). Each found row
+    /// keeps the COPY's age in <see cref="Table.FetchedAt"/> (the commit stamped the read's second; the stamp and the sweep want the copy's);
+    /// a known group past its TTL is marked stale now when the link is steady (so <see cref="Continue"/> re-asks what the page wanted, in the
+    /// background), else remembered for the first steady drain. Allocation-free after warm-up.</summary>
+    public static void DiskAged(Scope scope, Table table, ReadOnlySpan<int> slots, ReadOnlySpan<int> fetchedAt)
+    {
+        if (!ReferenceEquals(scope, Entities.Current)) return;
+        DropStaleScope(scope);
+        int now = Entities.Now;
+        bool steady = Connectivity.Now.Steady;
+        bool any = false;
+        int n = Math.Min(slots.Length, fetchedAt.Length);
+        for (int i = 0; i < n; i++)
+        {
+            int slot = slots[i], at = fetchedAt[i];
+            if (at == 0 || slot <= Table.None || slot >= table.Count) continue;
+            table.FetchedAt[slot] = at;
+            EntityId id = table.Id[slot];
+            uint stale = StaleByAge(id.Kind, table.Known[slot] & ~table.Stale[slot], now - at);
+            if (stale == 0) continue;
+            s_agedRows++;
+            if (steady)
+            {
+                table.Stale[slot] |= stale;
+                any = true;
+            }
+            else
+            {
+                if (s_aged.Count >= MaxAged) s_aged.RemoveAt(0);
+                s_aged.Add(new AgedRow(table, slot, id, stale, s_scopeEpoch));
+            }
+        }
+        if (any) table.MarkDirty();
+    }
+
+    /// <summary>The tick's half of 6.2: the link is steady and aged rows wait. Invalidate them a run of one table and one group set at a
+    /// time (one bucket, one request), at prefetch priority; a row whose slot was recycled or whose scope was replaced is dropped. UI THREAD,
+    /// from <see cref="Drain"/>.</summary>
+    static void ReviveAged()
+    {
+        Scope scope = Entities.Current;
+        int count = s_aged.Count;
+        AgedRow[] pending = ArrayPool<AgedRow>.Shared.Rent(count);
+        int[] slots = ArrayPool<int>.Shared.Rent(count);
+        s_aged.CopyTo(pending);
+        s_aged.Clear();
+        try
+        {
+            int i = 0;
+            while (i < count)
+            {
+                AgedRow head = pending[i];
+                int n = 0, j = i;
+                for (; j < count; j++)
+                {
+                    AgedRow p = pending[j];
+                    if (!ReferenceEquals(p.Table, head.Table) || p.Groups != head.Groups) break;
+                    if (p.Epoch != s_scopeEpoch || p.Slot <= Table.None || p.Slot >= p.Table.Count || p.Table.Id[p.Slot] != p.Id) continue;
+                    slots[n++] = p.Slot;
+                }
+                i = j;
+                if (n == 0) continue;
+                s_revalidated += n;
+                Invalidate(scope, head.Table, slots.AsSpan(0, n), head.Groups, FetchPriority.Prefetch);
+            }
+        }
+        finally
+        {
+            ArrayPool<AgedRow>.Shared.Return(pending, clearArray: true);   // holds table references
+            ArrayPool<int>.Shared.Return(slots);
+        }
+    }
+
+    /// <summary>Did the last revalidation of this row fail (6.3, Q18)? A KNOWN group is asked again only when it went stale, so a
+    /// failure mark on a known group is exactly that: the copy is old and the ask for a newer one did not land. UI thread.</summary>
+    public static bool RevalidationFailed(Table table, int slot)
+        => slot > Table.None && slot < table.Count && (table.Failed[slot] & table.Known[slot]) != 0;
+
+    // The lists' written_at (6.3: the stamp is the oldest of the header's fetched_at and the list's written_at). `Store.Lists` hands
+    // each list it restores here, on the UI thread; replaced with the scope.
+    static readonly Dictionary<EntityId, int> s_listWritten = new();
+
+    /// <summary>A saved list was restored from disk, written at <paramref name="writtenAt"/> (app seconds). UI THREAD, from the list
+    /// read's continuation. A live answer for the list later drops it (<see cref="ListAnswered"/>).</summary>
+    public static void ListWritten(EntityId list, int writtenAt)
+    {
+        if (list.IsEmpty || writtenAt == 0 || Entities.Current is not { } scope) return;
+        DropStaleScope(scope);
+        s_listWritten[list] = writtenAt;
+    }
+
+    /// <summary>The list answered live this session: its age is its header's again. UI THREAD.</summary>
+    public static void ListAnswered(EntityId list) => s_listWritten.Remove(list);
+
+    /// <summary>THE PAGE'S AGE (6.3): the app second the oldest part of what a detail page shows was answered: its header row's
+    /// <see cref="Table.FetchedAt"/> (the copy's own second for a disk-filled row, <see cref="DiskAged"/>) or its list's written_at, the
+    /// older; 0 when the page's subject has no answered row. Untracked: the caller subscribes (the subject's table's <c>Changed</c>).
+    /// <paramref name="failed"/>: the header's last revalidation failed (<see cref="RevalidationFailed"/>). UI thread.</summary>
+    public static int AnsweredAt(EntityId subject, out bool failed)
+    {
+        failed = false;
+        if (subject.IsEmpty || Entities.Current is null) return 0;
+        int at = 0;
+        if (Entities.TableFor(subject.Kind) is { } table && table.TryGetSlot(subject, out int slot) && slot > Table.None)
+        {
+            at = table.FetchedAt[slot];
+            failed = RevalidationFailed(table, slot);
+        }
+        if (s_listWritten.TryGetValue(subject, out int written) && (at == 0 || written < at)) at = written;
+        return at;
     }
 
     /// <summary>The table a batch's rows index in the CURRENT scope — by subject, since four tables share a kind; for an

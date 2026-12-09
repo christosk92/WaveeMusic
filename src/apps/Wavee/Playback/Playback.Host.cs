@@ -658,6 +658,7 @@ public static partial class Playback
         uint loadBefore = s_state.LoadEpoch;
         if (i.Kind == InputKind.Next) HintFacts.Skipped();   // a local Next, read before the step moves the position (hints #4)
         Step(ref s_state, in i, ref s_fx);
+        if (s_state.HasCurrent || i.Kind == InputKind.Release && i.IntArg == (int)ReleaseCause.Logout) s_deckTouched = true;   // DeckTouched
         if (s_state.LoadEpoch != loadBefore && (s_fx.Load || s_fx.Adopt))
             WireStarted(PlayerSession.CauseOf(i.Kind == InputKind.Play, (ClaimCause)(byte)(i.LongArg & 0xFF), s_fx.TakeoverSeed));
         if (i.Kind == InputKind.SetSpeed || (i.Kind == InputKind.RemoteCommand && i.Command.Kind == RemoteCmd.SetPlaybackSpeed))

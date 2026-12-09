@@ -333,7 +333,13 @@
       "saving": "Saving…",
       "saved": "Saved",
       "save": "Save",
-      "cancel": "Cancel"
+      "cancel": "Cancel",
+      "deleteNeedsConnection": "Deleting a playlist needs a connection.",
+      "sharingNeedsConnection": "Sharing settings need a connection.",
+      "coverNeedsConnection": "Changing the cover needs a connection.",
+      "signInToDo": "Sign in to do this.",
+      "tooManyWaiting": "Too many changes are waiting to sync. Connect to continue.",
+      "reorderDropped": "{name} changed while you were offline. Some reordering wasn't applied."
     },
     "notice": {
       "$comment": "The playlist-page NOTICE strip: the page stays, the edit affordances go, and one sentence says why.",
@@ -1011,6 +1017,15 @@
     "customize": "Customize home",
     "customizer": {
       "title": "Customize home"
+    },
+    "local": {
+      "downloads": "Your downloads",
+      "onThisPc": "On this PC",
+      "fromLibrary": "From your library",
+      "nothingSaved": "Nothing saved on this PC yet",
+      "nothingSavedBody": "Connect once and your library will be here next time, even offline.",
+      "facetOffline": "This part of Home needs a connection.",
+      "facetOfflineBody": "Your library and the music on this PC still work offline."
     }
   },
   "search": {
@@ -1053,158 +1068,6 @@
     "subtitleSong": "Song"
   },
   "podcast": {
-    "pages": { "chapterN": "Chapter {number}" },
-    "episodes": "Episodes",
-    "show": "Podcast",
-    "episodeCount": "{count, plural, one {# episode} other {# episodes}}",
-    "listenNext": "Listen next",
-    "continueListening": "Continue listening",
-    "noEpisodes": "No episodes match this filter",
-    "filter": {
-      "all": "All",
-      "unplayed": "Unplayed",
-      "inProgress": "In progress",
-      "played": "Played"
-    },
-    "minutes": "{n} min",
-    "startFromBeginning": "start from the beginning",
-    "left": "{time} left",
-    "played": "Played",
-    "ledger": "{played} played · {progress} in progress · {togo} to go",
-    "ledgerNew": "{count} new",
-    "cadence": {
-      "daily": "daily",
-      "weekly": "weekly",
-      "fortnightly": "every two weeks",
-      "monthly": "monthly"
-    },
-    "ratings": "{count, plural, one {# rating} other {# ratings}}",
-    "yours": "yours {stars}★",
-    "rate": {
-      "title": "Rate {name}",
-      "closed": "Spotify isn't taking ratings for this from your account.",
-      "demo": "Ratings aren't saved in the demo. Sign in to rate.",
-      "saving": "Saving your rating…",
-      "stars": "{count, plural, one {# star} other {# stars}}"
-    },
-    "notify": {
-      "unavailable": "New-episode notifications aren't available in Wavee yet."
-    },
-    "moreLikeThis": "More like this",
-    "alsoFollow": "listeners of {name} also follow",
-    "tabs": {
-      "about": "about",
-      "chapters": "chapters",
-      "transcript": "transcript",
-      "comments": "comments"
-    },
-    "nextInStory": "next in the story",
-    "aroundThisEpisode": "around this episode",
-    "next": "Next",
-    "previous": "Previous",
-    "newer": "Newer",
-    "older": "Older",
-    "moreFromShow": "more from this show",
-    "seeAll": "see all {count}",
-    "alsoLike": "you might also like",
-    "chapter": "Chapter {n}",
-    "transcript": {
-      "search": "Search the transcript",
-      "follows": "follows playback · click a sentence to jump there",
-      "none": "This episode has no transcript"
-    },
-    "comments": {
-      "count": "{count, plural, one {# comment} other {# comments}}",
-      "add": "Add a comment…",
-      "postingUnavailable": "posting isn't available yet",
-      "pinned": "pinned by the show",
-      "replies": "{count, plural, one {# reply} other {# replies}}",
-      "loadMore": "Load more comments",
-      "none": "No comments yet"
-    },
-    "badge": {
-      "exclusive": "exclusive",
-      "video": "video",
-      "bonus": "bonus",
-      "trailer": "trailer",
-      "subscribers": "subscribers",
-      "previewAvailable": "subscribers only · preview available"
-    },
-    "menu": {
-      "markPlayed": "Mark as played",
-      "markUnplayed": "Mark as unplayed",
-      "goToShow": "Go to show"
-    },
-    "reader": {
-      "jumpDate": "Jump to date",
-      "undated": "Undated",
-      "audiobook": "Audiobook",
-      "findBook": "Find in this book",
-      "chapterOrder": "Chapter order",
-      "reverseChapterOrder": "Reverse chapter order",
-      "about": "About this episode",
-      "chapters": "Chapters",
-      "transcript": "Transcript",
-      "comments": "Comments",
-      "showAll": "Show all",
-      "showLess": "Show less",
-      "retry": "Try again",
-      "unavailable": "This section is unavailable. Try again.",
-      "empty": "Nothing to show yet.",
-      "noChapters": "No chapters are available for this episode.",
-      "noTranscript": "No transcript is available for this episode.",
-      "noComments": "Be the first to join the conversation.",
-      "beginning": "Play from beginning",
-      "speed": "Playback speed",
-      "follow": "Follow playback",
-      "following": "Following playback",
-      "submit": "Post comment",
-      "reply": "Reply",
-      "postReply": "Post reply",
-      "commentPlaceholder": "Write a comment",
-      "replyPlaceholder": "Write a reply",
-      "pending": "Awaiting review",
-      "sensitive": "Sensitive comment",
-      "reveal": "Show comment",
-      "pinned": "Pinned",
-      "eligibility": "Comments are not available for your account on this episode.",
-      "oneComment": "You have already commented on this episode.",
-      "mutationFailed": "The change could not be confirmed. Refresh before trying again.",
-      "ratingSaved": "Your rating was saved.",
-      "loadMore": "Load more",
-      "reactions": "Reactions",
-      "reactionAll": "All",
-      "reactionHeart": "Love",
-      "reactionLaugh": "Laugh",
-      "reactionSmile": "Relieved",
-      "reactionSurprise": "Surprised",
-      "reactionSad": "Sad",
-      "reactionClap": "Applause",
-      "reactionFire": "Fire",
-      "reactionLike": "Like",
-      "paywall": "This episode requires access through Spotify.",
-      "preview": "Only a preview is available for this episode.",
-      "video": "Video episode",
-      "save": "Save to Your Episodes",
-      "removeSaved": "Remove from Your Episodes",
-      "saved": "Saved to Your Episodes",
-      "unsaved": "Removed from Your Episodes",
-      "saveUnavailable": "Your Episodes is unavailable. Try again.",
-      "anonymous": "Spotify listener",
-      "yourEpisodes": "Your Episodes",
-      "followedShows": "Followed shows",
-      "savedEmpty": "Episodes you save will appear here.",
-      "play": "Play",
-      "pause": "Pause",
-      "consent": "I understand that comments are posted publicly under my Spotify profile name."
-    },
-    "savedEmpty": "No saved episodes yet",
-    "commentsOff": "Comments are off for this episode.",
-    "railAbout": "About",
-    "peekFollows": "Follows along while you listen",
-    "peekPlay": "Play to view transcript",
-    "react": "React",
-    "repliesCount": "{count, plural, one {# reply} other {# replies}}",
     "pages": {
       "kindPodcast": "Podcast",
       "kindAudiobook": "Audiobook",
@@ -1375,8 +1238,165 @@
       "unplayable": "This episode isn't available to play.",
       "exclusive": "Exclusive",
       "bonus": "Bonus",
-      "transcriptMark": "Has a transcript"
-    }
+      "transcriptMark": "Has a transcript",
+      "newEpisodes": "Download new episodes",
+      "newEpisodesOn": "Downloads new episodes · keeps {count}",
+      "unfollowTitle": "Unfollow this show?",
+      "unfollowText": "{count, plural, one {# new episode it downloaded is} other {# new episodes it downloaded are}} on this PC.",
+      "unfollowRemove": "Remove {count}",
+      "unfollowKeep": "Keep them"
+    },
+    "episodes": "Episodes",
+    "show": "Podcast",
+    "episodeCount": "{count, plural, one {# episode} other {# episodes}}",
+    "listenNext": "Listen next",
+    "continueListening": "Continue listening",
+    "noEpisodes": "No episodes match this filter",
+    "filter": {
+      "all": "All",
+      "unplayed": "Unplayed",
+      "inProgress": "In progress",
+      "played": "Played"
+    },
+    "minutes": "{n} min",
+    "startFromBeginning": "start from the beginning",
+    "left": "{time} left",
+    "played": "Played",
+    "ledger": "{played} played · {progress} in progress · {togo} to go",
+    "ledgerNew": "{count} new",
+    "cadence": {
+      "daily": "daily",
+      "weekly": "weekly",
+      "fortnightly": "every two weeks",
+      "monthly": "monthly"
+    },
+    "ratings": "{count, plural, one {# rating} other {# ratings}}",
+    "yours": "yours {stars}★",
+    "rate": {
+      "title": "Rate {name}",
+      "closed": "Spotify isn't taking ratings for this from your account.",
+      "demo": "Ratings aren't saved in the demo. Sign in to rate.",
+      "saving": "Saving your rating…",
+      "stars": "{count, plural, one {# star} other {# stars}}"
+    },
+    "notify": {
+      "unavailable": "New-episode notifications aren't available in Wavee yet."
+    },
+    "moreLikeThis": "More like this",
+    "alsoFollow": "listeners of {name} also follow",
+    "tabs": {
+      "about": "about",
+      "chapters": "chapters",
+      "transcript": "transcript",
+      "comments": "comments"
+    },
+    "nextInStory": "next in the story",
+    "aroundThisEpisode": "around this episode",
+    "next": "Next",
+    "previous": "Previous",
+    "newer": "Newer",
+    "older": "Older",
+    "moreFromShow": "more from this show",
+    "seeAll": "see all {count}",
+    "alsoLike": "you might also like",
+    "chapter": "Chapter {n}",
+    "transcript": {
+      "search": "Search the transcript",
+      "follows": "follows playback · click a sentence to jump there",
+      "none": "This episode has no transcript"
+    },
+    "comments": {
+      "count": "{count, plural, one {# comment} other {# comments}}",
+      "add": "Add a comment…",
+      "postingUnavailable": "posting isn't available yet",
+      "pinned": "pinned by the show",
+      "replies": "{count, plural, one {# reply} other {# replies}}",
+      "loadMore": "Load more comments",
+      "none": "No comments yet"
+    },
+    "badge": {
+      "exclusive": "exclusive",
+      "video": "video",
+      "bonus": "bonus",
+      "trailer": "trailer",
+      "subscribers": "subscribers",
+      "previewAvailable": "subscribers only · preview available"
+    },
+    "menu": {
+      "markPlayed": "Mark as played",
+      "markUnplayed": "Mark as unplayed",
+      "goToShow": "Go to show"
+    },
+    "reader": {
+      "jumpDate": "Jump to date",
+      "undated": "Undated",
+      "audiobook": "Audiobook",
+      "findBook": "Find in this book",
+      "chapterOrder": "Chapter order",
+      "reverseChapterOrder": "Reverse chapter order",
+      "about": "About this episode",
+      "chapters": "Chapters",
+      "transcript": "Transcript",
+      "comments": "Comments",
+      "showAll": "Show all",
+      "showLess": "Show less",
+      "retry": "Try again",
+      "unavailable": "This section is unavailable. Try again.",
+      "empty": "Nothing to show yet.",
+      "noChapters": "No chapters are available for this episode.",
+      "noTranscript": "No transcript is available for this episode.",
+      "noComments": "Be the first to join the conversation.",
+      "beginning": "Play from beginning",
+      "speed": "Playback speed",
+      "follow": "Follow playback",
+      "following": "Following playback",
+      "submit": "Post comment",
+      "reply": "Reply",
+      "postReply": "Post reply",
+      "commentPlaceholder": "Write a comment",
+      "replyPlaceholder": "Write a reply",
+      "pending": "Awaiting review",
+      "sensitive": "Sensitive comment",
+      "reveal": "Show comment",
+      "pinned": "Pinned",
+      "eligibility": "Comments are not available for your account on this episode.",
+      "oneComment": "You have already commented on this episode.",
+      "mutationFailed": "The change could not be confirmed. Refresh before trying again.",
+      "ratingSaved": "Your rating was saved.",
+      "loadMore": "Load more",
+      "reactions": "Reactions",
+      "reactionAll": "All",
+      "reactionHeart": "Love",
+      "reactionLaugh": "Laugh",
+      "reactionSmile": "Relieved",
+      "reactionSurprise": "Surprised",
+      "reactionSad": "Sad",
+      "reactionClap": "Applause",
+      "reactionFire": "Fire",
+      "reactionLike": "Like",
+      "paywall": "This episode requires access through Spotify.",
+      "preview": "Only a preview is available for this episode.",
+      "video": "Video episode",
+      "save": "Save to Your Episodes",
+      "removeSaved": "Remove from Your Episodes",
+      "saved": "Saved to Your Episodes",
+      "unsaved": "Removed from Your Episodes",
+      "saveUnavailable": "Your Episodes is unavailable. Try again.",
+      "anonymous": "Spotify listener",
+      "yourEpisodes": "Your Episodes",
+      "followedShows": "Followed shows",
+      "savedEmpty": "Episodes you save will appear here.",
+      "play": "Play",
+      "pause": "Pause",
+      "consent": "I understand that comments are posted publicly under my Spotify profile name."
+    },
+    "savedEmpty": "No saved episodes yet",
+    "commentsOff": "Comments are off for this episode.",
+    "railAbout": "About",
+    "peekFollows": "Follows along while you listen",
+    "peekPlay": "Play to view transcript",
+    "react": "React",
+    "repliesCount": "{count, plural, one {# reply} other {# replies}}"
   },
   "recents": {
     "itemCount": "{count, plural, one {# item} other {# items}}",
@@ -1473,7 +1493,8 @@
     "moveFailed": "Couldn’t save that change to your library. Try again.",
     "conflict": "Your library changed while that was saving — try again.",
     "deleteFolderConfirmBody": "Delete this folder? The playlists inside will move up a level. Playlists are not deleted.",
-    "nothingToAdd": "There’s nothing here to add"
+    "nothingToAdd": "There’s nothing here to add",
+    "downloadedFilter": "Downloaded · {count}"
   },
   "settings": {
     "title": "Settings",
@@ -1556,29 +1577,128 @@
     },
     "categories": {
       "$comment": "The settings registry's categories (Screens/SettingsSpec*.cs, the settings rework): the page title, the strip's short word (owner decision 1) and what the category is for.",
-      "home": { "title": "Settings home", "strip": "Home", "subtitle": "Your setup at a glance" },
-      "appearance": { "title": "Appearance", "strip": "Appearance", "subtitle": "How Wavee looks" },
-      "sound": { "title": "Sound", "strip": "Sound", "subtitle": "What you hear" },
-      "playback": { "title": "Playback", "strip": "Playback", "subtitle": "What plays next, and how songs and videos move on" },
-      "lyrics": { "title": "Lyrics & Now playing", "strip": "Lyrics", "subtitle": "The lyrics, Now playing, full screen and the mini player" },
-      "notifications": { "title": "Notifications", "strip": "Notifications", "subtitle": "What Wavee tells you, and where" },
-      "system": { "title": "Startup & system", "strip": "System", "subtitle": "How Wavee starts, closes and runs on this PC" },
-      "storage": { "title": "Storage", "strip": "Storage", "subtitle": "What Wavee keeps on this PC" },
-      "account": { "title": "Account & privacy", "strip": "Account", "subtitle": "Your Spotify account and what leaves this PC" },
-      "help": { "title": "Help & about", "strip": "Help", "subtitle": "Updates, feedback, shortcuts and diagnostics" }
+      "home": {
+        "title": "Settings home",
+        "strip": "Home",
+        "subtitle": "Your setup at a glance"
+      },
+      "appearance": {
+        "title": "Appearance",
+        "strip": "Appearance",
+        "subtitle": "How Wavee looks"
+      },
+      "sound": {
+        "title": "Sound",
+        "strip": "Sound",
+        "subtitle": "What you hear"
+      },
+      "playback": {
+        "title": "Playback",
+        "strip": "Playback",
+        "subtitle": "What plays next, and how songs and videos move on"
+      },
+      "lyrics": {
+        "title": "Lyrics & Now playing",
+        "strip": "Lyrics",
+        "subtitle": "The lyrics, Now playing, full screen and the mini player"
+      },
+      "notifications": {
+        "title": "Notifications",
+        "strip": "Notifications",
+        "subtitle": "What Wavee tells you, and where"
+      },
+      "system": {
+        "title": "Startup & system",
+        "strip": "System",
+        "subtitle": "How Wavee starts, closes and runs on this PC"
+      },
+      "storage": {
+        "title": "Storage",
+        "strip": "Storage",
+        "subtitle": "What Wavee keeps on this PC"
+      },
+      "account": {
+        "title": "Account & privacy",
+        "strip": "Account",
+        "subtitle": "Your Spotify account and what leaves this PC"
+      },
+      "help": {
+        "title": "Help & about",
+        "strip": "Help",
+        "subtitle": "Updates, feedback, shortcuts and diagnostics"
+      }
     },
     "groups": {
       "$comment": "The settings registry's group headings, per category (Screens/SettingsSpec*.cs). The theme's own options group is settings.themeOptions.title.",
-      "home": { "glance": "At a glance", "suggestions": "Suggestions", "recent": "Recently changed" },
-      "appearance": { "theme": "Theme", "mode": "Mode", "colours": "Colours", "sizeAndText": "Size and text", "motion": "Motion", "homeAndLibrary": "Home and library" },
-      "sound": { "quality": "Quality", "loudness": "Loudness and volume", "equalizer": "Equalizer", "output": "Output and Connect", "timecode": "Timecode" },
-      "playback": { "betweenSongs": "Between songs", "playerBar": "Player bar", "podcasts": "Podcasts and audiobooks", "videos": "Videos and Canvas", "previewsOnHome": "Previews on Home", "runtime": "Playback runtime" },
-      "lyrics": { "text": "Lyrics", "nowPlaying": "Now playing", "fullScreen": "Full screen", "miniPlayer": "Mini player" },
-      "notifications": { "delivery": "Delivery", "topics": "What you're told about", "tips": "Tips" },
-      "system": { "startup": "Startup", "window": "Window and notification area", "language": "Language", "links": "Links", "graphics": "Graphics" },
-      "storage": { "music": "Music on this PC", "onThisPc": "On this PC", "playbackCache": "Playback cache", "metadataCache": "Metadata cache", "reset": "Reset" },
-      "account": { "signedIn": "Account", "privacy": "Privacy", "crashReports": "Crash reports" },
-      "help": { "about": "About Wavee", "support": "Support Wavee", "feedback": "Feedback", "shortcuts": "Keyboard shortcuts", "diagnostics": "Diagnostics", "developer": "Developer", "links": "Links and licenses", "learn": "Learn" }
+      "home": {
+        "glance": "At a glance",
+        "suggestions": "Suggestions",
+        "recent": "Recently changed"
+      },
+      "appearance": {
+        "theme": "Theme",
+        "mode": "Mode",
+        "colours": "Colours",
+        "sizeAndText": "Size and text",
+        "motion": "Motion",
+        "homeAndLibrary": "Home and library"
+      },
+      "sound": {
+        "quality": "Quality",
+        "loudness": "Loudness and volume",
+        "equalizer": "Equalizer",
+        "output": "Output and Connect",
+        "timecode": "Timecode"
+      },
+      "playback": {
+        "betweenSongs": "Between songs",
+        "playerBar": "Player bar",
+        "podcasts": "Podcasts and audiobooks",
+        "videos": "Videos and Canvas",
+        "previewsOnHome": "Previews on Home",
+        "runtime": "Playback runtime"
+      },
+      "lyrics": {
+        "text": "Lyrics",
+        "nowPlaying": "Now playing",
+        "fullScreen": "Full screen",
+        "miniPlayer": "Mini player"
+      },
+      "notifications": {
+        "delivery": "Delivery",
+        "topics": "What you're told about",
+        "tips": "Tips"
+      },
+      "system": {
+        "startup": "Startup",
+        "window": "Window and notification area",
+        "language": "Language",
+        "links": "Links",
+        "graphics": "Graphics"
+      },
+      "storage": {
+        "music": "Music on this PC",
+        "onThisPc": "On this PC",
+        "playbackCache": "Playback cache",
+        "metadataCache": "Metadata cache",
+        "reset": "Reset",
+        "downloads": "Downloads"
+      },
+      "account": {
+        "signedIn": "Account",
+        "privacy": "Privacy",
+        "crashReports": "Crash reports"
+      },
+      "help": {
+        "about": "About Wavee",
+        "support": "Support Wavee",
+        "feedback": "Feedback",
+        "shortcuts": "Keyboard shortcuts",
+        "diagnostics": "Diagnostics",
+        "developer": "Developer",
+        "links": "Links and licenses",
+        "learn": "Learn"
+      }
     },
     "search": {
       "$comment": "The settings search (Screens/SettingsSearch.cs, design 4). stopWords leave a query (never a phrase); intentWords are soft (they add when they match and never have to). breadcrumb is where a result lives; the rest are the results page's no-match and close-match lines (phase 4 draws them; the inspector's settings verb prints them).",
@@ -1592,7 +1712,10 @@
     },
     "pointers": {
       "$comment": "Search results that are places, not dials (design 4.7, SettingsSearch.Pointers).",
-      "downloads": { "title": "Downloads and offline listening", "line": "Wavee has no downloads; songs you play are kept on this PC" }
+      "downloads": {
+        "title": "Downloads and offline listening",
+        "line": "Wavee has no downloads; songs you play are kept on this PC"
+      }
     },
     "terms": {
       "$comment": "What people type to find each dial (settings.terms.<dialId>; design 4.2, appendix A). Space-separated words, + joins a phrase. Titles, captions, choice labels and the invariant aliases (SettingsDial.Aliases) are indexed already: write the words a person has in mind instead (symptoms, other apps' and Windows' words, technical words), including the wrong word. A theme option's key is its dial id (appearance.option.<layer>.<option>), read only while its theme is active.",
@@ -1759,6 +1882,7 @@
       "account.manage": "subscription payment password premium plan",
       "account.signOut": "logout sign+out switch+account",
       "account.privateSession": "private+listening hide+activity listening+history",
+      "account.offlineMode": "offline airplane no+internet disconnect work+offline saved downloads",
       "account.privacy.whatLeaves": "telemetry tracking data privacy",
       "account.privacy.whatLeavesAi": "ai models download privacy",
       "account.privacy.usage": "telemetry analytics usage+count ping statistics active+users tracking privacy required",
@@ -1845,7 +1969,14 @@
       "manage": "Manage account on spotify.com",
       "manageSub": "Plan, payment and password live on Spotify's site",
       "signOutSub": "You'll need to authorize Wavee again to stream your library.",
-      "privateSessionSub": "Nothing you play is added to your listening history or shared"
+      "privateSessionSub": "Nothing you play is added to your listening history or shared",
+      "offlineMode": {
+        "title": "Offline mode",
+        "sub": "Use only what's saved on this PC. Wavee won't connect, sync or download until you turn it off.",
+        "confirmTitle": "Turn on Offline mode?",
+        "confirmBody": "The song that's playing isn't saved on this PC and will stop.",
+        "confirmYes": "Turn on"
+      }
     },
     "devices": {
       "thisPc": "This PC shows up as",
@@ -2631,7 +2762,10 @@
         "needsStartOnLogin": "Turn on opening Wavee when you sign in first"
       }
     },
-    "value": { "on": "On", "off": "Off" },
+    "value": {
+      "on": "On",
+      "off": "Off"
+    },
     "landing": {
       "$comment": "The Settings home's data (Screens/SettingsHome.cs, design 3.3): the six at-a-glance tiles' titles and values, and where a Recently changed write came from.",
       "glance": {
@@ -2746,6 +2880,50 @@
       "lyrics.stage.spectrum": "A spectrum of the music under the cover.",
       "lyrics.mini.face": "What the mini player shows: the cover, the lyrics or the controls.",
       "lyrics.mini.artColour": "The mini player takes its colours from the album art."
+    },
+    "downloads": {
+      "groupSub": "Where saved music goes and when it downloads",
+      "chooseLocation": "Download location",
+      "moveTitle": "Move your downloads?",
+      "moveBody": "Wavee can move what you have downloaded to the new folder, or start empty there.",
+      "limit": "Storage limit",
+      "limitSub": "The most space downloads may use",
+      "noLimit": "No limit",
+      "gb10": "10 GB",
+      "gb25": "25 GB",
+      "gb50": "50 GB",
+      "gb100": "100 GB",
+      "gb250": "250 GB",
+      "gb500": "500 GB",
+      "metered": "Download on metered networks",
+      "meteredSub": "Mobile hotspots and connections with a data limit",
+      "battery": "Download on battery power",
+      "batterySub": "Battery saver always pauses downloads",
+      "schedule": "Only download during set hours",
+      "scheduleSub": "Downloads wait outside these hours",
+      "from": "From",
+      "until": "Until",
+      "speed": "Download speed limit",
+      "speedSub": "Leaves room for everything else on your connection",
+      "kb512": "512 KB/s",
+      "mb1": "1 MB/s",
+      "mb2": "2 MB/s",
+      "mb5": "5 MB/s",
+      "mb10": "10 MB/s",
+      "mb25": "25 MB/s",
+      "open": "Open downloads",
+      "pickTitle": "Choose a folder for your downloads",
+      "oldTitle": "What should happen to the old downloads?",
+      "oldBody": "The new folder will start empty. Choose whether the downloads in the old folder should be deleted or left in place.",
+      "deleteOld": "Delete old downloads",
+      "leaveOld": "Leave old downloads",
+      "moving": "Moving your downloads to {path}",
+      "episodesKeep": "New episodes to keep per show",
+      "episodesKeepSub": "Counts only unplayed episodes downloaded automatically",
+      "episodes1": "1 episode",
+      "episodes3": "3 episodes",
+      "episodes5": "5 episodes",
+      "episodes10": "10 episodes"
     }
   },
   "shell": {
@@ -2782,7 +2960,6 @@
     "settings": "Notification settings",
     "clear": "Clear",
     "undo": "Undo",
-    "pendingSync": "{count, plural, one {# playlist change still syncing} other {# playlist changes still syncing}}",
     "undoFailed": "Couldn't undo that change — your library may have changed since.",
     "loading": "Loading…",
     "filter": {
@@ -3332,7 +3509,8 @@
     "connectDiagnostics": "Connect diagnostics",
     "captureDiagnostics": "Realtime capture",
     "logs": "Logs",
-    "audiobooks": "Audiobooks"
+    "audiobooks": "Audiobooks",
+    "downloads": "Downloads"
   },
   "sidebar": {
     "sort": {
@@ -3756,7 +3934,6 @@
   "track": {
     "$comment": "Facts about one track row that are not playback state. `onThisPc` is the row indicator for a track whose audio is fully cached on this computer at the current quality with its key saved (Playback.OnThisPc). It is NOT offline playback and not a download, and it is a different key from settings.storage.onThisPc (the Storage section header). `unknownArtist` is the credit a local file with no artist tag (or a spotify:local: item naming none) SHOWS in every artist line; display only, never stored or sent, and not a link.",
     "onThisPc": "On this PC",
-    "notOnThisPc": "Not on PC",
     "notOnThisPcReason": "You're offline, and this song isn't saved on this PC.",
     "unknownArtist": "Unknown artist"
   },
@@ -4102,9 +4279,7 @@
         "profile": {}
       },
       "overlays": {
-        "$comment": "Z8a: the overlays (the offline strip's notice). Words are written as people say them; the style's case roles lower them.",
-        "offlineNotice": "You're offline · cached content still works; playback and edits resume when you're back",
-        "offlineNoticeShort": "You're offline · cached music still plays"
+        "$comment": "Z8a: the overlays. The offline strip reads net.strip.*; words are written as people say them; the style's case roles lower them."
       },
       "screens": {
         "$comment": "Z8b: the screens (Settings preview, setup). Words are written as people say them; the style's case roles lower them.",
@@ -4385,8 +4560,7 @@
         }
       },
       "overlays": {
-        "$comment": "W8a: the overlays and the dialogs. The offline strip is an InfoBar: the title is common.offlineTitle, the body is this.",
-        "offlineStripBody": "Cached content still works; playback and edits resume when you're back."
+        "$comment": "W8a: the overlays and the dialogs. The offline strip is an InfoBar: its title and body are net.strip.*."
       },
       "player": {
         "$comment": "W4a: the play bar, the side panes and their bodies (boards Shell-Player, W-Queue, W-PaneLyrics, W-PaneNowPlaying, W-Shell-*).",
@@ -4494,7 +4668,10 @@
       "browserUnavailable": "Wavee couldn't open your browser. Scan the code with your phone, or go to spotify.com/pair.",
       "browserTimedOut": "The browser didn't come back to Wavee in time. Try again, or use the code instead.",
       "codeUnavailable": "We couldn't get a code. Check your connection and try again.",
-      "openPairPage": "Open spotify.com/pair"
+      "openPairPage": "Open spotify.com/pair",
+      "offline": "You're offline. Signing in needs a connection.",
+      "codeOffline": "A code needs a connection too.",
+      "offlineMode": "Offline mode is on. Signing in needs a connection."
     },
     "localPlayback": {
       "header": "Set up local playback",
@@ -6681,5 +6858,283 @@
     "insideMusicFolder": "{name} is inside a music folder already",
     "holdsMusicFolder": "{name} holds a music folder: remove that one first",
     "notAFolder": "{name} isn’t a folder Wavee can open"
+  },
+  "net": {
+    "vacancy": {
+      "notSaved": "Not saved on this PC",
+      "modeTitle": "Offline mode is on",
+      "libraryNotSaved": "Your library isn't saved on this PC yet.",
+      "homeFacet": "This part of Home needs a connection.",
+      "browse": "Browse needs a connection. Your library still works.",
+      "concerts": "Concerts need a connection.",
+      "needs": "{page} needs a connection. Your library still works.",
+      "needsAny": "This page needs a connection. Your library still works.",
+      "openLocalFiles": "Open local files",
+      "notSavedBody": "{page} isn’t saved on this PC yet. It will be here after you open it once while connected."
+    },
+    "strip": {
+      "offlineBody": "Showing what's saved on this PC.",
+      "offlineNotice": "You're offline · showing what's on this PC",
+      "offlineShort": "Offline",
+      "portal": "This network needs you to sign in.",
+      "portalTitle": "Network sign-in needed",
+      "portalBody": "This network needs you to sign in before Wavee can connect.",
+      "portalShort": "Sign-in needed",
+      "portalAction": "Open sign-in page",
+      "service": "Can’t reach {provider} · showing saved content.",
+      "serviceTitle": "Can’t reach {provider}",
+      "serviceBody": "Your connection works, but {provider} isn’t answering.",
+      "serviceShort": "No service",
+      "mode": "Offline mode is on · showing saved content.",
+      "modeTitle": "Offline mode",
+      "modeBody": "Wavee is using only what's saved on this PC.",
+      "modeShort": "Offline mode",
+      "modeAction": "Go online",
+      "trying": "Trying…"
+    },
+    "chip": {
+      "offline": "Offline",
+      "portal": "Network sign-in needed",
+      "service": "Can’t reach {provider}",
+      "mode": "Offline mode"
+    },
+    "play": {
+      "notDownloaded": "Not downloaded",
+      "needsConnection": "Needs a connection",
+      "renew": "Go online to renew",
+      "repair": "Download needs repair",
+      "gone": "No longer available",
+      "partial": "Playing {n} of {total} songs. The rest aren’t on this PC.",
+      "nothingHere": "Nothing here is on this PC.",
+      "nothingElse": "Nothing else here is on this PC.",
+      "rowRefused": "This song isn’t downloaded. Connect to play it.",
+      "lostAdvanced": "Connection lost. Playing what’s on this PC.",
+      "goBack": "Go back",
+      "queueWaiting": "Waiting for connection",
+      "radio": "Radio needs a connection."
+    },
+    "search": {
+      "offlineLine": "Offline results from your library and this PC",
+      "serviceLine": "Couldn’t reach {provider}. Showing results from this PC.",
+      "noLocalMatch": "Nothing saved on this PC matches “{query}”."
+    },
+    "stamp": {
+      "today": "Updated today",
+      "yesterday": "Updated yesterday",
+      "days": "Updated {n} days ago",
+      "date": "Updated {date}",
+      "fromThisPc": "From this PC"
+    }
+  },
+  "downloads": {
+    "eta": {
+      "under": "Less than a minute",
+      "minutes": "About {count} min",
+      "hours": "About {hours} h {minutes} min"
+    },
+    "empty": {
+      "title": "Nothing is downloading",
+      "caption": "Things you save for offline listening show up here."
+    },
+    "noProblems": "No problems",
+    "view": {
+      "all": "All",
+      "problems": "Problems",
+      "issues": "Recent issues"
+    },
+    "stat": {
+      "running": "{count} downloading",
+      "waiting": "{count} waiting",
+      "problems": "{count, plural, one {# problem} other {# problems}}"
+    },
+    "figure": {
+      "speed": "Speed",
+      "done": "Downloaded",
+      "timeLeft": "Time left",
+      "free": "Free on {drive}"
+    },
+    "doneOf": " of {total}",
+    "pauseAll": "Pause all",
+    "resumeAll": "Resume all",
+    "pause": "Pause",
+    "resume": "Resume",
+    "cancel": "Cancel download",
+    "retry": "Retry",
+    "downloadNow": "Download now",
+    "clearIssues": "Clear",
+    "groupCount": "{done} of {total}",
+    "chip": {
+      "waiting": "Waiting",
+      "paused": "Paused",
+      "storage": "Not enough space",
+      "auth": "Sign in needed",
+      "offline": "No connection",
+      "portal": "Network sign-in needed",
+      "hostDown": "Server not answering",
+      "metered": "Metered network",
+      "saver": "Battery saver",
+      "battery": "On battery",
+      "schedule": "Starts at {time}",
+      "retry": "Retrying in {seconds} s",
+      "playback": "Waiting for playback",
+      "moving": "Moving files",
+      "readOnly": "Open in another window",
+      "finishing": "Finishing"
+    },
+    "fault": {
+      "hash": "Checksum failed",
+      "gone": "File not found",
+      "volume": "Folder not reachable",
+      "path": "Folder name too long",
+      "denied": "No permission to write",
+      "server": "The server refused",
+      "network": "Connection failed",
+      "unknown": "Download failed"
+    },
+    "issue": {
+      "busy": "The server was busy ({status}). Trying again in {seconds} s.",
+      "reset": "The connection dropped. Continuing from {done}.",
+      "stall": "No data for {seconds} s. Trying again.",
+      "hash": "The file did not match its checksum. Downloading it again.",
+      "hashStopped": "Checksum failed twice. Stopped.",
+      "changed": "The file changed on the server. Starting again.",
+      "gone": "The file is no longer available.",
+      "diskFull": "The disk is full. Waiting for space.",
+      "sharing": "Another program was using the file. Trying again."
+    },
+    "banner": {
+      "readOnly": "Downloads are open in another Wavee window.",
+      "storageTitle": "Not enough space on {drive}",
+      "storageText": "Downloads need {bytes} more.",
+      "storageAction": "Storage settings",
+      "signInTitle": "Sign in to keep downloading.",
+      "signInText": "{provider} needs you to sign in again.",
+      "signInAction": "Sign in",
+      "portal": "This network needs you to sign in.",
+      "portalAction": "Open sign-in page",
+      "offlineTitle": "You're offline.",
+      "offlineText": "Downloads continue when the connection is back.",
+      "metered": "Downloads wait on metered networks.",
+      "saver": "Downloads wait while battery saver is on.",
+      "battery": "Downloads wait on battery power.",
+      "schedule": "Downloads start at {time}.",
+      "waiting": "{count} waiting.",
+      "anyway": "Download anyway",
+      "paused": "Downloads are paused."
+    },
+    "toast": {
+      "storage": "Downloads paused: {drive} is almost full.",
+      "signIn": "Downloads paused: {provider} needs you to sign in."
+    },
+    "indicator": {
+      "progress": "{running} of {total}",
+      "title": "Downloading {running} of {total}",
+      "word": "Downloading {count} · ",
+      "blocked": "Paused · {reason}",
+      "attention": "{count, plural, one {# needs attention} other {# need attention}}",
+      "offline": "Waiting for connection · {count}",
+      "more": "+{count} waiting",
+      "open": "Open Downloads"
+    },
+    "control": {
+      "download": "Download",
+      "downloading": "Downloading {percent}%",
+      "downloaded": "Downloaded",
+      "retry": "Retry download",
+      "waitWifi": "Waiting for Wi-Fi",
+      "waitSpace": "Waiting for space",
+      "waitNetwork": "Waiting for connection",
+      "waitPower": "Waiting for power",
+      "of": "{ready} of {total}",
+      "waitingCaption": "Waiting · {count, plural, one {# song} other {# songs}} · {size}",
+      "downloadingCaption": "{of} · {done} of {size}",
+      "downloadedCaption": "Downloaded · {count, plural, one {# song} other {# songs}} · {size}",
+      "pausedCaption": "{reason} · {of}",
+      "failedCaption": "{count, plural, one {# song failed} other {# songs failed}} · {of} downloaded",
+      "removeTitle": "Remove download?",
+      "removeText": "{count, plural, one {# song} other {# songs}} · {size} will be deleted from this PC.",
+      "remove": "Remove download",
+      "failed": "The download didn't start. Try again.",
+      "finished": "Downloaded · {count, plural, one {# song} other {# songs}}",
+      "confirmRemove": "Remove",
+      "cancel": "Cancel",
+      "finishedEpisodes": "Downloaded · {count, plural, one {# episode} other {# episodes}}"
+    },
+    "mark": {
+      "waiting": "Waiting to download",
+      "downloading": "Downloading",
+      "downloaded": "Downloaded",
+      "paused": "Download paused",
+      "attention": "Download failed",
+      "failed": "Failed"
+    },
+    "page": {
+      "downloaded": "Downloaded",
+      "collectionCount": "{count, plural, one {# song} other {# songs}} · {size}",
+      "newEpisodes": "New episodes · {show}",
+      "episodeCount": "{count, plural, one {# episode} other {# episodes}} · {size}"
+    },
+    "episode": {
+      "unavailable": "Unavailable",
+      "downloadingCaption": "{done} of {size}",
+      "downloadedCaption": "Downloaded · {size}",
+      "removeText": "This episode · {size} will be deleted from this PC."
+    }
+  },
+  "sync": {
+    "waiting": "{count, plural, one {# change waiting to sync} other {# changes waiting to sync}}",
+    "waitingBody": "They’ll be sent when you’re back online.",
+    "waitingMode": "Offline mode is on.",
+    "sending": "{count, plural, one {Syncing # change…} other {Syncing # changes…}}",
+    "syncing": "Syncing…",
+    "since": "Waiting since {date}",
+    "old": "A change to {name}",
+    "yourLibrary": "your library",
+    "thisPlaylist": "this playlist",
+    "failedHeading": "{count, plural, one {# change didn’t sync} other {# changes didn’t sync}}",
+    "failedToast": "{count, plural, one {# change didn’t sync.} other {# changes didn’t sync.}}",
+    "discard": "Discard",
+    "dismiss": "Dismiss",
+    "discardAll": "Discard all",
+    "discardAllConfirm": "{count, plural, one {Discard # change that didn’t sync?} other {Discard # changes that didn’t sync?}}",
+    "discardAllBody": "This can’t be undone.",
+    "tryAgain": "Try again",
+    "review": "Review",
+    "useMine": "Use mine",
+    "saveToNew": "Save to a new playlist",
+    "createIt": "Create it",
+    "addAgain": "Add again",
+    "createUnconfirmed": "Wavee couldn’t confirm that {name} was created.",
+    "addUnconfirmed": "{count, plural, one {# song} other {# songs}} may not have been added to {name}.",
+    "renamedElsewhere": "{name} was renamed on another device. Your name “{mine}” wasn’t applied.",
+    "forbidden": "You can no longer edit {name}. {count, plural, one {# change wasn’t applied.} other {# changes weren’t applied.}}",
+    "gone": "{name} no longer exists. {count, plural, one {# change wasn’t applied.} other {# changes weren’t applied.}}",
+    "notSynced": "Not synced",
+    "pendingMark": "Waiting to sync",
+    "failedMark": "Didn’t sync · {reason}",
+    "tooMany": "Too many changes are waiting to sync. Connect to continue.",
+    "what": {
+      "add": "Couldn’t add {count, plural, one {# song} other {# songs}} to {name}",
+      "remove": "Couldn’t remove {count, plural, one {# song} other {# songs}} from {name}",
+      "reorder": "Couldn’t reorder {name}",
+      "rename": "Couldn’t rename {name}",
+      "create": "Couldn’t create {name}",
+      "library": "{count, plural, one {Couldn’t save # change to your library} other {Couldn’t save # changes to your library}}"
+    },
+    "why": {
+      "forbidden": "You can no longer edit this playlist.",
+      "gone": "It no longer exists.",
+      "invalid": "It’s no longer available.",
+      "kept": "The server kept refusing this change.",
+      "conflict": "It was changed on another device.",
+      "dependency": "The playlist it belongs to couldn’t be created.",
+      "unconfirmed": "Wavee couldn’t confirm it."
+    },
+    "refused": {
+      "signedOut": "Sign in to do this.",
+      "notSupported": "This can’t be done here.",
+      "needsConnection": "This needs a connection.",
+      "diskFull": "Wavee couldn’t save this change on this PC."
+    }
   }
 }

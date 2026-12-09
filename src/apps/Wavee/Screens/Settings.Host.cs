@@ -1,6 +1,6 @@
 // ── Screens/Settings.Host.cs ───────────────────────────────────────────────────────────────────────────────────────
 // the settings page's side effects: the spotify: scheme association, Explorer, the data-folder census, the clears, the
-// audio-cache relocation (the two-dialog flow), the factory reset, the notices file, the diagnostics copy, and the
+// audio-cache relocation (the two-dialog flow), the download location (the same two dialogs, then the engine's root move), the factory reset, the notices file, the diagnostics copy, and the
 // cross-owner seams they need (the engine-free Storage/About decisions are Settings.cs §10)
 //
 // Role: SHELL
@@ -471,6 +471,91 @@ public static partial class Settings
                 Bump();
             });
         });
+    }
+
+    // ══ 6b. THE DOWNLOAD LOCATION (transfer plan §12.4, §8.4: the cache's two dialogs, then the engine's root move) ═══
+    //
+    // The picked folder IS the download root. The move is the engine's resumable job (Transfers.MoveRoot): it parks the root's
+    // rows, copies, verifies and swaps, and writes `Platform.Keys.DownloadsBasePath` after its swap, so a failed move leaves the
+    // old folder in charge and the key unchanged. The rows show "Moving files" meanwhile; the caption follows the live root.
+
+    /// <summary>The engine's id of the offline download root (the one root registered Movable).</summary>
+    internal const string DownloadsRootId = "media";
+
+    /// <summary>Where downloads go when <see cref="Platform.Keys.DownloadsBasePath"/> is "".</summary>
+    internal static string DownloadsDefaultFolder() => Path.Combine(Platform.LocalFolder, "Offline", "media");
+
+    /// <summary>The download root's folder: the engine's live path once the root is registered, else the setting resolved.</summary>
+    internal static string DownloadsFolder()
+    {
+        string live = Transfers.RootPath(DownloadsRootId);
+        if (live.Length > 0) return live;
+        string stored = Platform.Settings.Get(Platform.Keys.DownloadsBasePath);
+        return stored.Length > 0 ? stored : DownloadsDefaultFolder();
+    }
+
+    internal static void PickDownloadsLocation()
+    {
+        Pickers.Pick(PickerRequest.Folder(Loc.Get(Strings.Settings.Downloads.PickTitle)),
+            done: picked => { if (!string.IsNullOrWhiteSpace(picked)) OfferDownloadsRelocation(picked); },
+            failed: ex => Log.Warn("settings", "downloads folder picker failed", ex));
+    }
+
+    /// <summary>Dialog 1. <paramref name="newRoot"/> is the new download folder; "" = the default. "Move existing" is the default
+    /// button (a move loses nothing). Picking the folder already in use asks nothing.</summary>
+    internal static void OfferDownloadsRelocation(string newRoot)
+    {
+        if (s_overlay is not { } overlay) return;
+        string target = newRoot.Length == 0 ? DownloadsDefaultFolder() : newRoot;
+        if (SameFolder(target, DownloadsFolder())) return;
+        ContentDialog.Show(overlay, d =>
+        {
+            d.Title = Loc.Get(Strings.Settings.Downloads.MoveTitle);
+            d.Message = Loc.Get(Strings.Settings.Downloads.MoveBody);
+            d.PrimaryText = Loc.Get(Strings.Settings.Storage.MoveExisting);
+            d.SecondaryText = Loc.Get(Strings.Settings.Storage.StartEmpty);
+            d.CloseText = Loc.Get(Strings.Auth.Cancel);
+            d.DefaultButton = ContentDialog.DefaultBtn.Primary;
+            d.PrimaryClick = () => BeginDownloadsMove(target, RootMoveMode.Move);
+            OverlayFit.Dialog(d, Controls.DialogWidthWide);   // three buttons: the engine's own implicit width
+            // Posted: the second dialog opens after the first has finished closing.
+            d.SecondaryClick = () => s_post(() => OfferDownloadsStartEmpty(target));
+        });
+    }
+
+    /// <summary>Dialog 2: what happens to the downloads in the old folder.</summary>
+    static void OfferDownloadsStartEmpty(string target)
+    {
+        if (s_overlay is not { } overlay) return;
+        ContentDialog.Show(overlay, d =>
+        {
+            d.Title = Loc.Get(Strings.Settings.Downloads.OldTitle);
+            d.Message = Loc.Get(Strings.Settings.Downloads.OldBody);
+            d.PrimaryText = Loc.Get(Strings.Settings.Downloads.DeleteOld);
+            d.SecondaryText = Loc.Get(Strings.Settings.Downloads.LeaveOld);
+            d.CloseText = Loc.Get(Strings.Auth.Cancel);
+            d.PrimaryClick = () => BeginDownloadsMove(target, RootMoveMode.StartEmptyDeleteOld);
+            d.SecondaryClick = () => BeginDownloadsMove(target, RootMoveMode.StartEmptyKeepOld);
+            OverlayFit.Dialog(d, Controls.DialogWidthWide);
+        });
+    }
+
+    /// <summary>One command into the engine's inbox; the job reports through the board (the rows' Moving chip, then the new root).</summary>
+    static void BeginDownloadsMove(string target, RootMoveMode mode)
+    {
+        Transfers.MoveRoot(DownloadsRootId, target, mode);
+        Notify.Say(Strings.Settings.Downloads.Moving(target));
+        Bump();
+    }
+
+    static bool SameFolder(string a, string b)
+    {
+        try
+        {
+            return string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(a)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(b)),
+                StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return false; }
     }
 
     // ══ 7. THE FACTORY RESET (G-094 R half; the wipe itself is owner S's `Platform.HostApplyFactoryReset`) ════════

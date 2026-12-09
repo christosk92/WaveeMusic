@@ -4,7 +4,7 @@
 // Role: HOST
 //
 // Turns line-synced (or plain) lyrics into word-by-word lyrics while a song plays, on the NPU of a Copilot+ PC.
-// Nothing leaves the PC; the only network use is the one-time model download.
+// Nothing leaves the PC; the only network use is the one-time model download (on the transfer engine: AiLyrics.Pack.cs).
 
 namespace Wavee;
 
@@ -20,5 +20,4 @@ public static partial class AiLyrics
     public static string RuntimeDir => Path.Combine(Root, "runtime");
     public static string ModelsDir => Path.Combine(Root, "models");
     public static string ResultsDir => Path.Combine(Root, "results");
-    public static string PartialDir => Path.Combine(Root, ".partial");
 }

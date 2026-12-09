@@ -20,6 +20,7 @@ using FluentGpu.Foundation;
 using FluentGpu.Hooks;
 using FluentGpu.Localization;
 using FluentGpu.Scroll.Runtime;
+using FluentGpu.Signals;
 using FluentGpu.Theming;
 using Wavee.Theming;
 using Wavee.Theming.Contracts;
@@ -210,19 +211,31 @@ internal sealed class ZuneQueuePanelView : Component
     Element Row(QueuePanelProps props, in QueueRowProps row)
     {
         var face = new RowFace(props.Verbs, props.Lane, row.Ref, row.ItemId, row.Index, row.Removable, row.Draggable, props.Queue.Viewer,
-                               props.Lane.RowStamp(row.Ref));
+                               props.Lane.RowStamp(row.Ref), props.Waiting);
+        Element surface = Controls.FromData(face, s_rowSurface);
+        // Offline (8.3, 10.5): a row waiting for the connection steps back as a dimmed track row does, bound (no re-render).
+        if (props.Waiting is { } waiting)
+        {
+            EntityRef r = row.Ref;
+            surface = new BoxEl
+            {
+                Direction = 1, MinWidth = 0f,
+                Opacity = Prop.Of(() => waiting(r).Length > 0 ? Track.RowNotYetOutOpacity : 1f),
+                Children = [surface],
+            };
+        }
         return new BoxEl
         {
             Key = props.Lane.RowKey("", row.ItemId, row.Index),
             Direction = 1, Opacity = Q.Dim(row.Section),
             Enter = ZuneQueue.RowEnter, Exit = ZuneQueue.RowExit, Layout = LayoutTransition.Slide,
-            Children = [Controls.FromData(face, s_rowSurface)],
+            Children = [surface],
         };
     }
 
     /// <summary>What a row's surface is built from (<see cref="Row"/>).</summary>
     readonly record struct RowFace(IQueueVerbs Verbs, IQueueLane Lane, EntityRef R, ulong ItemId, int Index, bool Removable, bool Draggable,
-                                   bool Viewer, ulong Stamp);
+                                   bool Viewer, ulong Stamp, Func<EntityRef, string>? Waiting);
 
     static readonly Func<RowFace, Element> s_rowSurface = RowSurface;
 
@@ -242,6 +255,25 @@ internal sealed class ZuneQueuePanelView : Component
             : new BoxEl { Width = Q.CloseBox, Shrink = 0f };
         var data = SurfaceData(r, text, click: skip, play: skip, draggable: d.Draggable, queueItem: itemId,
             menu: () => verbs.RowMenu(itemId, index, r, viewer), trailing: trailing);
+        // Offline (8.3, 10.5): a row waiting for the connection states its reason word on its second line, in place of the credits (bound).
+        if (d.Waiting is { } waiting && data.Subtitle is { } credits)
+            data = data with
+            {
+                Subtitle = new BoxEl
+                {
+                    Direction = 0, AlignItems = FlexAlign.Center, MinWidth = 0f,
+                    Children =
+                    [
+                        credits with { Visible = Prop.Of(() => waiting(r).Length == 0) },
+                        new TextEl("")
+                        {
+                            Text = Prop.Of(() => waiting(r)), Visible = Prop.Of(() => waiting(r).Length > 0),
+                            Size = Q.WordSize, LineHeight = Q.WordLine, Color = Tok.TextTertiary, Case = R.Case.For(LabelKind.Label),
+                            MaxLines = 1, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f, Shrink = 1f,
+                        },
+                    ],
+                },
+            };
         var shape = Shape.Row(Q.RowArt) with { MinHeight = Q.RowExtent, PadX = ZunePanelBodies.RowPadX };
         return Controls.Surface(data, shape);
     }
@@ -370,6 +402,13 @@ internal sealed class ZuneQueuePanelView : Component
                 _ => Strings.Player.Autoplay,
             });
             kids.Add(new TextEl(title) { Size = Q.WordSize, LineHeight = Q.WordLine, Color = _ink?.Tertiary ?? Tok.TextTertiary, Case = @case, MaxLines = 1, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f, Shrink = 1f });
+            // Offline (8.3, 10.5): "waiting for connection" after the section's name while a queued row cannot play now; out of the row otherwise.
+            if (section == QueueSection.Queue && props.WaitingNote is { } waitingNote)
+                kids.Add(new TextEl("")
+                {
+                    Text = Prop.Of(waitingNote), Visible = Prop.Of(() => waitingNote().Length > 0),
+                    Size = Q.WordSize, LineHeight = Q.WordLine, Color = Tok.TextSecondary, Case = @case, MaxLines = 1, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f, Shrink = 1f,
+                });
         }
         if (section == QueueSection.Queue && !queue.Viewer)
             kids.Add(new BoxEl

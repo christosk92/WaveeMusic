@@ -31,6 +31,12 @@ public static class ClassicDetailKitLayout
     /// <summary>The chevron: a 12-DIP glyph in the label ink at 80 %.</summary>
     public const float SplitChevronGlyph = 12f, SplitChevronInk = 0.8f;
 
+    // ── the page status line (offline-app-behaviour 10.4; the Classic canvas's playlist offline) ──
+
+    /// <summary>The status line under the meta: Caption 12/16 in Text 2, its row reserved at 20 whether it speaks or not, a 16 glyph 6 before its words,
+    /// its action 6 after them.</summary>
+    public const float StatusSize = 12f, StatusLine = 16f, StatusRow = 20f, StatusGap = 6f, StatusGlyph = 16f;
+
     // ── the notice strip ──
 
     /// <summary>The strip's padding: left and right, top, bottom.</summary>

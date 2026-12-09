@@ -71,8 +71,11 @@ public enum EdgeState : byte
     Failed = 3,
 }
 
-/// <summary>Optimistic-write state for ONE edge (C6). The UI shows the flip immediately, the shell PUTs, and
-/// <see cref="EdgeTable{TEdge}.Settle"/> either clears the bit or reverts the edge. Never replayed automatically.</summary>
+/// <summary>Optimistic-write state for ONE edge (C6). The UI shows the flip immediately, and
+/// <see cref="EdgeTable{TEdge}.Settle"/> either clears the bit or reverts the edge. For a library set the bit is the
+/// overlay of a waiting outbox action (offline plan 7.5, <c>Spotify.Library.Actions.cs</c>): it is set while the action
+/// waits, put back after a whole-list rewrite cleared it (<see cref="EdgeTable{TEdge}.Landed"/>), and settled when the
+/// action leaves the outbox.</summary>
 [Flags]
 public enum EdgePending : byte
 {
@@ -183,6 +186,30 @@ public abstract class EdgeTableBase : Publishable
         MarkDirty();
     }
 
+    /// <summary>The ask for the page at <paramref name="offset"/> could not leave: its provider is unreachable
+    /// (<c>Fetch.FailHeld</c>). Recorded as <see cref="Transport"/> and the ask is KEPT, so a surface re-reading the
+    /// failure does not plan the page again while nothing can carry it (un-asking it re-planned and re-failed it every
+    /// frame while offline). <c>Fetch.Resume</c> un-asks it (<see cref="Unask"/>) when the provider is back.</summary>
+    public void MarkHeldFailed(int parent, int offset)
+    {
+        if (parent < 0) return;
+        EnsureMarks(parent);
+        int page = Math.Max(0, offset) + 1;
+        if (_asked[parent] < page) _asked[parent] = page;
+        _failure[parent] = Transport + FailureBias;
+        MarkDirty();
+    }
+
+    /// <summary>Forget the ask for the page at <paramref name="offset"/> (and later ones) and nothing else: no failure
+    /// change, no publication. <c>Fetch.Resume</c>'s step before it plans a held page again; the plan's
+    /// <see cref="MarkAsked"/> clears the failure and publishes.</summary>
+    public void Unask(int parent, int offset)
+    {
+        if ((uint)parent >= (uint)_marked) return;
+        int page = Math.Max(0, offset);
+        if (_asked[parent] > page) _asked[parent] = page;
+    }
+
     /// <summary>An answer came back for this parent WITHOUT its list — the route had nothing, or nobody owns the
     /// parent. Recorded as <see cref="NoRoute"/> and the ask is KEPT: the planner does not ask again this scope (the
     /// row twin is a group that stays asked), and the surface renders a vacancy rather than a skeleton forever.</summary>
@@ -272,6 +299,12 @@ public sealed class EdgeTable<TEdge> : EdgeTableBase where TEdge : unmanaged
     /// <summary>Parents with storage allocated. Not "parents with edges" — the store's walk skips empty ones.</summary>
     public int ParentCount => _parents;
 
+    /// <summary>UI thread: runs after a whole-list or page rewrite of <c>parent</c> landed (<see cref="Replace"/>,
+    /// <see cref="ReplacePage"/>), with the rewritten list in the table. A rewrite clears every pending bit (the server's
+    /// list is the answer), so the owner of waiting writes puts its overlay back here, in the same turn, before anything
+    /// draws the bare list (offline plan 7.5: the library sets, <c>Spotify.Library.Actions.cs</c>). Null: nobody overlays.</summary>
+    public Action<int>? Landed;
+
     // ── reads ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
     /// <summary>The parent's children, in order. Read the span rule in the file header before you keep it.</summary>
@@ -329,6 +362,12 @@ public sealed class EdgeTable<TEdge> : EdgeTableBase where TEdge : unmanaged
         return at < 0 ? EdgePending.None : (EdgePending)_pending[_start[parent] + at];
     }
 
+    /// <summary>Membership as the user sees it (offline plan 7.5): a member, unless its removal waits in the outbox. A
+    /// pending remove keeps its row (greyed) until it settles, which offline can be a long time; a control that asks
+    /// "is it liked?" must read it as gone, so its next press is the re-add that coalesces the pair away.</summary>
+    public bool Holds(int parent, int target)
+        => Contains(parent, target) && (PendingOf(parent, target) & EdgePending.Remove) == 0;
+
     // ── whole-list writes ───────────────────────────────────────────────────────────────────────────────────────────
 
     /// <summary>Rewrite the parent's list. This is how nearly every relation arrives — a page of a revision, an album's
@@ -355,6 +394,7 @@ public sealed class EdgeTable<TEdge> : EdgeTableBase where TEdge : unmanaged
         _total[parent] = total;                                    // a whole rewrite re-states the server's total
         AddToIndex(parent);
         Touched(parent);
+        Landed?.Invoke(parent);
     }
 
     /// <summary>Rewrite the parent's list with a COMPLETE run — the seed's and the bulk decoder's call (ch 31 GAP 3):
@@ -429,6 +469,7 @@ public sealed class EdgeTable<TEdge> : EdgeTableBase where TEdge : unmanaged
         _state[parent] = (byte)(stated > 0 && _length[parent] >= stated ? EdgeState.Complete : EdgeState.Partial);
         AddToIndex(parent);
         Touched(parent);
+        Landed?.Invoke(parent);
     }
 
     /// <summary>Forget the parent's children (keeping the arena capacity) and go back to
@@ -522,6 +563,20 @@ public sealed class EdgeTable<TEdge> : EdgeTableBase where TEdge : unmanaged
         int at = IndexOf(parent, target);
         if (at < 0) return false;
         _pending[_start[parent] + at] = (byte)EdgePending.Remove;
+        Touched(parent);
+        return true;
+    }
+
+    /// <summary>Set one present child's optimistic bits without touching its payload or position (the overlay of a
+    /// waiting action on a row the server already has: a pending unlike, or a pending like of a row the list holds).
+    /// False when it is not there.</summary>
+    public bool SetPending(int parent, int target, EdgePending pending)
+    {
+        int at = IndexOf(parent, target);
+        if (at < 0) return false;
+        int slot = _start[parent] + at;
+        if (_pending[slot] == (byte)pending) return true;
+        _pending[slot] = (byte)pending;
         Touched(parent);
         return true;
     }

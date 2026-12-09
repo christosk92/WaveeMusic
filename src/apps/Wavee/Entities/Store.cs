@@ -24,7 +24,7 @@
 //      never touches sqlite: it enqueues, and it is answered by a `Staging` posted back (C1/C10). The same thread
 //      opens the file (one recreate path, one `store.open` line) and, once per session, REBUILDS it when sqlite says
 //      the file itself is damaged mid-session (`StoreHealth`, Store.Files.cs).
-//   4. SHELL — the batched cold read, write-behind, the edge tables, the synchronous intent journal, the GC tick,
+//   4. SHELL — the batched cold read, write-behind, the edge tables, the GC tick,
 //      and Settings ▸ Storage ▸ "Clear metadata" (`DropCatalog`).
 //   5. SHELL, in the named partial Store.Lists.cs (wave D2) — the persisted LISTS: a playlist's membership and the
 //      account's rootlist, as text rows in `list_item` with the revision they are true at in `list_head`, written
@@ -35,8 +35,9 @@
 //   C7      a cold read carries the scope epoch it was asked for; an answer for a replaced scope is dropped whole.
 //   C8      every queue is bounded (4,096 jobs). A full queue DROPS a write (it is a cache) and REFUSES a read
 //           (the planner clears in-flight and the row is asked again) — it never blocks the caller.
-//   D22     write-behind for everything the provider said, and one SYNCHRONOUS journal for what the USER said: an
-//           intent must be on disk before the call that made it returns, because a crash between the click and the
+//   D22     write-behind for everything the provider said. What the USER said is not this file's: the outbox in
+//           offline.db writes an action down before anything is sent (Entities/Outbox*.cs, offline plan §7), because a
+//           crash between the click and the
 //           PUT is the only case where the two disagree.
 //   P4      every API is a batch API: one `IN (…)` query per drain per kind, one transaction per batch.
 //   P7      timestamps in memory are `int` seconds since the app epoch; on disk they are unix seconds, because a
@@ -89,7 +90,8 @@ namespace Wavee;
 // ── 1. CORE: the sweep schedule (pure — no database, no clock, no allocation) ────────────────────────────────────────
 
 /// <summary>Why a row cannot be evicted. One flag today; a flags enum rather than a <c>bool</c> because the pin set
-/// grows (now-playing, the queue, the open page, the rootlist — <c>EntityCacheGc</c>'s pin table had five sources).</summary>
+/// grows (now-playing, the queue, the open page, the rootlist — <c>EntityCacheGc</c>'s pin table had five sources).
+/// The disk sweep sets it for a downloaded row (Store.Pins.cs); the library tier never reaches the planner at all.</summary>
 [Flags]
 public enum SweepFlags : byte
 {
@@ -514,7 +516,7 @@ public sealed class EdgePage
 
 /// <summary>sqlite as columns (plan §4.4). One file, one thread, two connections, four ways in: <see cref="Read"/>
 /// (cold read — and its list twin, <see cref="ReadList"/>, Store.Lists.cs), <see cref="WriteBehind"/> (a committed
-/// batch, its settled lists included), <see cref="Journal"/> (a user intent, synchronous) and <see cref="Tick"/> (the
+/// batch, its settled lists included) and <see cref="Tick"/> (the
 /// GC). Nothing else may reach the database, and nothing here may reach a live column.</summary>
 public static partial class Store
 {
@@ -650,21 +652,17 @@ public static partial class Store
         public readonly string Path = path;
         public readonly SqliteConnection Write = write;
         public readonly SqliteConnection Read = read;
-        /// <summary>Guards <see cref="Write"/>: the store thread and the synchronous journal both use it (D22).</summary>
+        /// <summary>Guards <see cref="Write"/> (D22).</summary>
         public readonly object WriteLock = new();
-        /// <summary>Which file this is, counted by mid-session rebuilds (<see cref="s_generation"/>). An intent id
-        /// carries it (<see cref="Journal"/>), because a rebuilt file restarts its rowids at 1 and an id minted
-        /// against the old file would otherwise settle a stranger's intent in the new one.</summary>
+        /// <summary>Which file this is, counted by mid-session rebuilds (<see cref="s_generation"/>).</summary>
         public readonly int Generation = generation;
-        /// <summary>Set under <see cref="WriteLock"/> the moment the connections are closed, never cleared. The two
-        /// SYNCHRONOUS doors (<see cref="Journal"/>, <see cref="PendingIntents"/>) capture a Db, then take its lock
-        /// on their caller's thread — a rebuild can retire it in between, and a disposed connection must never be
-        /// used, so they re-check this after the lock and retry once against whatever is current.</summary>
+        /// <summary>Set under <see cref="WriteLock"/> the moment the connections are closed, never cleared: a disposed
+        /// connection must never be used, and an owed repair for a retired file is stale.</summary>
         public volatile bool Retired;
     }
 
     /// <summary>A rebuild or a retirement the store thread owes (<see cref="Repair"/>). Carried as a request, not run
-    /// where the fault was noticed: the fault may surface on a caller's thread (the journal), or inside a job that is
+    /// where the fault was noticed: the fault may surface inside a job that is
     /// still holding the connection it is about to lose — the loop services it BETWEEN jobs, where nothing holds one.</summary>
     sealed class StoreRepair(Db db, string step, int code, bool retire)
     {
@@ -699,13 +697,13 @@ public static partial class Store
     }
 
     static string? s_path;
-    // VOLATILE: the store thread swaps it during a rebuild and the journal reads it on its caller's thread.
+    // VOLATILE: the store thread swaps it during a rebuild, and callers on other threads read it.
     static volatile Db? s_db;
     static Thread? s_thread;
     /// <summary>Held by the store thread for the whole of a rebuild — retire, delete, reopen, swap. A synchronous
     /// caller that found its <see cref="Db"/> retired takes it to wait the rebuild out, then reads the new
     /// <see cref="s_db"/>. Never taken while holding a <see cref="Db.WriteLock"/> (the rebuild takes them in the order
-    /// swap → write lock; the journal releases its write lock before it waits here), so the two cannot deadlock.</summary>
+    /// swap → write lock), so the two cannot deadlock.</summary>
     static readonly object s_swap = new();
     /// <summary>The repair the store thread owes, or null. Written by any thread (Interlocked), serviced by the loop.</summary>
     static StoreRepair? s_repair;
@@ -715,7 +713,7 @@ public static partial class Store
     /// (a disk, an antivirus, a second writer), and rebuilding again would be a loop.</summary>
     static volatile bool s_recovered;
     /// <summary>Mid-session rebuilds this PROCESS has done; the next <see cref="Db"/> is stamped with it. Never reset:
-    /// an intent id minted before a rebuild must stay foreign to every file opened after it.</summary>
+    /// every file a process opens has its own number.</summary>
     static int s_generation;
     /// <summary>The scope <see cref="Warm"/> last resolved, so a rebuild can resolve it again in the fresh file (whose
     /// <c>scope</c> table starts empty, so the old <c>scope_id</c> means nothing there). STORE THREAD ONLY: the key
@@ -883,9 +881,19 @@ public static partial class Store
         // The stored total counted the dropped rows, so it comes down with them, or the list reads as permanently
         // short of a total it can never reach.
         int total = page.Total - (n - live);
-        table.Replace(parent, targets.AsSpan(0, live), kept.AsSpan(0, kept.Length == 0 ? 0 : live),
-                      page.State, total < live ? live : total);
+        LandingFromDisk = true;
+        try
+        {
+            table.Replace(parent, targets.AsSpan(0, live), kept.AsSpan(0, kept.Length == 0 ? 0 : live),
+                          page.State, total < live ? live : total);
+        }
+        finally { LandingFromDisk = false; }
     }
+
+    /// <summary>UI thread: true while a library relation restored from disk is landing (<see cref="ApplyLibraryEdge"/>).
+    /// A relation's <c>Landed</c> hook reads it: yesterday's copy is not the server's current state, so the outbox's
+    /// rebase and resolution never judge a waiting action against it (offline plan 7.6, 7.6.1); the overlay still goes back.</summary>
+    public static bool LandingFromDisk { get; private set; }
 
     /// <summary>Pins are CROSS-KIND (<see cref="PinKind"/>'s doc): a playlist, an album, an artist, a show, the Liked
     /// collection or a rootlist folder, and which TABLE a target indexes rides the edge's OWN payload byte, not one
@@ -929,6 +937,7 @@ public static partial class Store
         s_recovered = false;
         s_repair = null;
         s_warmedKey = null;
+        s_adoptArmed = true;   // the boot scope's warm may adopt the account's newest filled scope (offline plan §5.3 step 3)
         try
         {
             string? dir = Path.GetDirectoryName(path);
@@ -1318,7 +1327,7 @@ public static partial class Store
     }
 
     /// <summary>Retire a <see cref="Db"/>: mark it, drop the commands prepared on it, close both connections — all
-    /// under its write lock, so a synchronous journal call is either finished with it or will see
+    /// under its write lock, so a caller holding that lock is either finished with it or will see
     /// <see cref="Db.Retired"/>. The reader goes first: a live read connection can hold the WAL open and turn the
     /// truncating checkpoint into a no-op, which is how a 51 MB WAL survives a clean shutdown.
     /// <paramref name="checkpoint"/> is false for a file being abandoned — nothing in it is worth folding back.
@@ -1424,8 +1433,8 @@ public static partial class Store
     /// <c>read</c>/<c>write</c>/<c>palette.*</c> failing means a cold start that never warms. `s_faults` already
     /// counts them for the diagnostics page; this is what names them. Warning, not Error: the app is still correct
     /// without a cache, it is only slower.
-    /// <para>Called from the STORE THREAD for every case but <c>open</c> and the two synchronous journal doors, which
-    /// run on their caller's thread; <c>Log.Event</c> is ring-locked and safe from any thread.</para>
+    /// <para>Called from the STORE THREAD for every case but <c>open</c>; <c>Log.Event</c> is ring-locked and safe from
+    /// any thread.</para>
     /// <para>ONE line and no stack, deliberately: a failing <c>write</c> faults once per batch, and a stack per batch
     /// would bury the log it exists to inform. The type and the message are what the <c>Debug.WriteLine</c> printed and
     /// what actually names the cause ("SqliteException: database disk image is malformed").</para>
@@ -1478,16 +1487,16 @@ public static partial class Store
     /// (<see cref="StoreHealth.OnFault"/>) — and it is public because recovery is one door, not two: whatever else
     /// knows the file must go uses the very same path, and that path can be exercised without corrupting bytes under a
     /// live handle.
-    /// <para>What runs, in order, on the store thread (<see cref="RebuildCore"/>): the pending-intent count is read
-    /// while the file may still answer; both connections are closed under the write lock; the set is moved aside all
+    /// <para>What runs, in order, on the store thread (<see cref="RebuildCore"/>): the legacy <c>intent</c> row count is
+    /// read while the file may still answer; both connections are closed under the write lock; the set is moved aside all
     /// or nothing (<see cref="Delete"/>, or emptied through sqlite when it will not move); the same path is opened
     /// fresh; the last warmed scope is resolved again in it; <see cref="s_db"/> is swapped; and the UI thread is told to
     /// forget the <c>meta</c> ledgers that described the old file. ONE <c>store.recovered</c> line (beside the
     /// <c>store.open</c> line every open writes) says what happened. A rebuild that fails leaves the store memory-only
     /// for the rest of the session, and says so.</para>
     /// <para>Non-blocking — <see cref="Flush"/> after it to wait. A no-op with no store open. Not
-    /// <see cref="DropCatalog"/>'s path: a rebuild loses the intent journal with the file, which is right for a file
-    /// sqlite calls damaged and wrong for a user who only asked to clear cached metadata.</para></summary>
+    /// <see cref="DropCatalog"/>'s path: a rebuild loses the library with the file, which is right for a file sqlite
+    /// calls damaged and wrong for a user who only asked to clear cached metadata.</para></summary>
     public static void Rebuild(string step)
     {
         Db? db = s_db;
@@ -1508,8 +1517,7 @@ public static partial class Store
         else RebuildCore(queue, owed);
     }
 
-    /// <summary>STORE THREAD. <see cref="Rebuild"/>'s body. <see cref="s_swap"/> is held from the retire to the swap,
-    /// so a synchronous journal call that finds its Db retired waits here and then writes into the fresh file.
+    /// <summary>STORE THREAD. <see cref="Rebuild"/>'s body. <see cref="s_swap"/> is held from the retire to the swap.
     /// <para><b>THE <c>meta</c> LEDGERS ARE FORGOTTEN, NOT COPIED.</b> They are the library sync tokens, and each is only
     /// true together with the library list it was captured against (<c>LibrarySyncLedger</c>: "the count travels
     /// WITH the token in the SAME write"). The fresh file holds no library lists, so writing the old ledgers into it
@@ -1527,17 +1535,15 @@ public static partial class Store
         {
             lock (old.WriteLock)
             {
-                // What the user loses, read BEFORE the close while the file may still answer. The journal is the one
-                // table here that is not a cache — writes the user made that the server has not confirmed — and no
-                // row can be carried out of a file sqlite calls damaged.
+                // The legacy `intent` rows, read BEFORE the close while the file may still answer (the table stays
+                // until the fingerprint moves, offline plan 7.9; nothing writes it since the outbox, so this is 0).
                 try { lost = Scalar(old.Write, "SELECT count(*) FROM intent;").ToString(System.Globalization.CultureInfo.InvariantCulture); }
                 catch (SqliteException) { }
                 catch (InvalidOperationException) { }
                 Close(old, checkpoint: false);
             }
-            // `s_db` still names the RETIRED Db until the swap, on purpose: a journal caller that captures it now
-            // finds it retired under the lock and waits on `s_swap` for the fresh one — a null here would read as
-            // "no store" and drop the user's intent instead of delaying it by one rebuild.
+            // `s_db` still names the RETIRED Db until the swap, on purpose: a caller that captures it now finds it
+            // retired under the lock.
             s_recovered = true;                       // AFTER the retirement (Fault reads this first — see there)
             s_generation++;
             try
@@ -1596,24 +1602,27 @@ public static partial class Store
         $"{(byte)EdgeRelation.Liked},{(byte)EdgeRelation.SavedAlbums},{(byte)EdgeRelation.FollowedArtists}," +
         $"{(byte)EdgeRelation.SavedShows},{(byte)EdgeRelation.Pins}";
 
-    /// <summary>Settings ▸ Storage ▸ "Clear metadata": drop the CACHE tier — every row of every registered kind table
-    /// (all scopes), every palette row, every edge list except the five library relations, and every persisted LIST
-    /// (<c>list_head</c> + <c>list_item</c>, Store.Lists.cs) — then hand the pages back to the disk
-    /// (<c>incremental_vacuum</c>, then a truncating checkpoint, outside the transaction, so the bytes actually leave).
-    /// KEPT: the library relations (Liked, SavedAlbums, FollowedArtists, SavedShows, Pins — the user's own lists) with
-    /// the <c>meta</c> sync ledgers that pair with them, the <c>intent</c> journal (writes the user made that the server
-    /// has not confirmed — never a cache), and <c>scope</c>. One transaction on the store thread, so a half-cleared cache
-    /// cannot exist. One <c>store.cleared rows= ms=</c> line.
-    /// <para><b>The rootlist goes with the playlists, although it is the user's own list.</b> The five kept relations
-    /// are kept because each is paired with a <c>meta</c> sync token that is only true of the list it was captured
-    /// against — drop one half and the next delta applies to nothing. A persisted list carries its revision in its OWN
-    /// head, in the same rows it describes, so dropping both together is always consistent, and the next launch reads
-    /// the rootlist in full once. Nothing about the rootlist is worth an exception to "metadata is cache".</para>
+    /// <summary>Settings ▸ Storage ▸ "Clear metadata": drop the CACHE tier and only it (offline plan §5.4, the "Clear metadata
+    /// cache" guard) — then hand the pages back to the disk (<c>incremental_vacuum</c>, then a truncating checkpoint, outside the
+    /// transaction, so the bytes actually leave).
+    /// <para>GONE: every kind-table row of every scope that is in neither pinned tier, every palette row, every edge list
+    /// except the five library relations and the downloaded parents', and every persisted LIST (<c>list_head</c> +
+    /// <c>list_item</c>, Store.Lists.cs) that is not the library's.</para>
+    /// <para>KEPT, the two pinned tiers (Store.Pins.cs): the LIBRARY — the five library relations (Liked, SavedAlbums,
+    /// FollowedArtists, SavedShows, Pins) with the <c>meta</c> sync ledgers that pair with them, the rows they name
+    /// (<c>LibraryPinned</c>, the sweep's own clause, per scope), the rootlist and each list it names, with their heads — and
+    /// the DOWNLOADS (the posted set closed over the file, <c>DiskTierCore</c>: the downloaded rows, the rows of their lists with
+    /// those rows' artists and albums, and their lists and edges). Also kept: the <c>intent</c>
+    /// journal (writes the user made that the server has not confirmed — never a cache) and <c>scope</c>. One transaction on
+    /// the store thread, so a half-cleared cache cannot exist. One <c>store.cleared rows= ms=</c> line.</para>
+    /// <para><b>A list is kept with its head.</b> A persisted list carries its revision in its OWN head, in the rows it
+    /// describes, so a list is kept or dropped whole, and the five relations keep their <c>meta</c> tokens because each is only
+    /// true of the list it was captured against.</para>
     /// <para><b>Deliberately NOT close → <see cref="Delete"/> → <see cref="Boot"/></b> (the plan's first sketch, and
-    /// <see cref="Rebuild"/>'s path): deleting the file deletes the journal and the library with it, and a button that
-    /// says "metadata" must never cost the user an unsynced like.</para>
+    /// <see cref="Rebuild"/>'s path): deleting the file deletes the library with it, and a button that
+    /// says "metadata" must never cost the user their library or what they kept offline.</para>
     /// <para>In-memory tables are untouched — they are the running session's, and the pages bound to them keep
-    /// painting; the effect is a COLD NEXT LAUNCH (every catalog row and cover colour asked for again).</para>
+    /// painting; the effect is a COLD NEXT LAUNCH for the cache tier (those rows and cover colours asked for again).</para>
     /// <para>BLOCKING, with a bounded wait like <see cref="Flush"/>: Settings calls it off the UI thread and recounts
     /// disk usage right after, so it must not return before the bytes are gone. A no-op when no store is open.</para></summary>
     public static void DropCatalog()
@@ -1622,6 +1631,25 @@ public static partial class Store
         var done = new ManualResetEventSlim(false);   // NOT disposed: a late job may still Set it
         if (!Enqueue(() => { try { DropCatalogCore(); } finally { done.Set(); } })) return;
         done.Wait(TimeSpan.FromSeconds(30));
+    }
+
+    /// <summary>A persisted list of the LIBRARY tier, for a <c>list_head</c>/<c>list_item</c> row under <c>$s</c>: the rootlist,
+    /// a list the rootlist names (a playlist in the library), or the list of a row a library relation names (a saved album's
+    /// tracks): the lists the sweep never drops, because it drops a list only with its own row (<see cref="LibraryPinned"/>).</summary>
+    static readonly string LibraryList =
+        "((list>='rootlist:' AND list<'rootlist;')" +
+        " OR list IN (SELECT uri FROM list_item WHERE scope_id=$s AND list>='rootlist:' AND list<'rootlist;')" +
+        " OR list IN (SELECT child FROM edge WHERE scope_id=$s AND kind BETWEEN " + (int)EdgeRelation.Liked + " AND " + (int)EdgeRelation.Pins + ")" +
+        " OR list IN (SELECT parent FROM edge WHERE scope_id=$s AND kind BETWEEN " + (int)EdgeRelation.Liked + " AND " + (int)EdgeRelation.Pins + "))";
+
+    /// <summary>One statement inside <paramref name="tx"/> with <c>$s</c> bound to <paramref name="scope"/>; returns the rows it changed.</summary>
+    static int ExecScoped(SqliteConnection c, SqliteTransaction tx, long scope, string sql)
+    {
+        using var cmd = c.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = sql;
+        cmd.Parameters.Add(new SqliteParameter("$s", scope));
+        return cmd.ExecuteNonQuery();
     }
 
     static void DropCatalogCore()
@@ -1636,13 +1664,31 @@ public static partial class Store
             {
                 using (SqliteTransaction tx = db.Write.BeginTransaction())
                 {
-                    for (int k = 0; k < s_shapes.Length; k++)
-                        if (s_shapes[k] is { } sql) rows += Exec(db.Write, tx, $"DELETE FROM {sql.Shape.Table};");
+                    // The library tier is per scope (the sweep's clause binds `$s`): one pass per scope row.
+                    var scopes = new List<long>(4);
+                    using (var list = db.Write.CreateCommand())
+                    {
+                        list.Transaction = tx;
+                        list.CommandText = "SELECT scope_id FROM scope;";
+                        using var r = list.ExecuteReader();
+                        while (r.Read()) scopes.Add(r.GetInt64(0));
+                    }
+                    // The downloads tier, closed over the file in every scope (the posted set, its lists' rows, their
+                    // artists and albums; Store.Pins.cs): a NOT IN against it below.
+                    DiskTierCore(db, tx, CollectionsMarshal.AsSpan(scopes));
+                    const string NotDownloaded = " NOT IN (SELECT uri FROM temp.disk_keep)";
+                    foreach (long scope in scopes)
+                    {
+                        for (int k = 0; k < s_shapes.Length; k++)
+                            if (s_shapes[k] is { } sql)
+                                rows += ExecScoped(db.Write, tx, scope,
+                                    $"DELETE FROM {sql.Shape.Table} WHERE scope_id=$s AND NOT {LibraryPinned} AND uri{NotDownloaded};");
+                        rows += ExecScoped(db.Write, tx, scope, $"DELETE FROM list_item WHERE scope_id=$s AND NOT {LibraryList} AND list{NotDownloaded};");
+                        rows += ExecScoped(db.Write, tx, scope, $"DELETE FROM list_head WHERE scope_id=$s AND NOT {LibraryList} AND list{NotDownloaded};");
+                    }
                     rows += Exec(db.Write, tx, "DELETE FROM palette;");
-                    rows += Exec(db.Write, tx, $"DELETE FROM edge WHERE kind NOT IN ({LibraryRelations});");
-                    rows += Exec(db.Write, tx, $"DELETE FROM edge_state WHERE kind NOT IN ({LibraryRelations});");
-                    rows += Exec(db.Write, tx, "DELETE FROM list_item;");
-                    rows += Exec(db.Write, tx, "DELETE FROM list_head;");
+                    rows += Exec(db.Write, tx, $"DELETE FROM edge WHERE kind NOT IN ({LibraryRelations}) AND parent{NotDownloaded};");
+                    rows += Exec(db.Write, tx, $"DELETE FROM edge_state WHERE kind NOT IN ({LibraryRelations}) AND parent{NotDownloaded};");
                     tx.Commit();
                 }
                 // After the commit, never inside it: the freed pages go back to the file system first, then the WAL
@@ -1652,7 +1698,7 @@ public static partial class Store
                 try { Exec(db.Write, "PRAGMA wal_checkpoint(TRUNCATE);"); } catch (SqliteException) { }
             }
             Log.Event(WaveeLogLevel.Info, "store", "store.cleared",
-                "the metadata cache was cleared (library, journal and sync ledgers kept)", null, -1, null,
+                "the metadata cache was cleared (library, downloads, journal and sync ledgers kept)", null, -1, null,
                 WaveeLogField.Of("rows", rows), WaveeLogField.Of("ms", ElapsedMs(started)));
         }
         catch (Exception ex) { s_faults++; Fault("clear", ex); }
@@ -1739,10 +1785,26 @@ public static partial class Store
         EntityId meId = scope.MeSlot == Table.None ? default : scope.Users.Id[scope.MeSlot];
         string? me = meId.IsEmpty ? null : KeyText(meId);
         if (me is { Length: 0 }) me = null;
+        // Only the FIRST warm of a store session (the boot scope) may adopt another scope: a later one is a welcome's switch,
+        // and the welcome is the truth about the account's market and tier even when nothing is stored under it yet.
+        bool mayAdopt = s_adoptArmed;
+        s_adoptArmed = false;
         Enqueue(() =>
         {
             s_warmedKey = key;                        // what a rebuild resolves again in its fresh file (store thread only)
             s_scopeId = ResolveScopeId(s_db, key);
+            if (mayAdopt && s_db is { } db && FilledScopeToAdopt(db, key, s_scopeId) is { } adopted)
+            {
+                // The boot scope holds nothing and the account has a filled scope: hand it to the UI thread, whose switch warms
+                // it (this warm's library reads would only find the empty set). Dropped when the scope moved meanwhile (a
+                // welcome that already switched).
+                Log.Event(WaveeLogLevel.Info, "store", "store.scope.adopted",
+                    "the boot scope holds no rows: the account's newest filled scope is used (offline plan 5.3)", null, -1, null,
+                    WaveeLogField.Of("market", adopted.Market), WaveeLogField.Of("tier", adopted.Tier),
+                    WaveeLogField.Of("sameLocale", adopted.Locale == key.Locale ? 1 : 0));
+                Post(() => { if (ReferenceEquals(Entities.Current, scope)) AdoptScope(adopted); });
+                return;
+            }
             WarmMetaCore();
             if (me is null) return;
             ReadEdgesCore(scope, EdgeRelation.Liked, me, epoch);
@@ -1786,6 +1848,55 @@ public static partial class Store
                 cmd.Parameters.Add(new SqliteParameter("$e", key.AllowExplicit ? 1L : 0L));
             }
         }
+    }
+
+    /// <summary>What the UI thread does with a scope the store adopted at boot (offline plan §5.3 step 3): switch the graph to it.
+    /// <c>App.cs</c> widens it with what a scope switch owes beyond the graph (the deck, the music folders, the memory).</summary>
+    public static Action<CatalogScope> AdoptScope { get; set; } = static key => Entities.Switch(key);
+
+    /// <summary>Armed by <see cref="Boot"/>, consumed by the first <see cref="Warm"/> (UI thread, both).</summary>
+    static bool s_adoptArmed;
+
+    /// <summary>"Has the scope <paramref name="id"/> names a library": an edge row or a persisted list under it. Both are
+    /// primary-key prefix probes.</summary>
+    static string ScopeFilled(string id)
+        => "(EXISTS(SELECT 1 FROM edge WHERE scope_id=" + id + ") OR EXISTS(SELECT 1 FROM list_head WHERE scope_id=" + id + "))";
+
+    /// <summary>STORE THREAD. Offline plan §5.3 step 3: when the boot scope <paramref name="key"/> (resolved to
+    /// <paramref name="scopeId"/>) holds no library, the newest scope of the SAME provider and account that does, preferring the
+    /// same locale; null when the boot scope is filled or no other scope is. "Newest" is the latest library sync written
+    /// under the scope (<c>edge_state.fetched_at</c>), then the latest scope row. Never crosses accounts. One query, at open.
+    /// <para>The case this exists for: a launch with no memory of the welcome's scope (the first after §5.3 shipped, or reset
+    /// settings) boots a market-less, tier-0 scope while every row sits under the welcome's (V1, 2026-12-09: 79,039 rows under
+    /// market NL, tier 2; none under the boot scope). The UI language or explicit filter changed while offline lands here too:
+    /// the old locale's rows are shown until the next welcome.</para></summary>
+    static CatalogScope? FilledScopeToAdopt(Db db, CatalogScope key, long scopeId)
+    {
+        if (scopeId == 0 || key.Account.Length == 0) return null;
+        try
+        {
+            using var cmd = db.Read.CreateCommand();
+            cmd.CommandText =
+                "SELECT s.locale, s.market, s.tier, s.explicit FROM scope s" +
+                " WHERE NOT " + ScopeFilled("$s") +
+                " AND s.provider=$p AND s.account=$a AND s.scope_id<>$s AND " + ScopeFilled("s.scope_id") +
+                " ORDER BY (s.locale=$l) DESC, coalesce((SELECT max(fetched_at) FROM edge_state e WHERE e.scope_id=s.scope_id),0) DESC, s.scope_id DESC" +
+                " LIMIT 1;";
+            cmd.Parameters.Add(new SqliteParameter("$s", scopeId));
+            cmd.Parameters.Add(new SqliteParameter("$p", key.Provider));
+            cmd.Parameters.Add(new SqliteParameter("$a", key.Account));
+            cmd.Parameters.Add(new SqliteParameter("$l", key.Locale));
+            using var r = cmd.ExecuteReader();
+            if (!r.Read()) return null;
+            return key with
+            {
+                Locale = r.IsDBNull(0) ? key.Locale : r.GetString(0),
+                Market = r.IsDBNull(1) ? "" : r.GetString(1),
+                Tier = (byte)Math.Clamp(r.IsDBNull(2) ? 0L : r.GetInt64(2), 0L, 255L),
+                AllowExplicit = r.IsDBNull(3) || r.GetInt64(3) != 0,
+            };
+        }
+        catch (Exception ex) { s_faults++; Fault("scope.adopt", ex); return null; }
     }
 
     // ── small key/value persistence (meta) ─────────────────────────────────────────────────────────────────────────
@@ -1918,10 +2029,16 @@ public static partial class Store
         staging.Epoch = epoch;
         staging.Authority = Authority.Thin;     // the shape restores the persisted per-group authority per row (D16)
         int rows = 0;
+        // Each found row's own fetched_at (app seconds; 0 = the disk did not have it), by the batch index: the disk's age
+        // reaches the planner (offline plan 6.2, 6.3: Fetch.DiskAged), instead of every disk row reading as fresh.
+        int[] ages = ArrayPool<int>.Shared.Rent(Math.Max(n, 1));
+        Array.Clear(ages, 0, n);
         try
         {
             if (db is not null)
             {
+                var at = new Dictionary<string, int>(n, StringComparer.Ordinal);
+                for (int i = 0; i < n; i++) at[KeyOf(ids[i], text[i])] = i;
                 var reader = new RowReader { S = staging };
                 for (int from = 0; from < n; from += ReadChunk)
                 {
@@ -1936,6 +2053,7 @@ public static partial class Store
                     while (r.Read())
                     {
                         sql.Shape.Load(reader, staging);
+                        if (!r.IsDBNull(0) && at.TryGetValue(r.GetString(0), out int k)) ages[k] = reader.FetchedAt;
                         rows++;
                     }
                 }
@@ -1968,10 +2086,12 @@ public static partial class Store
                     if (table.FetchedAt[slot] == 0) table.FetchedAt[slot] = now;
                 }
                 Entities.Commit(staging);
+                Fetch.DiskAged(scope, table, slots.AsSpan(0, n), ages.AsSpan(0, n));   // the disk's own age, and revalidation by it (O7)
             }
             finally
             {
                 Staging.Return(staging);
+                ArrayPool<int>.Shared.Return(ages);
                 // Whatever the disk could not fill goes to the provider now — the second half of "disk before
                 // network". Re-planning re-derives `wanted & ~known` from the columns the commit just wrote, so a
                 // fully-answered batch asks for nothing. A dropped batch continues nothing: those slots belong to a
@@ -2147,24 +2267,36 @@ public static partial class Store
 
         ReadOnlySpan<int> targets = edges.Targets(parent);
         ReadOnlySpan<TEdge> payload = edges.Payload(parent);
-        int n = targets.Length;
+        ReadOnlySpan<byte> pending = edges.Pending(parent);
+        // ONLY WHAT THE SERVER HOLDS IS WRITTEN (offline plan 7.5): an edge with a pending ADD is a waiting outbox action's
+        // overlay, not the server's list, and the outbox brings it back after a restart; a pending REMOVE is still the
+        // server's row. The disk is then a server snapshot the rebase can trust (7.6 step 2).
+        int skipped = 0;
+        for (int i = 0; i < pending.Length; i++) if ((pending[i] & (byte)EdgePending.Add) != 0) skipped++;
+        int n = targets.Length - skipped;
         // A playlist's edge list is thousands of rows, so this loop is the one that would have hurt: it copies 24-byte
         // identities and resolves ONLY the text-form children (free — the string exists). The gid children, which is
         // to say nearly all of them, are formatted on the store thread (file header).
         EntityId[] kidIds = n == 0 ? Array.Empty<EntityId>() : new EntityId[n];
         string?[] kidText = n == 0 ? Array.Empty<string?>() : new string?[n];
-        for (int i = 0; i < n; i++)
+        TEdge[]? kept = skipped == 0 || payload.IsEmpty ? null : new TEdge[n];
+        for (int i = 0, k = 0; i < targets.Length; i++)
         {
+            if (skipped > 0 && (pending[i] & (byte)EdgePending.Add) != 0) continue;
             EntityId id = children.Id[targets[i]];
-            kidIds[i] = id;
-            kidText[i] = id.Form == EntityForm.Text ? Entities.Strings.Resolve(id.TextId) : null;
+            kidIds[k] = id;
+            kidText[k] = id.Form == EntityForm.Text ? Entities.Strings.Resolve(id.TextId) : null;
+            if (kept is not null) kept[k] = payload[i];
+            k++;
         }
 
         int stride = payload.IsEmpty ? 0 : Unsafe.SizeOf<TEdge>();
-        byte[] blob = payload.IsEmpty ? Array.Empty<byte>() : MemoryMarshal.AsBytes(payload).ToArray();
+        byte[] blob = payload.IsEmpty ? Array.Empty<byte>()
+            : kept is not null ? MemoryMarshal.AsBytes(kept.AsSpan()).ToArray()
+            : MemoryMarshal.AsBytes(payload).ToArray();
         string parentText = KeyText(parentId);
         byte state = (byte)edges.State(parent);
-        int total = edges.Total(parent);
+        int total = Math.Max(n, edges.Total(parent) - skipped);
         uint version = edges.Version(parent);
 
         return Enqueue(() => SaveEdgesCore(relation, parentText, kidIds, kidText, n, blob, stride, state, total, version));
@@ -2383,128 +2515,89 @@ public static partial class Store
         });
     }
 
-    // ── the intent journal (C6/D22) — the ONE synchronous call ──────────────────────────────────────────────────────
+    // ── the title queries (offline plan 6.4, package O14) ───────────────────────────────────────────────────────────
+    //
+    // Local search's disk leg. The rows this session never loaded are only on disk, so a search with no connection asks
+    // the file: one statement per kind, on the title column the kind declared (`StoreColumnFlags.Title`), whose
+    // `ix_<table>_title(scope_id, title COLLATE NOCASE)` answers the title-prefix half; the word-prefix half
+    // (`LIKE '% word%'`) is a scan of the kind's rows of this scope, bounded by the limit. The library tier
+    // (`LibraryPinned`) ranks first, so a full window never hides a saved row behind cached ones. sqlite's LIKE folds
+    // ASCII case only: the house fold (diacritics, width) is applied by the caller over the titles that come back.
 
-    /// <summary>Record a user intent BEFORE its network call goes out, and block until it is on disk. This is the
-    /// only blocking database call in the app, and it is blocking on purpose: the window between "the user pressed
-    /// like" and "the PUT was accepted" is the only place where the disk and the truth can disagree, and a crash in
-    /// that window must leave a record. Everything else is write-behind.
-    ///
-    /// <para><b>Never from the UI thread</b> (C9) — the intent's own shell calls it, off the frame. There is no
-    /// runtime guard: this layer has no oracle for "am I the UI thread", and a wrong caller shows up as a stalled
-    /// frame in the always-on frame log, which is where a stall belongs.</para>
-    /// <para>Returns the intent's id, or 0 when there is no store. Nothing here is REPLAYED automatically (C6): a
-    /// pending row is a record of what was in flight, for the shell to reconcile or drop, never a queue that fires
-    /// itself on a later launch.</para>
-    /// <para><b>IT TOLERATES A REBUILD.</b> It runs on its caller's thread, so a mid-session rebuild
-    /// (<see cref="Rebuild"/>) can retire the Db it captured between the capture and the lock. Under the lock it
-    /// checks <see cref="Db.Retired"/>; a retired Db sends it to wait the rebuild out (<see cref="AfterSwap"/>) and try
-    /// ONCE more against the fresh file — a disposed connection is never used. The id carries the generation of the
-    /// file it was written to (<see cref="IntentId"/>), so it can never settle a stranger in a later file.</para></summary>
-    public static long Journal(byte kind, ReadOnlySpan<byte> payload)
+    /// <summary>One title the file holds that starts a word with the searched text.</summary>
+    /// <param name="Kind">The row's kind (its table).</param>
+    /// <param name="Uri">The row's key, as stored (UI thread: <c>EntityId.Parse</c>).</param>
+    /// <param name="Title">The stored title, for the caller's fold and rank.</param>
+    /// <param name="Library">The row is in the library tier (<see cref="LibraryPinned"/>).</param>
+    public readonly record struct TitleHit(EntityKind Kind, string Uri, string Title, bool Library);
+
+    /// <summary>The rows of <paramref name="kinds"/> whose title has a word starting with <paramref name="word"/> (case folded
+    /// as sqlite folds it, ASCII), at most <paramref name="limit"/> per kind, library rows first. <paramref name="done"/> is
+    /// called on the UI thread, once, and not for an answer whose scope was replaced (C7). False when there is no store or
+    /// the queue refused the job: the caller answers without the disk (and <paramref name="done"/> is never called).</summary>
+    public static bool FindTitles(string word, ReadOnlySpan<EntityKind> kinds, int limit, Action<List<TitleHit>> done)
     {
-        Db? db = s_db;
-        if (!s_open || db is null) return 0;
-        byte[] bytes = payload.IsEmpty ? Array.Empty<byte>() : payload.ToArray();
-        for (int attempt = 0; attempt < 2; attempt++)
-        {
-            try
-            {
-                lock (db.WriteLock)
-                {
-                    if (!db.Retired)
-                    {
-                        using var cmd = db.Write.CreateCommand();
-                        cmd.CommandText = "INSERT INTO intent(kind,payload,created_at,state) VALUES($k,$p,$c,0);";
-                        cmd.Parameters.Add(new SqliteParameter("$k", (long)kind));
-                        cmd.Parameters.Add(new SqliteParameter("$p", bytes.Length == 0 ? DBNull.Value : (object)bytes));
-                        cmd.Parameters.Add(new SqliteParameter("$c", DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
-                        cmd.ExecuteNonQuery();
-                        // Its own statement: which statement of a multi-statement command a scalar comes from is the
-                        // driver's business, and this id is the caller's only handle on the intent it just recorded.
-                        using var last = db.Write.CreateCommand();
-                        last.CommandText = "SELECT last_insert_rowid();";
-                        return last.ExecuteScalar() is long row && row > 0 ? IntentId(row, db.Generation) : 0;
-                    }
-                }
-            }
-            catch (Exception ex) { s_faults++; Fault("journal", ex, db); return 0; }
-            db = AfterSwap();                         // retired under us: wait the rebuild out, then once more
-            if (db is null) return 0;
-        }
-        return 0;
+        if (!s_open || word.Length == 0 || kinds.IsEmpty || limit <= 0) return false;
+        return FindTitlesJob(word, kinds.ToArray(), limit, done);
     }
 
-    /// <summary>The intent id's layout: the file's rowid, with the <see cref="Db.Generation"/> of the file it lives in
-    /// above bit 48. Generation 0 until a rebuild, so until then an id IS its rowid. After one, a fresh file counts its
-    /// rowids from 1 again, and without the generation an id minted against the old file would name — and settle — a
-    /// NEWER intent in the new one.</summary>
-    const int IntentGenerationShift = 48;
-
-    static long IntentId(long row, int generation) => row | ((long)generation << IntentGenerationShift);
-
-    /// <summary>The live <see cref="Db"/> once any rebuild in progress has finished — the rebuild holds
-    /// <see cref="s_swap"/> from the retirement to the swap — or null when the store is closed or went memory-only.
-    /// For the synchronous doors only, and only after they released their Db's write lock (the lock order is
-    /// swap → write lock, never the reverse).</summary>
-    static Db? AfterSwap()
+    /// <summary>The job, its own method so a closed store allocates no closure (the cold read's rule, above).</summary>
+    static bool FindTitlesJob(string word, EntityKind[] kinds, int limit, Action<List<TitleHit>> done)
     {
-        lock (s_swap) return s_open && s_db is { Retired: false } db ? db : null;
-    }
-
-    /// <summary>The intent settled (C6's four cases collapse to two on disk): the row is deleted when the server
-    /// accepted it, and marked failed when it did not — a failed row is what the diagnostics page lists and what a
-    /// human decides about, never something this layer retries on its own. An id from a file a rebuild has since
-    /// replaced settles nothing: its row went with that file (<see cref="IntentId"/>).</summary>
-    public static void JournalSettle(long id, bool ok)
-    {
-        if (id <= 0 || !s_open) return;
-        int generation = (int)(id >> IntentGenerationShift);
-        long row = id & ((1L << IntentGenerationShift) - 1);
-        Enqueue(() =>
+        var scope = Entities.Current;
+        uint epoch = scope.Epoch;
+        return Enqueue(() =>
         {
-            Db? db = s_db;
-            if (db is null || db.Generation != generation) return;
-            try
+            var found = FindTitlesCore(word, kinds, limit);
+            Post(() =>
             {
-                lock (db.WriteLock)
-                {
-                    using var cmd = db.Write.CreateCommand();
-                    cmd.CommandText = ok ? "DELETE FROM intent WHERE id=$i;" : "UPDATE intent SET state=2 WHERE id=$i;";
-                    cmd.Parameters.Add(new SqliteParameter("$i", row));
-                    cmd.ExecuteNonQuery();
-                }
-            }
-            catch (Exception ex) { s_faults++; Fault("journal.settle", ex); }
+                if (scope.Epoch != epoch || !ReferenceEquals(scope, Entities.Current)) return;   // C7
+                done(found);
+            });
         });
     }
 
-    /// <summary>How many intents did not settle — read once at boot by the shell that owns them, and by the
-    /// diagnostics page. Blocking, like <see cref="Journal"/>, never called from the UI thread, and tolerant of a
-    /// rebuild the same way (see there).</summary>
-    public static int PendingIntents()
+    /// <summary>STORE THREAD. One statement per kind; a fault answers what was found so far.</summary>
+    static List<TitleHit> FindTitlesCore(string word, EntityKind[] kinds, int limit)
     {
+        var found = new List<TitleHit>();
         Db? db = s_db;
-        if (!s_open || db is null) return 0;
-        for (int attempt = 0; attempt < 2; attempt++)
+        if (db is null) return found;
+        string escaped = word.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal)
+                             .Replace("_", "\\_", StringComparison.Ordinal);
+        try
         {
-            try
+            for (int k = 0; k < kinds.Length; k++)
             {
-                lock (db.WriteLock)
+                if (s_shapes[(byte)kinds[k]] is not { } sql || TitleColumnOf(sql.Shape) is not { } title) continue;
+                using var cmd = db.Read.CreateCommand();
+                cmd.CommandText = $"SELECT uri,{title},{LibraryPinned} FROM {sql.Shape.Table} WHERE scope_id=$s AND {title} IS NOT NULL" +
+                                  $" AND ({title} LIKE $p ESCAPE '\\' OR {title} LIKE $w ESCAPE '\\') ORDER BY 3 DESC LIMIT $n;";
+                cmd.Parameters.Add(new SqliteParameter("$s", s_scopeId));
+                cmd.Parameters.Add(new SqliteParameter("$p", escaped + "%"));
+                cmd.Parameters.Add(new SqliteParameter("$w", "% " + escaped + "%"));
+                cmd.Parameters.Add(new SqliteParameter("$n", (long)limit));
+                using SqliteDataReader r = cmd.ExecuteReader();
+                while (r.Read())
                 {
-                    if (!db.Retired)
-                    {
-                        using var cmd = db.Write.CreateCommand();
-                        cmd.CommandText = "SELECT count(*) FROM intent;";
-                        return cmd.ExecuteScalar() is long n ? (int)n : 0;
-                    }
+                    if (r.IsDBNull(0) || r.IsDBNull(1)) continue;
+                    found.Add(new TitleHit(sql.Shape.Kind, r.GetString(0), r.GetString(1), !r.IsDBNull(2) && r.GetInt64(2) != 0));
                 }
+                s_reads++;
             }
-            catch (Exception ex) { s_faults++; Fault("journal.count", ex, db); return 0; }
-            db = AfterSwap();
-            if (db is null) return 0;
         }
-        return 0;
+        catch (Exception ex) { s_faults++; Fault("titles", ex); }
+        s_readRows += found.Count;
+        return found;
+    }
+
+    /// <summary>The column a kind declared its display title (at most one, <see cref="StoreColumnFlags.Title"/>), or null.</summary>
+    static string? TitleColumnOf(KindShape shape)
+    {
+        var cols = shape.Columns;
+        for (int i = 0; i < cols.Length; i++)
+            if ((cols[i].Flags & StoreColumnFlags.Title) != 0) return cols[i].Name;
+        return null;
     }
 
     // ── the GC tick (R2) ────────────────────────────────────────────────────────────────────────────────────────────
@@ -2530,31 +2623,39 @@ public static partial class Store
         s_sweeps++;
         try
         {
-            long bytes = FileBytes(db);
+            // Offline plan §5.4 (Store.Pins.cs): the budget counts the CACHE tier only, so the pinned tiers' share of the
+            // file is taken off first; and nothing is evicted before the offline manager has said what is downloaded.
+            long file = FileBytes(db);
+            long bytes = Math.Max(0, file - CensusCore(db, file));
             int now = Entities.Now;
             int evicted = 0;
             SweepPolicy policy = s_policy;
-            for (int k = 0; k < s_shapes.Length; k++)
+            bool evict = SweepMayEvict;
+            if (!evict) s_sweepOwed = Interlocked.Read(ref s_pinGeneration) == 0;
+            for (int k = 0; evict && k < s_shapes.Length; k++)
             {
                 if (s_shapes[k] is not { } sql) continue;
                 if (s_queue.Count > policy.DeferQueueDepth) return;      // the write lane got busy mid-pass: yield
 
-                // The candidate window: the coldest rows first, which is what ix_<table>_gc is for. One window per
-                // pass per kind — a sweep is a ceiling, not a completeness guarantee (More says another is due).
+                // The candidate window: the coldest rows first. One window per pass per kind — a sweep is a ceiling,
+                // not a completeness guarantee (More says another is due). Both pinned tiers are left out by the query
+                // (Store.Pins.cs, offline plan §5.4): the downloads tier is the temp table the census just closed, on the
+                // write connection, so the window is read there, under its lock.
                 int window = Math.Max(policy.MaxRowsPerPass * 4, 1024);
                 var rows = new List<SweepRow>(Math.Min(window, 4096));
                 var uris = new List<string>(Math.Min(window, 4096));
-                using (var cmd = db.Read.CreateCommand())
+                lock (db.WriteLock)
+                using (var cmd = db.Write.CreateCommand())
                 {
-                    cmd.CommandText =
-                        $"SELECT uri,touched,fetched_at,length(uri)+64 FROM {sql.Shape.Table} WHERE scope_id=$s ORDER BY touched ASC LIMIT $n;";
+                    cmd.CommandText = SweepCandidates(sql.Shape.Table);
                     cmd.Parameters.Add(new SqliteParameter("$s", s_scopeId));
                     cmd.Parameters.Add(new SqliteParameter("$n", (long)window));
                     using SqliteDataReader r = cmd.ExecuteReader();
                     while (r.Read())
                     {
-                        uris.Add(r.GetString(0));
-                        rows.Add(new SweepRow(uris.Count - 1, ToApp(r.GetInt64(1)), ToApp(r.GetInt64(2)), (int)r.GetInt64(3), SweepFlags.None));
+                        string uri = r.GetString(0);
+                        uris.Add(uri);
+                        rows.Add(new SweepRow(uris.Count - 1, ToApp(r.GetInt64(1)), ToApp(r.GetInt64(2)), (int)r.GetInt64(3), SweepFlagsOf(uri)));
                     }
                 }
                 if (rows.Count == 0) continue;

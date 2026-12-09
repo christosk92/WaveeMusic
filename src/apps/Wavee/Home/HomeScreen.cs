@@ -114,6 +114,14 @@ public sealed class HomeScreen : Component
             if (facetSig.Value.Length == 0) HomeHost.EnsureFollowingChipFeed();
         });
 
+        // ── offline plan 6.5: while the shell is offline the All facet's feed slot draws the local feed; ask for what it reads (the library edges,
+        // from disk first) and start its settle cap, once per scope. An effect: the projection only reads. ──
+        UseEffect(() =>
+        {
+            _ = Entities.ScopeEpoch.Value;
+            if (facetSig.Value.Length == 0 && (HomeProjection.IsOffline() || HomeProjection.FeedOverride.Value == HomeFeedState.Offline)) LocalFeed.Warm();
+        });
+
         // The row's props: the host's ONE record (its signals are this tab's own stable fields and its delegates read the
         // host's Tab), so it serves the component's whole life — a fresh record per render would re-push on every parent
         // render for nothing.
@@ -179,7 +187,13 @@ public sealed class HomeScreen : Component
         _ = Entities.Current.Edges.SectionCards.Changed.Value;
         _ = Entities.Current.Edges.SectionPreviewTracks.Changed.Value;
         _ = h.Version; _ = h.SectionVersion;
-        if (!h.Knows(HomeFields.Sections)) return null;
+        // Offline plan 6.5: a facet other than All whose answer is not on hand while Home's network is out of reach is the offline vacancy at
+        // once (its own words and "Go to Your Library", EmptyFacetCopy), never a skeleton that waits for the length of the outage. All is the
+        // board's: its feed slot draws the local feed.
+        if (!h.Knows(HomeFields.Sections))
+            return facet.Length > 0 && HomeProjection.IsOffline()
+                ? new ScreenModel(facet, [new Zone(ZoneKind.EmptyFacet, OfflineFacetKey + facet, null, null, Array.Empty<HomeCard>())], "", Array.Empty<ChipInput>())
+                : null;
 
         var inputs = SectionReader.Read(h);
         var titles = LocalizedTitles();
@@ -246,6 +260,9 @@ public sealed class HomeScreen : Component
         Radio: Loc.Get(Strings.Home.ZoneSub.Radio),
         Browse: Loc.Get(Strings.Home.ZoneSub.Browse),
         NewEpisodes: Loc.Get(Strings.Home.ZoneSub.NewEpisodes));
+
+    /// <summary>The zone key of a facet's offline vacancy ("This part of Home needs a connection.", offline plan 6.5).</summary>
+    public const string OfflineFacetKey = "home:offline:";
 
     static bool IsPodcastsFacet(string facet) => facet is "podcasts-chip" or "podcasts-following-chip";
 

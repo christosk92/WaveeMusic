@@ -9,6 +9,9 @@
 // alternate; nothing else is reordered. Two synthetic sections keep what All shows today: the Following release
 // list (wavee:following-releases, after the editorial shelf) and the Charts block (wavee:charts), last.
 //
+// Offline with no answer on hand, the feed item expands to the local feed's sections instead (LocalFeed, offline plan 6.5), entries
+// "feed:wavee:local-feed:<name>" over cover shelves of the Home's own cards; they are never recorded as the feed's shape (WithShapes).
+//
 // Each feed entry carries its Zone (BoardEntry.Zone): SectionChooser.ToZone, keyed by the section uri, so a section tile
 // mounts today's Home.Zone.* template for it. The daylist, the recently played section and the shortcuts are the widgets'
 // and the fill's, and take no room in the feed.
@@ -68,20 +71,26 @@ public static class HomeProjection
     /// <summary>The inspector's override of the feed's state (`state kind=loading|error|offline` on the Home route); null: the tables decide.</summary>
     public static readonly Signal<HomeFeedState?> FeedOverride = new(null);
 
-    /// <summary>The feed's state for the All answer <paramref name="h"/> (a subscribing read of the override and the session phase): on hand,
-    /// still coming, failed, or offline. The board host passes it to <see cref="Project"/>.</summary>
+    /// <summary>The feed's state for the All answer <paramref name="h"/> (a subscribing read of the override, the connectivity state and the
+    /// session phase): on hand, still coming, failed, or offline. The board host passes it to <see cref="Project"/>. While the shell's strip is
+    /// up an answer that is not on hand is offline at once (offline plan 6.1: Home's feed is network first), never a skeleton that waits for
+    /// the length of the outage. Offline, the slot holds the local feed (<see cref="LocalFeed"/>, offline plan 6.5): until its sources have
+    /// answered the state stays Loading, so the slot resolves ONCE, from its placeholders to the local feed (never to a half feed that grows).</summary>
     public static HomeFeedState FeedStateOf(Home h)
     {
-        if (FeedOverride.Value is { } forced) return forced;
+        // The inspector's forced offline is the feed out of reach: it resolves to the local feed as a real outage does (once its sources answered).
+        if (FeedOverride.Value is { } forced) return forced == HomeFeedState.Offline && !LocalFeed.Settled() ? HomeFeedState.Loading : forced;
         if (h.IsValid && h.Knows(HomeFields.Sections)) return HomeFeedState.Ready;
-        var phase = Spotify.Status.Value;
-        // Offline is a session that could not connect (Failed). The resting phase a launch begins in (Offline, before the login starts) and the
-        // sign-in phases are the answer still coming: reading them as offline drew every placeholder as the offline line first and the loaded
-        // size after, two re-packs on each launch (a live open, 2026-11-17).
-        if (phase == Spotify.SessionPhase.Failed) return HomeFeedState.Offline;
+        if (IsOffline()) return LocalFeed.Settled() ? HomeFeedState.Offline : HomeFeedState.Loading;
         if (!h.IsValid || !h.LiveAttemptConcluded) return HomeFeedState.Loading;
-        return phase == Spotify.SessionPhase.Online ? HomeFeedState.Error : HomeFeedState.Loading;
+        return Spotify.Status.Value == Spotify.SessionPhase.Online ? HomeFeedState.Error : HomeFeedState.Loading;
     }
+
+    /// <summary>Is Home's network out of reach now (a subscribing read)? The shell's strip is up (no network, a portal, the service down, Offline
+    /// mode), or the session could not connect (Failed). The resting phase a launch begins in (Offline, before the login starts) and the sign-in
+    /// phases are the answer still coming: reading them as offline drew every placeholder as the offline line first and the loaded size after,
+    /// two re-packs on each launch (a live open, 2026-11-17).</summary>
+    public static bool IsOffline() => Shell.FrameRules.ShowsStripNow() || Spotify.Status.Value == Spotify.SessionPhase.Failed;
 
     public static BoardModel Project(HomeDoc doc, IReadOnlyList<SectionInput> answer,
         IReadOnlyList<SectionInput>? followingReleases, ChartTilesModel? charts,
@@ -185,6 +194,18 @@ public static class HomeProjection
                         foreach (var sh in it.Shape)
                             if (!placedKeys.Contains(sh.Key))
                                 run.Add(SeedEntry(HomeCommands.FeedPrefix + sh.Key, BoardEntryKind.FeedSection, g.Id, def, sh, "", HomeSize.Auto, it.Options));
+                        break;
+                    case SpotifyFeedSource when feedState == HomeFeedState.Offline && LocalFeed.Zones() is { Count: > 0 } local:
+                        // Offline with no answer on hand: the local feed in the feed's own region (offline plan 6.5), each section a cover shelf of
+                        // the Home's own cards. Nothing on this PC at all: the one offline vacancy below.
+                        foreach (var z in local)
+                        {
+                            string key = z.Key["home:section:".Length..];
+                            var r = new SectionRef(key, Fnv(key), LocalFeed.Family);
+                            var le = new BoardEntry(HomeCommands.FeedPrefix + key, BoardEntryKind.FeedSection, g.Id, def, new SpotifySectionSource(r, z.Title ?? ""),
+                                HomeSize.Auto, SectionTemplate.CoverShelf, z.Title ?? "", false, false, false, false, true, -1) { Zone = z, Options = it.Options };
+                            run.Add(HomeCommands.IsHidden(doc, r) ? le with { Hidden = true } : le);
+                        }
                         break;
                     case SpotifyFeedSource when feedState != HomeFeedState.Ready:
                         // Loading with no shape on record (a first launch): shelves at their boxes; failed or offline: one line that says so (not one
@@ -502,7 +523,8 @@ public static class HomeProjection
         var folded = new Dictionary<string, SectionTemplate>(StringComparer.Ordinal);   // a fold member's key: its fold's template
         foreach (var e in shown.Entries)
         {
-            if (e.Kind == BoardEntryKind.Placeholder || e.Feed != HomeFeedState.Ready) return doc;
+            // The local feed (offline) is not the answer's shape: the next launch's skeleton must be the server feed's, not the offline one's.
+            if (e.Kind == BoardEntryKind.Placeholder || e.Feed != HomeFeedState.Ready || e.Raw is SpotifySectionSource { Ref.Family: LocalFeed.Family }) return doc;
             byId[e.Id] = e;
             if (e.Kind == BoardEntryKind.Fold) foreach (var m in e.Members) folded[m.Key] = e.Template;
         }

@@ -114,6 +114,8 @@ public sealed class PodcastShowScreen : Component
             ClearFilter = m.ClearFilter,
             LoadMore = m.LoadMore,
             ToggleFollow = m.ToggleFollow,
+            UnfollowAsks = m.UnfollowAsks,
+            Unfollow = m.Unfollow,
             PlayTrailer = m.PlayTrailer,
             OpenUri = m.OpenUri,
             RowMenu = m.RowMenu,
@@ -248,6 +250,9 @@ sealed class ShowModel
         SeedSelection, Reopen;
     public readonly Action? Share;
     public readonly Action<string?> Select;
+    /// <summary>The unfollow ask (offline plan 14.4): the episodes the new-episode policy holds for the followed show (0: no ask), and the answer.</summary>
+    public readonly Func<int> UnfollowAsks;
+    public readonly Action<bool> Unfollow;
     public readonly Action<PodcastPaneTab> SetPaneTab;
     public readonly Action<string> Play, Open, ToggleSaved, PlayNext, OpenUri;
     public readonly Func<string, ContextMenuModel?> RowMenu;
@@ -358,7 +363,19 @@ sealed class ShowModel
         LoadMore = NextPage;
         ToggleFollow = () =>
         {
-            if (Controls.Library is { } lib && SubjectText.Length > 0) lib.ToggleSaved(SubjectText, _facts.Title);
+            if (Controls.Library is not { } lib || SubjectText.Length == 0) return;
+            bool unfollowing = lib.IsSaved(SubjectText);
+            lib.ToggleSaved(SubjectText, _facts.Title);
+            // Unfollowing turns the new-episode policy off (offline plan 14.4). With nothing held the page did not ask: nothing to remove.
+            if (unfollowing) Offline.Episodes.Unfollowed(SubjectText, remove: false);
+        };
+        UnfollowAsks = () => Controls.Library is { } lib && SubjectText.Length > 0 && lib.IsSaved(SubjectText) ? Offline.Episodes.HeldCount(SubjectText) : 0;
+        // The ask's answer: "Remove {n}" retires the policy's episodes, "Keep them" hands them over as by-hand downloads; either way the show is unfollowed.
+        Unfollow = remove =>
+        {
+            if (Controls.Library is not { } lib || SubjectText.Length == 0) return;
+            if (lib.IsSaved(SubjectText)) lib.ToggleSaved(SubjectText, _facts.Title);
+            Offline.Episodes.Unfollowed(SubjectText, remove);
         };
         PlayTrailer = () =>
         {
@@ -395,8 +412,15 @@ sealed class ShowModel
             var show = ShowOf();
             if (!show.IsValid) return null;
             var target = ActionTarget.ForShow(show.Uri, _facts.Title);
+            // "Download new episodes" (offline plan 14.4): the show's one home for the policy, a toggle, offered only where the policy can run
+            // (a bound provider that downloads episodes and a followed show; offered to everyone since Q19 was lifted).
+            string uri = SubjectText;
+            bool following = Controls.Library is { } lib && lib.IsSaved(uri);
+            IReadOnlyList<MenuFlyoutItem>? tail = Offline.Episodes.Offered(uri, following)
+                ? [MenuFlyoutItem.Toggle(Loc.Get(Strings.Podcast.Pages.NewEpisodes), Offline.Episodes.IsOn(uri), () => Offline.Episodes.Toggle(uri), Icons.Download)]
+                : null;
             return Menus.Container(in target, show.Knows(ShowFields.Image) ? Controls.ArtUrl(show.ImageId) : null, null,
-                new ContainerExtras { OnPage = true });
+                new ContainerExtras { OnPage = true, Tail = tail });
         };
         Share = () => Episode.CopyLink(Subject.IsValid ? Actions.WebLinkOf(Subject) : "");
         // The eyebrow's kind word: the podcasts hub Wavee has (Your Library > Podcasts).
@@ -762,6 +786,10 @@ sealed class ShowModel
             new PodcastFilterVm(PodcastFilter.Saved, Loc.Get(Strings.Podcast.Pages.FilterSaved), saved) { CountText = saved > 0 ? FormatCache.Int(saved) : "" });
 
         var head = HeadOf(show, page, known, following, serial, total, cadence, published, trailer, trailerId);
+        // The new-episode policy's caption (offline plan 14.4): reads the policy's version, so a toggle or a changed cap recomputes the head alone.
+        if (known && Offline.Episodes.Caption(SubjectText) is { Length: > 0 } newEpisodes) head = head with { NewEpisodes = newEpisodes };
+        // The caption's line is reserved wherever the policy can run for the show, followed or not (V7: the toggle never moves the header).
+        if (known && Offline.Episodes.Offered(SubjectText, following: true)) head = head with { NewEpisodesSlot = true };
         bool hasMore = page.CanLoadMore && filter == PodcastFilter.All && q.IsEmpty;
         var freshSlots = new List<int>();
         for (int i = 0; i < n; i++) if (vms[i].State == PodcastRowState.New) freshSlots.Add(slots[i]);

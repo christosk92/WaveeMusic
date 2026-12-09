@@ -242,20 +242,47 @@ public static class QueueOrder
     /// A lap is the context alone (librespot refills the next tracks from the context after its delimiter,
     /// <c>connect/src/state/tracks.rs:292-297</c>, and a queued track is consumed once played, <c>tracks.rs:113-118</c>):
     /// every row after <paramref name="cursor"/> that the context did not provide — a queued row already played, the
-    /// autoplay tail — is dropped, so the walk never comes round to it again. Rows before the cursor and the cursor's own
-    /// index never move. Answers the rows kept; an out-of-range cursor keeps them all.</summary>
+    /// autoplay tail — is dropped, so the walk never comes round to it again. A queued row the user has NOT heard is kept:
+    /// one still in the <see cref="QueueBucket.UserQueue"/> bucket the last follow gave it is waiting (offline-app-behaviour
+    /// 8.3: a row that cannot play now stays queued behind the deck and is next when the connection returns; a lap wrapping
+    /// past it consumes nothing the user queued), while a played one was followed into history. The follow after the lap
+    /// puts the kept rows straight behind the cursor again. Rows before the cursor and the cursor's own index never move.
+    /// Answers the rows kept; an out-of-range cursor keeps them all.</summary>
     public static int DropLap(Span<int> targets, Span<QueueEdge> rows, int cursor)
     {
         if ((uint)cursor >= (uint)rows.Length) return rows.Length;
         int w = cursor + 1;
         for (int i = cursor + 1; i < rows.Length; i++)
         {
-            if (rows[i].Provider != (byte)QueueProvider.Context) continue;
+            bool waiting = rows[i].Provider == (byte)QueueProvider.Queue && rows[i].Bucket == (byte)QueueBucket.UserQueue;
+            if (rows[i].Provider != (byte)QueueProvider.Context && !waiting) continue;
             targets[w] = targets[i];
             rows[w] = rows[i];
             w++;
         }
         return w;
+    }
+
+    /// <summary>Offline (offline-app-behaviour 8.3): the deck walked FORWARD from <paramref name="from"/> and landed on
+    /// <paramref name="at"/>. Every row the user queued that the walk passed because it cannot play NOW
+    /// (<paramref name="waiting"/>, asked by the row's index in the list as it was) moves, in its order, to straight behind
+    /// <paramref name="at"/>: it stays in the queue, and is next when the connection returns. Nothing the user queued is
+    /// consumed by a skip. The other passed rows (a context row with no local copy, a ruled-dead row) stay where they were
+    /// and become history as before. Rows after <paramref name="at"/> keep their indices. Answers the landed row's new index
+    /// (<paramref name="at"/> less the rows moved behind it).</summary>
+    public static int KeepWaiting<TRows>(Span<int> targets, Span<QueueEdge> rows, int from, int at, TRows waiting)
+        where TRows : struct, Queue.IWaitingRows
+    {
+        if ((uint)at >= (uint)rows.Length || from + 1 >= at) return at;
+        // Right to left, so the row asked about still sits at its original index, and each waiting row lands straight
+        // behind the deck row ahead of those moved before it: their order is kept.
+        for (int i = at - 1; i > Math.Max(from, -1); i--)
+        {
+            if (!IsUser(rows[i]) || !waiting.Waits(i)) continue;
+            RotateLeft(targets, rows, i, at - i + 1, 1);
+            at--;
+        }
+        return at;
     }
 
     // THE SHUFFLE ORDER IS DELIBERATELY NOT HERE. It landed with the playback host in the same round
@@ -623,6 +650,32 @@ public static partial class Queue
             run.Count = kept;
             Land(in run);
             return true;
+        }
+        finally { Return(in run); }
+    }
+
+    /// <summary>Which rows wait for the connection (offline-app-behaviour 8.3): the question <see cref="QueueOrder.KeepWaiting"/>
+    /// asks of each user-queued row a forward walk passed. A struct implementation, so the walk stays allocation-free.</summary>
+    public interface IWaitingRows
+    {
+        bool Waits(int index);
+    }
+
+    /// <summary>Offline (8.3): the reducer walked forward from <paramref name="from"/> to <paramref name="at"/>; the user-queued
+    /// rows it passed that <paramref name="waiting"/> holds back move to straight behind <paramref name="at"/>
+    /// (<see cref="QueueOrder.KeepWaiting"/>), so a skip never consumes them. Answers the deck row's index after the write
+    /// (<paramref name="at"/> when nothing moved; nothing is written then).</summary>
+    public static int KeepWaiting<TRows>(int from, int at, TRows waiting) where TRows : struct, IWaitingRows
+    {
+        if (from < 0 || at <= from + 1 || (uint)at >= (uint)Count) return at;
+        var run = Copy(0);
+        try
+        {
+            int landed = QueueOrder.KeepWaiting(run.T, run.R, from, at, waiting);
+            if (landed == at) return at;
+            Land(in run);
+            Capture.Point(CaptureKind.QueueMutation, Capture.AmbientUiCauseId, a: "keep-waiting", n0: at, n1: at - landed);
+            return landed;
         }
         finally { Return(in run); }
     }

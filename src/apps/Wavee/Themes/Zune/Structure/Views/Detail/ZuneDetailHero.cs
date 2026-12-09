@@ -183,6 +183,9 @@ internal static class ZuneDetailHero
         {
             _ = _props.Value;
             var tiers = TierContext.DrawnIn(UseContext(ThemeFactsContext.Signal)).Value.Tiers;
+            // The page's status line (offline-app-behaviour 10.4) and its play verdict (R7, a tracked read: the verdict re-renders the hero).
+            var pageStatus = UseContext(Detail.Status);
+            bool playable = pageStatus?.NothingPlayable != true;
             var seen = UseRef(false);                              // a swap host fades in only on a re-arrangement, never with the page's own entrance
             var enter = ZuneMotion.SwapEnter(seen.Value);
             seen.Value = true;
@@ -208,7 +211,7 @@ internal static class ZuneDetailHero
             float infoW = columns ? lay.RailW : MathF.Max(0f, inner - g.Cover - Z.HeroCoverGap);
 
             // ── the identity column (one tree: the cover beside the artist and the meta at the hero form, over them at the columns form) ──
-            Element identity = Identity(p, lay, columns, coverEdge, infoW, g, enter, hasRail, ColumnHeight(parts.ViewportHeight, columns && hasRail));
+            Element identity = Identity(p, lay, columns, coverEdge, infoW, g, enter, hasRail, ColumnHeight(parts.ViewportHeight, columns && hasRail), pageStatus, playable);
             bool dock = columns && Docks(cols?.Aside, lay);
 
             // ── the body: [identity | gap | list head | aside], a row at the columns form, stacked at the hero form ──
@@ -397,7 +400,7 @@ internal static class ZuneDetailHero
     /// <summary>The identity's slot in the body: the columns form's column (the record's width, laid out 0 tall: the column hangs below the hero beside the
     /// rows) or the hero form's full-width block on the gutter. One tree; its rows are keyed, so a row that only one form draws enters or leaves alone.</summary>
     static Element Identity(DetailHeroProps p, ZuneDetailLayout lay, bool columns, float coverEdge, float infoW, Geometry g, EnterExit? enter, bool hasRail,
-        Prop<float> scrollHeight)
+        Prop<float> scrollHeight, Detail.PageStatus? pageStatus, bool playable)
     {
         var spec = p.Spec;
         var parts = p.Parts;
@@ -440,6 +443,8 @@ internal static class ZuneDetailHero
         info.Add(K.LateRow("hero:meta", shownCount is { } count
             ? Embed.Comp(new MetaProps(id, metaW, lay, metaLines), () => new MetaLine(count))
             : K.Meta(id, metaW, lay, metaLines)));
+        // The page's status line under the meta (10.4): one reserved line, used or not (a page head's count line carries its own stamp).
+        if (!head) info.Add(K.Row("hero:status-line", K.StatusLine("hero:status-line:line", pageStatus, columns ? lay.RailW : infoW, lay)));
 
         var coverKids = new List<Element>(3);
         if (!head)
@@ -488,7 +493,7 @@ internal static class ZuneDetailHero
                 // play and saved) and eases its height.
                 Key = "hero:actions", Direction = 1, MinWidth = 0f, Shrink = 0f, Layout = K.GrowShove,
                 Height = columns ? float.NaN : lay.RingSize, ClipToBounds = !columns,
-                Children = [K.Rings(Z.ActionsKey, id, cfg, acts, spec.Accent, spec.PlayAll ?? DetailVerbs.PlayContext(id.Subject), lay, spring: !columns, enter)],
+                Children = [K.Rings(Z.ActionsKey, id, cfg, acts, spec.Accent, spec.PlayAll ?? DetailVerbs.PlayContext(id.Subject), lay, spring: !columns, enter, playable)],
             });
         }
         if (shortWindow) kids.AddRange(status);
@@ -589,6 +594,7 @@ internal static class ZuneDetailHero
         kids.Add(K.CoverSkeleton(id.CoverUrl, w));
         kids.Add(new BoxEl { Height = lay.ArtistLine, Direction = 0, AlignItems = FlexAlign.Center, Children = [K.Bar(w * Z.SkelArtistFraction, lay.ArtistSize)] });
         kids.Add(new BoxEl { Height = lay.MetaLine, Direction = 0, AlignItems = FlexAlign.Center, Children = [K.Bar(w * Z.SkelMetaFraction, lay.MetaSize)] });
+        kids.Add(new BoxEl { Height = lay.MetaLine, Shrink = 0f });   // the status line's reserved row (10.4), empty while loading
         kids.Add(K.RingsSkeleton("skel:actions", K.RingCount(id, spec.Config, spec.Actions, lay), lay));
         return new BoxEl { Direction = 1, Gap = lay.RailGap, Width = w, Shrink = 0f, Children = kids.ToArray() };
     }
@@ -616,6 +622,7 @@ internal static class ZuneDetailHero
                         [
                             new BoxEl { Height = HitArtist(lay), Direction = 0, AlignItems = FlexAlign.Center, Children = [K.Bar(side * Z.SkelArtistFraction, lay.ArtistSize)] },
                             new BoxEl { Height = 2f * lay.MetaLine, Direction = 0, AlignItems = FlexAlign.Start, Children = [K.Bar(side * Z.SkelMetaFraction, lay.MetaSize)] },
+                            new BoxEl { Height = lay.MetaLine, Shrink = 0f },   // the status line's reserved row (10.4)
                         ],
                     },
                 ],

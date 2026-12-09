@@ -37,9 +37,17 @@ internal static partial class ZuneSetup
     // ── the shared option cards (the door's body and the wizard's Sign in page) ────────────────────────────────────────
 
     /// <summary>"Continue in your browser": a panel that is one button, with the round go button at its end.</summary>
-    private static Element BrowserCard(ISetupSignInHost host)
-        => SetupText.Card(Loc.Get(Strings.Setup.SignIn.BrowserCardTitle), Loc.Get(Strings.Setup.SignIn.BrowserCardSub), Icons.Globe,
-            ZuneKit.Disc(Icons.OpenInNewWindow), host.StartBrowser);
+    /// <param name="enabled">False while the surface shows its offline face (offline plan 10.10): the panel stays in its place, dimmed as the
+    /// dialog's disabled commands are, and takes no click.</param>
+    private static Element BrowserCard(ISetupSignInHost host, bool enabled = true) => new BoxEl
+    {
+        Direction = 1, MinWidth = 0f, Opacity = enabled ? 1f : ZuneOverlayRules.DialogDisabledOpacity, HitTestVisible = enabled,
+        Children =
+        [
+            SetupText.Card(Loc.Get(Strings.Setup.SignIn.BrowserCardTitle), Loc.Get(Strings.Setup.SignIn.BrowserCardSub), Icons.Globe,
+                ZuneKit.Disc(Icons.OpenInNewWindow), enabled ? host.StartBrowser : null),
+        ],
+    };
 
     /// <summary>"Wavee needs Spotify Premium.  Don't have a Spotify account? Sign up": ONE wrapping row.</summary>
     private static Element PremiumRow(ISetupSignInHost host, ZuneSetupLayout layout) => new BoxEl
@@ -103,13 +111,40 @@ internal static partial class ZuneSetup
             Direction = 1, Gap = Spacing.M,
             Children =
             [
-                head with { Key = "zsignin:head" },
-                BrowserCard(host) with { Key = "zsignin:browser" },
+                NoticeSlot(head, f.Offline, f.OfflineMode) with { Key = "zsignin:head" },
+                BrowserCard(host, enabled: !f.Offline) with { Key = "zsignin:browser" },
                 Embed.Comp(() => new PairingCard(host)) with { Key = "zsignin:pairing" },
                 PremiumRow(host, layout) with { Key = "zsignin:premium" },
             ],
         };
     }
+
+    // ── the offline notice (offline plan 10.10) ──────────────────────────────────────────────────────────────────────
+
+    /// <summary>The head slot above the sign-in button, ALWAYS reserved: the lead (or the facet's status) and the offline notice are two
+    /// layers of one stack, so the slot is as tall as the taller of them in both states and nothing below it moves when the network comes
+    /// or goes. The layer not shown is transparent and takes no click.</summary>
+    private static Element NoticeSlot(Element lead, bool offline, bool offlineMode) => new BoxEl
+    {
+        ZStack = true, MinWidth = 0f,
+        Children =
+        [
+            new BoxEl { Key = "zsignin:slot:lead", Direction = 1, MinWidth = 0f, Opacity = offline ? 0f : 1f, HitTestVisible = !offline, Children = [lead] },
+            new BoxEl { Key = "zsignin:slot:offline", Direction = 1, MinWidth = 0f, Opacity = offline ? 1f : 0f, HitTestVisible = offline, Children = [OfflineNotice(offlineMode)] },
+        ],
+    };
+
+    /// <summary>"You're offline. Signing in needs a connection." beside the caution glyph (Offline mode: "Offline mode is on. ..." beside the neutral info
+    /// glyph, the user chose it, offline plan 10.2): the status blocks' glyph column, one sentence.</summary>
+    private static Element OfflineNotice(bool offlineMode) => new BoxEl
+    {
+        Direction = 0, Gap = Spacing.M, AlignItems = FlexAlign.Start, MinWidth = 0f,
+        Children =
+        [
+            new TextEl(offlineMode ? Icons.Info : Icons.StatusWarning) { Size = Z.StatusGlyphSize, FontFamily = Tok.Definition.Fonts.Icon, Color = offlineMode ? Tok.TextSecondary : Tok.SystemFillCaution, Shrink = 0f, Margin = Z.StatusGlyphMargin },
+            new BoxEl { Direction = 1, Grow = 1f, Shrink = 1f, Basis = 0f, MinWidth = 0f, Children = [RuntimeText(Loc.Get(Setup.SignInRules.OfflineNoticeKey(offlineMode)), Tok.TextPrimary)] },
+        ],
+    };
 
     // ── the pairing-code card (its own component: the 1 Hz countdown re-renders THIS card at most, never a page) ────────
 
@@ -130,6 +165,8 @@ internal static partial class ZuneSetup
             if (!st.HasChallenge)
             {
                 bool working = st.Working;
+                if (st.Offline)   // offline plan 10.10: no code is asked for while the network is down, so there is nothing to wait for or to ask again
+                    return SetupText.Card(Loc.Get(Strings.Setup.SignIn.ScanCardTitleNeutral), Loc.Get(Setup.SignInRules.LocCodeOffline), Icons.Camera);
                 return SetupText.Card(Loc.Get(Strings.Setup.SignIn.ScanCardTitleNeutral),
                     working ? null : Loc.Get(st.CodeFailed ? Setup.SignInRules.LocGetCodeFailed : Strings.Auth.CodeExpiredBody),
                     Icons.Camera,
@@ -240,6 +277,10 @@ internal static partial class ZuneSetup
         var k = KitOf(layout);
         Element Word(string text, Action onClick) => k.Cmd(text, onClick);
         Element Go(string text, Action onClick) => k.Go(text, onClick);
+        // Offline plan 10.10 (Q10): retry where the sign-in verb stands, so the go button never moves; open local files at the leading edge.
+        if (f.Offline)
+            return DoorRow(Word(Loc.Get(Strings.Net.Vacancy.OpenLocalFiles), host.OpenLocalFiles), Word(Loc.Get(Strings.Auth.Close), host.CloseDoor),
+                Go(Loc.Get(Setup.SignInRules.OfflineActionKey(f.OfflineMode)), host.RetryConnection));
         return f.Facet switch
         {
             Setup.SignInFacet.Busy => f.Handed
@@ -296,7 +337,7 @@ internal static partial class ZuneSetup
         }, DepKey.From((int)facet, StringComparer.Ordinal.GetHashCode(code)));
 
         Element body = (facet == Setup.SignInFacet.Busy ? BusyBody(host, f)
-            : Setup.SignInPresentation.ShowsIdleCards(facet) ? CardsBody(host, facet, failure, layout)
+            : Setup.SignInPresentation.ShowsIdleCards(facet) ? CardsBody(host, facet, failure, f.Offline, f.OfflineMode, layout)
             : DoneBody(host, layout)) with
         {
             Key = FacetKeys[(int)facet], Enter = BodyEnter, Exit = BodyExit, Transition = MotionTok.StandardEnter,
@@ -305,7 +346,7 @@ internal static partial class ZuneSetup
         return WizardFrame(Setup.WizardPage.SignIn, header, body);
     }
 
-    private static Element CardsBody(ISetupSignInHost host, Setup.SignInFacet facet, string failure, ZuneSetupLayout layout)
+    private static Element CardsBody(ISetupSignInHost host, Setup.SignInFacet facet, string failure, bool offline, bool offlineMode, ZuneSetupLayout layout)
     {
         Element lead = facet switch
         {
@@ -314,7 +355,8 @@ internal static partial class ZuneSetup
             Setup.SignInFacet.Premium => ZuneKit.Notice(InfoBarSeverity.Error, Loc.Get(Strings.Auth.PremiumTitle), Loc.Get(Strings.Auth.PremiumBody)),
             _ => SetupText.Body(Loc.Get(Strings.Setup.SignIn.Lead)),
         };
-        Element browser = BrowserCard(host);
+        lead = NoticeSlot(lead, offline, offlineMode) with { Key = "zsignin:lead" };   // offline plan 10.10: first run, not online
+        Element browser = BrowserCard(host, enabled: !offline);
         Element scan = Embed.Comp(() => new PairingCard(host, wizard: true)) with { Key = "zsignin:scan" };
         // Where the plate has room the two cards share a row; Compact stacks them. ONE tree: the cards' box is a row that wraps, each card growing from its own basis.
         Element cards = new BoxEl

@@ -89,6 +89,9 @@ public static partial class Shell
         // the fall-through `PageFor` paints when nothing above claims the key
         NotFound,
         LiveRadio, LibraryStations, RadioStation,
+        // The transfer engine's Downloads page (transfer plan 12.1; `wavee://open?route=downloads`): a normal user route, no material,
+        // not keyed by arg. `Downloads.InstallPages` (Screens/DownloadsPage.Host.cs) installs its page when this row exists.
+        Downloads,
     }
 
     /// <summary>The route's identity. <paramref name="Subject"/> is the entity a prefix family addresses (default for
@@ -221,6 +224,7 @@ public static partial class Shell
         new(RouteKind.LiveRadio,          "radio",                false, Strings.LiveRadio.Title,     Icons.RadioTower,  false, false, false),
         new(RouteKind.LibraryStations,    "radio-stations",       false, Strings.LiveRadio.Stations,  Icons.RadioTower,  false, false, false),
         new(RouteKind.RadioStation,       "radio-station",        false, Strings.LiveRadio.Station,   Icons.RadioTower,  false, false, true, PlaceByArg: true),
+        new(RouteKind.Downloads,          "downloads",            false, Strings.Nav.Downloads,       Icons.Download,    false, false, false),
     ];
 
     /// <summary>The page factories, parallel to <see cref="s_routes"/> and indexed by the SAME kind — the third read
@@ -2042,27 +2046,81 @@ public static partial class Shell
         public static bool SwapLanded(in Route shown, in Route current)
             => shown.IsNone || shown.Equals(current);
 
-        /// <summary>The trailing island's identity form, from the auth fold (ch 18 W17). Never raw session status.</summary>
+        /// <summary>The trailing island's identity form, from the auth fold (ch 18 W17). Never raw session status.
+        /// <see cref="ChipForm.Reconnect"/> is no longer chosen (offline plan 10.3, Q2): its verb is the strip's Retry.</summary>
         public enum ChipForm : byte { Profile, Connecting, Reconnect, SignIn }
 
-        public static ChipForm ChipFor(AuthState auth) => auth switch
+        /// <summary>The chip's form (offline plan 10.3): "Sign in" when the account needs it; the profile while the shell's strip is up (the
+        /// badge says why, <see cref="BadgeFor"/>) or the session is live; "Connecting…" while the session resumes on a working network.</summary>
+        public static ChipForm ChipFor(AuthState auth, NetState net, AccountStanding account)
+            => auth == AuthState.SignInRequired ? ChipForm.SignIn
+             : ShowsStrip(net, account) || auth == AuthState.Live ? ChipForm.Profile
+             : ChipForm.Connecting;
+
+        /// <summary>The badge on the chip's avatar (offline plan 10.3): caution while the strip is up for a network or service fault, neutral
+        /// in Offline mode, none otherwise. PURE.</summary>
+        public static ChipBadge BadgeFor(NetState net, AccountStanding account)
+            => !ShowsStrip(net, account) ? ChipBadge.None : net == NetState.OfflineMode ? ChipBadge.Neutral : ChipBadge.Caution;
+
+        /// <summary><see cref="BadgeFor"/> on the published state, a tracked read (the chip binds it).</summary>
+        public static ChipBadge ChipBadgeNow() => BadgeFor(Connectivity.State.Value, Connectivity.Account.Value);
+
+        /// <summary>The badge's tooltip on the published state, a tracked read ("" with no badge).</summary>
+        public static string ChipBadgeTipNow()
         {
-            AuthState.Live => ChipForm.Profile,
-            AuthState.Connecting => ChipForm.Connecting,
-            AuthState.Offline => ChipForm.Reconnect,
-            _ => ChipForm.SignIn,
+            NetState net = Connectivity.State.Value;
+            if (!ShowsStrip(net, Connectivity.Account.Value)) return "";
+            return net switch
+            {
+                NetState.Portal => Loc.Get(Strings.Net.Chip.Portal),
+                NetState.ServiceDown => Strings.Net.Chip.Service(Connectivity.ProviderName),
+                NetState.OfflineMode => Loc.Get(Strings.Net.Chip.Mode),
+                _ => Loc.Get(Strings.Net.Chip.Offline),
+            };
+        }
+
+        /// <summary>The page-scale strip (offline plan 10.2) stands above the kept content: a state that is not online, for an account that
+        /// can still use its saved pages (signed out, the sign-in surface owns the window). AT MOST ONE LAYER SHOUTS: only the strip has a
+        /// caution fill; the chip badge, the row dim and the vacancies stay quiet while it is up. PURE.</summary>
+        public static bool ShowsStrip(NetState net, AccountStanding account) => ConnectivityRules.ShowsStrip(net, account);
+
+        /// <summary><see cref="ShowsStrip"/> on the published state, a tracked read (the lane's reveal keys on it).</summary>
+        public static bool ShowsStripNow() => ShowsStrip(Connectivity.State.Value, Connectivity.Account.Value);
+
+        /// <summary>The strip's kind for a state that shows it (offline plan 10.2). PURE.</summary>
+        public static OfflineStripKind StripKindOf(NetState net) => net switch
+        {
+            NetState.Portal => OfflineStripKind.Portal,
+            NetState.ServiceDown => OfflineStripKind.Service,
+            NetState.OfflineMode => OfflineStripKind.Mode,
+            _ => OfflineStripKind.Offline,
         };
 
-        /// <summary>The page-scale offline strip (ch 29 W9 C / W10): shown above the kept content while a stored credential
-        /// exists but the session is down. AT MOST ONE LAYER SHOUTS — the chrome's accent Reconnect is the loud one, so
-        /// the strip is caution-tinted with a standard action. A deliberate divergence: 0.2.9's banner had no call site
-        /// (ch 29 parity 46).</summary>
-        public static bool ShowsOfflineStrip(AuthState auth) => auth == AuthState.Offline;
+        /// <summary>The voice a vacancy speaks (tuned Classic X1, offline plan 10.7): Error is a failure while ONLINE; while the shell's strip
+        /// is up the same failure speaks the Offline voice (the strip owns Retry, so the vacancy offers navigation). Every other voice is
+        /// unchanged. PURE.</summary>
+        public static Controls.VacancyVoice VoiceFor(Controls.VacancyVoice asked, NetState net, AccountStanding account)
+            => asked == Controls.VacancyVoice.Error && ShowsStrip(net, account) ? Controls.VacancyVoice.Offline : asked;
 
-        /// <summary>The voice a vacancy speaks (tuned Classic X1): Error is a failure while ONLINE; while the session is offline the same
-        /// failure speaks the Offline voice ("you're offline", Retry reconnects). Every other voice is unchanged.</summary>
-        public static Controls.VacancyVoice VoiceFor(Controls.VacancyVoice asked, AuthState auth)
-            => asked == Controls.VacancyVoice.Error && auth == AuthState.Offline ? Controls.VacancyVoice.Offline : asked;
+        /// <summary><see cref="VoiceFor(Controls.VacancyVoice, NetState, AccountStanding)"/> on the published state, a tracked read.</summary>
+        public static Controls.VacancyVoice VoiceNow(Controls.VacancyVoice asked)
+            => VoiceFor(asked, Connectivity.State.Value, Connectivity.Account.Value);
+
+        /// <summary>The offline vacancy's sentence for a route (offline plan 10.7), and whether its way out is "Open local files" (a library
+        /// page with nothing saved) instead of "Go to Your Library". <paramref name="page"/> is the destination's own name. PURE.</summary>
+        public static (string Body, bool LocalFiles) OfflineBodyFor(RouteKind kind, string page) => kind switch
+        {
+            RouteKind.Album or RouteKind.Playlist or RouteKind.Artist or RouteKind.Show or RouteKind.Episode or RouteKind.User
+                or RouteKind.ProfileList or RouteKind.Discography or RouteKind.Prerelease
+                => (Strings.Net.Vacancy.NotSavedBody(page), false),
+            RouteKind.LibraryAlbums or RouteKind.LibraryArtists or RouteKind.LibraryPodcasts or RouteKind.LibraryAudiobooks
+                or RouteKind.LibraryPlaylists or RouteKind.Liked
+                => (Loc.Get(Strings.Net.Vacancy.LibraryNotSaved), true),
+            RouteKind.Home or RouteKind.HomeSection => (Loc.Get(Strings.Net.Vacancy.HomeFacet), false),
+            RouteKind.Browse or RouteKind.BrowseCategory or RouteKind.BrowseSection => (Loc.Get(Strings.Net.Vacancy.Browse), false),
+            RouteKind.Concerts or RouteKind.ArtistConcerts or RouteKind.Concert => (Loc.Get(Strings.Net.Vacancy.Concerts), false),
+            _ => (page.Length > 0 ? Strings.Net.Vacancy.Needs(page) : Loc.Get(Strings.Net.Vacancy.NeedsAny), false),
+        };
     }
 
     // ══ 13. THE MASTHEAD PUBLICATIONS (ch 18 W13) ═══════════════════════════════════════════════════════════════════

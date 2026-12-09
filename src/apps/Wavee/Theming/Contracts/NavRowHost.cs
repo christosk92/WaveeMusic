@@ -250,4 +250,7 @@ internal interface INavRowHost
     /// <summary>A grid cell's context menu (right-click only: the card's corner "..." would cover a small cover), or null when the pane has no menus
     /// (T5f: the cell itself is the structure's, `ClassicNavGridCell`).</summary>
     Func<ContextMenuModel?>? GridCellMenu(in SidebarLibraryEntry entry);
+
+    /// <summary>The global downloads indicator in a form (visuals concept 4b: WinUI's pane footer row above Settings).</summary>
+    Element DownloadsIndicator(DownloadsIndicatorForm form);
 }

@@ -148,9 +148,6 @@ public static class ZuneOverlayRules
     /// <summary>The unread dot (a reserved column: it never moves the row's words) and its radius.</summary>
     public const float UnreadDot = 6f, UnreadDotRadius = 3f;
 
-    /// <summary>The pending-sync line: its glyph and its gap.</summary>
-    public const float PendingIcon = 12f, PendingGap = 8f;
-
     /// <summary>The gap between a row's lines, between an update row's lines, and between its words.</summary>
     public const float LineGap = 1f, UpdateLineGap = 3f, UpdateWordsGap = 4f;
 

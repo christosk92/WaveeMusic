@@ -91,7 +91,7 @@ public static partial class Crash
         ShellCleanup = 10, Tray = 11, SessionFlush = 12, OsPlayback = 13, Evidence = 14, AiLyrics = 15, ShellDone = 16,
         LoopReturned = 20, Library = 21, Sidebar = 22, Telemetry = 23, Audio = 24, AudioKeys = 25,
         Video = 26, Modules = 27, Store = 28, DiskCache = 29, Fetcher = 30, UpdateApply = 31,
-        UpdateStop = 32, Diagnostics = 33, Platform = 34,
+        UpdateStop = 32, Diagnostics = 33, Platform = 34, Transfers = 35,
     }
 
     public static class CleanupDiagnostics

@@ -11,7 +11,8 @@
 //     one, never at Compact. The lead starts on the page's gutter (16 / 24 / 48 / 48 / 64). When the row is short the trail gives way; the
 //     wordmark and Back never do. At Compact, while the Search route is on screen (the core's `OnSearchRoute`) or the field has the focus, the search is the FIELD
 //     filling the lead beside Back instead of the magnifier (Z-Search-Compact: "the field takes the title bar"), so the query stays visible.
-//   · TRAILING: the search (the pill from Standard up, 220 / 320 / 400, growing while focused; the magnifier below), the account (the core's
+//   · TRAILING: the search (the pill from Standard up, 220 / 320 / 400, growing while focused; the magnifier below), the downloads indicator
+//     (the word line in its reserved 180, the ring disc at Compact; visuals concept 4b), the account (the core's
 //     chip host; "Connecting" as a caption; "Sign in" / "Reconnect" as the accent button) and, on the pill tiers, the bell with the accent dot.
 //     While a panel docks, its surface runs up under the bar's end: the account and the bell stay on it, the pill stands wholly on the page
 //     side, one gap before the panel's edge (a spacer after it in its host, easing as the island does; `ZuneFrameRules.PillBesidePanel`).
@@ -62,6 +63,9 @@ internal static class ZuneTitleBar
         public Func<float>? Docked;
         public readonly Signal<float> AccountW = new(float.NaN), WordmarkW = new(float.NaN);
 
+        /// <summary>The downloads indicator's host (its slot and the gap after it), 0 while none is mounted: it stands beside the account.</summary>
+        public readonly Signal<float> DownloadsW = new(0f);
+
         /// <summary>Bumped when the spacer's laid-out width settles on its target: the bar folds it into its content version, so the trailing
         /// island's region is pushed at its settled width (a dock moves the pill without any other term changing).</summary>
         public readonly Signal<int> Settled = new(0);
@@ -70,8 +74,9 @@ internal static class ZuneTitleBar
         public PillPlace Place()
         {
             var t = Tiers();
+            // The indicator stands with the account (before it, on the panel's side), so the pill keeps clear of both.
             return ZuneFrameRules.PillBesidePanel(ZuneFrameRules.TitleBarOf(t), Viewport?.Value.Width ?? 0f, Docked?.Invoke() ?? 0f,
-                AccountW.Value, WordmarkW.Value, ZuneTiers.GutterOf(in t));
+                AccountW.Value + DownloadsW.Value, WordmarkW.Value, ZuneTiers.GutterOf(in t));
         }
 
         public float Shift() => Place().Shift;
@@ -294,6 +299,7 @@ internal static class ZuneTitleBar
             HitTestVisible = false,
             Animate = Design.Reduced ? null : ZuneFrameRules.GutterMotion,
         });
+        if (props.Downloads is { } downloads) kids.Add(Downloads(downloads, t, rec, room));
         kids.Add(Account(props, l.Chip, rec, room));
         // The bell comes and goes at the 1008 crossing (the pill tiers): its keyed host fades, never pops (ZT1); the gap before it is its own padding.
         if (rec.BellInRow)
@@ -345,6 +351,20 @@ internal static class ZuneTitleBar
             Children = [el],
         };
     }
+
+    /// <summary>The global downloads indicator (visuals concept 4b), before the profile word: the word line over its 2-DIP track in its reserved
+    /// 180 (an idle line keeps its place), the outline ring disc at Compact. ONE keyed host at every tier, so the Compact crossing swaps the form
+    /// in place while the island's width eases; the gap before the account is its own padding.</summary>
+    private static Element Downloads(Func<DownloadsIndicatorForm, Element> indicator, in TierFacts t, ZuneTitleBarLayout rec, PillRoom room)
+        => new BoxEl
+        {
+            Key = DownloadsHostKey, Direction = 0, AlignItems = FlexAlign.Center, Shrink = 0f, Padding = new Edges4(0f, 0f, rec.Gap, 0f),
+            OnBoundsChanged = b => room.DownloadsW.SetIfChanged(b.W),
+            Children = [indicator(t.Window == WidthTier.Compact ? DownloadsIndicatorForm.Disc : DownloadsIndicatorForm.WordLine)],
+        };
+
+    /// <summary>The downloads indicator's host in the trailing island (kept at every tier).</summary>
+    internal const string DownloadsHostKey = "zune-downloads-host";
 
     /// <summary>The identity's host in the trailing island (kept at every tier).</summary>
     internal const string AccountHostKey = "zune-account-host";

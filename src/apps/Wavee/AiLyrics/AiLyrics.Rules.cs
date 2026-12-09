@@ -5,8 +5,10 @@
 //
 // Every decision of the on-device AI lyrics feature (plan §2.1). The host, the Settings card and the lyrics surfaces
 // only execute what these functions answer; each one is unit-tested in Wavee.Tests/AiLyricsRulesTests.cs. Loc keys
-// are returned as plain strings (plan §5) so the decision stays testable without the loc pack.
+// are returned as plain strings (plan §5) so the decision stays testable without the loc pack; the one exception is
+// WaitingText, which answers the Downloads page's chip words for a transfer gate (transfer plan §14.3).
 
+using FluentGpu.Localization;
 using FluentGpu.WindowsApi.Devices;
 
 namespace Wavee;
@@ -151,11 +153,13 @@ public static partial class AiLyrics
             _ => "settings.lyrics.ai.sub",
         };
 
-        /// <summary>The phase at boot: Unavailable → Off (switch off) → NeedsSetup (files missing) → Ready.</summary>
-        public static SetupPhase InitialPhase(Availability availability, bool enabled, bool installedComplete)
+        /// <summary>The phase at boot: Unavailable → Off (switch off) → Paused (a download the last session left
+        /// unfinished: the engine holds its rows, paused, until Resume) → NeedsSetup (files missing) → Ready.</summary>
+        public static SetupPhase InitialPhase(Availability availability, bool enabled, bool installedComplete, bool interrupted = false)
         {
             if (availability != AiLyrics.Availability.Available) return SetupPhase.Unavailable;
             if (!enabled) return SetupPhase.Off;
+            if (interrupted) return SetupPhase.Paused;
             return installedComplete ? SetupPhase.Ready : SetupPhase.NeedsSetup;
         }
 
@@ -283,29 +287,43 @@ public static partial class AiLyrics
             return 0;
         }
 
-        /// <summary>Download speed as an exponentially weighted moving average over ~3 s. <see cref="Sample"/> answers
-        /// true at most every 100 ms: the caller reports progress only then.</summary>
-        public sealed class SpeedMeter
-        {
-            long _lastBytes = -1, _lastMs, _reportMs = long.MinValue;
-            public double BytesPerSecond { get; private set; }
+        // ── the download on the transfer engine ─────────────────────────────────────────────────────────────────────────
 
-            public bool Sample(long doneBytes, long nowMs)
-            {
-                if (_lastBytes < 0) { _lastBytes = doneBytes; _lastMs = nowMs; _reportMs = nowMs; return true; }
-                long dt = nowMs - _lastMs;
-                if (dt >= 250)
-                {
-                    double inst = (doneBytes - _lastBytes) * 1000.0 / dt;
-                    double alpha = 1 - Math.Exp(-dt / 3000.0);
-                    BytesPerSecond = BytesPerSecond <= 0 ? inst : BytesPerSecond + alpha * (inst - BytesPerSecond);
-                    _lastBytes = doneBytes; _lastMs = nowMs;
-                }
-                if (nowMs - _reportMs < 100) return false;
-                _reportMs = nowMs;
-                return true;
-            }
-        }
+        /// <summary>A transfer's final fault as the card's setup error (transfer plan §14.3), so the card's error texts keep
+        /// working.</summary>
+        internal static SetupError SetupErrorOf(TransferFault fault) => fault switch
+        {
+            TransferFault.Gone => SetupError.NotFound,
+            TransferFault.HashMismatch or TransferFault.PartHashMismatch or TransferFault.CommitCorrupt => SetupError.HashMismatch,
+            TransferFault.DiskFull => SetupError.DiskFull,
+            TransferFault.Dns or TransferFault.Connect or TransferFault.Tls or TransferFault.Reset or TransferFault.EarlyEnd
+                or TransferFault.Stall or TransferFault.Throttled or TransferFault.ServerBusy or TransferFault.ServerError
+                or TransferFault.ClientError or TransferFault.LengthMismatch => SetupError.Network,
+            TransferFault.Cancelled => SetupError.Cancelled,
+            _ => SetupError.Unknown,
+        };
+
+        /// <summary>Why the pack's rows wait, in the Downloads page's chip words (transfer plan §12.5); "" while they run or
+        /// only queue for a slot. <paramref name="windowStart"/> is the schedule window's start (minutes after midnight),
+        /// for "Starts at 01:00".</summary>
+        internal static string WaitingText(BlockReason reason, int windowStart) => reason switch
+        {
+            BlockReason.None or BlockReason.Queued => "",
+            BlockReason.PausedAll or BlockReason.PausedGroup => Loc.Get(Strings.Downloads.Chip.Paused),
+            BlockReason.Storage => Loc.Get(Strings.Downloads.Chip.Storage),
+            BlockReason.Auth => Loc.Get(Strings.Downloads.Chip.Auth),
+            BlockReason.Offline => Loc.Get(Strings.Downloads.Chip.Offline),
+            BlockReason.CaptivePortal => Loc.Get(Strings.Downloads.Chip.Portal),
+            BlockReason.HostDown => Loc.Get(Strings.Downloads.Chip.HostDown),
+            BlockReason.Metered => Loc.Get(Strings.Downloads.Chip.Metered),
+            BlockReason.BatterySaver => Loc.Get(Strings.Downloads.Chip.Saver),
+            BlockReason.OnBattery => Loc.Get(Strings.Downloads.Chip.Battery),
+            BlockReason.ScheduleWindow => Strings.Downloads.Chip.Schedule(TransferText.Hours[Math.Clamp(windowStart, 0, 24 * 60 - 1) / 60]),
+            BlockReason.Playback => Loc.Get(Strings.Downloads.Chip.Playback),
+            BlockReason.Moving => Loc.Get(Strings.Downloads.Chip.Moving),
+            BlockReason.ReadOnly => Loc.Get(Strings.Downloads.Chip.ReadOnly),
+            _ => Loc.Get(Strings.Downloads.Chip.Waiting),
+        };
 
         // ── errors ───────────────────────────────────────────────────────────────────────────────────────────────────
 

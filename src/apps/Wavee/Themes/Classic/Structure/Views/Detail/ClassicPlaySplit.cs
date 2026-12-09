@@ -34,16 +34,17 @@ internal static partial class ClassicDetailKit
     /// Keyed on the subject alone (audit B9: never on a size): the props re-push, so the latest verb and accent are the ones a press reads.
     /// <para><paramref name="height"/> above the tuned 32 (the Compact hero's 40 targets, board C-Album-Compact: [Play 96 │ ⌄ 40]) grows both halves
     /// by the difference; a tier crossing keeps the one control and reflows it to its new size.</para></summary>
-    public static Element PlaySplit(EntityUri subject, Func<ColorF> accent, Action play, float height = 0f)
-        => Embed.Comp(new PlaySplitProps(subject, accent, play, MathF.Max(Controls.ButtonHeight, height)), static () => new PlaySplitHost())
+    /// <remarks><paramref name="enabled"/> false (nothing on the page plays now, offline-app-behaviour 8.3): both halves draw disabled, same size.</remarks>
+    public static Element PlaySplit(EntityUri subject, Func<ColorF> accent, Action play, float height = 0f, bool enabled = true)
+        => Embed.Comp(new PlaySplitProps(subject, accent, play, MathF.Max(Controls.ButtonHeight, height), enabled), static () => new PlaySplitHost())
             with { Key = "ctxplay:" + subject.Text };
 
     /// <summary>The split's inputs. Equality is the values a render reads by value (the subject and the height); the accent and the verb are read
     /// through the latest props, so a re-push with a fresh delegate costs no render.</summary>
-    sealed record PlaySplitProps(EntityUri Subject, Func<ColorF> Accent, Action Play, float Height)
+    sealed record PlaySplitProps(EntityUri Subject, Func<ColorF> Accent, Action Play, float Height, bool Enabled)
     {
-        public bool Equals(PlaySplitProps? o) => o is not null && Subject.Equals(o.Subject) && Height == o.Height;
-        public override int GetHashCode() => HashCode.Combine(Subject, Height);
+        public bool Equals(PlaySplitProps? o) => o is not null && Subject.Equals(o.Subject) && Height == o.Height && Enabled == o.Enabled;
+        public override int GetHashCode() => HashCode.Combine(Subject, Height, Enabled);
     }
 
     sealed class PlaySplitHost : Component
@@ -80,7 +81,7 @@ internal static partial class ClassicDetailKit
             float h = Height, grow = MathF.Max(0f, h - Controls.ButtonHeight);
 
             BoxEl playHalf = Controls.PrimaryButton(Loc.Get(pause ? Strings.Home.Pause : Strings.Detail.Play), _play, fill,
-                pause ? Icons.Pause : Icons.Play) with
+                pause ? Icons.Pause : Icons.Play, isEnabled: _p.Enabled) with
             {
                 Key = "split:play", MinWidth = RailLayout.PlayHalf + grow, Height = h, Shrink = 0f,
                 Corners = new CornerRadius4(r, 0f, 0f, r),
@@ -88,7 +89,7 @@ internal static partial class ClassicDetailKit
             };
 
             BoxEl menuHalf = Button.Create("", _toggle, ButtonAppearance.Accent,
-                style: Button.DefaultStyle(ButtonAppearance.Accent, palette: palette) with { MinHeight = h }) with
+                style: Button.DefaultStyle(ButtonAppearance.Accent, palette: palette) with { MinHeight = h }, isEnabled: _p.Enabled) with
             {
                 Key = "split:menu", Width = RailLayout.MenuHalf + grow, Height = h, MinWidth = 0f, Shrink = 0f, Padding = default, Gap = 0f,
                 Justify = FlexJustify.Center, AlignItems = FlexAlign.Center,
@@ -178,16 +179,21 @@ internal static partial class ClassicDetailKit
     /// <summary>How many buttons <see cref="FixedActions"/> lays out for the same inputs: the vertical hero's skeleton and the rail's reserve exactly these
     /// (tuned Classic X2), so a page without a heart or a link does not shimmer a square it never draws.</summary>
     public static int FixedActionCount(Detail.Identity id, bool heart, Detail.FrameActions acts)
-        => (acts.Shuffle is not null ? 1 : 0) + (heart ? 1 : 0) + (ShareActionFor(id) is not null ? 1 : 0) + (acts.More is not null ? 1 : 0);
+        => (acts.Shuffle is not null ? 1 : 0) + (heart ? 1 : 0) + (ShareActionFor(id) is not null ? 1 : 0) + (acts.More is not null ? 1 : 0)
+         + (Common.CommonDownloadsMarks.Offered(id.Subject) ? 1 : 0);
 
     /// <summary>The fixed action group after the split (D1): Shuffle (when the page offers it), the heart (when the kind has
-    /// one), Share (when the page has a link) and the ⋯ (when the page has a menu), each keyed under <paramref name="keyPrefix"/>.</summary>
+    /// one), Share (when the page has a link) and the ⋯ (when the page has a menu), each keyed under <paramref name="keyPrefix"/>. The Download square
+    /// (M5, the Header board: a 32 square between Shuffle and Share whose glyph is the state mark) stands before Share where a provider offers downloads;
+    /// <paramref name="compact"/> (no room for the square) puts the state mark after the ⋯ and the verb in the ⋯ menu.</summary>
     public static List<Element> FixedActions(string keyPrefix, Detail.Identity id, bool heart, Detail.FrameActions acts, Func<ColorF> accent,
-        float box = RailLayout.FabSize)
+        float box = RailLayout.FabSize, bool playable = true, bool compact = false)
     {
-        var actions = new List<Element>(4);
+        var actions = new List<Element>(5);
+        bool download = Common.CommonDownloadsMarks.Offered(id.Subject);
+        // Shuffle draws disabled, same size, while nothing on the page plays now (offline-app-behaviour 8.3).
         if (acts.Shuffle is { } shuffle)
-            actions.Add(Controls.Named(ShuffleButton(shuffle, box) with { Key = keyPrefix + "shuffle:button" }, Loc.Get(Strings.Detail.Shuffle))
+            actions.Add(Controls.Named(ShuffleButton(shuffle, box, playable) with { Key = keyPrefix + "shuffle:button" }, Loc.Get(Strings.Detail.Shuffle))
                 with { Key = keyPrefix + "shuffle" });
         if (heart)
         {
@@ -196,11 +202,18 @@ internal static partial class ClassicDetailKit
             actions.Add(Embed.Comp(() => new Controls.SaveButton { Uri = saveUri, Name = saveName, Glyph = 16f, Box = box, Accent = accent })
                 with { Key = keyPrefix + "save:" + saveUri });
         }
+        if (download && !compact)
+            actions.Add(Common.CommonDownloadsMarks.Control(id.Subject, Common.DownloadControlForm.Square, box, ClassicTrackRowLayout.HeaderMark)
+                with { Key = keyPrefix + "download:" + id.Subject.Text });
         if (ShareActionFor(id) is { } share)
             actions.Add(Controls.Named(Fab(Icons.Share, share, box) with { Key = keyPrefix + "share:button" }, Loc.Get(Strings.Menu.Share))
                 with { Key = keyPrefix + "share" });
         if (acts.More is { } more)
-            actions.Add(MoreButton(more, box) with { Key = keyPrefix + "more:" + id.Subject.Text });
+            actions.Add(MoreButton(download && compact ? Common.CommonDownloadsMarks.WithDownloadRow(more, id.Subject) : more, box)
+                with { Key = keyPrefix + "more:" + id.Subject.Text });
+        if (download && compact)
+            actions.Add(Common.CommonDownloadsMarks.Control(id.Subject, Common.DownloadControlForm.Mark, box, ClassicTrackRowLayout.HeaderMark)
+                with { Key = keyPrefix + "download-mark" });
         return actions;
     }
 
@@ -231,7 +244,7 @@ internal static partial class ClassicDetailKit
 
     /// <summary>Shuffle beside the split: the standard 32/r4 icon button on the control fill with its elevation stroke, the
     /// plate that says "a second way to play" next to the accent one.</summary>
-    static BoxEl ShuffleButton(Action shuffle, float box) => Fab(Icons.Shuffle, shuffle, box) with
+    static BoxEl ShuffleButton(Action shuffle, float box, bool enabled) => Controls.IconAction(Icons.Shuffle, shuffle, size: box, isEnabled: enabled) with
     {
         Fill = Tok.FillControlDefault, HoverFill = Tok.FillControlSecondary, PressedFill = Tok.FillControlTertiary,
         BorderWidth = 1f, BorderBrush = Tok.ControlElevationBorder,

@@ -164,6 +164,9 @@ internal static partial class ClassicDetailFrame
             var tiers = global::Wavee.Theming.TierContext.DrawnIn(UseContext(global::Wavee.Theming.ThemeFactsContext.Signal)).Value.Tiers;
             // A docked aside holds About this release (C-Album-Huge, contract 1.21): the rail leaves its release row out.
             bool asideDocked = UseContext(Detail.AsideDocked);
+            // The page's status line (offline-app-behaviour 10.4) and its play verdict (R7, a tracked read: the verdict re-renders the hero).
+            var pageStatus = UseContext(Detail.Status);
+            bool playable = pageStatus?.NothingPlayable != true;
             var seen = UseRef(false);                              // a swap piece fades in only on a re-arrangement, never with the page's own entrance
             var swapIn = ClassicTierMotion.SwapEnter(seen.Value);
             seen.Value = true;
@@ -185,7 +188,7 @@ internal static partial class ClassicDetailFrame
 
             // ── the body: [the identity slot | the list head], a row at the columns form (the rail hangs beside the bar), stacked otherwise ──
             float gutter = ClassicTiers.PageOf(tiers).Gutter;
-            Element identity = Identity(p, tiers, columns, asideDocked, swapIn, _rowFlow, _boundsSeen, gutter);
+            Element identity = Identity(p, tiers, columns, asideDocked, swapIn, _rowFlow, _boundsSeen, gutter, pageStatus, playable);
             Element listHead = new BoxEl
             {
                 // Laid out at its final place and size from the commit (the slot beside it lands at once), so the list bar inside fits once; its picture
@@ -333,7 +336,7 @@ internal static partial class ClassicDetailFrame
     /// the same keyed nodes in every form, re-arranged (the cover's bounds tween, every row glides); what one form draws and the other does not (the rule
     /// and the hero's artist run; the rail's owner, artists, courtesy rows and release) enters and leaves on the declared swap fade.</summary>
     static Element Identity(DetailHeroProps p, global::Wavee.Theming.TierFacts tiers, bool columns, bool asideDocked, EnterExit? swapIn, bool rowFlow,
-        bool boundsSeen, float gutter)
+        bool boundsSeen, float gutter, Detail.PageStatus? pageStatus, bool playable)
     {
         var spec = p.Spec;
         var parts = p.Parts;
@@ -448,6 +451,10 @@ internal static partial class ClassicDetailFrame
             }, swapIn));
         }
 
+        // ── the page's status line (10.4): one reserved caption line under the meta, used or not, in both forms (a head page's count line carries its
+        //    own stamp) ──
+        if (!head) rows.Add(Block("hero-status-line", StatusLine(pageStatus, railForm ? railCover : contentW)));
+
         // ── the status rows: the daylist's pulse, the chart's news (one node each in both forms) ──
         if ((railForm ? id.DaylistExpiresAtMs > 0 : !head && f.Pulse) && slots.Pulse is { } pulse) rows.Add(Late("hero-pulse", pulse(), swapIn));
         if (railForm ? id.ChartNewEntries > 0 : !head && f.Chart) rows.Add(Late("hero-chart", ChartCaption(id, slots), swapIn));
@@ -458,10 +465,11 @@ internal static partial class ClassicDetailFrame
         {
             float target = detailTier.Target;
             Action play = spec.PlayAll ?? rail?.Play ?? DetailVerbs.PlayContext(id.Subject);
-            Element primary = ClassicDetailKit.PlaySplit(id.Subject, spec.Accent, play, target);
+            Element primary = ClassicDetailKit.PlaySplit(id.Subject, spec.Accent, play, target, enabled: playable);
             float topMargin = railForm ? RailLayout.CtaTopMargin : Spacing.XS;
             rows.Add(Block("hero-actions", ClassicDetailKit.ActionRow("vhero-actions", primary,
-                ClassicDetailKit.FixedActions("vhero-", id, heart, acts, spec.Accent, MathF.Max(RailLayout.FabSize, target)),
+                ClassicDetailKit.FixedActions("vhero-", id, heart, acts, spec.Accent, MathF.Max(RailLayout.FabSize, target), playable,
+                    compact: detailTier.Tier == WidthTier.Compact),
                 topMargin, railForm && railRec.BreakAfterPrimary ? railCover : 0f)));
         }
 
@@ -727,6 +735,7 @@ internal static partial class ClassicDetailFrame
         if (f.Meta) blocks.Add(Bar(Skeleton.BarWidth(contentW, Skeleton.MetaFraction), VerticalLayout.MetaRowHeight));
         if (f.Pulse) blocks.Add(Bar(Skeleton.BarWidth(contentW, Skeleton.PulseFraction), VerticalLayout.PulseRowHeight));
         if (f.Chart) blocks.Add(Bar(Skeleton.BarWidth(contentW, Skeleton.ChartFraction), VerticalLayout.ChartRowHeight));
+        blocks.Add(new BoxEl { Height = ClassicDetailKitLayout.StatusRow, Shrink = 0f });   // the status line's reserved row (10.4), empty while loading
         blocks.Add(SkeletonActionRow(spec, ClassicDetailTiers.Of(tiers).Target));
 
         Element identity = new BoxEl

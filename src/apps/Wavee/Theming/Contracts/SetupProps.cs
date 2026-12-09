@@ -138,8 +138,13 @@ public sealed record SetupRuntimeCardProps
 /// <param name="FailureKey">The Failed facet's sentence as a loc key ("" for every other facet).</param>
 /// <param name="NeedsPairingCode">The surface wants a pairing code minted (none live or asked for, none lapsed, no token handed over, and not Done).</param>
 /// <param name="UserCode">The live pairing code ("" while none).</param>
+/// <param name="Offline">The surface shows its offline face (offline plan 10.10, <c>Setup.SignInRules.ShowsOffline</c>): the notice in the head slot,
+/// the sign-in verbs disabled, Retry and Open local files in the footer. While the network is down no pairing code is asked for
+/// (<see cref="NeedsPairingCode"/> is false).</param>
+/// <param name="OfflineMode">The offline face is the user's own Offline mode (offline plan 10.2, 10.7: the mode's verb is "Go online", never Retry): the notice
+/// reads <c>Setup.SignInRules.LocOfflineMode</c> and the footer's accent is <see cref="Setup.SignInRules.OfflineActionKey"/>, which turns the mode off.</param>
 public readonly record struct SetupSignInFacts(Setup.SignInFacet Facet, bool Handed, bool Minting, string BusyMessageKey, string FailureKey,
-                                               bool NeedsPairingCode, string UserCode);
+                                               bool NeedsPairingCode, string UserCode, bool Offline = false, bool OfflineMode = false);
 
 /// <summary>The pairing card's facts (reads the sign-in state only, so a phase change never re-renders the card).</summary>
 /// <param name="HasChallenge">A pairing code is live.</param>
@@ -148,7 +153,10 @@ public readonly record struct SetupSignInFacts(Setup.SignInFacet Facet, bool Han
 /// <param name="UserCode">The code ("" while none).</param>
 /// <param name="ScanUri">What the QR encodes: the complete verification uri, else the plain one.</param>
 /// <param name="ExpiresAtMs">When the code lapses (unix ms).</param>
-public readonly record struct SetupPairingFacts(bool HasChallenge, bool Working, bool CodeFailed, string UserCode, string ScanUri, long ExpiresAtMs);
+/// <param name="Offline">No code is live and none is asked for, because the network is down (offline plan 10.10): the card says the code needs a
+/// connection and offers no "Get a new code".</param>
+public readonly record struct SetupPairingFacts(bool HasChallenge, bool Working, bool CodeFailed, string UserCode, string ScanUri, long ExpiresAtMs,
+                                                bool Offline = false);
 
 /// <summary>The Busy ladder's facts: the current rung and whether the login failed on it.</summary>
 public readonly record struct SetupLoginStepFacts(int Step, bool Failed);
@@ -193,6 +201,15 @@ public interface ISetupSignInHost
 
     /// <summary>"Not me": signs this PC out.</summary>
     void SwitchAccount();
+
+    /// <summary>The offline face's "Retry" (offline plan 10.10): asks the connectivity host to try again now, and clears a flow that failed for the
+    /// network so a pairing code is asked for again as soon as the line is back. In Offline mode it is "Go online" (<see cref="SetupSignInFacts.OfflineMode"/>):
+    /// it turns the mode off through the toggles' one door.</summary>
+    void RetryConnection();
+
+    /// <summary>The offline face's "Open local files" (owner decision Q10: local files need no account): closes the surface and opens the Local
+    /// files page.</summary>
+    void OpenLocalFiles();
 
     /// <summary>Closes the door's dialog.</summary>
     void CloseDoor();

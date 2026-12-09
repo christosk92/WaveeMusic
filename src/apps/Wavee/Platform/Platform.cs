@@ -345,6 +345,11 @@ public static partial class Platform
         /// <summary>The normalized username of the last account that went live — a change resets the local library
         /// projection, and it is what <see cref="Platform.Scope"/> falls back to when the credential slot is empty.</summary>
         public static readonly SettingKey<string> LastAccount = new("session.lastAccount", "");
+        /// <summary>The catalog scope the last welcome named, as <see cref="ScopeMemory"/> spells it (market, tier, explicit filter and the
+        /// account they belong to): what <see cref="ResolveScope"/> builds the boot scope from, so a launch warms the scope its rows were
+        /// written under, online or not (offline plan §5.3). Written at the welcome (<c>Spotify.RememberScope</c>) and when the store
+        /// adopts a scope at boot.</summary>
+        public static readonly SettingKey<string> LastScope = new("session.lastScope", "");
 
         // ── app / update / crash ──
         public static readonly SettingKey<bool> HandleSpotifyLinks = new("app.protocol.spotify", false);
@@ -1275,11 +1280,13 @@ public static partial class Platform
     /// <summary>The table set `Entities.Boot` opens (§3.5): the LAST LOGGED-IN ACCOUNT's scope when a credential is
     /// stored, otherwise the offline demo scope.
     ///
-    /// <para>MARKET IS EMPTY AT BOOT, deliberately. 0.2.9 never persisted a country — it learned it from the login
-    /// welcome — so there is nothing on disk to carry, and inventing an OS-region guess would move the scope (and
-    /// every cold row keyed by it) for an expat on every launch. Wave 2's session calls `Entities.Switch` with the
-    /// account's real market, tier and explicit filter the moment the welcome lands; until then the scope says only
-    /// what is actually known. Tier 0 and AllowExplicit true are the same "not yet told" position.</para></summary>
+    /// <para>THE MARKET, TIER AND EXPLICIT FILTER ARE THE LAST WELCOME'S (offline plan §5.3, F2). The welcome's scope is
+    /// remembered in <c>session.lastScope</c> (<c>Spotify.RememberScope</c>), so the boot scope is the one every row was
+    /// written under: a launch with no network warms a filled library, and an ordinary online launch's welcome names the
+    /// same scope, so it switches nothing. Never an OS-region guess (that would move the scope for an expat on every
+    /// launch). With no memory for this account (the first launch after this shipped, a reset), the market is empty and
+    /// the tier 0, the "not yet told" position; the store then adopts the account's newest filled scope at open
+    /// (<c>Store.Warm</c>, step 3), and the welcome switches to the real one as before.</para></summary>
     public static CatalogScope Scope { get; private set; } = CatalogScope.Fake();
 
     static CatalogScope ResolveScope()
@@ -1293,9 +1300,42 @@ public static partial class Platform
 
         string account = TryLoadCredential(out var credential) ? credential.Username : "";
         if (account.Length == 0) account = Settings.Get(Keys.LastAccount);
-        return account.Length == 0
-            ? CatalogScope.Fake(Locale.UiCulture)
+        if (account.Length == 0) return CatalogScope.Fake(Locale.UiCulture);
+        // The last welcome's market, tier and filter, when they were this account's (§5.3); else "not yet told".
+        return ScopeMemory.TryDecode(Settings.Get(Keys.LastScope), account, out string market, out byte tier, out bool allowExplicit)
+            ? new CatalogScope("spotify", account, Locale.UiCulture, market, tier, allowExplicit)
             : new CatalogScope("spotify", account, Locale.UiCulture, "", Tier: 0, AllowExplicit: true);
+    }
+
+    /// <summary><c>session.lastScope</c>'s spelling (offline plan §5.3): <c>market|tier|explicit|account</c>, the account LAST so a
+    /// name holding the separator still reads whole. The locale is not kept: it is the launch's (<see cref="Locale"/>). PURE.</summary>
+    public static class ScopeMemory
+    {
+        /// <summary>The remembered form of <paramref name="scope"/>; "" for a scope with no account (nothing to remember).</summary>
+        public static string Encode(in CatalogScope scope)
+            => scope.Account.Length == 0 ? ""
+                : scope.Market + "|" + scope.Tier.ToString(CultureInfo.InvariantCulture) + "|" + (scope.AllowExplicit ? "1" : "0") + "|" + scope.Account;
+
+        /// <summary>Read <paramref name="text"/> back. False when it is empty, malformed, or another account's (compared
+        /// case-insensitively, as <c>session.lastAccount</c> is): a memory never crosses accounts.</summary>
+        public static bool TryDecode(string? text, string account, out string market, out byte tier, out bool allowExplicit)
+        {
+            market = "";
+            tier = 0;
+            allowExplicit = true;
+            if (string.IsNullOrEmpty(text) || account.Length == 0) return false;
+            int a = text.IndexOf('|');
+            int b = a < 0 ? -1 : text.IndexOf('|', a + 1);
+            int c = b < 0 ? -1 : text.IndexOf('|', b + 1);
+            if (c < 0) return false;
+            if (!string.Equals(text[(c + 1)..], account, StringComparison.OrdinalIgnoreCase)) return false;
+            if (!byte.TryParse(text.AsSpan(a + 1, b - a - 1), NumberStyles.None, CultureInfo.InvariantCulture, out tier)) { tier = 0; return false; }
+            ReadOnlySpan<char> e = text.AsSpan(b + 1, c - b - 1);
+            if (e is not ("0" or "1")) { tier = 0; return false; }
+            allowExplicit = e[0] == '1';
+            market = text[..a];
+            return true;
+        }
     }
 
     // ── boot / shutdown ─────────────────────────────────────────────────────────────────────────────────────────────

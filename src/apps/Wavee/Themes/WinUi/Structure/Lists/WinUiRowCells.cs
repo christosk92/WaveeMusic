@@ -75,7 +75,12 @@ internal static class WinUiRowCells
             cells[i++] = Track.RowCenterCell(Controls.Artwork(Track.RowArtUrl(d), art, art, R.Shape.Control,
                                                         decodePx: Track.RowArtDecodePx), CellKey.Art);
 
-        bool showMeta = artistInTitle || o.ShowAlbumInMeta || st.OnThisPc;
+        SyncMark sync = SyncUi.MarkOf(t);   // the row's own actions waiting or failed (offline plan 10.5): the mark slot's first claim
+        DownloadMark download = OfflineUi.MarkOf(t, st.OnThisPc);   // then the download mark (M5): stored, moving, waiting, paused, failed, or the cache's ring
+        // The Compact row form has no time lane (RowMetrics.ShowDuration): a download that needs attention says "Failed" at the end of the subline
+        // instead, in critical ink, as Classic's and Zune's Compact tables do; a withheld row keeps its own step-back.
+        bool inlineFailed = !withheld && download == DownloadMark.Attention && !RowMetrics.ShowDuration(in set);
+        bool showMeta = artistInTitle || o.ShowAlbumInMeta || download != DownloadMark.None || sync != SyncMark.None;
         Element titleLine = TitleLine(title, isNow, d.IsExplicit, t.HasVideo);
         cells[i++] = new BoxEl
         {
@@ -85,7 +90,7 @@ internal static class WinUiRowCells
                 new BoxEl
                 {
                     Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f,
-                    Children = showMeta ? [titleLine, MetadataLine(d, artistInTitle, o.ShowAlbumInMeta, secondary, st.OnThisPc)] : [titleLine],
+                    Children = showMeta ? [titleLine, MetadataLine(d, artistInTitle, o.ShowAlbumInMeta, secondary, st.OnThisPc && download == DownloadMark.Cached, download, sync, inlineFailed)] : [titleLine],
                 },
             ],
         };
@@ -103,10 +108,12 @@ internal static class WinUiRowCells
 
         if (RowMetrics.ShowDuration(in set))
         {
-            string durationText = gone ? Loc.Get(Strings.Track.NotOnThisPc) : Track.DurationLabel(t, now);
-            cells[i++] = Track.RowEndCell(withheld
-                ? ToolTip.Wrap(Reason(durationText), Track.WithheldReason(t, now) ?? Loc.Get(Strings.Track.NotOnThisPcReason))
-                : Factual(durationText, secondary), CellKey.Duration);
+            string durationText = gone ? Track.OfflineReason(t) : Track.DurationLabel(t, now);
+            cells[i++] = withheld
+                ? TimeCell(ReasonBleed(ToolTip.Wrap(Reason(durationText), Track.WithheldReason(t, now) ?? Loc.Get(Strings.Track.NotOnThisPcReason))))
+                // A download that needs attention says "Failed" in the lane, in critical ink (visuals concept section 2); the mark says which.
+                : download == DownloadMark.Attention ? TimeCell(ReasonBleed(FailedLane()))
+                : Track.RowEndCell(Factual(durationText, secondary), CellKey.Duration);
         }
 
         if (set.Actions)
@@ -288,8 +295,11 @@ internal static class WinUiRowCells
         };
     }
 
-    /// <summary>The subline: [EPISODE] · [E] · the linked artists · the album, one ellipsized run whose artist and album parts are links.</summary>
-    public static Element MetadataLine(Track t, bool showArtists, bool showAlbum, ColorF ink, bool onThisPc = false)
+    /// <summary>The subline: [EPISODE] · [E] · the linked artists · the album, one ellipsized run whose artist and album parts are links.
+    /// <paramref name="failed"/> (a row with no time lane whose download needs attention) closes it with " · Failed" in critical ink, held whole while the
+    /// run before it ellipsizes.</summary>
+    public static Element MetadataLine(Track t, bool showArtists, bool showAlbum, ColorF ink, bool onThisPc = false, DownloadMark download = DownloadMark.None,
+        SyncMark sync = SyncMark.None, bool failed = false)
     {
         bool episode = t.IsPodcast;
         int artistCount = showArtists ? t.DisplayArtistCount : 0;
@@ -297,10 +307,16 @@ internal static class WinUiRowCells
         bool album = (showAlbum || episode) && container.Name.Length > 0;
         TextSpan[]? spans = Track.BuildLinkSpans(t, artistCount, album ? container : default);
 
-        var kids = new List<Element>(3);
+        var kids = new List<Element>(4);
         if (episode)
             kids.Add(R.Type.Eyebrow(Loc.Get(Strings.Detail.Badge.Episode)) with { Color = Tok.TextTertiary, Shrink = 0f, MaxLines = 1 });
-        if (onThisPc) kids.Add(OnThisPcMark(ink));
+        // The 14 slot (offline plan 10.5): a failed sync, then a pending one, then the download mark.
+        if (sync != SyncMark.None) kids.Add(SyncMarkGlyph(sync, ink, SyncUi.MarkTip(t)));
+        else if (download != DownloadMark.None)
+        {
+            EntityId id = t.Id;
+            kids.Add(Common.CommonDownloadsMarks.Row(() => id, () => onThisPc, static () => false, WinUiListRules.DownloadMark, ink, WinUiListRules.OnPcAfter));
+        }
         if (spans is not null)
         {
             var meta = R.Type.TrackMeta("");
@@ -308,9 +324,20 @@ internal static class WinUiRowCells
             {
                 Size = meta.Size, LineHeight = meta.LineHeight, Color = ink,
                 Wrap = TextWrap.NoWrap, Trim = TextTrim.CharacterEllipsis, MaxLines = 1,
-                Grow = 1f, Basis = 0f, MinWidth = 0f,
+                Grow = failed ? 0f : 1f, Basis = failed ? float.NaN : 0f, Shrink = 1f, MinWidth = 0f,   // with "Failed" after it the run hugs its words, so the word follows them
                 OnSpanClick = Track.LinkClick(t, artistCount, album),
             });
+        }
+        if (failed)
+        {
+            var meta = R.Type.TrackMeta("");
+            string word = Loc.Get(Strings.Downloads.Mark.Failed);
+            kids.Add(ToolTip.Wrap(new TextEl(spans is null ? word : WinUiListRules.InlineLead + word)
+            {
+                Size = meta.Size, LineHeight = meta.LineHeight, Color = Prop.Of(static () => Tok.SystemFillCritical),
+                Wrap = TextWrap.NoWrap, MaxLines = 1, Shrink = 0f,
+                Margin = spans is null ? default : new Edges4(-WinUiListRules.MetaGap, 0f, 0f, 0f),   // the lead's " · " is the gap
+            }, Loc.Get(Strings.Downloads.Mark.Attention)));
         }
         return new BoxEl
         {
@@ -319,16 +346,40 @@ internal static class WinUiRowCells
         };
     }
 
-    /// <summary>The "on this PC" mark : a 14 ring with the small arrow inside, in the subline's ink (the accent on the playing row),
-    /// leading the subline. An indicator only (NQ4); its tooltip says "On this PC".</summary>
-    internal static Element OnThisPcMark(Prop<ColorF> ink) => ToolTip.Wrap(new BoxEl
+    /// <summary>A sync mark in the 14 slot (offline plan 10.5): the pending glyph in the subline's ink ("Waiting to sync"), or the caution glyph in
+    /// the caution ink ("Didn't sync · {reason}"). Eager rows; the bound table binds <see cref="SyncMarkBound"/>.</summary>
+    internal static Element SyncMarkGlyph(SyncMark mark, Prop<ColorF> ink, string tip) => ToolTip.Wrap(new BoxEl
     {
-        Width = WinUiListRules.OnPcMark, Height = WinUiListRules.OnPcMark, Shrink = 0f, Corners = Radii.Circle(WinUiListRules.OnPcMark),
-        BorderWidth = WinUiListRules.OnPcRing, BorderColor = ink, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center,
+        Width = WinUiListRules.OnPcMark, Height = WinUiListRules.OnPcMark, Shrink = 0f, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center,
         Margin = new Edges4(0f, 0f, WinUiListRules.OnPcAfter, 0f),
-        // The arrow is an ICON (Segoe Fluent's download glyph), not a word: a Unicode "↓" at 8 DIP read as text under the 11 DIP type floor.
-        Children = [Icon(Icons.Download, WinUiListRules.OnPcGlyph) with { Color = ink }],
-    }, Loc.Get(Strings.Track.OnThisPc));
+        Children = [Icon(mark == SyncMark.Failed ? Icons.Warning : Icons.Refresh, WinUiListRules.SyncGlyph) with { Color = mark == SyncMark.Failed ? Tok.SystemFillCaution : ink }],
+    }, tip);
+
+    /// <summary>The bound table's sync marks: both glyphs in the one 14 slot, each shown by its own bound flip (the row's track and the outbox's
+    /// index), and the tooltip bound. <paramref name="extra"/> gates the slot (a one-line row draws it after the title, a two-line row in its subline).</summary>
+    internal static Element[] SyncMarkBound(Track.BoundRow r, Prop<ColorF> ink, Func<bool> extra)
+    {
+        // Each glyph's flip rides a plain box around its tooltip host: a hidden glyph then leaves the line's flow and costs no gap (a flip inside
+        // the bound tooltip's host still did: 8 DIP before every row's artists).
+        Prop<string?> tip = Prop.Of<string?>(() => SyncUi.MarkTip(r.P.Track));
+        return
+        [
+            SyncSlot(Prop.Of(() => extra() && SyncUi.MarkOf(r.P.Track) == SyncMark.Pending), ToolTip.Wrap(new BoxEl
+            {
+                Width = WinUiListRules.OnPcMark, Height = WinUiListRules.OnPcMark, Shrink = 0f, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center,
+                Margin = new Edges4(0f, 0f, WinUiListRules.OnPcAfter, 0f),
+                Children = [Icon(Icons.Refresh, WinUiListRules.SyncGlyph) with { Color = ink }],
+            }, tip)),
+            SyncSlot(Prop.Of(() => extra() && SyncUi.MarkOf(r.P.Track) == SyncMark.Failed), ToolTip.Wrap(new BoxEl
+            {
+                Width = WinUiListRules.OnPcMark, Height = WinUiListRules.OnPcMark, Shrink = 0f, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center,
+                Margin = new Edges4(0f, 0f, WinUiListRules.OnPcAfter, 0f),
+                Children = [Icon(Icons.Warning, WinUiListRules.SyncGlyph) with { Color = Tok.SystemFillCaution }],
+            }, tip)),
+        ];
+    }
+
+    static BoxEl SyncSlot(Prop<bool> visible, Element glyph) => new() { Direction = 0, AlignItems = FlexAlign.Center, Shrink = 0f, Visible = visible, Children = [glyph] };
 
     /// <summary>The explicit "E" (W-Album): a 16 plate in the secondary ink with 2-px corners, the letter 10 bold in the inverse ink.</summary>
     internal static BoxEl ExplicitMark() => new()
@@ -380,12 +431,46 @@ internal static class WinUiRowCells
         return new BoxEl { Direction = 0, AlignItems = FlexAlign.Center, Gap = Spacing.XS, Children = parts.ToArray() };
     }
 
+    /// <summary>The time lane's cell when it may hold a withheld row's reason: <see cref="Track.RowEndCell"/> without the clip, so the reason may take
+    /// <see cref="ReasonBleed"/>'s share of the column gap before the lane. The time itself ellipsizes inside the lane.</summary>
+    internal static BoxEl TimeCell(Element content) => new()
+    {
+        Key = CellKey.Duration, Direction = 0, AlignItems = FlexAlign.Center, Justify = FlexJustify.End, MinWidth = 0f,
+        Children = [content],
+    };
+
+    /// <summary>The reason's box in <see cref="TimeCell"/>: the lane plus <see cref="Spacing.S"/> of the column gap before it, end-aligned. At Compact the
+    /// lane is 52 and "Needs a connection" breaks to two lines whose longest word ("connection") is wider than the lane: inside the lane it broke
+    /// mid-word and ended in an ellipsis ("connecti…"); with the gap's share it reads whole. The gap keeps the rest (4 of 12) before the heart's
+    /// lane, whose 28 glyph stands centred in 40, so the ink keeps its air.</summary>
+    internal static BoxEl ReasonBleed(Element content) => new()
+    {
+        Direction = 0, AlignItems = FlexAlign.Center, Justify = FlexJustify.End, Grow = 1f, MinWidth = 0f,
+        Margin = new Edges4(-Spacing.S, 0f, 0f, 0f),
+        Children = [content],
+    };
+
     /// <summary>A withheld row's short reason in the time lane.</summary>
-    static TextEl Reason(string text) => new(text)
+    static TextEl Reason(string text) => ReasonStyle with { Text = ReasonBreak(text) };
+
+    /// <summary>The time lane of a row whose download needs attention: "Failed" at the reason rung in critical ink, "Download failed" as its tooltip
+    /// (visuals concept section 2: the lane speaks only for faults). Shared with the bound table.</summary>
+    internal static Element FailedLane()
+        => ToolTip.Wrap(ReasonStyle with { Text = Loc.Get(Strings.Downloads.Mark.Failed), Color = Prop.Of(static () => Tok.SystemFillCritical), MaxLines = 1 },
+            Loc.Get(Strings.Downloads.Mark.Attention));
+
+    /// <summary>The reason's rung (W-RowStates: 12, the dense meta line height, tertiary, end-aligned, at most two lines).</summary>
+    internal static TextEl ReasonStyle => new("")
     {
         Size = WinUiListRules.ReasonSize, LineHeight = R.Type.DenseMeta("").LineHeight,
-        Color = Tok.TextTertiary, Wrap = TextWrap.NoWrap, MaxLines = 1, Trim = TextTrim.CharacterEllipsis,
+        Color = Tok.TextTertiary, Wrap = TextWrap.Wrap, MaxLines = 2, TextAlign = TextAlign.End, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f, Shrink = 1f,   // a reason word longer than the lane (offline: "Needs a connection") takes a second line, right-aligned, inside the row
     };
+
+    /// <summary>A reason that takes two lines breaks BALANCED, never leaving one word alone ("Go online / to renew", not "Go online to / renew";
+    /// "Not / downloaded"): the words of each half are joined by no-break spaces, so the lane breaks only between the halves, and a reason that
+    /// fits one line keeps it. The type never shrinks. Measured once per reason text (the cache); the lane plus its bleed is 80 at Standard, 60 at
+    /// Compact, so "Go online to renew" (104 wide) and "Not downloaded" (82) cannot take one line without moving the heart's lane.</summary>
+    internal static string ReasonBreak(string text) => Common.CommonReasonLane.Break(text, ReasonStyle);
 
     /// <summary>The factual rung (DenseMeta 13/18) for every number, album, adder, date, plays, tempo and time.</summary>
     internal static TextEl Factual(string text, ColorF color, bool fill = false) => R.Type.DenseTitle(text) with

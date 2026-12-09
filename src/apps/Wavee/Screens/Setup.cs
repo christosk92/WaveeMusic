@@ -44,7 +44,8 @@ public static partial class Setup
 
     /// <summary>What the footer table reads: the page and the two sub-states, and whether the Terms page shows its "declined" answer (the
     /// usage count is a condition of use: Decline first explains, then the same button quits).</summary>
-    public readonly record struct WizardCtx(WizardPage Page, SignInFacet SignIn, RuntimeFacet Runtime, bool Declined = false);
+    public readonly record struct WizardCtx(WizardPage Page, SignInFacet SignIn, RuntimeFacet Runtime, bool Declined = false, bool Offline = false,
+                                            bool OfflineMode = false);
 
     /// <summary>The footer's whole answer: loc KEYS (never text); null = no such button; a disabled button is a key with
     /// its flag false. <see cref="BlocksDismiss"/> is ported and read by nothing (ch 28 §6.1).</summary>
@@ -59,7 +60,7 @@ public static partial class Setup
             CommandRow row = ctx.Page switch
             {
                 WizardPage.Terms => new CommandRow(Strings.Setup.Accept, ctx.Declined ? Strings.Setup.QuitWavee : Strings.Setup.Decline, ButtonKind.Accent, true, true, false, false),
-                WizardPage.SignIn => SignInRow(ctx.SignIn),
+                WizardPage.SignIn => SignInRow(ctx.SignIn, ctx.Offline, ctx.OfflineMode),
                 WizardPage.Theme => new CommandRow(Strings.Setup.Next, null, ButtonKind.Accent, true, false, false, false),
                 _ => LocalPlaybackRow(ctx.Runtime),
             };
@@ -74,7 +75,11 @@ public static partial class Setup
             return ctx.Page == WizardPage.LocalPlayback && !runtimeActive ? row with { PrimaryEnabled = false } : row;
         }
 
-        static CommandRow SignInRow(SignInFacet facet) => facet switch
+        /// <summary>Not online (offline plan 10.10): the page shows the offline notice and its primary is Retry, never "Log in"; in Offline mode it is
+        /// "Go online" (<see cref="SignInRules.OfflineActionKey"/>).</summary>
+        static CommandRow SignInRow(SignInFacet facet, bool offline, bool offlineMode) => SignInRules.ShowsOffline(facet, offline)
+            ? new CommandRow(SignInRules.OfflineActionKey(offlineMode), Strings.Auth.Close, ButtonKind.Accent, true, true, false, false)
+            : facet switch
         {
             SignInFacet.Busy => new CommandRow(Strings.Auth.SigningIn, Strings.Auth.Cancel, ButtonKind.Accent, false, true, false, false),
             SignInFacet.Done => new CommandRow(Strings.Setup.SignIn.YesContinue, Strings.Setup.SignIn.NotMe, ButtonKind.Accent, true, true, false, false),
@@ -718,6 +723,28 @@ public static partial class Setup
         public static bool NeedsPairingCode(in Spotify.SignInState st)
             => !st.Handed && st.Code == Spotify.SignInStage.Idle;
 
+        /// <summary>No byte may leave for the network now (offline plan 10.10): no route, a portal, or Offline mode. The sign-in
+        /// surface then asks for no pairing code and shows its offline notice. <c>Connecting</c> and <c>ServiceDown</c> are not
+        /// offline: a signed-out profile has no other provider traffic, so the code's own request is what proves the line.</summary>
+        public static bool NotOnline(NetState state) => state is NetState.NoNetwork or NetState.Portal or NetState.OfflineMode;
+
+        /// <summary>Does the surface show its offline face (the notice in the head slot, the sign-in verbs disabled, Retry and
+        /// Open local files)? Not online, and nothing is under way that the notice would hide: a browser that is out (Busy),
+        /// a signed-in account (Done) and a Premium refusal keep their own faces. A failure or a lapsed code while offline is
+        /// the offline notice: the network is the one thing to fix.</summary>
+        public static bool ShowsOffline(SignInFacet facet, bool notOnline)
+            => notOnline && facet is SignInFacet.Idle or SignInFacet.Failed or SignInFacet.Expired;
+
+        /// <summary>The offline face is the user's Offline mode (the published state is <see cref="NetState.OfflineMode"/>): its verb is "Go online", which
+        /// turns the mode off, never Retry, which cannot reach a network the user switched off (offline plan 10.2, 10.7).</summary>
+        public static bool IsOfflineMode(NetState state) => state == NetState.OfflineMode;
+
+        /// <summary>The offline face's accent, a loc KEY: "Go online" in Offline mode (the strip's own word), Retry otherwise (10.10).</summary>
+        public static string OfflineActionKey(bool offlineMode) => offlineMode ? Strings.Net.Strip.ModeAction : Strings.Common.Retry;
+
+        /// <summary>The offline notice, a loc KEY: <see cref="LocOfflineMode"/> in Offline mode, <see cref="LocOffline"/> otherwise.</summary>
+        public static string OfflineNoticeKey(bool offlineMode) => offlineMode ? LocOfflineMode : LocOffline;
+
         /// <summary>"mm:ss" left on a pairing code, never negative.</summary>
         public static string Countdown(long expiresAtMs, long nowMs)
         {
@@ -733,6 +760,11 @@ public static partial class Setup
         public const string LocBrowserTimedOut = "setup.signIn.browserTimedOut";
         public const string LocGetCodeFailed = "setup.signIn.codeUnavailable";
         public const string LocOpenPairPage = "setup.signIn.openPairPage";
+        // Offline plan 10.10 (F8 loc fragment). Literal until the orchestrator merges them into en-US.json.
+        public const string LocOffline = "setup.signIn.offline";
+        public const string LocCodeOffline = "setup.signIn.codeOffline";
+        // Offline mode's notice (Z10 loc fragment): the vacancy's title for the mode (10.7) and 10.10's second sentence. Literal until merged.
+        public const string LocOfflineMode = "setup.signIn.offlineMode";
     }
 
     /// <summary>QR plate arithmetic: a 4-module quiet zone each side, a whole number of DIPs per module (a fractional module

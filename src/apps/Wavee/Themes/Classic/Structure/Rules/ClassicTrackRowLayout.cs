@@ -41,6 +41,12 @@ internal static class ClassicTrackRowLayout
     /// <summary>The film glyph after a title that has a video (both row styles, tuned Classic L3).</summary>
     public const float FilmGlyphSize = 12f;
 
+    /// <summary>The sync mark after a title (offline plan 10.5): a 14 slot holding the 12 pending or caution glyph, both row styles.</summary>
+    public const float SyncMark = 14f, SyncGlyph = 12f;
+    /// <summary>The download mark in the 14 slot (M5, visuals section 2: a 2 ring, the 8 arrow), and the header square's 16 mark.</summary>
+    public static Common.DownloadMarkLook RowMark => new(14f, 2f, 8f);
+    public static Common.DownloadMarkLook HeaderMark => new(16f, 2f, 9f);
+
     /// <summary>The expand lane's disclosure chevron.</summary>
     public const float ChevronSize = 12f;
 

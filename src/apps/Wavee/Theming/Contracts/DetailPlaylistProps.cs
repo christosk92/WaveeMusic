@@ -176,6 +176,12 @@ public sealed record PlaylistRecsProps(bool Loading, bool Empty, Action Refresh,
     /// finds songs to add). Null while the playlist has rows. Appended (contract 1.22).</summary>
     public PlaylistRecsLead? Lead { get; init; }
 
+    /// <summary>Not online and no batch on this PC (offline plan 6.1: recommendations are network-only; 10.5: a section never saved keeps its
+    /// heading, then one row-high "Not saved on this PC"). <see cref="Loading"/> and <see cref="Empty"/> are then false: no spinner that never
+    /// ends (V6), and no refresh, which asks the network (the strip owns Retry). The batch is asked when the connection returns. Appended
+    /// (contract additive).</summary>
+    public bool NotSaved { get; init; }
+
     /// <inheritdoc />
     public bool Equals(PlaylistRecsProps? other) => ReferenceEquals(this, other);
 

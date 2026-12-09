@@ -557,6 +557,7 @@ internal static class ZunePodcastKit
         Action<Point2>? _move;
         Action<KeyEventArgs>? _key;
         Func<ContextMenuModel?>? _menu;
+        Func<string>? _episode;
         DragSource? _drag;
 
         public override Element Render()
@@ -686,6 +687,13 @@ internal static class ZunePodcastKit
             // The date and the length at the row's end (the lead and Compact write them as their meta line).
             if (wide && !lead)
                 cells.Add(new BoxEl { Shrink = 0f, AlignSelf = FlexAlign.Start, Margin = new Edges4(0f, Z.AsideDrop, 0f, 0f), Children = [RowMeta(vm, end: true)] });
+            // The episode's own download button, left of the "…" (visuals concept 4.5): there at rest while the provider downloads episodes.
+            cells.Add(new BoxEl
+            {
+                Shrink = 0f, AlignSelf = FlexAlign.Start,
+                Children = [Common.CommonDownloadsMarks.EpisodeButton(_episode ??= () => _p.Vm.Id, act, "row:download",
+                    Common.CommonDownloadsMarks.EpisodeLook with { Arrow = ZuneListRules.DownloadMark.Arrow })],
+            });
             cells.Add(new BoxEl { Shrink = 0f, AlignSelf = FlexAlign.Start, Children = [More("row:more", _menu, act, ring: false)] });
             var line = new BoxEl { Direction = 0, Gap = Z.RowGap, MinWidth = 0f, AlignItems = FlexAlign.Start, Children = cells.ToArray() };
             BoxEl row = new()

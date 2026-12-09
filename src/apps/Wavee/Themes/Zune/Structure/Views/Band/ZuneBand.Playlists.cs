@@ -278,9 +278,8 @@ internal sealed partial class ZuneBand
         {
             if (rec.Rotate)
                 _playlistNamesScroll.ScrollTo(0, ScrollMove.Immediate);
-            else if (Context.Scene is { } scene && nodes.HandleOf(P.NameKeyPrefix + litUri) is { IsNull: false } selected
-                && scene.IsLive(selected))
-                scene.BringIntoView(selected, move: Design.Reduced ? ScrollMove.Immediate : ScrollMove.Glide);
+            else if (Context.Scene is { } scene && nodes.HandleOf(P.NameKeyPrefix + litUri) is { IsNull: false } selected)
+                Reveal(scene, selected, Design.Reduced ? ScrollMove.Immediate : ScrollMove.Glide);
             if (_refocus is not { } want || !string.Equals(want, litUri, StringComparison.Ordinal)) return;
             _refocus = null;
             Focus(P.NameKeyPrefix + want);

@@ -42,7 +42,8 @@ public readonly partial struct User
         /// which cross-fade as a declared swap.</summary>
         public const string ColumnKey = "library-playlists-column", ListKey = "library-playlists-list",
             NewPlaylistKey = "library-playlists-new-playlist", NewFolderKey = "library-playlists-new-folder", RowPrefix = "library-playlists-row:",
-            ListArmKey = "library-playlists-arm:list", SplitArmKey = "library-playlists-arm:split";
+            ListArmKey = "library-playlists-arm:list", SplitArmKey = "library-playlists-arm:split",
+            DownloadedChipKey = "library-playlists-downloaded";
 
         /// <summary>The one-column list's scroll-restore key (composed under the tab's <c>Shell.PageScrollScope</c>; the grouped list keeps its own).</summary>
         public const string ScrollKey = "library-playlists:list";
@@ -55,12 +56,19 @@ public readonly partial struct User
 
         /// <summary>The seed rows the shimmer draws.</summary>
         public const int ShimmerRows = 8;
+
+        /// <summary>The "Downloaded" chip's height at Compact: the 40 DIP touch floor (the stock chip is 32).</summary>
+        public const float ChipCompactH = 40f;
     }
 
     sealed partial class LibraryPlaylistsPage : Component
     {
         readonly List<SidebarLibraryEntry> _rows = new(64);
         int _playlists, _folders;
+        /// <summary>The "Downloaded" chip is on (boards Library, visuals concept section 4 place 7): the list shows only the playlists with a download.
+        /// Not persisted; it answers only while the chip shows (a provider bound and something downloaded).</summary>
+        readonly Signal<bool> _downloadedOnly = new(false);
+        readonly Action _toggleDownloaded;
         /// <summary>The page's own measured width (value-gated) and the seed its layout tier reads before the first measure: the viewport less the frame's chrome.</summary>
         readonly Signal<float> _pageW = new(0f);
         readonly Action<RectF> _measurePage;
@@ -74,6 +82,7 @@ public readonly partial struct User
 
         public LibraryPlaylistsPage()
         {
+            _toggleDownloaded = () => _downloadedOnly.Value = !_downloadedOnly.Peek();
             _measurePage = r => { if (r.W > 0f && r.W != _pageW.Peek()) _pageW.Value = r.W; };
             _measureFind = MeasureFind;
             _pageSeed = () =>
@@ -117,7 +126,11 @@ public readonly partial struct User
             var layout = UseTier(LibraryLadders.Of(ShellPolicy.Now.Tiers), TierSource.Measured(_pageW, _pageSeed));
 
             bool wantMaster = ShellPolicy.Tracked.LibraryTiers.PlaylistsMasterDetail;
-            Collect(model.Rootlist, wantMaster ? _find.Value.Trim() : "");
+            // The "Downloaded" chip: only while the bound provider downloads and a playlist here has a download; the filter answers only while it shows.
+            int downloaded = OfflineUi.DownloadsOffered ? CountDownloaded(model.Rootlist) : 0;
+            bool downloadedOnly = downloaded > 0 && _downloadedOnly.Value;
+            Collect(model.Rootlist, wantMaster ? _find.Value.Trim() : "", downloadedOnly);
+            Element? chip = downloaded > 0 ? DownloadedChip(downloaded, downloadedOnly, tiers.Window == WidthTier.Compact) : null;
             // The empty-list placeholder below is hand-built, not a Skel region: it reports to the page's LoadingScope itself, so the page's loading
             // bar counts it like any other pending placeholder.
             UsePendingClaim(readiness == NavReadiness.Pending && _rows.Count == 0);
@@ -150,6 +163,9 @@ public readonly partial struct User
                     ItemLayout = new StackVirtualLayout(LibraryPlaylistsRules.RowH),
                     RenderItem = i => (uint)i < (uint)rows.Length ? Row(model, in rows[i]) : new BoxEl(),
                     KeyOf = i => (uint)i < (uint)rows.Length ? rows[i].Id : i.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    // Keyed: a row keeps its node when the rows change under it (the "Downloaded" chip's filter, a folder opened or closed), instead of
+                    // the positional diff handing a playlist row's node to a folder row, whose shape differs (as the master list's).
+                    KeyedIdentity = true,
                     Grow = 1f, Shrink = 1f, MinHeight = 0f, AlignSelf = FlexAlign.Stretch,
                     ScrollKey = _scrollScope + LibraryPlaylistsRules.ScrollKey,
                 } with { Key = LibraryPlaylistsRules.ListKey };
@@ -181,8 +197,8 @@ public readonly partial struct User
                                 Children =
                                 [
                                     master
-                                        ? MasterHead(model, Strings.Library.PlaylistsCount(_playlists, _folders), sortMenu: layout.Value < ShellPolicy.Tracked.LibraryTiers.PaneFromLayout)
-                                        : Head(model, null),
+                                        ? MasterHead(model, Strings.Library.PlaylistsCount(_playlists, _folders), sortMenu: layout.Value < ShellPolicy.Tracked.LibraryTiers.PaneFromLayout, chip)
+                                        : Head(model, null, chip),
                                     body,
                                 ],
                             },
@@ -194,8 +210,9 @@ public readonly partial struct User
         }
 
         /// <summary>The visible rows: the rootlist tree depth-first, a collapsed folder's children left out; counts for the head. A filter (the master-detail's find field) lists every
-        /// playlist whose name matches, folders and their collapse set aside.</summary>
-        void Collect(IReadOnlyList<SidebarLibraryEntry>? tree, string filter = "")
+        /// playlist whose name matches, folders and their collapse set aside; <paramref name="downloadedOnly"/> (the "Downloaded" chip) lists every playlist with a
+        /// download the same way.</summary>
+        void Collect(IReadOnlyList<SidebarLibraryEntry>? tree, string filter = "", bool downloadedOnly = false)
         {
             _rows.Clear();
             _playlists = _folders = 0;
@@ -206,9 +223,11 @@ public readonly partial struct User
                 var e = tree[i];
                 if (e.Kind is not (SidebarEntryKind.Playlist or SidebarEntryKind.Folder)) continue;
                 if (e.IsFolder) _folders++; else _playlists++;
-                if (filter.Length > 0)
+                if (filter.Length > 0 || downloadedOnly)
                 {
-                    if (!e.IsFolder && e.Name.Contains(filter, StringComparison.CurrentCultureIgnoreCase)) _rows.Add(e with { Depth = 0 });
+                    if (!e.IsFolder && (filter.Length == 0 || e.Name.Contains(filter, StringComparison.CurrentCultureIgnoreCase))
+                        && (!downloadedOnly || OfflineUi.HasDownload(e.Uri)))
+                        _rows.Add(e with { Depth = 0 });
                     continue;
                 }
                 if (skipBelow >= 0)
@@ -221,17 +240,58 @@ public readonly partial struct User
             }
         }
 
-        // ── the head: the create words ──
+        /// <summary>How many of the rootlist's playlists have a download (a tracked read of the inventory's structure, never of live figures).</summary>
+        static int CountDownloaded(IReadOnlyList<SidebarLibraryEntry>? tree)
+        {
+            if (tree is null) return 0;
+            int n = 0;
+            for (int i = 0; i < tree.Count; i++)
+                if (tree[i].Kind == SidebarEntryKind.Playlist && OfflineUi.HasDownload(tree[i].Uri)) n++;
+            return n;
+        }
 
-        static Element Head(NavModel model, string? count) => new BoxEl
+        /// <summary>The "Downloaded · 5" chip: the house filter chip (<see cref="Controls.Chip"/>, the stock ToggleButton), checked while it filters. At Compact
+        /// it stands 40 tall, the touch floor.</summary>
+        Element DownloadedChip(int count, bool on, bool compact) => new BoxEl
+        {
+            Key = LibraryPlaylistsRules.DownloadedChipKey, Direction = 0, AlignItems = FlexAlign.Center, Shrink = 0f,
+            Children = [Controls.Chip(Strings.Library.DownloadedFilter(count), on, true, _toggleDownloaded, compact ? s_chipCompact : s_chip)],
+        };
+
+        /// <summary>The chip's label in the style's command case (Zune writes its head words lower case: "downloaded · 3").</summary>
+        static readonly TemplateParts s_chip = ChipParts(compact: false);
+
+        /// <summary>The chip at Compact: its root held at its width (as <see cref="Controls.RootNoShrink"/>) and 40 tall, its label as <see cref="s_chip"/>.</summary>
+        static readonly TemplateParts s_chipCompact = ChipParts(compact: true);
+
+        static TemplateParts ChipParts(bool compact)
+        {
+            var parts = new TemplateParts();
+            // Read at render (a theme switch re-runs it), never captured: the style's command case for the label.
+            parts.Set<TextEl>(ToggleButton.PartLabel, l => l with { Case = R.Case.For(LabelKind.Command) });
+            if (compact) parts.Set<BoxEl>(ToggleButton.PartRoot, b => b with { Shrink = 0f, MinHeight = LibraryPlaylistsRules.ChipCompactH });
+            return parts;
+        }
+
+        // ── the head: the create words (and the "Downloaded" chip at its end) ──
+
+        static Element Head(NavModel model, string? count, Element? chip = null) => new BoxEl
         {
             Direction = 0, Height = LibraryPlaylistsRules.HeadH, Shrink = 0f, AlignItems = FlexAlign.Center, Gap = 24f, MinWidth = 0f,
             Children = count is null
-                ?
-                [
-                    Word(LibraryPlaylistsRules.NewPlaylistKey, Loc.Get(Strings.Sidebar.CreatePlaylistTooltip), () => model.CreatePlaylist(null, true)),
-                    Word(LibraryPlaylistsRules.NewFolderKey, Loc.Get(Strings.Sidebar.CreateFolder), () => model.CreateFolder(null)),
-                ]
+                ? chip is null
+                    ?
+                    [
+                        Word(LibraryPlaylistsRules.NewPlaylistKey, Loc.Get(Strings.Sidebar.CreatePlaylistTooltip), () => model.CreatePlaylist(null, true)),
+                        Word(LibraryPlaylistsRules.NewFolderKey, Loc.Get(Strings.Sidebar.CreateFolder), () => model.CreateFolder(null)),
+                    ]
+                    :
+                    [
+                        Word(LibraryPlaylistsRules.NewPlaylistKey, Loc.Get(Strings.Sidebar.CreatePlaylistTooltip), () => model.CreatePlaylist(null, true)),
+                        Word(LibraryPlaylistsRules.NewFolderKey, Loc.Get(Strings.Sidebar.CreateFolder), () => model.CreateFolder(null)),
+                        new BoxEl { Grow = 1f, MinWidth = 0f },
+                        chip,
+                    ]
                 :
                 [
                     Word(LibraryPlaylistsRules.NewPlaylistKey, Loc.Get(Strings.Sidebar.CreatePlaylistTooltip), () => model.CreatePlaylist(null, true)),

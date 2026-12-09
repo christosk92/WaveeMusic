@@ -26,7 +26,7 @@
 // T4a (themes plan 6.1): the frame's PICTURE moved to the structure. `FrameRoot` below is the core host (hooks, effects, state
 // machines; [CoreHost]) and mounts `Shell.Frame`; the column, the layers and the content region are
 // `Themes\Classic\Structure\Views\Frame\ClassicFrame.cs`. The content region's four states (a page, an empty body, the not-found
-// page, the offline lane) are decided here (`FrameRules.ContentBodyFor` / `ShowsOfflineStrip`) and drawn by `Shell.ContentState`
+// page, the offline lane) are decided here (`FrameRules.ContentBodyFor` / `ShowsStrip`) and drawn by `Shell.ContentState`
 // (`ClassicContentState.cs`); the keep-alive boundary and its page transition stay in `ContentHost`.
 //
 // T4c: the frame's small views are the structure's too. The material, the file-drop cue, the command palette, the setup cover
@@ -71,6 +71,9 @@ public static partial class Shell
         RootFactory = static () => Frame();
         SetPage(RouteKind.History, static (in Route _) => HistoryPage());
         if (NotificationsLauncher is null) NotificationsLauncher = OpenNotificationPanel;
+        // The Sync UI (offline plan 10.4-10.6, O12): the status line's sync readings, and "Review" opening the panel at its Sync group.
+        SyncUi.Install();
+        SyncUi.OpenPanel = ReviewNotifications;
 
         Actions.InstallUi();   // G-195: Stage.NowPlayingMenu
 
@@ -300,6 +303,7 @@ public static partial class Shell
             Appearance.BindTransition(UseContext(ThemeControl.Request));
             var post = UsePost();
             var overlay = UseContext(Overlay.Service);
+            s_frameOverlay = overlay;   // where "Review" opens the panel before a bell has (the Sync UI)
             _seamParts ??= BuildSeamParts(overlay);
             _railSeamParts ??= BuildRailSeamParts(_railDragging);
             // The structure's policies, read tracked: a theme switch or a policy-moving option re-renders the frame with the new seams.
@@ -345,6 +349,8 @@ public static partial class Shell
                 // Tracked, and also when the band did not move: a policy whose band stopped having an overlay closes it.
                 if (FrameModel.ClosesOverlay(next, ShellPolicy.Tracked.NavPane)) Sidebar.OverlayOpen.SetIfChanged(false);
             });
+            // THE SYNC UI (offline plan 10.4-10.6, O12): the 2 s rule's timer and the two outbox toasts follow the outbox and the connection.
+            UseSignalEffect(static () => SyncUi.Watch());
             // THE SIDEBAR'S DESIGN (M7a): the layout and the density are the structure's options (published as the pane policy). A change that did
             // not come through a verb of the sidebar (the Settings options, the palette's option commands, a theme switch) reaches the sidebar here.
             UseSignalEffect(static () => Sidebar.FollowDesign(ShellPolicy.Tracked.NavPane));
@@ -554,7 +560,7 @@ public static partial class Shell
                 s_chromeResolvedW = w;
                 var budget = ShellCaps.Budget(ShellPolicy.Tracked.Chrome.BudgetFor(tiers.Window), caps);
                 float extent = budget.ReserveSearchSpace ? budget.TabMinW : s_tabExtent.Value;
-                var next = Chrome.Resolve(w, extent, old, FrameRules.ChipFor(Auth.Value),
+                var next = Chrome.Resolve(w, extent, old, FrameRules.ChipFor(Auth.Value, Connectivity.State.Value, Connectivity.Account.Value),
                     PriceName(budget), caps.ShowsTabStrip, resized);
                 if (FrameRules.ReissueSearchFocus(old.SearchMode, next.SearchMode, s_omnibar.SearchFocused.Peek(), s_omnibar.FlyoutOpen.Peek()))
                     s_omnibar.Focus();
@@ -937,15 +943,18 @@ public static partial class Shell
                 if (FrameRules.ClearsStagePlayable(r, Ui.ActiveStagePlayable.Peek())) Ui.ActiveStagePlayable.Value = "";
             });
 
-            // The offline lane stands IN THE FLOW above the page and its masthead (tuned Classic X1): the page opens under the strip
-            // instead of under a floating card. The lane slot is always the column's first child, so the keep-alive boundary below it
-            // keeps its place (and its cached pages) when the session drops or comes back.
+            // The offline lane stands IN THE FLOW above the page and its masthead (tuned Classic X1, offline plan 10.2): the page opens under
+            // the strip instead of under a floating card. The lane slot is always the column's first child, so the keep-alive boundary below it
+            // keeps its place (and its cached pages) when the connection drops or comes back. The lane reveals: its clip box eases its height
+            // open and shut on a height-only Reflow (s_laneReflow), so the page below re-solves under it every tick both ways: its top rides
+            // the lane's edge and its foot stays on the player bar (a FlowReveal would move it at paint time but hand the Grow page its new
+            // height at once, its foot jumping up by the strip's height and closing as the spring lands).
             return new BoxEl
             {
                 Grow = 1f, Shrink = 1f, MinWidth = 0f, MinHeight = 0f, Direction = 1,
                 Children =
                 [
-                    Flow.Show(static () => FrameRules.ShowsOfflineStrip(Auth.Value), OfflineLane()),
+                    Embed.Comp(static () => new OfflineLaneHost()),
                     new BoxEl
                     {
                         Key = "shell:content-stack",
@@ -1110,9 +1119,6 @@ public static partial class Shell
     /// <summary>`--inspect state`: the vacancy kind the page region shows in place of the page ("" = the page). A developer's probe, never set by the app.</summary>
     static readonly Signal<string> s_inspectState = new("");
 
-    /// <summary>`--inspect state kind=offline-rows`: the page stays and its rows read the session as down (a track not on this PC steps back). A developer's probe.</summary>
-    internal static readonly Signal<bool> InspectOffline = new(false);
-
     /// <summary>The pending search `state kind=loading` opened, while it is still the page showing; null otherwise.</summary>
     static Route? s_inspectPending;
 
@@ -1125,10 +1131,12 @@ public static partial class Shell
             case "none": case "":
                 s_inspectState.Value = "";
                 HomeProjection.FeedOverride.Value = null;
-                InspectOffline.Value = false;
+                if (Connectivity.IsStaged && !Connectivity.IsLive) Connectivity.Stage(null, null);   // an `offline-rows` staged the network
                 LeaveInspectPending();
                 return true;
-            case "offline-rows": InspectOffline.Value = true; return true;
+            // The page stays and the app reads as offline (offline plan 11.1: the name is kept, it is `state kind=net value=offline`): the
+            // strip reveals, a row whose audio is not on this PC steps back with its reason, the chip wears its badge.
+            case "offline-rows": Connectivity.Stage(NetState.NoNetwork, null); return true;
             // On Home, a failed or offline answer and a pending one are the board's own vacancy (the feed slot), not the page's: pins and
             // local widgets keep working beside it.
             case "error" or "offline" or "loading" when Current.Peek().Kind == RouteKind.Home:
@@ -1247,26 +1255,162 @@ public static partial class Shell
             ContentStateProps.ForNotFound(FrameRules.ContentKey(ContentStateKind.NotFound, name, arg), glyph, s_goHome));
     }
 
-    /// <summary>The page-scale offline strip (ch 29 W9 C / W10) in the flow above the kept content while a stored credential
-    /// exists but the session is down. The chrome's accent Reconnect is the loud layer; the lane the theme draws is
-    /// caution-tinted. Core hands over the strip's props (its own view, <c>Overlay.OfflineStrip</c>).</summary>
-    static Element OfflineLane() => ViewSlots.View(ViewKeys.ShellContentState, s_offlineLane);
+    /// <summary>The page-scale strip (offline plan 10.2) in the flow above the kept content while the app is not online for an account that can
+    /// use its saved pages (<see cref="FrameRules.ShowsStrip"/>). ONE clip box, always mounted, whose height is the lane's (open) or zero (shut),
+    /// eased by <see cref="s_laneReflow"/>: the lane grows from zero and the page below re-solves with it, the same in reverse. The lane mounts
+    /// at the first open and stays (so it is still there to be clipped away while the box closes). The lane the theme draws inside it has a
+    /// fixed height per tier, and the strip's words, fill and action are binds: a move between the four states swaps words and nothing else.</summary>
+    sealed class OfflineLaneHost : Component
+    {
+        Element? _lane;
 
-    static readonly OfflineStripProps s_offlineStrip = new() { OnRetry = static () => Spotify.Login() };
+        public override Element Render()
+        {
+            bool open = FrameRules.ShowsStripNow();   // tracked: the host re-renders on the edge only
+            var mounted = UseRef(open);
+            if (open) mounted.Value = true;
+            if (mounted.Value)
+                _lane ??= ViewSlots.View(ViewKeys.ShellContentState, ContentStateProps.ForOfflineLane(s_offlineStrip with { ActionLabels = StripActionLabels() }));
+            return new BoxEl
+            {
+                Key = "offline-lane-reveal",
+                Direction = 1, MinWidth = 0f, Shrink = 0f, ClipToBounds = true, Animate = s_laneReflow,
+                Height = open ? float.NaN : 0f, HitTestVisible = open,
+                Children = _lane is { } lane ? [lane] : [],
+            };
+        }
+    }
 
-    static readonly ContentStateProps s_offlineLane = ContentStateProps.ForOfflineLane(s_offlineStrip);
+    /// <summary>The offline lane's open and close (V2): a height-only Reflow on the disclosure spring (<see cref="Design.Reveal.Drawer"/>'s own
+    /// dynamics). The interpolated height runs through real layout every tick, so the page column below (a Grow viewport in a window-high
+    /// column, which a FlowReveal moves but never resizes) re-solves with it: its top rides the lane's edge and its foot holds still. The page
+    /// re-lays out for the length of the spring (about 300 ms) on a state change only, never on a steady frame. A window resize lands at once.</summary>
+    static readonly LayoutTransition s_laneReflow = new(TransitionChannels.Size, Design.Reveal.Drawer.Dynamics,
+        Size: SizeMode.Reflow, Anchor: SizeAnchor.Leading, Axes: SizeAxes.Height, SuppressDescendantTransitions: true);
 
-    static readonly Action s_reconnect = static () => Spotify.Login();
+    /// <summary>The strip's props: every member that follows the state is a static tracked read, so the record is built once; the labels the
+    /// action's width is measured from are read where the lane is built (the culture of that render).</summary>
+    static readonly OfflineStripProps s_offlineStrip = new()
+    {
+        Kind = static () => FrameRules.StripKindOf(Connectivity.State.Value),
+        Line = static () => StripWord(StripPart.Line),
+        Title = static () => StripWord(StripPart.Title),
+        Body = static () => StripWord(StripPart.Body),
+        Notice = static () => StripWord(StripPart.Notice),
+        Short = static () => StripWord(StripPart.Short),
+        ActionLabel = static () => Connectivity.Trying.Value ? Loc.Get(Strings.Net.Strip.Trying) : StripWord(StripPart.Action),
+        OnAction = static () => StripAction(),
+        Busy = static () => Connectivity.Trying.Value,
+    };
+
+    enum StripPart : byte { Line, Title, Body, Notice, Short, Action }
+
+    /// <summary>The strip's words for the published state (offline plan 10.2), a tracked read. {provider} is the account provider's name.</summary>
+    static string StripWord(StripPart part)
+    {
+        switch (FrameRules.StripKindOf(Connectivity.State.Value))
+        {
+            case OfflineStripKind.Portal:
+                return part switch
+                {
+                    StripPart.Line => Loc.Get(Strings.Net.Strip.Portal),
+                    StripPart.Body => Loc.Get(Strings.Net.Strip.PortalBody),
+                    StripPart.Short => Loc.Get(Strings.Net.Strip.PortalShort),
+                    StripPart.Action => Loc.Get(Strings.Net.Strip.PortalAction),
+                    _ => Loc.Get(Strings.Net.Strip.PortalTitle),
+                };
+            case OfflineStripKind.Service:
+            {
+                string provider = Connectivity.ProviderName;
+                return part switch
+                {
+                    StripPart.Line => Strings.Net.Strip.Service(provider),
+                    StripPart.Body => Strings.Net.Strip.ServiceBody(provider),
+                    StripPart.Short => Loc.Get(Strings.Net.Strip.ServiceShort),
+                    StripPart.Action => Loc.Get(Strings.Common.Retry),
+                    _ => Strings.Net.Strip.ServiceTitle(provider),
+                };
+            }
+            case OfflineStripKind.Mode:
+                return part switch
+                {
+                    StripPart.Line => Loc.Get(Strings.Net.Strip.Mode),
+                    StripPart.Body => Loc.Get(Strings.Net.Strip.ModeBody),
+                    StripPart.Short => Loc.Get(Strings.Net.Strip.ModeShort),
+                    StripPart.Action => Loc.Get(Strings.Net.Strip.ModeAction),
+                    _ => Loc.Get(Strings.Net.Strip.ModeTitle),
+                };
+            default:
+                return part switch
+                {
+                    StripPart.Line => Loc.Get(Strings.Common.Offline),
+                    StripPart.Body => Loc.Get(Strings.Net.Strip.OfflineBody),
+                    StripPart.Notice => Loc.Get(Strings.Net.Strip.OfflineNotice),
+                    StripPart.Short => Loc.Get(Strings.Net.Strip.OfflineShort),
+                    StripPart.Action => Loc.Get(Strings.Common.Retry),
+                    _ => Loc.Get(Strings.Common.OfflineTitle),
+                };
+        }
+    }
+
+    /// <summary>Every label the strip's action can show: the view sizes the action's slot to the widest (offline plan 10.2).</summary>
+    static string[] StripActionLabels() =>
+    [
+        Loc.Get(Strings.Common.Retry), Loc.Get(Strings.Net.Strip.PortalAction), Loc.Get(Strings.Net.Strip.ModeAction), Loc.Get(Strings.Net.Strip.Trying),
+    ];
+
+    /// <summary>The network sign-in page: the system's network flyout, where Windows shows a hotspot's sign-in (offline plan 10.2, Q11).
+    /// Wavee names no web address of its own.</summary>
+    const string NetworkSignInUri = "ms-availablenetworks:";
+
+    /// <summary>The strip's action for the state on screen: Retry (no network, the service), the network sign-in page (a portal), Offline mode
+    /// off (through the one door both toggles use). Nothing while a Retry is in flight.</summary>
+    static void StripAction()
+    {
+        if (Connectivity.Trying.Peek()) return;
+        switch (FrameRules.StripKindOf(Connectivity.State.Peek()))
+        {
+            case OfflineStripKind.Portal: Actions.Services.OpenExternal?.Invoke(NetworkSignInUri); break;
+            case OfflineStripKind.Mode: s_goOnline(); break;
+            default: Connectivity.RetryNow(); break;
+        }
+    }
+
     static readonly Action s_goToLibrary = static () => GoTo(new Route(RouteKind.Liked));
+    static readonly Action s_openLocalFiles = static () => GoTo(new Route(RouteKind.Local));
 
-    /// <summary>Retry while offline (tuned Classic X1): reconnect, then the page's own retry (null: reconnect alone).</summary>
-    public static Action ReconnectThen(Action? retry)
-        => retry is null ? s_reconnect : () => { Spotify.Login(); retry(); };
-
-    /// <summary>The offline vacancy of the page on screen (tuned Classic X1): its own name, the reconnecting Retry and the way to the saved
-    /// library (the palette's "Your Library" destination).</summary>
+    /// <summary>The offline vacancy of the page on screen (offline plan 10.7): the title follows the state (a bind), the sentence and the way out
+    /// are the route's. The strip owns Retry while it is up, so the vacancy offers navigation only (<paramref name="retry"/> is the page's
+    /// own, run again by the fetch's resume when the connection returns). In Offline mode its first action is "Go online" (10.7), which turns the
+    /// mode off as the strip's does.</summary>
     public static OfflineVacancyProps OfflineVacancyFor(Action? retry)
-        => new() { Page = Dest(Current.Peek()).Title, OnRetry = ReconnectThen(retry), GoToLibrary = s_goToLibrary };
+    {
+        Route route = Current.Peek();
+        string page = Dest(route).Title;
+        var (body, localFiles) = FrameRules.OfflineBodyFor(route.Kind, page);
+        return new()
+        {
+            Page = page, Title = s_vacancyTitle, Body = body,
+            ActionLabel = localFiles ? Loc.Get(Strings.Net.Vacancy.OpenLocalFiles) : null,
+            OnAction = localFiles ? s_openLocalFiles : null,
+            GoToLibrary = localFiles ? null : s_goToLibrary,
+            GoOnlineLabel = Loc.Get(Strings.Net.Strip.ModeAction), OnGoOnline = s_goOnline, GoOnlineShown = s_inOfflineMode,
+        };
+    }
+
+    /// <summary>"Go online": Offline mode off, through the toggles' one door (it writes the setting, then <see cref="Connectivity.SetOfflineMode"/>).</summary>
+    static readonly Action s_goOnline = static () => RequestOfflineMode(false, null);
+
+    /// <summary>The published state is the user's Offline mode (a tracked read).</summary>
+    static readonly Func<bool> s_inOfflineMode = static () => Connectivity.State.Value == NetState.OfflineMode;
+
+    static readonly Func<string> s_vacancyTitle = static () => Connectivity.State.Value switch
+    {
+        NetState.Portal => Loc.Get(Strings.Net.Strip.PortalTitle),
+        NetState.ServiceDown => Strings.Net.Strip.ServiceTitle(Connectivity.ProviderName),
+        NetState.OfflineMode => Loc.Get(Strings.Net.Vacancy.ModeTitle),
+        _ => Loc.Get(Strings.Common.OfflineTitle),
+    };
 
     // ══ 4. THE MERGED CHROME ROW (the core side) ═════════════════════════════════════════════════════════════════
     //
@@ -1474,7 +1618,7 @@ public static partial class Shell
             Chip = static () => DrawerProfileChip(),
             SignedIn = static () => ChromeLayout.Value.Chip == FrameRules.ChipForm.Profile,
             SignIn = static () => Spotify.Login(),
-            BellUnread = static () => Diagnostics.StoreShot.Presenting.Value ? 0 : Notify.Unread.Value,
+            BellUnread = static () => Diagnostics.StoreShot.Presenting.Value ? 0 : SyncUi.BellCount(),
             ToggleNotifications = OpenNotificationPanel,
             ToggleFriends = static () => Ui.Toggle(RailMode.Friends),
         };
@@ -1573,7 +1717,36 @@ public static partial class Shell
     public static void OpenNotificationPanel(IOverlayService overlay, Func<NodeHandle> anchor, Ref<OverlayHandle?> handle)
     {
         if (handle.Value is { IsOpen: true } open) { open.Close(); return; }
-        var h = overlay.Open(anchor, static () => NotificationPanel(), FlyoutPlacement.BottomEdgeAlignedRight,
+        s_lastBell = new BellAnchor(overlay, anchor, handle);
+        OpenNotificationPanelAt(overlay, anchor, handle, FlyoutPlacement.BottomEdgeAlignedRight);
+    }
+
+    /// <summary>The bell the panel last opened from: "Review" (the status line's, the failure toast's) opens it there again.</summary>
+    sealed record BellAnchor(IOverlayService Overlay, Func<NodeHandle> Anchor, Ref<OverlayHandle?> Handle);
+
+    static readonly RootState<BellAnchor?> s_lastBellState = new("Shell.LastBell");   // ROOT-LIFETIME (RootScope.cs)
+    static BellAnchor? s_lastBell { get => s_lastBellState.Value; set => s_lastBellState.Value = value; }
+    static readonly RootState<IOverlayService?> s_frameOverlayState = new("Shell.FrameOverlay");   // ROOT-LIFETIME (RootScope.cs)
+    static IOverlayService? s_frameOverlay { get => s_frameOverlayState.Value; set => s_frameOverlayState.Value = value; }
+    static readonly Ref<OverlayHandle?> s_reviewHandle = new(null);
+
+    /// <summary>"Review" (offline plan 10.4, 10.6): the notification panel, on the All filter (the caller set it), at the bell it last opened from;
+    /// before any bell has opened it, centred over the window. A panel already open stays as it is.</summary>
+    static void ReviewNotifications()
+    {
+        if (s_lastBell is { } bell && !Controls.IsNullOverlay(bell.Overlay))
+        {
+            if (bell.Handle.Value is { IsOpen: true }) return;
+            OpenNotificationPanelAt(bell.Overlay, bell.Anchor, bell.Handle, FlyoutPlacement.BottomEdgeAlignedRight);
+            return;
+        }
+        if (s_frameOverlay is not { } overlay || Controls.IsNullOverlay(overlay) || s_reviewHandle.Value is { IsOpen: true }) return;
+        OpenNotificationPanelAt(overlay, static () => s_contentRegion, s_reviewHandle, FlyoutPlacement.Full);
+    }
+
+    static void OpenNotificationPanelAt(IOverlayService overlay, Func<NodeHandle> anchor, Ref<OverlayHandle?> handle, FlyoutPlacement placement)
+    {
+        var h = overlay.Open(anchor, static () => NotificationPanel(), placement,
             new PopupOptions(FocusTrap: true, DismissBehavior: DismissBehavior.LightDismiss, Chrome: PopupChrome.Popup)
             {
                 ConstrainToRootBounds = false,
@@ -1602,6 +1775,9 @@ public static partial class Shell
         {
             var expanded = UseSignal("");
             var tick = UseSignal(0);
+            // The Sync group (offline plan 10.6): the core's model, its own memo, so the outbox draining re-renders the group and never the feed.
+            var overlay = UseContext(Overlay.Service);
+            var sync = UseComputed(() => SyncUi.ShowsGroup(Notify.Filter.Value) ? SyncUi.Group(overlay) : SyncGroup.Empty);
             // Relative times advance while open; a frame-clock interval that auto-pauses when parked.
             UseInterval(() => tick.Value = tick.Peek() + 1, Notify.RelativeTickMs);
             UseSignalEffect(static () =>
@@ -1633,7 +1809,7 @@ public static partial class Shell
                 Clear = Notify.ShowsClear(filter) ? Notify.ClearActivity : null,
                 CanUndo = Notify.UndoActivity is not null,
                 UpdateProgress = Notify.UpdateProgress,
-                PendingEdits = Notify.PendingEdits,
+                Sync = sync,
                 Host = _host ??= new NotificationsHost(expanded),
                 OpenSettings = s_openNotificationSettings,
             });

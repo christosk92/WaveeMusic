@@ -85,6 +85,11 @@ public static class WinUiListRules
 
     /// <summary>The "on this PC" mark that leads a row's subline: a 14 ring, 2 stroke, the 8 download glyph inside (an icon, so out of the type scale).</summary>
     public const float OnPcMark = 14f, OnPcRing = 2f, OnPcGlyph = 8f, OnPcAfter = 2f;
+    /// <summary>The download mark in the 14 slot (M5, visuals section 2): the "on this PC" ring's geometry, every state.</summary>
+    internal static Common.DownloadMarkLook DownloadMark => new(OnPcMark, OnPcRing, OnPcGlyph);
+
+    /// <summary>The sync marks in the same 14 slot (offline plan 10.5): the pending and the caution glyph at 12, no ring.</summary>
+    public const float SyncGlyph = 12f;
 
     /// <summary>The track drawer's key swatch: a 6 DIP dot at 0.85 (the table's BPM · Key lane draws none).</summary>
     public const float TempoDot = 6f, TempoDotOpacity = 0.85f;
@@ -245,7 +250,7 @@ public static class WinUiListRules
         new DetailTableTier(CompactRows: true, AlbumColumn: false, PlaysColumn: false, DateColumn: false,
                             ModernRow: CompactModernRow, ClassicRow: CompactClassicRow, Art: CompactArt, ListIndex: false,
                             HeartTrailing: true, KeepDuration: true, VersionsLane: false, HeartWidth: CompactTarget,
-                            PageMenu: DetailPageMenu.Hero),   // W-Album-Compact: ONE combined "More: share, go to artist, find in album, sort" (audit B8 r2)
+                            PageMenu: DetailPageMenu.Hero, DurationWidth: CompactTimeLane),   // W-Album-Compact: ONE combined "More: share, go to artist, find in album, sort" (audit B8 r2)
         InsightsDocked: false, RailRest: 0f, HeroActionExtra: 0f, PageInsetX: 16f, BandHeight: WinUiDetailRules.BandHeight);
 
     /// <summary>The Compact row (W-RowStates-Compact: "track row, 56 px, two-line, ... always shown"; W-MultiSelect-Compact: a 40 cover).</summary>
@@ -284,6 +289,11 @@ public static class WinUiListRules
 
     /// <summary>The time lane (W-Album: 72; W-Playlist-Huge: 80): wide enough for a withheld row's "Unavailable" at 12.</summary>
     public const float TimeLane = 72f, HugeTimeLane = 80f;
+
+    /// <summary>The Compact time lane (M5): 60, past the core's 52, so with <see cref="WinUiRowCells.ReasonBleed"/>'s 8 the widest reason word reads whole on
+    /// its line ("downloaded", 66 at the reason rung: "Not / downloaded" offline; at 52 it ended "downloa..."). Fixed at rest: a row going offline moves nothing.
+    /// Takes effect once the table lets a Compact tier's own lane through (`Track.Table`: M5's request R3).</summary>
+    public const float CompactTimeLane = 60f;
 
     /// <summary>The Huge rows: the board's 72-tall rows with a 64 cover (the one-line Classic skin 56); an album's numbered rows 56.</summary>
     public const float HugeModernRow = 72f, HugeClassicRow = 56f, HugeArt = 64f, HugeAlbumRowTrim = 16f;

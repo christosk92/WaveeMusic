@@ -390,23 +390,33 @@ internal static class ZuneDetailKit
     /// audit B9), so the rings one arrangement draws and the other leaves to the band's row 2 (play, saved, shuffle) and the spring enter and leave on
     /// the swap's cross-fade while the rest keep their nodes and glide.</summary>
     public static Element Rings(string key, Detail.Identity id, Detail.Config cfg, Detail.FrameActions acts,
-        Func<ColorF> accent, Action play, ZuneDetailLayout lay, bool spring, EnterExit? swapEnter = null)
+        Func<ColorF> accent, Action play, ZuneDetailLayout lay, bool spring, EnterExit? swapEnter = null, bool playable = true)
     {
+        // Nothing on the page plays now (offline-app-behaviour 8.3): play and shuffle draw disabled, same size (a ring with no verb is the disabled ring).
         // One home per verb (audit A4): from Small up the band's row 2 carries play, shuffle and saved, so the record leaves them out here.
         var kids = new List<Element>(6);
-        if (lay.PrimaryInHero) kids.Add(Swap(Ring("play", Icons.Play, Loc.Get(Strings.Detail.Play), lay.PlayWord, accent, play, lay), swapEnter));
+        if (lay.PrimaryInHero) kids.Add(Swap(Ring("play", Icons.Play, Loc.Get(Strings.Detail.Play), lay.PlayWord, accent, playable ? play : null, lay), swapEnter));
         if (lay.PrimaryInHero && cfg.Heart != HeartMode.None)
         {
             var target = id.SaveTarget.IsValid ? id.SaveTarget : id.Subject;
             kids.Add(Swap(SaveRing(target.Text, id.Title, lay.SaveWord, accent, lay), swapEnter));
         }
         if (lay.PrimaryInHero && lay.ShuffleRing && acts.Shuffle is { } shuffle)
-            kids.Add(Swap(Ring("shuffle", Icons.Shuffle, Loc.Get(Strings.Detail.Shuffle), false, null, shuffle, lay), swapEnter));
+            kids.Add(Swap(Ring("shuffle", Icons.Shuffle, Loc.Get(Strings.Detail.Shuffle), false, null, playable ? shuffle : null, lay), swapEnter));
         if (spring) kids.Add(Swap(new BoxEl { Key = "rings:spring", Grow = 1f, MinWidth = 0f }, swapEnter));
         if (lay.ShareRing && ShareActionFor(id) is { } share)
             kids.Add(Ring("share", Icons.Share, Loc.Get(Strings.Menu.Share), false, null, share, lay));
+        // The download disc (M5, visuals 4.1: between share and more; its ring is the progress, its word reserved at "downloading 100%"). At Compact the
+        // disc gives way to the state mark after more, and the verb moves into more.
+        bool download = Common.CommonDownloadsMarks.Offered(id.Subject);
+        bool downloadCompact = download && lay.Tier == Wavee.Theming.Contracts.WidthTier.Compact;
+        if (download && !downloadCompact)
+            kids.Add(Common.CommonDownloadsMarks.Control(id.Subject, Common.DownloadControlForm.Disc, lay.RingSize,
+                new Common.DownloadMarkLook(lay.RingSize, Z.RingStroke, lay.RingGlyph), lay.PlayWord ? Word("", lay) : null, Z.RingStroke, lay.RingLabelGap)
+                with { Key = Z.RingPrefix + "download:" + id.Subject.Text });
         if (lay.MoreRing && acts.More is { } more)
         {
+            if (downloadCompact) more = Common.CommonDownloadsMarks.WithDownloadRow(more, id.Subject);
             // The owner asked for save in the "..." as well (2026-11-08: the band's pill was not found): the save ring's own target and gate
             // (none on your own playlist, a local file's or Liked Songs'), so menu and pill are one verb over one saved set.
             if (cfg.Heart != HeartMode.None)
@@ -416,6 +426,9 @@ internal static class ZuneDetailKit
             }
             kids.Add(MoreRing(more, lay));
         }
+        if (downloadCompact)
+            kids.Add(Common.CommonDownloadsMarks.Control(id.Subject, Common.DownloadControlForm.Mark, lay.RingSize,
+                new Common.DownloadMarkLook(ZuneListRules.OnPcMark, ZuneListRules.OnPcRing, ZuneListRules.OnPcGlyph)) with { Key = Z.RingPrefix + "download-mark" });
         return new BoxEl
         {
             Key = key, Direction = 0, Wrap = true, AlignItems = FlexAlign.Center, Gap = lay.ActionsGap, MinWidth = 0f,
@@ -445,6 +458,13 @@ internal static class ZuneDetailKit
     /// and leaves on the swap's fade. Unchanged where the row never re-arranges (<paramref name="enter"/> null and never rendered before).</summary>
     static Element Swap(Element ring, EnterExit? enter) => enter is null ? ring with { Exit = ZuneMotion.SwapFade } : ring with { Enter = enter, Exit = ZuneMotion.SwapFade };
 
+    /// <summary>The page status line (offline-app-behaviour 10.4) in Zune's dress: the meta's type and line, its words lowercased as labels, the first segment
+    /// in the primary ink and the second in the secondary (the Zune canvas), the critical ink for a failure, the accent for its action.</summary>
+    public static Element StatusLine(string key, Detail.PageStatus? status, float width, ZuneDetailLayout lay)
+        => Common.CommonStatusLine.Line(key, status, width, new Common.CommonStatusLine.Look(
+            lay.MetaSize, lay.MetaLine, lay.MetaLine, Spacing.XS, lay.MetaSize, Tok.TextPrimary, Tok.TextSecondary, Tok.SystemFillCritical, Tok.AccentTextPrimary,
+            Lower: R.Case.For(LabelKind.Label) == TextCase.Lower, Z.CompactHit));
+
     /// <summary>How many rings <see cref="Rings"/> lays out for this page (the skeleton reserves exactly these discs).</summary>
     public static int RingCount(Detail.Identity id, Detail.Config cfg, Detail.FrameActions acts, ZuneDetailLayout lay)
     {
@@ -453,6 +473,7 @@ internal static class ZuneDetailKit
         if (lay.PrimaryInHero && lay.ShuffleRing && acts.Shuffle is not null) n++;
         if (lay.ShareRing && id.ShareUrl is { Length: > 0 }) n++;
         if (lay.MoreRing && acts.More is not null) n++;
+        if (Common.CommonDownloadsMarks.Offered(id.Subject)) n++;
         return n;
     }
 

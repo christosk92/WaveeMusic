@@ -17,7 +17,7 @@ namespace Wavee;
 
 /// <summary>The <c>wavee://diag</c> commands (developer-only; refused unless developer mode). <see cref="Shot"/> ..
 /// <see cref="Rail"/> are the Store screenshot capture (Screens/StoreShot.cs).</summary>
-public enum DiagCommand : byte { None, Bundle, Pixel, Scroll, Viewports, Probe, Xm, Shot, Present, Seek, Stage, Rail, Reveal, Video, Theme, Mini, Here, HomeCap, Drive, Timecode, Connect }
+public enum DiagCommand : byte { None, Bundle, Pixel, Scroll, Viewports, Probe, Xm, Shot, Present, Seek, Stage, Rail, Reveal, Video, Theme, Mini, Here, HomeCap, Drive, Timecode, Connect, Net, Downloads, Run }
 
 /// <summary>A parsed <c>wavee://diag?cmd=…</c> verb. <see cref="Level"/>: 0 Off, 1 Summary, 2 Trace (−1 = none).
 /// <see cref="Uris"/>/<see cref="Kinds"/> are the <c>xm</c> probe's comma-separated entity uris and extension kinds.
@@ -32,7 +32,9 @@ public enum DiagCommand : byte { None, Bundle, Pixel, Scroll, Viewports, Probe, 
 /// on <c>shot</c>, <see cref="Viewport"/> + <see cref="Reveal"/> do the same after the zoom reflowed the page.
 /// <c>theme</c>: <see cref="Mode"/> the theme id to switch to (classic/winui/zune); <c>mini</c>: <see cref="On"/> 1 open, 0 close, −1
 /// leave, and <see cref="Face"/> the mini player's face index (empty = leave). <c>drive</c>: <see cref="File"/> the script
-/// to replay (Diagnostics.Drive.cs), <see cref="Tag"/> its output folder's tag; <see cref="On"/> 0 = stop the running drive.</para></summary>
+/// to replay (Diagnostics.Drive.cs), <see cref="Tag"/> its output folder's tag; <see cref="On"/> 0 = stop the running drive.
+/// <c>downloads</c>: <see cref="Mode"/> snapshot/fixture/fault/clear, <see cref="Tag"/> the snapshot's tag, <see cref="File"/> the
+/// fixture's script, <see cref="Keys"/> the fault list (`kinds=`, split on commas).</para></summary>
 public readonly record struct DiagVerb(DiagCommand Command, string Tag = "", int X = 0, int Y = 0, bool Dip = false,
     string Viewport = "", double To = 0.0, bool Glide = false, int Level = -1, string[]? Uris = null, int[]? Kinds = null,
     int Zoom = 0, int SettleMs = 0, bool Alpha = false, string[]? Keys = null, int On = -1, int Ms = -1, string Mode = "",
@@ -75,7 +77,7 @@ public static class EvidenceReport
         if (string.IsNullOrEmpty(query)) return false;
         string cmd = "", tag = "", vp = "", move = "", level = "", uris = "", kinds = "";
         string zoom = "", settle = "", reveal = "", alpha = "", keys = "", on = "", ms = "", pause = "", open = "", mode = "", face = "", gallery = "";
-        string file = "", stop = "", dial = "", value = "";
+        string file = "", stop = "", dial = "", value = "", force = "";
         string? x = null, y = null, to = null;
         bool dip = false;
         ReadOnlySpan<char> q = query;
@@ -118,6 +120,7 @@ public static class EvidenceReport
                 case "key": dial = val; break;
                 case "value": value = val; break;
                 case "stop": stop = val; break;
+                case "force": force = val; break;
             }
         }
         switch (cmd.ToLowerInvariant())
@@ -243,6 +246,30 @@ public static class EvidenceReport
                 // #154: set a timecode dial on a live window (`Playback.TimecodeOutput.Set`, the inspector's `timecode do=set`).
                 if (dial.Length == 0) return false;
                 verb = new DiagVerb(DiagCommand.Timecode, Mode: dial, Face: value);
+                return true;
+            case "net":
+            {
+                // The connectivity snapshot (offline plan 11.1), and force= stages a state in this real window (Diagnostics.Inspect.Net.cs).
+                string f = force.ToLowerInvariant();
+                if (f.Length > 0 && f is not ("offline" or "portal" or "service" or "off")) return false;
+                verb = new DiagVerb(DiagCommand.Net, Mode: f);
+                return true;
+            }
+            case "downloads":
+            {
+                // The transfer engine's doors in a real window (transfer plan 13.3; Diagnostics.Inspect.Downloads.cs): a snapshot, the
+                // fixture provider and its script, the fixture's fault list, or the fixture cleared away.
+                string m = mode.Length == 0 ? "snapshot" : mode.ToLowerInvariant();
+                if (m is not ("snapshot" or "fixture" or "fault" or "clear")) return false;
+                if (m == "fixture" && file.Length == 0) return false;
+                string[] faults = kinds.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);   // none: mode=fault clears the list
+                verb = new DiagVerb(DiagCommand.Downloads, Tag: SanitizeTag(tag.Length == 0 ? "downloads" : tag), Mode: m, File: file, Keys: faults);
+                return true;
+            }
+            case "run":
+                // The inspector's state doors on a real window (Diagnostics.Live.cs): a script file of offline / outbox / transport lines.
+                if (file.Length == 0) return false;
+                verb = new DiagVerb(DiagCommand.Run, Tag: SanitizeTag(tag.Length == 0 ? "run" : tag), File: file);
                 return true;
             case "mini":
             {

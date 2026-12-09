@@ -311,7 +311,7 @@ internal sealed class ClassicNavRow : Component
             // every row shape.
             Trailing = unavailable ? Icon(Icons.Warning, SidebarGeometry.WarningMark, Tok.TextTertiary)
                 : offline ? OfflineMark()
-                : TrailingBadge(section, in snapshot),
+                : TrailingBadge(section, in snapshot) ?? DownloadBadge(in snapshot),
             Pinned = !offline && SidebarPinRules.ShowsPinMark(_o.Layout, section.Kind, row.Depth, snapshot.IsPinned, track),   // #85
             Playing = playing,
             PlayingAnimated = animated,
@@ -752,6 +752,13 @@ internal sealed class ClassicNavRow : Component
 
     /// <summary>A FEED row's trailing slot: a new release's age badge (a playlist's count is its subtitle)
     /// ("3d"). The equalizer is the row primitive's own slot; route counts are <see cref="CountBadge"/>'s.</summary>
+    /// <summary>A library row's download mark (M5, visuals 4.6): the trailing 12 in the count slot while its collection is downloaded, moving, waiting,
+    /// paused or failed; nothing (no slot reserved) otherwise. A TRACKED read: the row re-renders when its collection's state changes.</summary>
+    static Element? DownloadBadge(in SidebarLibraryEntry entry)
+        => entry.Uri is { Length: > 0 } uri && OfflineUi.CollectionMark(uri) != DownloadMark.None
+            ? Common.CommonDownloadsMarks.Collection(uri, Common.CommonDownloadsMarks.SidebarLook)
+            : null;
+
     Element? TrailingBadge(SidebarSection section, in SidebarLibraryEntry entry)
     {
         if (section.Kind == SidebarSectionKind.NewReleases && _o.Model.AgeBadge(entry.SortStamp) is { Length: > 0 } age)

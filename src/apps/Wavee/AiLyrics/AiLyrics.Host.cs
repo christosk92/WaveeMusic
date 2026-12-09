@@ -7,7 +7,9 @@
 //                    task or touches the NPU: work goes to a Task (boot scan, download) or to the worker, and every result
 //                    comes back through the UI post carrying the ticket it started with (Ledger). A stale ticket — the job
 //                    was cancelled or replaced, the feature went off, the files were removed — is dropped.
-//   download task    Pack.InstallAsync; progress is posted at most 10 times a second (Rules.SpeedMeter).
+//   download         the transfer engine (PackProvider, group "ai-lyrics"): StartDownload enqueues the missing pack files,
+//                    PackObserver turns the group's progress (4 Hz, UI thread) into the card's DownloadProgress and its
+//                    endings into the completion or the failure. A ticket drops what a cancelled or replaced start posts.
 //   worker thread    "wavee-ai-lyrics", BelowNormal: owns LoadedModels (the NPU sessions), runs one TrackJob at a time
 //                    and the file deletions that must wait for an unload. Loads and jobs take a token the UI cancels
 //                    before it queues the next command (both check it between NPU calls).
@@ -186,9 +188,7 @@ public static partial class AiLyrics
     }
 
     static Action<Action> s_post = static a => a();
-    static CancellationTokenSource? s_downloadCts;
     static CancellationTokenSource? s_loadCts;
-    static bool s_pauseRequested;
     static Worker? s_worker;
     static readonly Ledger s_ledger = new();
     static readonly Dictionary<string, Lyrics.Doc> s_lastPublished = new(StringComparer.Ordinal);
@@ -203,6 +203,10 @@ public static partial class AiLyrics
     public static void Install(Action<Action> post)
     {
         s_post = post;
+        // the pack downloads on the transfer engine: its provider and its root (the AI folder, so the engine's .staging is on
+        // the models' volume). Both queue in the engine's inbox until the engine starts (App.UseTransfers).
+        Transfers.AddRoot(new TransferRoot(PackProvider.RootId, Root, Movable: false));
+        Transfers.Register(new PackProvider());
         _ = Task.Run(Boot);
     }
 
@@ -211,6 +215,9 @@ public static partial class AiLyrics
         try
         {
             Pack.FinishPendingRemoval();
+            // the old downloader's partial files: deleted once, not migrated (the engine starts those files again)
+            try { if (Directory.Exists(Path.Combine(Root, ".partial"))) Directory.Delete(Path.Combine(Root, ".partial"), recursive: true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Warn("ai-lyrics", "old .partial folder not deleted", ex); }
             IReadOnlyList<ComputeAdapterInfo> npus = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041)
                 ? ComputeAdapters.Enumerate(ComputeAdapterKind.Npu) : Array.Empty<ComputeAdapterInfo>();
             bool arm64 = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.Arm64;
@@ -219,12 +226,22 @@ public static partial class AiLyrics
             var languages = LanguagesSetting();
             var missing = Pack.Missing(PackManifest.Embedded.FilesFor(languages));
             long used = Pack.DiskUsed();
+            // a download the last session left unfinished: the engine kept its rows (paused, PackProvider.Facts), and the
+            // card shows Paused with Resume. Its set's missing files and the bytes an earlier run already installed.
+            PendingSet? interrupted = PendingSet.Read();
+            if (interrupted is not null)
+            {
+                var all = PackManifest.Embedded.FilesFor(interrupted.Languages);
+                var left = Pack.Missing(all);
+                if (left.Count == 0) { PendingSet.Delete(); interrupted = null; }
+                else interrupted = interrupted with { Already = Pack.DownloadBytes(all) - Pack.DownloadBytes(left), Total = Pack.DownloadBytes(all) };
+            }
             SweepResults();
             LoadPreferAi();
             var npu = Rules.SupportedNpu(npus);
             Log.Info("ai-lyrics", $"ai.capability arm64={arm64} build={build} npus={npus.Count} availability={availability} " +
-                                  $"npu=\"{npu?.Description}\" driver={npu?.DriverVersion} missing={missing.Count}");
-            s_post(() => Seed(npus, availability, languages, missing, used));
+                                  $"npu=\"{npu?.Description}\" driver={npu?.DriverVersion} missing={missing.Count} interrupted={interrupted is not null}");
+            s_post(() => Seed(npus, availability, languages, missing, used, interrupted));
         }
         catch (Exception ex)
         {
@@ -234,28 +251,48 @@ public static partial class AiLyrics
     }
 
     static void Seed(IReadOnlyList<ComputeAdapterInfo> npus, Availability availability, IReadOnlyList<string> languages,
-        List<PackFile> missing, long used)
+        List<PackFile> missing, long used, PendingSet? interrupted)
     {
         var npu = Rules.SupportedNpu(npus);
         bool enabled = Platform.Settings.Get(Platform.Keys.AiLyricsEnabled);
-        var phase = Rules.InitialPhase(availability, enabled, missing.Count == 0);
+        if (interrupted is not null && (availability != Availability.Available || !enabled))
+        {
+            // nobody can resume it: the engine's rows and the record go
+            Transfers.CancelGroup(PackProvider.GroupId);
+            _ = Task.Run(static () => PendingSet.Delete());
+            interrupted = null;
+        }
+        var phase = Rules.InitialPhase(availability, enabled, missing.Count == 0, interrupted is not null);
         Current.Value = Status.Unknown with
         {
             Phase = phase, Availability = availability, Enabled = enabled,
             NpuName = npu?.Description ?? "", NpuDriver = npu?.DriverVersion ?? "",
             InstalledBytes = used, Languages = languages, PendingDownloadBytes = Pack.DownloadBytes(missing),
+            Download = interrupted is null ? Status.Unknown.Download
+                : new DownloadProgress(DownloadPhase.Downloading, interrupted.Already, interrupted.Total, 0, ""),
         };
+        if (interrupted is not null)
+        {
+            // the paused set: its figures follow the engine's durable bytes (the observer), Resume continues it
+            s_set = new DownloadSet(Interlocked.Increment(ref s_downloadTicket), interrupted.Languages, interrupted.AddLanguage, interrupted.PhaseBefore)
+            {
+                Paused = true, Already = interrupted.Already, Total = interrupted.Total,
+            };
+            s_watch?.Dispose();
+            s_watch = Transfers.Watch(PackProvider.GroupId, s_observer);
+        }
+        else if (enabled && availability == Availability.Available)
+            Transfers.CancelGroup(PackProvider.GroupId);   // rows of a set nothing records any more (a crash before the record was written)
         // Boot only checks that the installed graphs are compiled: the NPU sessions (~0.9 GB of mapped context binaries and
         // ~230 MB of shared NPU buffers) load when the first job that needs them starts — and overlap that job's audio
         // fetch — not for a session that never times a song. Setup, a retry and a download still load at once.
         if (phase == SetupPhase.Ready) LoadModels(deferIfCompiled: true);
     }
 
-    /// <summary>App exit: stop the download (partial files stay, the next start resumes them), a running compile (between
-    /// graphs) and the job, then the worker.</summary>
+    /// <summary>App exit: a running compile (between graphs) and the job, then the worker. The download stops with the
+    /// transfer engine (Transfers.Shutdown): its staged files and the set's record stay, and the next start shows it Paused.</summary>
     public static void Shutdown()
     {
-        try { s_downloadCts?.Cancel(); } catch (ObjectDisposedException) { }
         CancelLoads();
         s_worker?.Shutdown();
     }
@@ -271,7 +308,7 @@ public static partial class AiLyrics
         if (!on)
         {
             CancelJob();
-            CancelDownloadInternal(pause: false);
+            StopDownload();
             CancelLoads();
             s_worker?.Unload();
             Current.Value = st with { Enabled = false, Phase = SetupPhase.Off, Error = SetupError.None, ErrorDetail = "", LanguageFailure = default };
@@ -287,96 +324,279 @@ public static partial class AiLyrics
         });
     }
 
-    /// <summary>Start (or resume) the download of everything the installed languages need.</summary>
-    public static void StartDownload() => StartDownload(LanguagesSetting(), addLanguage: null);
+    // ── the download: the pack on the transfer engine (transfer plan §14.3) ──────────────────────────────────────────
 
-    static void StartDownload(IReadOnlyList<string> languages, string? addLanguage)
+    /// <summary>The set being downloaded or held paused. UI thread. <see cref="Left"/> holds the transfer ids still to
+    /// commit; <see cref="Total"/> stays 0 until the start's background half has planned the set.</summary>
+    sealed class DownloadSet(int ticket, IReadOnlyList<string> languages, string? addLanguage, SetupPhase phaseBefore)
     {
-        if (Staged || s_downloadCts is not null) return;           // one download at a time (none while the inspector stages the card)
-        var cts = new CancellationTokenSource();
-        s_downloadCts = cts;
-        s_pauseRequested = false;
-        var st = Current.Peek();
-        var phaseBefore = st.Phase;
-        Current.Value = st with
-        {
-            Phase = SetupPhase.Downloading, Error = SetupError.None, ErrorDetail = "", LanguageFailure = default,
-            Download = new DownloadProgress(DownloadPhase.Checking, 0, st.PendingDownloadBytes, 0, ""),
-        };
-        bool onlyAddLanguage = false;
-        _ = Task.Run(async () =>
+        public readonly int Ticket = ticket;
+        public readonly IReadOnlyList<string> Languages = languages;
+        public readonly string? AddLanguage = addLanguage;
+        public readonly SetupPhase PhaseBefore = phaseBefore;
+        public readonly HashSet<string> Left = new(StringComparer.Ordinal);
+        public bool OnlyAddLanguage, Paused;
+        public long Already, Total, Committed;
+
+        public bool Same(IReadOnlyList<string> languages, string? addLanguage)
+            => AddLanguage == addLanguage && Languages.SequenceEqual(languages, StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The record of a started download (ai\lyrics\download.txt: its languages, the language it adds, the phase
+    /// before it), so the next start can show it Paused. Written and deleted off the UI thread, each carrying the ticket of
+    /// the start or stop that asked: a stale write or delete changes nothing.</summary>
+    sealed record PendingSet(IReadOnlyList<string> Languages, string? AddLanguage, SetupPhase PhaseBefore)
+    {
+        public long Already { get; init; }
+        public long Total { get; init; }
+
+        static string PathOf => Path.Combine(Root, "download.txt");
+        static readonly object s_lock = new();
+
+        public static PendingSet? Read()
         {
             try
             {
-                var all = PackManifest.Embedded.FilesFor(languages);
-                var files = Pack.Missing(all);
-                onlyAddLanguage = addLanguage is not null && files.TrueForAll(f => PackManifest.Embedded.LanguageOfFile(f.Name) == addLanguage);
-                long total = Pack.DownloadBytes(files), already = Pack.DownloadBytes(all) - total;
-                Log.Info("ai-lyrics", $"ai.download.start files={files.Count} bytes={total}");
-                await Pack.InstallAsync(files, PackManifest.Embedded.Base,
-                    p => s_post(() => { if (s_downloadCts == cts && Current.Peek().Phase == SetupPhase.Downloading) Current.Value = Current.Peek() with { Download = p }; }),
-                    cts.Token, already).ConfigureAwait(false);
-                long used = Pack.DiskUsed();
-                Log.Info("ai-lyrics", $"ai.download.done bytes={total}");
-                s_post(() =>
-                {
-                    if (s_downloadCts != cts) return;
-                    s_downloadCts = null;
-                    cts.Dispose();
-                    if (!Current.Peek().Enabled) return;
-                    if (addLanguage is not null)
-                    {
-                        var langs = new List<string>(LanguagesSetting());
-                        if (!langs.Contains(addLanguage)) langs.Add(addLanguage);
-                        Prefs.AiLyrics.SetLanguages(Ordered(langs));
-                    }
-                    Current.Value = Current.Peek() with { InstalledBytes = used, PendingDownloadBytes = 0, Languages = LanguagesSetting() };
-                    LoadModels(reload: true);
-                });
+                if (!File.Exists(PathOf)) return null;
+                string[] lines = File.ReadAllLines(PathOf);
+                if (lines.Length < 3 || !Enum.TryParse(lines[2], out SetupPhase before)) return null;
+                var langs = lines[0].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                return langs.Length == 0 ? null : new PendingSet(langs, lines[1].Length > 0 ? lines[1] : null, before);
             }
-            catch (OperationCanceledException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+        }
+
+        public void Write(int ticket)
+        {
+            lock (s_lock)
             {
-                s_post(() =>
+                if (ticket != Volatile.Read(ref s_downloadTicket)) return;
+                try
                 {
-                    if (s_downloadCts != cts) return;
-                    s_downloadCts = null;
-                    cts.Dispose();
-                    var now = Current.Peek();
-                    if (!now.Enabled) return;
-                    Current.Value = now with { Phase = s_pauseRequested ? SetupPhase.Paused : SetupPhase.NeedsSetup };
-                });
+                    Directory.CreateDirectory(Root);
+                    File.WriteAllLines(PathOf, [string.Join(",", Languages), AddLanguage ?? "", PhaseBefore.ToString()]);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Warn("ai-lyrics", "download record not written", ex); }
             }
-            catch (Exception ex) when (ex is SetupException or IOException or UnauthorizedAccessException)
+        }
+
+        /// <param name="ticket">The ticket of the stop or completion; null (boot) deletes whatever stands.</param>
+        public static void Delete(int? ticket = null)
+        {
+            lock (s_lock)
             {
-                var kind = ex is SetupException se ? se.Kind : SetupError.Unknown;
-                string file = ex is SetupException sf ? sf.FileName : "";
-                string language = Rules.FailedLanguage(PackManifest.Embedded.LanguageOfFile(file), beforeAnyFile: file.Length == 0,
-                    addLanguage, onlyAddLanguage);
-                bool keepsReady = Rules.LanguageFailureKeepsReady(language, addLanguage, phaseBefore);
-                Log.Warn("ai-lyrics", $"ai.download.failed kind={kind} language={(language.Length > 0 ? language : "-")} " +
-                                      $"scope={(keepsReady ? "language" : "feature")} file={(file.Length > 0 ? file : "-")} detail={ex.Message}");
-                s_post(() =>
-                {
-                    if (s_downloadCts != cts) return;
-                    s_downloadCts = null;
-                    cts.Dispose();
-                    var failure = language.Length > 0 ? new LanguageFailure(language, kind, ex.Message) : default;
-                    if (keepsReady) FailLanguage(failure);
-                    else Fail(kind, ex.Message, failure);
-                });
+                if (ticket is int t && t != Volatile.Read(ref s_downloadTicket)) return;   // a newer start owns the record
+                try { File.Delete(PathOf); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             }
+        }
+    }
+
+    static DownloadSet? s_set;
+    static int s_downloadTicket;
+    static IDisposable? s_watch;
+    static readonly PackObserver s_observer = new();
+
+    /// <summary>Start (or resume) the download of everything the installed languages need.</summary>
+    public static void StartDownload() => StartDownload(LanguagesSetting(), addLanguage: null);
+
+    /// <summary>Every call is a user's action that already passed the theme's metered question
+    /// (<see cref="Rules.NeedsMeteredConfirm"/>), so the rows go past the Metered gate; every other gate (offline, the disk,
+    /// battery saver, the schedule) holds them, and the card says which (<see cref="Rules.WaitingText"/>).</summary>
+    static void StartDownload(IReadOnlyList<string> languages, string? addLanguage)
+    {
+        if (Staged || s_set is { Paused: false }) return;           // one download at a time (none while the inspector stages the card)
+        var st = Current.Peek();
+        DownloadSet? paused = s_set;
+        bool resume = paused is not null && paused.Same(languages, addLanguage);
+        if (paused is not null && !resume)
+        {
+            // another set replaces the paused one: its rows go, unobserved (their Cancelled endings are not this set's)
+            s_watch?.Dispose();
+            s_watch = null;
+            Transfers.CancelGroup(PackProvider.GroupId);
+        }
+        var phaseBefore = resume ? paused!.PhaseBefore : st.Phase;
+        int ticket = Interlocked.Increment(ref s_downloadTicket);
+        var set = new DownloadSet(ticket, languages, addLanguage, phaseBefore);
+        s_set = set;
+        Current.Value = st with
+        {
+            Phase = SetupPhase.Downloading, Error = SetupError.None, ErrorDetail = "", LanguageFailure = default,
+            Download = resume ? st.Download with { Phase = DownloadPhase.Checking, BytesPerSecond = 0, Label = "", Waiting = "" }
+                : new DownloadProgress(DownloadPhase.Checking, 0, st.PendingDownloadBytes, 0, ""),
+        };
+        string groupLabel = Loc.Get(Strings.Settings.Lyrics.Ai.Title);
+        _ = Task.Run(() =>
+        {
+            // the user downloads again: a removal deferred by a loaded runtime DLL no longer applies
+            try { File.Delete(Path.Combine(Root, ".remove")); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            var all = PackManifest.Embedded.FilesFor(languages);
+            var files = Pack.Missing(all);
+            bool onlyAddLanguage = addLanguage is not null && files.TrueForAll(f => PackManifest.Embedded.LanguageOfFile(f.Name) == addLanguage);
+            long total = Pack.DownloadBytes(files), already = Pack.DownloadBytes(all) - total;
+            var requests = new TransferRequest[files.Count];
+            for (int i = 0; i < files.Count; i++) requests[i] = PackProvider.RequestOf(files[i], groupLabel, GateOverride.Metered);
+            if (requests.Length > 0) new PendingSet(languages, addLanguage, phaseBefore).Write(ticket);
+            Log.Info("ai-lyrics", $"ai.download.start files={files.Count} bytes={total} resume={resume}");
+            s_post(() =>
+            {
+                if (s_set != set) return;                                  // a cancel or a newer start won
+                set.OnlyAddLanguage = onlyAddLanguage;
+                set.Already = already;
+                set.Total = already + total;
+                foreach (var r in requests) set.Left.Add(r.Id.Value);
+                if (requests.Length == 0) { Complete(set); return; }
+                s_watch?.Dispose();
+                s_watch = Transfers.Watch(PackProvider.GroupId, s_observer);
+                Transfers.Enqueue(requests);                               // idempotent by id: a paused set's rows keep their bytes
+                Transfers.RetryGroup(PackProvider.GroupId);                // a row an earlier session left Failed runs again
+                Transfers.PauseGroup(PackProvider.GroupId, set.Paused);    // a Pause pressed before this post holds
+            });
         });
     }
 
-    public static void PauseDownload() => CancelDownloadInternal(pause: true);
-    public static void ResumeDownload() => StartDownload();
-    public static void CancelDownload() => CancelDownloadInternal(pause: false);
-
-    static void CancelDownloadInternal(bool pause)
+    public static void PauseDownload()
     {
-        if (s_downloadCts is not { } cts) return;
-        s_pauseRequested = pause;
-        try { cts.Cancel(); } catch (ObjectDisposedException) { }
+        if (s_set is not { Paused: false } set) return;
+        set.Paused = true;
+        Transfers.PauseGroup(PackProvider.GroupId, true);
+        var st = Current.Peek();
+        if (st.Enabled && st.Phase == SetupPhase.Downloading)
+            Current.Value = st with { Phase = SetupPhase.Paused, Download = st.Download with { BytesPerSecond = 0, Waiting = "" } };
+    }
+
+    /// <summary>Resume continues the paused set (the same languages, the same added language); with none, a new start.</summary>
+    public static void ResumeDownload()
+    {
+        if (s_set is { Paused: true } paused) StartDownload(paused.Languages, paused.AddLanguage);
+        else StartDownload();
+    }
+
+    public static void CancelDownload()
+    {
+        if (!StopDownload()) return;
+        var now = Current.Peek();
+        if (now.Enabled) Current.Value = now with { Phase = SetupPhase.NeedsSetup };
+    }
+
+    /// <summary>Ends the set: the engine drops its rows and staged files, the record goes, and whatever the set's start or
+    /// observer posts afterwards is stale. False when there was none.</summary>
+    static bool StopDownload()
+    {
+        if (s_set is null) return false;
+        s_set = null;
+        int ticket = Interlocked.Increment(ref s_downloadTicket);
+        s_watch?.Dispose();
+        s_watch = null;
+        Transfers.CancelGroup(PackProvider.GroupId);
+        _ = Task.Run(() => PendingSet.Delete(ticket));
+        return true;
+    }
+
+    /// <summary>Every file of the set committed: the languages it added are recorded and the models load again.</summary>
+    static void Complete(DownloadSet set)
+    {
+        s_watch?.Dispose();
+        s_watch = null;
+        _ = Task.Run(() =>
+        {
+            PendingSet.Delete(set.Ticket);
+            long used = Pack.DiskUsed();
+            Log.Info("ai-lyrics", $"ai.download.done bytes={set.Total - set.Already}");
+            s_post(() =>
+            {
+                if (s_set != set) return;
+                s_set = null;
+                if (!Current.Peek().Enabled) return;
+                if (set.AddLanguage is { } add)
+                {
+                    var langs = new List<string>(LanguagesSetting());
+                    if (!langs.Contains(add)) langs.Add(add);
+                    Prefs.AiLyrics.SetLanguages(Ordered(langs));
+                }
+                Current.Value = Current.Peek() with { InstalledBytes = used, PendingDownloadBytes = 0, Languages = LanguagesSetting() };
+                LoadModels(reload: true);
+            });
+        });
+    }
+
+    /// <summary>One file failed for good: the set stops (as the old loop's throw did), and the failure is the feature's or,
+    /// for a language added to a ready feature, that language's.</summary>
+    static void FailDownload(DownloadSet set, SetupError kind, string file, string detail)
+    {
+        string language = Rules.FailedLanguage(PackManifest.Embedded.LanguageOfFile(file), beforeAnyFile: false, set.AddLanguage, set.OnlyAddLanguage);
+        bool keepsReady = Rules.LanguageFailureKeepsReady(language, set.AddLanguage, set.PhaseBefore);
+        Log.Warn("ai-lyrics", $"ai.download.failed kind={kind} language={(language.Length > 0 ? language : "-")} " +
+                              $"scope={(keepsReady ? "language" : "feature")} file={(file.Length > 0 ? file : "-")} detail={detail}");
+        StopDownload();
+        var failure = language.Length > 0 ? new LanguageFailure(language, kind, detail) : default;
+        if (keepsReady) FailLanguage(failure);
+        else Fail(kind, detail, failure);
+    }
+
+    /// <summary>The pack group's progress and endings, on the UI thread (Transfers.Watch).</summary>
+    sealed class PackObserver : ITransferObserver
+    {
+        /// <summary>At most 4 times a second. Writes <see cref="Current"/> only when the card's figures changed. A paused
+        /// set takes the bytes once (a restart's paused set learns its durable bytes from the engine here) and stops
+        /// watching: nothing moves until Resume, which watches again, so a paused card costs no 4 Hz post.</summary>
+        public void OnProgress(in TransferGroupProgress p)
+        {
+            if (s_set is not { Total: > 0 } set) return;
+            var st = Current.Peek();
+            bool running = st.Phase == SetupPhase.Downloading && !set.Paused;
+            if (!running && st.Phase != SetupPhase.Paused) return;
+            long done = Math.Clamp(set.Already + set.Committed + p.DoneBytes, 0, set.Total);
+            if (running && p.Blocked == BlockReason.PausedGroup && p.ActiveLabel.Length == 0)
+            {
+                // paused from the Downloads page: the card shows Paused with Resume, as its own Pause does
+                set.Paused = true;
+                Current.Value = st with { Phase = SetupPhase.Paused, Download = st.Download with { Done = done, Total = set.Total, BytesPerSecond = 0, Waiting = "" } };
+                StopWatching();
+                return;
+            }
+            DownloadProgress d = running
+                ? new DownloadProgress(PhaseOf(p.Phase), done, set.Total, p.BytesPerSecond, p.ActiveLabel,
+                    Rules.WaitingText(p.Blocked, Transfers.Board.Totals.Peek().WindowStart))
+                : st.Download with { Done = done, Total = set.Total, BytesPerSecond = 0, Waiting = "" };
+            if (d != st.Download) Current.Value = st with { Download = d };
+            if (!running) StopWatching();
+        }
+
+        static void StopWatching()
+        {
+            s_watch?.Dispose();
+            s_watch = null;
+        }
+
+        static DownloadPhase PhaseOf(TransferPhase phase) => phase switch
+        {
+            TransferPhase.Committing => DownloadPhase.Installing,
+            TransferPhase.Verifying => DownloadPhase.Verifying,
+            TransferPhase.Waiting => DownloadPhase.Checking,
+            _ => DownloadPhase.Downloading,
+        };
+
+        public void OnEnded(TransferRequest request, in TransferEnd end)
+        {
+            if (s_set is not { } set || !set.Left.Contains(request.Id.Value)) return;
+            switch (end.Kind)
+            {
+                case TransferEndKind.Committed:
+                    set.Left.Remove(request.Id.Value);
+                    set.Committed += Math.Max(0, request.LengthHint);
+                    if (set.Left.Count == 0) Complete(set);
+                    return;
+                case TransferEndKind.Cancelled:
+                    // the card's own Cancel stops observing first, so this is a cancel from the Downloads page: the set ends
+                    // as the card's Cancel ends it
+                    CancelDownload();
+                    return;
+                default:
+                    FailDownload(set, Rules.SetupErrorOf(end.Fault), request.Payload, end.Detail);
+                    return;
+            }
+        }
     }
 
     /// <summary>The error card's "Try again": a download error downloads again (resuming), a runtime or compile error
@@ -395,7 +615,7 @@ public static partial class AiLyrics
     {
         if (Staged) return;
         CancelJob();
-        CancelDownloadInternal(pause: false);
+        StopDownload();
         CancelLoads();
         s_preferAi.Clear();
         PreferEpoch.Value++;

@@ -85,6 +85,9 @@ internal static partial class ZunePodcastShow
         internal ScrollHandle Scroll => _scroll;
         internal readonly ListState State = new();
         internal IOverlayService? OverlaySvc;
+        // Unfollowing asks first while the new-episode policy holds episodes (offline plan 14.4).
+        readonly Common.CommonDownloadsUnfollow _unfollow = new();
+        Action? _followPress;
 
         public override Element Render()
         {
@@ -176,7 +179,7 @@ internal static partial class ZunePodcastShow
             // Caught up: the up line says it (the label would say it twice).
             if (s is { Kind: not PodcastSmartKind.CaughtUp }) main.Add(K.Label(LabelOf(s)));
             main.Add(Up(s, lay, live));
-            main.Add(Meta(head, lay.Target));
+            main.Add(MetaAndPolicy(head, lay.Target));
             main.Add(Commands(head, lay));
             var words = new BoxEl { Key = "zp-hmain", Direction = 1, Gap = Z.HeroLineGap, Grow = 1f, Shrink = 1f, Basis = 0f, MinWidth = 0f, Children = main.ToArray() };
             return new BoxEl
@@ -270,13 +273,33 @@ internal static partial class ZunePodcastShow
             return K.Meta("zp-meta", parts);
         }
 
+        /// <summary>The meta line, then the new-episode policy's caption ("downloads new episodes · keeps 3", offline plan 14.4): a meta-sized line
+        /// reserved while the policy can run (off: it stands empty, so the toggle moves nothing), in a drawer that reveals or folds when the
+        /// reservation comes or goes, its gap inside the drawer.</summary>
+        Element MetaAndPolicy(PodcastShowHead h, float target)
+        {
+            Element meta = Meta(h, target);
+            if (!h.NewEpisodesLine) return new BoxEl { Direction = 1, MinWidth = 0f, Children = [meta] };
+            Element caption = new BoxEl
+            {
+                Key = "zp-new-episodes", Opacity = h.NewEpisodes.Length > 0 ? 1f : 0f, Direction = 0, Gap = Z.MetaGap, AlignItems = FlexAlign.Center, MinWidth = 0f, ClipToBounds = true,
+                Padding = new Edges4(0f, Z.HeroLineGap, 0f, 0f), Animate = Design.Reveal.Drawer,
+                Children =
+                [
+                    Icon(Icons.Download, Z.MetaStar, Tok.TextSecondary),
+                    K.MetaWord(h.NewEpisodesShown) with { MaxLines = 1, Trim = TextTrim.CharacterEllipsis, Shrink = 1f, MinWidth = 0f },
+                ],
+            };
+            return new BoxEl { Direction = 1, MinWidth = 0f, Children = [meta, caption] };
+        }
+
         Element Commands(PodcastShowHead h, ZunePodcastLayout lay)
         {
             float t = lay.Target;
             var kids = new List<Element>(4)
             {
-                K.Button("cmd:follow", Loc.Get(h.Following ? Strings.Podcast.Pages.Following : Strings.Podcast.Pages.Follow), h.Following ? Icons.Check : Icons.Add,
-                    _p.ToggleFollow, t, on: h.Following),
+                _unfollow.Anchor(K.Button("cmd:follow", Loc.Get(h.Following ? Strings.Podcast.Pages.Following : Strings.Podcast.Pages.Follow),
+                    h.Following ? Icons.Check : Icons.Add, _followPress ??= () => _unfollow.Press(OverlaySvc, _p), t, on: h.Following)),
             };
             if (h.Following)
                 kids.Add(K.Named(K.Button("cmd:bell", null, Icons.Bell, null, t), Loc.Get(Strings.Podcast.Pages.NotifyUnavailable), false));

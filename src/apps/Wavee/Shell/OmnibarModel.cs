@@ -300,7 +300,11 @@ public static partial class Shell
 
 /// <summary>What the omnibar needs from the shell, every effect a delegate: the suggestion source, the log fallback, the
 /// search text cell, the focus request, navigation and the play seam. The live set reads the shell's statics LAZILY (inside
-/// the delegates), so building the model never depends on static initialisation order; the tests pass fakes.</summary>
+/// the delegates), so building the model never depends on static initialisation order; the tests pass fakes.
+/// <para><paramref name="LocalOnly"/> and <paramref name="Local"/> are the offline source (offline plan 6.4): while the first
+/// answers true the source is not asked and <paramref name="Local"/> answers with the log's matches and this PC's hits (it calls
+/// back on the UI thread); a request that fails while it answers true is answered locally instead of failing, so the
+/// "Couldn't load suggestions" row never shows while the state is not online.</para></summary>
 public sealed record OmnibarPorts(
     Func<Func<string, CancellationToken, Task<Shell.Omnibar.Suggestions>>?> Source,
     Func<string, Shell.Omnibar.Suggestions> FromHistory,
@@ -308,7 +312,9 @@ public sealed record OmnibarPorts(
     Action RequestFocus,
     Action<Shell.Route, Shell.NavOrigin?> Go,
     Func<string, Shell.Route> SearchRoute,
-    Func<Action<EntityUri>?> PlayContext)
+    Func<Action<EntityUri>?> PlayContext,
+    Func<bool>? LocalOnly = null,
+    Action<string, Shell.Omnibar.Suggestions, Action<Shell.Omnibar.Suggestions>>? Local = null)
 {
     /// <summary>The shell's own.</summary>
     public static OmnibarPorts Live() => new(
@@ -318,7 +324,9 @@ public sealed record OmnibarPorts(
         RequestFocus: static () => Shell.SearchFocusRequest.Value = Shell.SearchFocusRequest.Peek() + 1,
         Go: static (route, origin) => Shell.GoTo(route, origin),
         SearchRoute: static arg => Shell.Parse("search", arg),
-        PlayContext: static () => Shell.OnPlayContext);
+        PlayContext: static () => Shell.OnPlayContext,
+        LocalOnly: static () => LocalSearch.Active(Connectivity.State.Peek()),
+        Local: static (text, history, done) => LocalSearch.Suggest(text, history, done));
 }
 
 /// <summary>The omnibar's verbs: what a keystroke, a click on a suggestion and the keyboard DO, for any theme that draws the
@@ -597,6 +605,11 @@ public sealed class OmnibarModel : IOmnibarVerbs
         public Task Start(Action<Action> post, int generation, string text)
         {
             Cancel();
+            if (AnswersLocally())
+            {
+                AnswerLocally(generation, text);
+                return Task.CompletedTask;
+            }
             if (_model._ports.Source() is not { } source)
             {
                 _model.Query.Complete(generation, _model._ports.FromHistory(text));
@@ -616,7 +629,25 @@ public sealed class OmnibarModel : IOmnibarVerbs
                 post(() => _model.Query.Complete(generation, answer));
             }
             catch (OperationCanceledException) { }   // superseded or torn down: the store has already moved on
-            catch (Exception ex) { post(() => _model.Query.Fail(generation, ex)); }
+            catch (Exception ex)
+            {
+                post(() =>
+                {
+                    if (AnswersLocally()) AnswerLocally(generation, text);   // not online: no failure row, this PC answers (6.4)
+                    else _model.Query.Fail(generation, ex);
+                });
+            }
+        }
+
+        /// <summary>The state is not online and an offline source is installed.</summary>
+        bool AnswersLocally() => _model._ports.LocalOnly?.Invoke() == true && _model._ports.Local is not null;
+
+        /// <summary>The log's matches and this PC's hits for <paramref name="generation"/> (UI thread; the answer may land later,
+        /// when the disk leg returns, and a superseded generation drops it as any answer).</summary>
+        void AnswerLocally(int generation, string text)
+        {
+            var history = _model._ports.FromHistory(text);
+            _model._ports.Local!(text, history, answer => _model.Query.Complete(generation, answer));
         }
     }
 }

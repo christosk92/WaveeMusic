@@ -222,7 +222,7 @@ public static class DjScreen
             string forced = InspectPhase.Value;
             bool moving = _active?.Value ?? true;
             if (_moving.Peek() != moving) _moving.Value = moving;
-            bool offline = Shell.Auth.Value == Shell.AuthState.Offline || Shell.InspectOffline.Value;
+            bool offline = Shell.FrameRules.ShowsStripNow();   // the DJ needs a connection: its own offline page while the shell's strip is up (offline plan 10.7)
             Playback.Dj.Facts dj = Playback.DjNow.Value;
             bool here = dj.Active && Playback.ContextUri.Value.Equals(_list.Id);
             bool canPick = here && dj.CanJump;

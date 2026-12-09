@@ -1010,7 +1010,9 @@ public readonly partial struct Track
                 IndexHidden: !form.ListIndex && !s.Classic && cfg.Kind != DetailKind.Album,
                 HoverActions: hover,
                 DurationKept: compact && form.KeepDuration,
-                DurationWidth: compact ? 0f : form.DurationWidth,
+                // A Compact tier may widen its own time lane (WinUI: 60, so a reason word such as "downloaded" reads whole); a narrow list at a wider
+                // tier keeps the core's.
+                DurationWidth: compact && !form.CompactRows ? 0f : form.DurationWidth,
                 HeartWidth: form.HeartWidth,
                 // Every row form, the Compact one too: the phone states the notes in its own narrow list.
                 Notes: s.Notes);
@@ -1824,11 +1826,13 @@ public readonly partial struct Track
         /// <summary>The slot ROOT every list path returns. The list's roving focus lands on the slot root, and a component's
         /// node (its anchor) cannot carry a handler, so the root is this box: it hears the focus edge and feeds the slot's
         /// focus fact (<c>RowScope.IsFocused</c>: the keyboard-current tracking and the row's focus reveals, tuned Classic L2).
-        /// Without it the skin's own edge never fired — the focus sits on its ancestor.</summary>
-        static Element FocusRoot(Element slot, Action<bool> focusEdge, float room = 0f)
+        /// Without it the skin's own edge never fired — the focus sits on its ancestor. The same holds for keys, which bubble UP
+        /// from the focus: the row's gestures (<see cref="OnRowKey"/>) ride here too, or Enter, Space and Alt+↑/↓ never reach a
+        /// row. <paramref name="onKey"/> is null for a list whose rows the table's block move does not address (the recommendations).</summary>
+        static Element FocusRoot(Element slot, Action<bool> focusEdge, Action<KeyEventArgs>? onKey, float room = 0f)
             => new BoxEl
             {
-                Direction = 1, MinWidth = 0f, OnFocusChanged = focusEdge, FocusVisualMargin = s_rowFocusRing, HitTestPassThrough = true, Children = [slot],
+                Direction = 1, MinWidth = 0f, OnFocusChanged = focusEdge, OnKeyDown = onKey, FocusVisualMargin = s_rowFocusRing, HitTestPassThrough = true, Children = [slot],
                 // The hero list's slots span its viewport's leading bleed (VerticalList): the item stands back in the list's column. The slot root stays the
                 // focus node; a row's ring is drawn on its list column (InsetList's ring host), the hero and the chrome take no focus.
                 Padding = room > 0f ? new Edges4(room, 0f, 0f, 0f) : default,
@@ -1844,7 +1848,7 @@ public readonly partial struct Track
 
         Element FlatList(RepeatLayout layout, bool trailing, bool narrate)
             => ItemsView.CreateBound(_rowItems!,
-                scope => FocusRoot(Embed.Comp(() => new TableSlot(this, scope.Row, 0, narrate)), scope.Row.OnFocusChanged),
+                scope => FocusRoot(Embed.Comp(() => new TableSlot(this, scope.Row, 0, narrate)), scope.Row.OnFocusChanged, RowKeys(scope.Row.OnInteraction)),
                 layout,
                 new ListOptions<Track>
                 {
@@ -1874,7 +1878,7 @@ public readonly partial struct Track
         /// included). The COUNT carries the section only while the page has rows or is empty — never over a shimmer.</summary>
         Element RecsList(int total, RepeatLayout layout, bool trailing, bool narrate)
             => ItemsView.CreateBound(total,
-                scope => FocusRoot(Embed.Comp(() => new TableRecItem(this, scope, narrate)), scope.OnFocusChanged),
+                scope => FocusRoot(Embed.Comp(() => new TableRecItem(this, scope, narrate)), scope.OnFocusChanged, null),
                 layout,
                 new ListOptions
                 {
@@ -1913,7 +1917,7 @@ public readonly partial struct Track
             int prefix = Detail.VerticalLayout.PrefixCount;
             float room = LeadBleedNow();
             return ItemsView.CreateBound(Detail.VerticalLayout.ItemCount(visible, recs),
-                scope => FocusRoot(Embed.Comp(() => new TableVerticalItem(this, scope, narrate)), scope.OnFocusChanged, room),
+                scope => FocusRoot(Embed.Comp(() => new TableVerticalItem(this, scope, narrate)), scope.OnFocusChanged, RowKeys(scope.OnInteraction), room),
                 layout,
                 new ListOptions
                 {
@@ -2299,17 +2303,23 @@ public readonly partial struct Track
             Children = [new TextEl(text) { Size = 14f, Color = Tok.TextTertiary }],
         };
 
-        /// <summary>A membership we could not READ is not an empty playlist: its own sentence, and a Retry that re-asks.</summary>
+        /// <summary>A membership we could not READ is not an empty playlist: its own sentence, and a Retry that re-asks. OFFLINE the
+        /// sentence is "Not saved on this PC" (offline plan §6.6): the songs were never saved here, which is not a failure; "Couldn't load these
+        /// songs" stays for the online failure. The sentence is BOUND to the connection, so it changes in place (one line either way, the
+        /// Retry under it keeps its place) and the page does not move when the network returns and the rows replace the panel.</summary>
         Element FailedPanel() => new BoxEl
         {
             Grow = 1f, Direction = 1, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center, Gap = Spacing.M,
             Padding = new Edges4(Spacing.L, Spacing.XXL, Spacing.L, Spacing.XXL),
             Children =
             [
-                new TextEl(Loc.Get(Strings.Detail.Empty.LoadFailed)) { Size = 14f, Color = Tok.TextTertiary },
+                new TextEl("") { Text = s_failedText, Size = 14f, Color = Tok.TextTertiary },
                 Button.Standard(Loc.Get(Strings.Common.Retry), () => _latest.Source.Retry()),
             ],
         };
+
+        static readonly Prop<string> s_failedText = Prop.Of(static () =>
+            Loc.Get(Artist.IsOffline() ? Strings.Net.Vacancy.NotSaved : Strings.Detail.Empty.LoadFailed));
 
         /// <summary>A screenful of copies of the REAL row grid over an empty track — the deriver shimmers the row's own shape (one
         /// source; the shimmer can never drift from the rows). A two-column Modern row sits inside its skin's plate inset
@@ -2705,6 +2715,22 @@ public readonly partial struct Track
         /// <summary>Alt+Up / Alt+Down: move the selected contiguous block one row through the SAME seam and PRE-move index
         /// convention the drag commits with. A block the wire cannot name is refused out loud (Notify.Say announces a warning
         /// assertively and toasts it), never a silent no-op (ch 04 §0.15).</summary>
+        /// <summary>A row's keyboard gestures, for the node that holds its focus (<see cref="FocusRoot"/>): Enter invokes, Space
+        /// selects (a modifier-free Space adds to the selection while the checks show), Alt+↑/↓ moves the selected block
+        /// (<see cref="TryBlockMove"/>). Built once per slot template, never per key.</summary>
+        Action<KeyEventArgs> RowKeys(Action<ItemContainerTrigger, KeyModifiers> interact) => args =>
+        {
+            if (args.KeyCode == Keys.Enter) { interact(ItemContainerTrigger.EnterKey, args.Mods); args.Handled = true; }
+            else if (args.KeyCode == Keys.Space && !args.IsRepeat)
+            {
+                interact(ItemContainerTrigger.SpaceKey, SelectorVisualsBound.MultiSelectMods(_checksVisible!.Peek(), args.Mods));
+                args.Handled = true;
+            }
+            else if (args.Alt && (args.KeyCode == Keys.Up || args.KeyCode == Keys.Down)
+                     && TryBlockMove(args.KeyCode == Keys.Up ? -1 : 1))
+                args.Handled = true;
+        };
+
         bool TryBlockMove(int delta)
         {
             // Block move addresses rows by their position among Track membership indices — a mixed Track/Episode view
@@ -2993,18 +3019,7 @@ public readonly partial struct Track
                     if (RowClickPolicy.TriggerOf(args.ClickCount, args.Mods) == ItemContainerTrigger.DoubleTap) interact(ItemContainerTrigger.DoubleTap, args.Mods);
                     else interact(ItemContainerTrigger.Tap, SelectorVisualsBound.MultiSelectMods(_checksVisible!.Peek(), args.Mods));
                 },
-                OnKeyDown = args =>
-                {
-                    if (args.KeyCode == Keys.Enter) { interact(ItemContainerTrigger.EnterKey, args.Mods); args.Handled = true; }
-                    else if (args.KeyCode == Keys.Space && !args.IsRepeat)
-                    {
-                        interact(ItemContainerTrigger.SpaceKey, SelectorVisualsBound.MultiSelectMods(_checksVisible!.Peek(), args.Mods));
-                        args.Handled = true;
-                    }
-                    else if (args.Alt && (args.KeyCode == Keys.Up || args.KeyCode == Keys.Down)
-                             && TryBlockMove(args.KeyCode == Keys.Up ? -1 : 1))
-                        args.Handled = true;
-                },
+                OnKeyDown = RowKeys(interact),   // the focus sits on the slot root (FocusRoot), which carries the same gestures
                 Dimmed = () => Track.DimmedTrack(DisplayTrack(index.Value - start), Track.NowUnix),
                 OnFocusChanged = scope.OnFocusChanged,
                 // Row hover → the equalizer's pause (it sits under a hover-opacity reveal and must stop ticking).
@@ -3522,6 +3537,11 @@ public readonly partial struct Track
             // one block, owner video 2026-11-15): its content owns the entrance and the row's skeleton dissolves under it. A row whose own data lands
             // later (scrolled to before its page) keeps the plain cross-dissolve.
             var gated = TableHost.RowsTogether() && host.RowGateClosed() ? host.GatedEntrance(display) : null;
+            // The entrance and the reveal fade belong to a box of the table's own, never to the structure's grid root: that root binds the row's
+            // dim (Track.Dimmed: withheld, or not playable offline), and a fade on it lands at 1 over the bind (the engine's entrance rests a bound
+            // opacity at identity), so a row that turned real from its skeleton offline read "Needs a connection" undimmed. One shape for both
+            // cases, so the gate opening never morphs the gated box into the grid root (its live fade then carried onto the dimmed node).
+            var content = new BoxEl { Direction = 1, Grow = 1f, Shrink = 1f, MinWidth = 0f, Animate = gated, Children = [grid] };
             Element body = !TableHost.RowsTogether()
                 ? Flow.Show(() => { var t = row.Presentation.Value.Track; return TableRules.RowHasData(t.IsValid, t.Knows(TrackFields.Face)); }, grid,
                     _host.PlaceholderRow(in set, shape.Tracks, shape.RowH, RowMetrics.PadXFor(set.Tier)))
@@ -3534,8 +3554,8 @@ public readonly partial struct Track
                     return !TableRules.RowHasData(t.IsValid, paints) || host.RowGateClosed();
                 },
                 Failed: static () => false,
-                Content: gated is null ? () => grid : () => new BoxEl { Direction = 1, Grow = 1f, Shrink = 1f, MinWidth = 0f, Animate = gated, Children = [grid] },
-                // A box root: the derived skeleton takes its exit (the cross-dissolve) only on a BoxEl root, and the row grid is a GridEl, so
+                Content: () => content,
+                // A box root: the derived skeleton takes its exit (the cross-dissolve) only on a BoxEl root, and the row grid may be a GridEl, so
                 // the row's bones used to vanish on the frame its content landed.
                 ShimmerSource: () => new BoxEl { Direction = 1, Grow = 1f, Shrink = 1f, MinWidth = 0f, Children = [host.ShimmerRow(in geometry)] },
                 OnFailed: null, Reveal: gated is null ? SkelReveal.FadeOnly : SkelReveal.None, Style: Design.Skeleton, Group: null, SmoothResize: false);

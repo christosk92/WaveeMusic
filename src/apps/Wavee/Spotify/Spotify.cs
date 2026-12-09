@@ -626,17 +626,20 @@ public static partial class Spotify
         s.ConnectionId = default;
     }
 
-    /// <summary>The catalog scope a welcome implies (D9): the signed-in account, its market and tier, over the locale and
-    /// explicit filter the current scope already carries. A scope that was the offline demo one (no stored credential at
-    /// boot) becomes the "spotify" provider's. Equal to <paramref name="current"/> when nothing changed — a reconnect's
-    /// welcome — which is how the shell knows not to rebuild the table set. PURE.</summary>
+    /// <summary>The catalog scope a welcome implies (D9): the signed-in account, its market and tier, over the LAUNCH's locale
+    /// and explicit filter (<c>Platform.Scope</c>, the boot scope). Not the current scope's: the store may have adopted another
+    /// locale's rows at boot (offline plan §5.3 step 3, the UI language changed while offline), and the welcome must bring
+    /// the app back to the language it runs in rather than keep the borrowed one. A scope that was the offline demo one (no
+    /// stored credential at boot) becomes the "spotify" provider's. Equal to <paramref name="current"/> when nothing changed
+    /// — a reconnect's welcome, or an ordinary launch whose boot scope came from <c>session.lastScope</c> — which is how the
+    /// shell knows not to rebuild the table set. Pure but for the launch's boot scope, fixed once <c>Platform.Boot</c> ran.</summary>
     public static CatalogScope WelcomeScope(in CatalogScope current, string account, string market, Tier tier)
         => new("spotify",
             string.IsNullOrEmpty(account) ? current.Account : account,
-            current.Locale,
+            Platform.Scope.Locale,
             market,
             (byte)tier,
-            current.AllowExplicit);
+            Platform.Scope.AllowExplicit);
 
     /// <summary>The reconnect ladder: 3, 6, 12, 24, capped at 30 s — 0.2.9's `LiveDealerTransport` ladder. One ladder, two
     /// climbers (B4): the AP passes <see cref="Session.ApAttempt"/>, the dealer <see cref="Session.DealerAttempt"/>, so a
@@ -705,6 +708,18 @@ public static partial class Spotify
         if (string.Equals(last, next, StringComparison.OrdinalIgnoreCase)) return AccountChange.Same;
         settings.Set(Platform.Keys.LastAccount, next);
         return last.Length == 0 ? AccountChange.First : AccountChange.Switched;
+    }
+
+    /// <summary>Remember the scope a welcome named in <c>session.lastScope</c> (offline plan §5.3, F2): its market, tier and
+    /// explicit filter with the account they belong to, so the next launch boots into the scope its rows were written under,
+    /// online or not (<c>Platform.ResolveScope</c>). Called at every welcome, before the scope switch; also by the store's
+    /// boot adoption. Writes ONLY on a change, and only for a real account's scope (the offline demo scope has none).</summary>
+    public static void RememberScope(IAppSettings settings, in CatalogScope scope)
+    {
+        if (scope.Provider != "spotify") return;
+        string next = Platform.ScopeMemory.Encode(in scope);
+        if (next.Length == 0 || string.Equals(settings.Get(Platform.Keys.LastScope), next, StringComparison.Ordinal)) return;
+        settings.Set(Platform.Keys.LastScope, next);
     }
 
     // ── 1c. the AP keepalive (B6) ────────────────────────────────────────────────────────────────────────────────────

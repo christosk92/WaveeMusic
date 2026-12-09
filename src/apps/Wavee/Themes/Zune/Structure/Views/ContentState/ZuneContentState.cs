@@ -7,7 +7,8 @@
 //                      it under the page's loading bar (`CommonPageBusy`: the 2 px accent line directly under the band).
 //   NotFound           the Common not-found block (`CommonNotFound`): the destination's own glyph, the not-found line and Go home.
 //   OfflineLane        the strip in the flow above the kept page: the window tier's gutter either side (16 / 24 / 48 / 48 / 64), 16 from the
-//                      top, so the page opens under it.
+//                      top, so the page opens under it. The core holds the lane in its reveal (a clip box on the disclosure motion, offline
+//                      plan 10.2): the page rides the lane's height in and out.
 //
 // THE PAGE HEAD (#205-era list, plan 6.3; the canvas wins and nothing in it disagrees). Zune's band carries a page's words (row 2) and the
 // title bar carries its trail, so a page head is small:
@@ -41,13 +42,15 @@ internal static class ZuneContentState
         };
     }
 
-    private static BoxEl OfflineLane(ContentStateProps props, float gutter) => new()
+    // The lane stands in the page column (ZuneFrameRules.PageRow): its gutters are the page's easing spacers, so a tier crossing that changes the
+    // gutter (640, 1008, 3200) moves the strip on the page's own glide instead of snapping it by the difference, and it caps with the page at 2400.
+    private static BoxEl OfflineLane(ContentStateProps props, float gutter) => ZuneFrameRules.PageRow(new BoxEl
     {
         Key = "offline-lane",
         Direction = 1, AlignItems = FlexAlign.Stretch, MinWidth = 0f, Shrink = 0f,
-        Padding = ZuneFrameRules.OfflineLanePadding(gutter),
+        Padding = ZuneFrameRules.OfflineLanePadding(),
         Children = [Slots.View(ViewKeys.OverlayOfflineStrip, props.Strip)],
-    };
+    }, gutter);
 }
 
 /// <summary>Zune's page head.</summary>

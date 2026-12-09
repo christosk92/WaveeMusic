@@ -1099,11 +1099,6 @@ public static partial class Notify
     /// so a row that appears mid-download starts at the right place.</summary>
     public static readonly FloatSignal UpdateProgress = new(0f);
 
-    /// <summary>How many playlist edits this session made that the server has not acked yet — the panel's one-line
-    /// "pending sync" answer to "did that actually happen?". Written by the playlist outbox's owner (Wave 5); 0 renders
-    /// nothing, which is nearly always.</summary>
-    public static readonly Signal<int> PendingEdits = new(0);
-
     /// <summary>The toast action a planned update card offers, as the verb the row/updater seam understands.</summary>
     public static UpdateRowAction VerbFor(ToastActionKind kind) => kind switch
     {

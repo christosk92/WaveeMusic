@@ -75,6 +75,68 @@ public static class App
         catch { FluentGpu.Dsl.Materials.EnergySaver = false; }
     }
 
+    // ── the download engine (transfer plan WP-6, §5.5, §8.4, §12.4) ───────────────────────────────────────────────────
+
+    /// <summary>The composition root's half of the download engine: the media root (the setting's folder, else the default),
+    /// the playback delegate, the stored policy, the root move's setting write; then the offline manager and the outbox on
+    /// the same offline.db (offline plan §14, outbox 7.6.1). Developer mode also registers the fixture offline provider.</summary>
+    static void UseTransfers()
+    {
+        string stored = Platform.Settings.Get(Platform.Keys.DownloadsBasePath);
+        string mediaPath = stored.Length > 0 ? stored : Settings.DownloadsDefaultFolder();
+        Transfers.RootMoved = static (rootId, path) =>
+        {
+            if (!string.Equals(rootId, Settings.DownloadsRootId, StringComparison.Ordinal)) return;
+            Platform.Settings.Set(Platform.Keys.DownloadsBasePath, SameFolder(path, Settings.DownloadsDefaultFolder()) ? "" : path);
+            Settings.Bump();             // the Storage caption (Settings.DownloadsFolder) reads the live path
+        };
+        Transfers.Use(new TransferOptions
+        {
+            DbFolder = Path.Combine(Platform.LocalFolder, "Offline"),
+            Roots = [new TransferRoot(Settings.DownloadsRootId, mediaPath, Movable: true)],
+            Playback = DownloadsDemand,
+            OnCompleting = Offline.OnCompleting,   // the guarded completion: an offline asset turns Ready in the engine's own transaction (offline plan §14, M2)
+        });
+        Transfers.SetPolicy(SettingsVerbs.DownloadsPolicy());
+        // The offline download manager (offline plan section 14, M1): once per profile, after settings and the account
+        // binding. Its inventory loads from offline.db (the transfer engine's file, plan D4) without waiting for a login.
+        // No provider binds until one is registered; the fixture provider (developer mode only) binds on `offline do=bind`.
+        Offline.Use(new OfflineOptions { DbFolder = Path.Combine(Platform.LocalFolder, "Offline") });
+        if (Platform.Developer.Enabled.Peek())
+            Offline.Register(Offline.Fixture.Create(Path.Combine(Platform.LocalFolder, "Offline", Offline.Fixture.RootId)));
+        // A provider bound in an earlier run binds again (locally first): what it downloaded is the inventory, the store's
+        // downloads tier (Store.SetDiskPins, posted by the manager at every change) and Home's "Your downloads".
+        _ = Offline.RestoreAsync(CancellationToken.None);
+        if (OfflineDb.Current is { } offlineDb) Outbox.Attach(offlineDb);   // load the rows; Sending -> Uncertain (7.6.1); deliver
+    }
+
+    static bool SameFolder(string a, string b)
+    {
+        try
+        {
+            return string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(a)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(b)),
+                StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return false; }
+    }
+
+    /// <summary>The UI thread's mirror of <see cref="Playback.Buffering"/> (Shell.RootServices writes it): the engine reads
+    /// it off the UI thread.</summary>
+    internal static volatile bool PlaybackBuffering;
+    static long s_starves = -1, s_starvedAtMs;
+
+    /// <summary>Playback's demand on the link (transfer plan §5.5), any thread (the scheduler asks every pass): Urgent while
+    /// the player buffers or a ring starved within 2 s, Streaming while the audio fetcher has ranges out, else Idle.</summary>
+    internal static PlaybackDemand DownloadsDemand()
+    {
+        Spotify.Audio.Stream.Stats stats = Spotify.Audio.Stream.Stats.Read();
+        long now = Environment.TickCount64;
+        long seen = Interlocked.Exchange(ref s_starves, stats.RingStarves);
+        if (seen >= 0 && stats.RingStarves > seen) Volatile.Write(ref s_starvedAtMs, now);
+        if (PlaybackBuffering || (Volatile.Read(ref s_starvedAtMs) != 0 && now - Volatile.Read(ref s_starvedAtMs) < 2_000)) return PlaybackDemand.Urgent;
+        return stats.Outstanding > 0 ? PlaybackDemand.Streaming : PlaybackDemand.Idle;
+    }
+
     /// <summary>The composition between <c>Platform.Boot</c> and the window: shapes, store, entities, session, playback,
     /// modules, sidebar, the UI installs and the pages, in the ONE order both profiles share (the `boot.entities`,
     /// `boot.playback` and `boot.pages` marks fall in the same places). <see cref="BootProfile.Gui"/> is <c>Main</c>'s;
@@ -124,6 +186,10 @@ public static class App
             Store.Use(Path.Combine(Platform.LocalFolder, Store.FileName));   // the persistent graph (G-007), one file per schema fingerprint; --fake stays memory-only
             // The persisted metadata-cache ceiling, applied at boot (until now only a Storage combo change set it); 0 disables the budget leg.
             Store.Policy = Store.Policy with { ByteBudget = Math.Max(0L, Platform.Settings.Get(Platform.Keys.MetadataCacheBudgetBytes)) };
+            // Settings › Storage's metadata line, with its "kept offline" figure (offline plan §5.4).
+            Settings.MetadataStats = Store.MetadataCensus;
+            // The downloads tier of the sweep (Store.SetDiskPins) is the offline manager's to post: UseTransfers composes it,
+            // and it posts its downloaded set at its first publish and again, with a higher generation, at every change.
             // The saved audio keys (G-123): records the path and the setting and opens NOTHING — the file opens off-thread at the AP welcome or on the first lookup. --fake stays detached.
             Spotify.Audio.KeyStore.Use(Spotify.Audio.KeyStore.DefaultPath(), OperatingSystem.IsWindows() ? new DpapiProtector() : new NoOpProtector(),
                 static () => Platform.Settings.Get(Platform.Keys.AudioKeyCacheEnabled));
@@ -131,10 +197,20 @@ public static class App
             Playback.OnThisPc.Use(Playback.AudioFileMap.PathUnder(Platform.LocalFolder));
             // The music folders (#240): the local index loads off-thread beside audiofiles.tsv, then each folder is caught up and watched. No folder: nothing runs.
             LocalLibrary.Use(Platform.LocalFolder);
+            if (gui) UseTransfers();     // the download engine (transfer plan WP-6): the lock, offline.db, the scheduler thread; then the offline manager and the outbox on its file
         }
         Settings.ClearMetadataCache = Store.DropCatalog;   // Settings ▸ Storage ▸ Clear metadata cache — dead until now (never assigned); no-ops under --fake (store never opened)
         Settings.LicenseKeyCount = Spotify.Audio.KeyStore.Count;   // Settings ▸ Storage ▸ Saved license keys: the count sub and the Clear button (G-123, G-272); both answer null / no-op while detached (--fake)
         Settings.ClearLicenseKeys = Spotify.Audio.KeyStore.Clear;
+        // The boot scope held nothing and the store found the account's newest filled scope (offline plan §5.3 step 3): switch to it as a
+        // welcome's switch does (the restored deck and the music folders follow), and remember it so the next launch boots there directly.
+        Store.AdoptScope = static key =>
+        {
+            Entities.Switch(key);
+            Playback.Rebind();
+            LocalLibrary.Rebind();
+            Spotify.RememberScope(Platform.Settings, in key);
+        };
         Entities.Boot(Platform.Scope);   // table set for the last scope, Store thread, Fetch
         Log.Event(WaveeLogLevel.Info, "app", "boot.entities", "", null, Log.SinceStartMs);
         StartupTimeline.Mark("entities");
@@ -143,6 +219,12 @@ public static class App
         if (Platform.Args.Fake) Playback.Dj.UseFake(Entities.FakeLexicon);         // --fake: the lexicon session provider answers the demo DJ list (AI DJ)
         if (Platform.Args.Fake) Entities.SeedFake(Platform.Clock.SeedEpoch);   // --fake: the offline seed (ch 31), after the tables exist and before any page reads them
         Spotify.Boot();                  // session static, signals created once; login later
+        // The connectivity host (offline plan section 4): the session's provider link, the OS hint and the wake, before any request
+        // can report. The poster is read at each call (the headless host assigns its own per mount); the headless host is inert
+        // (Online until the inspector stages a state). `forced` is the stored Offline mode (offline plan §10.8; never under --fake).
+        bool credentialStored = !Platform.Args.Fake && Platform.HasStoredCredential();
+        Connectivity.Install(static a => Playback.ToUi(a), Spotify.Link(credentialStored), live: gui,
+            forced: !Platform.Args.Fake && Platform.Settings.Get(Platform.Keys.OfflineMode));
         Spotify.Api.Boot();              // Fetch.Register(Transport): the planner's provider (G-003)
 #if WAVEE_PLAYPLAY_LOCAL
         if (!Platform.Args.Fake) PlayPlayHost.Install();   // D3: the junctioned private package's one entry — the key deriver, the native body decryptor, the runtime host, the diagnostics source
@@ -200,6 +282,7 @@ public static class App
         Artist.InstallPages();           // artist + discography + concerts (hub, schedule, detail), ConcertHost (WP-5.N)
         Settings.InstallScreens();       // the Settings page, What's new, the report dialog and the setup wizard (WP-6.R)
         Diagnostics.InstallPages();      // the diagnostics pages and the screens' diagnostics seams (WP-6.S)
+        Downloads.InstallPages();        // the downloads page (transfer plan WP-8)
         if (gui) Diagnostics.InstallServices();   // run marker, frame watch, network cost host, the GUI probe arms (WP-6.S)
         Log.Event(WaveeLogLevel.Info, "app", "boot.pages", "", null, Log.SinceStartMs);
         StartupTimeline.Mark("pages");
@@ -214,7 +297,9 @@ public static class App
             Lyrics.Boot(Lyrics.ResolveRequest, Spotify.Api.GetTextAsync, Spotify.SpclientBaseUrl);   // G-008: compose the lyrics stack once
         else Lyrics.Store.Fixture = Lyrics.Fixtures.For;
         if (Platform.Args.Fake) Spotify.BootFake();                        // --fake: the session presents Online over the seeded account, no network (G-065)
-        else if (Platform.HasStoredCredential()) Spotify.Login();         // resume the stored credential at launch (G-002); its posts wait for the root's poster
+        // Resume the stored credential at launch (G-002); its posts wait for the root's poster. Not while Offline mode (or a diag
+        // force) holds the run off the network: the provider link's unpark logs in when the state allows it.
+        else if (credentialStored && !Connectivity.HoldsLogin) Spotify.Login();
         return true;
     }
 
@@ -356,6 +441,10 @@ public static class App
         Spotify.Telemetry.Shutdown();
         Crash.Host.NoteShutdownPhase(Crash.ShutdownPhase.Audio);
         Playback.Audio.Shutdown();
+        Outbox.Shutdown();               // cancel the outbox's run in flight; before offline.db closes
+        Offline.Shutdown();              // the offline manager: admission closed, its work cancelled (after the audio host released its sources, before the engine closes offline.db)
+        Crash.Host.NoteShutdownPhase(Crash.ShutdownPhase.Transfers);
+        Transfers.Shutdown();            // the download engine: workers stopped, the last batch written, offline.db checkpointed and closed, the lock released (2 s)
         Crash.Host.NoteShutdownPhase(Crash.ShutdownPhase.AudioKeys);
         Spotify.Audio.KeyStore.Shutdown();   // after the pump stopped asking: drain the queued key writes, checkpoint, close
         Playback.OnThisPc.Shutdown();        // the (track, quality) → file id map's last debounced save
@@ -374,6 +463,7 @@ public static class App
         Crash.Host.NoteShutdownPhase(Crash.ShutdownPhase.UpdateStop);
         Update.Host.Shutdown();
         Crash.Host.NoteShutdownPhase(Crash.ShutdownPhase.Diagnostics);
+        Connectivity.Shutdown();         // the OS connectivity subscription, the wake handler and the fold tick
         Diagnostics.Shutdown();          // the last frame/memory lines, the clean run marker, the cost subscriptions
         Crash.Host.NoteShutdownPhase(Crash.ShutdownPhase.Platform);
         Platform.Shutdown();             // the log's file sink writes on a pool thread: without this the exit tail never reaches wavee-yyyyMMdd.log

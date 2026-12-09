@@ -67,9 +67,12 @@ internal static partial class ClassicDetailFrame
             : p.Spec;
         // The window tier's padding, row gap and CTA break (C-Album-Small): a crossing re-renders the rail and its rows shove into place.
         var rail = ClassicDetailTiers.Of(ctx.Tier()).Rail;
+        // The page's status line (offline-app-behaviour 10.4) and its play verdict (R7, a tracked read: the verdict re-renders the rail).
+        var pageStatus = ctx.Hooks.UseContext(Detail.Status);
+        bool playable = pageStatus?.NothingPlayable != true;
         return RailFrame(p.RailWidth, new SkelRegionEl(
             Pending: p.Pending, Failed: s_false,
-            Content: () => RailColumn(spec, p.Actions, p.RailWidth, rail, p.TitleSize, p.DescriptionLines, p.Accent, p.Play, p.Shown),
+            Content: () => RailColumn(spec, p.Actions, p.RailWidth, rail, p.TitleSize, p.DescriptionLines, p.Accent, p.Play, p.Shown, pageStatus, playable),
             ShimmerSource: () => RailSkeletonColumn(spec.Identity, spec.Config, p.Actions, p.RailWidth, rail, p.TitleSize, p.DescriptionLines),
             OnFailed: null, Reveal: SkelReveal.FadeOnly, Style: Design.Skeleton, Group: null, SmoothResize: false));
     }
@@ -123,7 +126,8 @@ internal static partial class ClassicDetailFrame
     /// (<see cref="Skeleton.RailPlanFor"/>) in the same order at the same widths, so the swap is a dissolve and never a
     /// reflow.</summary>
     static Element RailColumn(FrameSpec spec, FrameActions acts, float railW, ClassicDetailRail rail, float titleSize,
-                              int descMaxLines, Func<ColorF> accent, Action play, IReadSignal<Detail.ListCount>? shown)
+                              int descMaxLines, Func<ColorF> accent, Action play, IReadSignal<Detail.ListCount>? shown,
+                              Detail.PageStatus? pageStatus, bool playable)
     {
         var id = spec.Identity;
         var cfg = spec.Config;
@@ -134,7 +138,7 @@ internal static partial class ClassicDetailFrame
 
         // The CTA's pieces first: how many actions it carries is a row decision (it sizes the CTA's lines) as well as its
         // children (tuned Classic D1: Shuffle · heart · Share · ⋯).
-        List<Element> fabs = ClassicDetailKit.FixedActions("rail:", id, cfg.Heart != HeartMode.None, acts, accent);
+        List<Element> fabs = ClassicDetailKit.FixedActions("rail:", id, cfg.Heart != HeartMode.None, acts, accent, playable: playable);
         var presence = PresenceOf(slots);
         bool blurb = (id.EditableMetadata && slots.Description is not null) || id.DescriptionHtml is { Length: > 0 };
         var rows = RailLayout.RowsFor(cfg.Badges, id.Eyebrow.Length > 0, id.OwnerName is { Length: > 0 },
@@ -189,11 +193,14 @@ internal static partial class ClassicDetailFrame
                 ],
             }));
 
+        // The page's status line (10.4): one reserved caption line under the meta, used or not.
+        kids.Add(ClassicDetailKit.Row("rail:status-line", StatusLine(pageStatus, cover)));
+
         if (id.DaylistExpiresAtMs > 0 && slots.Pulse is { } pulse) kids.Add(ClassicDetailKit.LateRow("rail:daylist", pulse()));
         if (id.ChartNewEntries > 0) kids.Add(ClassicDetailKit.LateRow("rail:chart", ChartCaption(id, slots)));
 
         // CTA cluster: the Play split (D1/D2), then the fixed actions, all wrapping one by one.
-        Element primary = ClassicDetailKit.PlaySplit(id.Subject, accent, play);
+        Element primary = ClassicDetailKit.PlaySplit(id.Subject, accent, play, enabled: playable);
         kids.Add(ClassicDetailKit.ActionRow("rail:cta", primary, fabs, RailLayout.CtaTopMargin, rail.BreakAfterPrimary ? cover : 0f));
 
         if (id.UpcomingAtUnixSeconds > 0 && slots.PreRelease is { } pre) kids.Add(ClassicDetailKit.LateRow("rail:prerelease", pre()));
@@ -262,6 +269,7 @@ internal static partial class ClassicDetailFrame
         if (plan.Artists) kids.Add(Bar(Skeleton.BarWidth(cover, Skeleton.AttributionFraction),
             plan.ArtistFaces ? RailArtistLine.ReservedHeight(cover) : VerticalLayout.AttributionRowHeight));
         if (plan.Meta) kids.Add(Bar(Skeleton.BarWidth(cover, Skeleton.MetaFraction), VerticalLayout.MetaRowHeight));
+        kids.Add(new BoxEl { Height = ClassicDetailKitLayout.StatusRow, Shrink = 0f });   // the status line's reserved row (10.4), empty while loading
 
         var fabs = new Element[Math.Max(0, plan.Fabs)];
         for (int i = 0; i < fabs.Length; i++)
@@ -371,6 +379,14 @@ internal static partial class ClassicDetailFrame
 
     /// <summary>The "N songs · 2 hr 59 min" caption — or, while the count is still loading, a shimmer bar of that
     /// caption's SHAPE in the same slot ("0 songs · 1 min" is a count the page does not have).</summary>
+    /// <summary>The page status line (offline-app-behaviour 10.4) in Classic's dress: Caption 12/16 in Text 2 on a 20 row, the critical ink for a failure,
+    /// the accent for its action. The rail and the vertical hero draw it under the meta.</summary>
+    internal static Element StatusLine(Detail.PageStatus? status, float width)
+        => Common.CommonStatusLine.Line("status-line", status, width, new Common.CommonStatusLine.Look(
+            ClassicDetailKitLayout.StatusSize, ClassicDetailKitLayout.StatusLine, ClassicDetailKitLayout.StatusRow, ClassicDetailKitLayout.StatusGap,
+            ClassicDetailKitLayout.StatusGlyph, Tok.TextSecondary, Tok.TextSecondary, Tok.SystemFillCritical, Tok.AccentTextPrimary, Lower: false,
+            Controls.ButtonHeight));
+
     static Element MetaRow(Identity id, float width, int maxLines)
         => MetaLine(id, width, maxWidth: float.NaN, maxLines);
 

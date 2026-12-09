@@ -66,6 +66,7 @@ public sealed class HomeTileHost : Component
                 // A shortcut cell is a pin tile with no name and no cover; a feed shelf is a section over blank cards.
                 Skeleton = e.Feed != HomeFeedState.Loading ? null
                     : e.Kind == BoardEntryKind.FillCell ? () => HomeTileSkeletons.Pin(frame) : () => HomeTileSkeletons.Section(frame),
+                OpenLocal = e.Kind == BoardEntryKind.Placeholder && e.Feed == HomeFeedState.Offline ? LibraryActivity.OpenLocalFiles : null,
             });
         if (e.Paused && e.Live && e.Raw is WidgetSource { Widget: "nowPlaying" })
             return Slots.View(ViewKeys.HomeTileVacant, new HomeTileVacantProps { Frame = frame, Reason = HomeTileVacancy.Paused, Name = e.Title });

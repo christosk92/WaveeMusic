@@ -167,7 +167,9 @@ public static class WinUiHeroBalance
     /// <param name="Share">The page has Share.</param>
     /// <param name="More">The page has the "…" (where a folded action goes; without it nothing folds).</param>
     /// <param name="Target">A glyph button's edge (32; 40 at Compact).</param>
-    public readonly record struct Parts(float Play, float Shuffle, float Save, float Invite, float Tune, bool Share, bool More, float Target);
+    /// <param name="Download">The Download control worded, at its widest state (0: the page carries none; M5). It never folds: in the glyph forms it
+    /// is a square of the target's edge.</param>
+    public readonly record struct Parts(float Play, float Shuffle, float Save, float Invite, float Tune, bool Share, bool More, float Target, float Download = 0f);
 
     /// <summary>The row's width in <paramref name="fold"/>.</summary>
     public static float Width(in Parts p, Fold fold)
@@ -178,6 +180,7 @@ public static class WinUiHeroBalance
         if (p.Save > 0f) Add(fold.Words ? p.Save : p.Target);
         if (p.Invite > 0f) Add(fold.Words ? p.Invite : p.Target);
         if (p.Tune > 0f && !(fold.Tune && p.More)) Add(fold.Words ? p.Tune : p.Target);
+        if (p.Download > 0f) Add(fold.Words ? p.Download : p.Target);
         if (p.Share && !(fold.Share && p.More)) Add(p.Target);
         if (p.More) Add(p.Target);
         return sum + WinUiDetailRules.ActionGap * (n - 1);

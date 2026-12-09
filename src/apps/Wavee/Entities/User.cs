@@ -16,8 +16,10 @@
 //
 // "Is it liked" is `Edges.Liked.Contains(me, slot)` (P3); "when was it added" is the EDGE's payload, not the track's (D10).
 // THE WRITE PATH IS OPTIMISTIC (C6): `Add` splices the edge in with `EdgePending.Add` and the heart fills that frame; the
-// shell (the `Dispatch` partial, `Spotify/Spotify.Library.cs`) PUTs and posts `Settle` — the pending bit IS the outbox,
-// and every fake-scope test stays network-free (D17). The row itself carries a name, an avatar and (ch 07 §7 G4) the
+// shell (the `Dispatch` partial, `Spotify/Spotify.Library.Actions.cs`) writes the action down in the outbox (offline plan
+// §7) and the pending bit is that action's overlay: it stays while the action waits, online or not, and `Settle` ends it
+// when the action leaves the outbox (delivered, coalesced away, or failed). A scope with no outbox settles at once (a
+// local like stays local), so every fake scope stays network-free (D17). The row itself carries a name, an avatar and (ch 07 §7 G4) the
 // curated content-filter chip set.
 //
 // IDENTITY IS THE PACKED `EntityId` AND THE ROW OWNS ITS TEXT (docs/plans/wavee/wavee-0.3-entity-identity-memory.md,
@@ -346,10 +348,12 @@ public readonly partial struct User(int slot) : IEquatable<User>
 
 public readonly partial struct User
 {
-    public bool Likes(Track track) => E.Liked.Contains(Slot, track.Slot);
-    public bool Saves(Album album) => E.SavedAlbums.Contains(Slot, album.Slot);
-    public bool Follows(Artist artist) => E.FollowedArtists.Contains(Slot, artist.Slot);
-    public bool Saves(Show show) => E.SavedShows.Contains(Slot, show.Slot);
+    // The user's view (EdgeTable.Holds): a membership whose removal waits in the outbox reads as gone, so a heart shows
+    // the press at once and its next press re-adds (the pair coalesces away). Has/PendingOf are the raw rows.
+    public bool Likes(Track track) => E.Liked.Holds(Slot, track.Slot);
+    public bool Saves(Album album) => E.SavedAlbums.Holds(Slot, album.Slot);
+    public bool Follows(Artist artist) => E.FollowedArtists.Holds(Slot, artist.Slot);
+    public bool Saves(Show show) => E.SavedShows.Holds(Slot, show.Slot);
     public bool Pinned(int targetSlot) => E.Pins.Contains(Slot, targetSlot);
 }
 
@@ -357,7 +361,8 @@ public readonly partial struct User
 
 public readonly partial struct User
 {
-    /// <summary>Add a membership NOW (<see cref="EdgePending.Add"/> until <see cref="Settle"/>) and tell the shell.
+    /// <summary>Add a membership NOW (<see cref="EdgePending.Add"/> until <see cref="Settle"/>) and tell the shell, which
+    /// writes the action down in the outbox (offline plan 7.2).
     /// <paramref name="at"/> 0 prepends (newest-first lists), -1 appends; a re-add updates in place (no second edge). The
     /// edge is stamped in UNIX SECONDS — the unit its synced neighbours carry (WP-4.5 gap 1).</summary>
     public void Add(LibraryEdgeKind kind, int targetSlot, EntityId targetId, int at = 0)
@@ -365,8 +370,10 @@ public readonly partial struct User
         if (Slot <= Wavee.Table.None || targetSlot <= Wavee.Table.None) return;
         // A pin carries its kind (G-062); the other four relations are single-kind and keep the byte at 0.
         byte flags = kind == LibraryEdgeKind.Pins ? (byte)PinKindFor(targetId.Kind) : (byte)0;
+        // Fresh: the list did not hold it, so the server's copy does not either (the sync ledger counts the server's rows).
+        bool fresh = !Relation(kind).Contains(Slot, targetSlot);
         Relation(kind).Insert(Slot, targetSlot, new LibraryEdge(AddedNow(), flags), at, EdgePending.Add);
-        Dispatch(kind, /* add: */ true, Slot, targetSlot, targetId);
+        Dispatch(kind, /* add: */ true, Slot, targetSlot, targetId, fresh);
     }
 
     /// <summary>"Now" as an edge instant: <c>Store.ToUnix(Entities.Now)</c>, clamped into the payload's <c>int</c>.</summary>
@@ -380,13 +387,15 @@ public readonly partial struct User
     public void Remove(LibraryEdgeKind kind, int targetSlot, EntityId targetId)
     {
         if (!Relation(kind).MarkRemove(Slot, targetSlot)) return;
-        Dispatch(kind, /* add: */ false, Slot, targetSlot, targetId);
+        Dispatch(kind, /* add: */ false, Slot, targetSlot, targetId, fresh: false);
     }
 
-    /// <summary>The server answered (C6). Four cases, one call — see <c>EdgeTable.Settle</c>.</summary>
+    /// <summary>The action left the outbox (C6, offline plan 7.5): <paramref name="ok"/> for delivered or coalesced away,
+    /// false for refused or failed. Four cases, one call — see <c>EdgeTable.Settle</c>.</summary>
     public bool Settle(LibraryEdgeKind kind, int targetSlot, bool ok) => Relation(kind).Settle(Slot, targetSlot, ok);
 
-    /// <summary>Replace a whole relation from a provider answer; clears every pending bit (the server's list IS the answer).</summary>
+    /// <summary>Replace a whole relation from a provider answer; clears every pending bit (the server's list IS the answer),
+    /// and the relation's <see cref="EdgeTable{TEdge}.Landed"/> hook puts the waiting actions' overlay back.</summary>
     public void Replace(LibraryEdgeKind kind, ReadOnlySpan<int> targets, ReadOnlySpan<LibraryEdge> payload,
         EdgeState state = EdgeState.Complete, int total = 0)
         => Relation(kind).Replace(Slot, targets, payload, state, total < targets.Length ? targets.Length : total);
@@ -405,10 +414,10 @@ public readonly partial struct User
         E.Rootlist.ReplaceRun(Slot, targets, payload);
     }
 
-    /// <summary>THE shell seam (<c>Spotify/Spotify.Library.cs</c>): writes only for the signed-in account of a Spotify
-    /// scope, so fake-scope tests see the optimistic edge and no network (D17); posts <see cref="Settle"/> back on the UI
-    /// thread. <paramref name="targetId"/> is the packed identity (with its KIND) the request formats once.</summary>
-    static partial void Dispatch(LibraryEdgeKind kind, bool add, int userSlot, int targetSlot, EntityId targetId);
+    /// <summary>THE shell seam (<c>Spotify/Spotify.Library.Actions.cs</c>): writes the action down in the outbox for the
+    /// signed-in account of a Spotify scope (or the inspector's memory outbox); any other scope settles the optimistic edge
+    /// at once and sends nothing (D17). <paramref name="targetId"/> is the packed identity (with its KIND).</summary>
+    static partial void Dispatch(LibraryEdgeKind kind, bool add, int userSlot, int targetSlot, EntityId targetId, bool fresh);
 
     /// <summary>The seed's DIRECT writer (UI thread) for the curated chip set (ch 07 §7 G4): the whole set, in server
     /// order, and the <see cref="UserFields.ContentFilters"/> bit — an empty pair is a real, known-empty answer.</summary>

@@ -1931,9 +1931,10 @@ public static partial class Lyrics
         static readonly HashSet<string> OfflineMisses = new(StringComparer.Ordinal);
 
         /// <summary>Is the app online? Read on the UI thread when a provider answer is committed (a SIGNAL read, so a render or
-        /// signal effect that calls <see cref="RetryWhenOnline"/> re-runs when it flips). The session phase by default; a test
-        /// replaces it.</summary>
-        public static Func<bool> Online { get; set; } = static () => Spotify.Status.Value == Spotify.SessionPhase.Online;
+        /// signal effect that calls <see cref="RetryWhenOnline"/> re-runs when it flips). The published connectivity state (offline plan 4.5):
+        /// a miss while it is anything but Online (connecting, no network, a portal, the service down, Offline mode) is an offline miss, asked
+        /// again when it is back.</summary>
+        public static Func<bool> Online { get; set; } = static () => Connectivity.State.Value == NetState.Online;
 
         /// <summary>Bumped once per publication. Read it in a bound thunk beside <see cref="Doc(Track)"/>; a bare
         /// document read subscribes to nothing.</summary>

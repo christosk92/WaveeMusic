@@ -51,7 +51,18 @@ public static partial class Tray
     /// is null while the like seam is unattached.</summary>
     public readonly record struct Facts(
         bool HasTrack, bool Playing, bool Buffering, bool IsLive, bool RemoteOwner, string Title, string Artist, string DeviceName,
-        Shell.AuthState Auth, bool UpdateReady, bool CanSkipPrev, bool CanSkipNext, bool? Saved);
+        Shell.AuthState Auth, bool UpdateReady, bool CanSkipPrev, bool CanSkipNext, bool? Saved)
+    {
+        /// <summary>The published connectivity state and account standing (offline plan 10.3): while the shell's strip is up the icon wears
+        /// its offline glyph and the tooltip names the state ("Offline", or "Offline mode"). Online by default.</summary>
+        public NetState Net { get; init; }
+
+        /// <summary>The account standing the strip rule reads with <see cref="Net"/>.</summary>
+        public AccountStanding Account { get; init; }
+
+        /// <summary>The shell's strip is up for this snapshot.</summary>
+        public bool NetDown => Shell.FrameRules.ShowsStrip(Net, Account);
+    }
 
     /// <summary>The live window, read at the event. <paramref name="Foreground"/> is <see cref="ForegroundAtClick"/>'s
     /// answer; <paramref name="MsSinceShown"/> is -1 when the window was never shown by the tray.</summary>
@@ -62,7 +73,11 @@ public static partial class Tray
     public readonly record struct Words(
         string Paused, string Live, string OnDevice, string UpdateReady, string SignedOut, string Offline,
         string NothingPlaying, string Play, string Pause, string Next, string Previous, string SaveToLiked,
-        string Devices, string OpenWavee, string HideWavee, string HideIcon, string Quit);
+        string Devices, string OpenWavee, string HideWavee, string HideIcon, string Quit)
+    {
+        /// <summary>"Offline mode": the word while the user chose it (offline plan 10.3); empty falls back to <see cref="Offline"/>.</summary>
+        public string OfflineMode { get; init; } = "";
+    }
 
     // ══ 1. PRESENCE ═════════════════════════════════════════════════════════════════════════════════════════════════
 
@@ -188,9 +203,10 @@ public static partial class Tray
 
     // ══ 4. THE GLYPH AND THE FRAME ══════════════════════════════════════════════════════════════════════════════════
 
-    /// <summary>Offline beats Update: the fact that explains why nothing plays wins. Connecting keeps Normal.</summary>
-    public static Glyph GlyphFor(Shell.AuthState auth, bool updateReady)
-        => auth is Shell.AuthState.Offline or Shell.AuthState.SignInRequired ? Glyph.Offline
+    /// <summary>Offline beats Update: the fact that explains why nothing plays wins. Connecting keeps Normal. The offline glyph reads the
+    /// connectivity state (the shell's strip is up: <paramref name="netDown"/>) beside the session's fold.</summary>
+    public static Glyph GlyphFor(Shell.AuthState auth, bool netDown, bool updateReady)
+        => netDown || auth is Shell.AuthState.Offline or Shell.AuthState.SignInRequired ? Glyph.Offline
          : updateReady ? Glyph.Update
          : Glyph.Normal;
 
@@ -226,8 +242,16 @@ public static partial class Tray
     /// <summary>The icon push's identity. The host sends NIM_MODIFY(NIF_ICON) only when this changes.</summary>
     public readonly record struct IconKey(Glyph Glyph, TaskbarTheme Theme, int FramePx) { public string FileName => IconFileName(Glyph, Theme); }
 
-    public static IconKey IconFor(Shell.AuthState auth, bool updateReady, bool taskbarUsesLightTheme, uint taskbarDpi)
-        => new(GlyphFor(auth, updateReady), ThemeFor(taskbarUsesLightTheme), IconFrameFor(taskbarDpi));
+    /// <summary>The icon for a snapshot: the session's fold and the connectivity state.</summary>
+    public static IconKey IconFor(in Facts f, bool taskbarUsesLightTheme, uint taskbarDpi)
+        => new(GlyphFor(f.Auth, f.NetDown, f.UpdateReady), ThemeFor(taskbarUsesLightTheme), IconFrameFor(taskbarDpi));
+
+    /// <summary>The status word of a snapshot that cannot play from the network: "Offline mode", "Offline", or "Signed out"; null when it can.</summary>
+    static string? StatusWord(in Facts f, in Words w)
+        => f.Auth == Shell.AuthState.SignInRequired ? w.SignedOut
+         : f.NetDown && f.Net == NetState.OfflineMode && w.OfflineMode.Length > 0 ? w.OfflineMode
+         : f.NetDown || f.Auth == Shell.AuthState.Offline ? w.Offline
+         : null;
 
     // ══ 5. THE TOOLTIP ══════════════════════════════════════════════════════════════════════════════════════════════
 
@@ -251,10 +275,10 @@ public static partial class Tray
         int n = 0;
         Put(buf, ref n, Company);
         int suffix = f.UpdateReady ? Dot.Length + Len(w.UpdateReady) : 0;
-        if (f.Auth is Shell.AuthState.SignInRequired or Shell.AuthState.Offline)
+        if (StatusWord(in f, in w) is { } status)
         {
             Put(buf, ref n, Dash);
-            Put(buf, ref n, f.Auth == Shell.AuthState.Offline ? w.Offline : w.SignedOut);
+            Put(buf, ref n, status);
         }
         else if (f.HasTrack && (Len(f.Title) > 0 || Len(f.Artist) > 0))
         {
@@ -346,7 +370,7 @@ public static partial class Tray
         int n = 0;
         if (!SignedIn(f.Auth))
         {
-            into[n++] = new(MenuId.NowPlaying, f.Auth == Shell.AuthState.Offline ? w.Offline : w.SignedOut, Enabled: false);
+            into[n++] = new(MenuId.NowPlaying, StatusWord(in f, in w) ?? w.SignedOut, Enabled: false);
             into[n++] = new(MenuId.Separator, "");
         }
         else

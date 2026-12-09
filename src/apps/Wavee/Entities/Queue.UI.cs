@@ -78,6 +78,7 @@ public static partial class Queue
     {
         if (!outcome.Started)
         {
+            if (Playback.Playability.LocalOnly) { Playback.Playability.SayRadio(); return; }   // "Radio needs a connection." (8.3)
             Notify.Say(Loc.Get(Strings.Menu.RadioUnavailable), InfoBarSeverity.Warning);
             return;
         }
@@ -87,6 +88,20 @@ public static partial class Queue
             actionLabel: playlist.IsEmpty ? null : Loc.Get(Strings.Menu.OpenRadioPlaylist),
             onAction: playlist.IsEmpty ? null : () => Shell.GoTo(Shell.For(new EntityUri(playlist), name)));
     }
+
+    /// <summary>Offline (offline-app-behaviour 8.3, 10.5): the reason word a queued row states while it cannot play now and waits for
+    /// the connection (the one playability rule's short word: "Needs a connection", "Not downloaded", ...), "" when it plays now or
+    /// the catalogue withholds it (that row says so itself). TRACKED (the published state): the rows bind their dim and their word to
+    /// it, so a state change re-renders no row. UI thread.</summary>
+    static string WaitingReason(EntityRef row)
+    {
+        if (row.IsNone || !Playback.Playability.LocalOnlyTracked || Entities.Current is null) return "";
+        Playable p = Playback.Playability.Of(row);
+        return p is Playable.Yes or Playable.Withheld ? "" : Loc.Get(PlayabilityRules.ReasonKey(p));
+    }
+
+    /// <summary><see cref="WaitingReason"/> as the bound read the queue surfaces take (<see cref="QueuePanelProps.Waiting"/>).</summary>
+    static readonly Func<EntityRef, string> s_waiting = WaitingReason;
 
     // ══ 1. SHARED READS ═══════════════════════════════════════════════════════════════════════════════════════════════
 
@@ -673,6 +688,8 @@ public static partial class Queue
                 OpenCrossfadeLength = Shell.QueueVerbs.OpenCrossfadeLength,
                 MixLine = mix.Line,
                 CrossfadeNote = mix.Note,
+                WaitingNote = Shell.QueueVerbs.WaitingNoteText,
+                Waiting = s_waiting,
             });
         }
 
@@ -761,6 +778,8 @@ public static partial class Queue
                 OpenCrossfadeLength = Shell.QueueVerbs.OpenCrossfadeLength,
                 MixLine = mix.Line,
                 CrossfadeNote = mix.Note,
+                WaitingNote = Shell.QueueVerbs.WaitingNoteText,
+                Waiting = s_waiting,
             });
         }
     }
@@ -858,6 +877,12 @@ public static partial class Queue
 
     static void QueueRefs(ReadOnlySpan<EntityRef> refs, bool next, bool announce)
     {
+        // Offline (offline-app-behaviour 8.3): a row that cannot play now is not queued; none left is refused with the reason.
+        if (Playback.Playability.LocalOnly)
+        {
+            if (Shell.QueueVerbs.PlayableOrRefuse(refs) is not { } ok) return;
+            refs = ok;
+        }
         if (Viewing)
         {
             // G-248: another device plays — forward to its queue through Connect.

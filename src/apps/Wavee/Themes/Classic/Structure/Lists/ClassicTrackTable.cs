@@ -109,7 +109,8 @@ internal static class ClassicTrackTable
         if (set.Plays) cells[i++] = Track.RowEndCell(BoundPlaysCell(r, classic), CellKey.Plays);
         if (RowMetrics.ShowTempo(in set)) cells[i++] = Track.RowEndCell(BoundTempoCell(r, classic), CellKey.Tempo);
         if (RowMetrics.ShowHeartTrailing(in set)) cells[i++] = Track.RowControlCell(BoundHeartLane(r, classic), CellKey.HeartTrailing);
-        if (RowMetrics.ShowDuration(in set)) cells[i++] = Track.RowEndCell(BoundDurationCell(r, classic), CellKey.Duration);
+        // The time cell is unclipped: a dimmed row's reason takes the column gap before the lane (CommonReasonLane).
+        if (RowMetrics.ShowDuration(in set)) cells[i++] = CommonReasonLane.TimeCell(BoundDurationCell(r, classic, RowMetrics.ColGapFor(set.Tier)));
         // The Compact row's "…" is a 40 target shown on every row (C-RowStates-Compact): there is no hover to reveal it.
         if (set.Actions) cells[i++] = set.Compact
             ? Track.MoreCell(true, classic, CellKey.More, () => r.Focused, box: ClassicDetailTiers.CompactTarget, atRest: true)
@@ -122,19 +123,22 @@ internal static class ClassicTrackTable
             Padding = new Edges4(inner, 0f, inner, 0f),
             Children = cells,
         };
-        if (noteX < 0f) return grid;
+        // Withheld, or a row the offline session cannot reach (`Track.Dimmed`): the whole row steps back (its art, heart and lanes with its title, as
+        // Zune's and WinUI's do), the lane says why. The grid has no opacity of its own, so one box carries the bound dim; the note band steps back with it.
+        Prop<float> dim = Prop.Of(() =>
+        {
+            var p = r.P;
+            return Track.Dimmed(in p, Track.NowUnix) ? Track.RowNotYetOutOpacity : 1f;
+        });
+        if (noteX < 0f)
+            return new BoxEl { Direction = 0, Grow = 1f, AlignItems = FlexAlign.Stretch, MinWidth = 0f, Opacity = dim, Children = [grid] };
         var band = classic
             ? Track.NoteBand(Note(r), noteX, inner, Spacing.XXS, (ClassicTrackRowLayout.BodyLine, true))
             : Track.NoteBand(Note(r), noteX, inner, Spacing.XXS, (ClassicTrackRowLayout.BodyLine, true), (ClassicTrackRowLayout.CaptionLine, metaShown));
         return new BoxEl
         {
-            ZStack = true, Grow = 1f, MinWidth = 0f,
-            // The note steps back with its title column (withheld, or out of the offline session's reach).
-            Children = [grid, band with { Opacity = Prop.Of(() =>
-            {
-                var p = r.P;
-                return Track.Dimmed(in p, Track.NowUnix) ? Track.RowNotYetOutOpacity : 1f;
-            }) }],
+            ZStack = true, Grow = 1f, MinWidth = 0f, Opacity = dim,
+            Children = [grid, band],
         };
     }
 
@@ -384,6 +388,10 @@ internal static class ClassicTrackTable
                 [
                     new BoxEl { Direction = 1, Shrink = 1f, MinWidth = 0f, ClipToBounds = true, Children = [runs[0], runs[1]] }, CommonLocalFiles.RowTag(r),
                     CommonLocalFiles.LinkedFileMark(r, ClassicTrackRowLayout.FilmGlyphSize, Prop.Of(() => r.P.State.IsNow ? Tok.AccentTextPrimary : Tok.TextTertiary)),
+                    // The row's own actions waiting or failed (offline plan 10.5).
+                    .. ClassicRowCells.SyncMarkBound(r, Prop.Of(() => r.P.State.IsNow ? Tok.AccentTextPrimary : Tok.TextTertiary)),
+                    // The download mark (M5) in the same slot, after the sync marks.
+                    DownloadMark(r, Prop.Of(() => r.P.State.IsNow ? Tok.AccentTextPrimary : Tok.TextTertiary)),
                 ],
             },
             BoundMetadataLine(r, setArtist, setAlbum, durationInline: !RowMetrics.ShowDuration(in set)),
@@ -394,15 +402,10 @@ internal static class ClassicTrackTable
             column = noteBand
                 ? [.. column, new BoxEl { Height = RowMetrics.NoteLine, Shrink = 0f }]
                 : [.. column, new BoxEl { Height = RowMetrics.NoteLine, Shrink = 0f, MinWidth = 0f, ClipToBounds = true, Children = [Note(r)] }];
+        // (A dimmed row steps back whole: BoundGrid's box carries the dim.)
         var titleCol = new BoxEl
         {
             Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, Gap = Spacing.XXS,
-            // Withheld, or a row the offline session cannot reach (`Track.Dimmed`): the title column steps back, the lane says why.
-            Opacity = Prop.Of(() =>
-            {
-                var p = r.P;
-                return Track.Dimmed(in p, Track.NowUnix) ? Track.RowNotYetOutOpacity : 1f;
-            }),
             Children = column,
         };
         return new BoxEl
@@ -435,6 +438,12 @@ internal static class ClassicTrackTable
                 },
             ],
         };
+    }
+
+    static bool InlineFailed(BoundRow r)
+    {
+        var p = r.P;
+        return !Track.Dimmed(in p, Track.NowUnix) && OfflineUi.MarkOf(p.Track, false) == Wavee.DownloadMark.Attention;
     }
 
     /// <summary>The Modern subline (ch 01 §1.1): [EPISODE] · [E] · artists · album as one bound span run; the line
@@ -504,7 +513,21 @@ internal static class ClassicTrackTable
                 {
                     Size = ClassicTrackRowLayout.CaptionSize, LineHeight = ClassicTrackRowLayout.CaptionLine, Color = Tok.TextSecondary,
                     Wrap = TextWrap.NoWrap, MaxLines = 1, Shrink = 0f,
-                    Visible = durationInline,
+                    Visible = durationInline ? Prop.Of(() => !InlineFailed(r)) : (Prop<bool>)false,
+                },
+                // A download that needs attention says "Failed" where the inline duration stands (the Compact row has no time lane), in critical ink.
+                new TextEl(Prop.Of(() =>
+                {
+                    var p = r.P;
+                    var d = p.Track.ForDisplay;
+                    bool lead = Track.CreditSpeaks(d, ArtistCount(in p), HasContainer(in p, d));
+                    string failed = Loc.Get(Strings.Downloads.Mark.Failed);
+                    return lead ? ClassicTrackRowLayout.InlineDurationLead + failed : failed;
+                }))
+                {
+                    Size = ClassicTrackRowLayout.CaptionSize, LineHeight = ClassicTrackRowLayout.CaptionLine, Color = Prop.Of(static () => Tok.SystemFillCritical),
+                    Wrap = TextWrap.NoWrap, MaxLines = 1, Shrink = 0f,
+                    Visible = durationInline ? Prop.Of(() => InlineFailed(r)) : (Prop<bool>)false,
                 },
             ],
         };
@@ -582,7 +605,8 @@ internal static class ClassicTrackTable
             Direction = 0, Grow = 1f, Basis = 0f, MinWidth = 0f, AlignItems = FlexAlign.Center, Gap = Spacing.S,
             ClipToBounds = true,
             // A Spotify song a file in the music folders is linked to wears the file mark, trailing as the EXPLICIT mark does ("Your files and Spotify").
-            Children = [lead, CommonLocalFiles.RowTag(r), CommonLocalFiles.LinkedFileMark(r, ClassicTrackRowLayout.FilmGlyphSize, Ink(static () => Tok.TextTertiary)), badge],
+            Children = [lead, CommonLocalFiles.RowTag(r), CommonLocalFiles.LinkedFileMark(r, ClassicTrackRowLayout.FilmGlyphSize, Ink(static () => Tok.TextTertiary)),
+                        .. ClassicRowCells.SyncMarkBound(r, Ink(static () => Tok.TextTertiary)), DownloadMark(r, Ink(static () => Tok.TextTertiary)), badge],
         };
     }
 
@@ -709,42 +733,48 @@ internal static class ClassicTrackTable
         };
     }
 
-    /// <summary>The lane's words: the clock, a withheld row's short reason ("Unavailable", the release date), or "Not on PC" for a row
+    /// <summary>The lane's words: the clock, a withheld row's short reason ("Unavailable", the release date), or the offline reason word (Track.OfflineReason) for a row
     /// only the offline session cannot reach (<see cref="Track.OfflineGone(in RowPresentation)"/>; an indicator, no play gate reads it).</summary>
     static string LaneLabel(in RowPresentation p, long now)
-        => !Track.Withheld(in p, now) && Track.OfflineGone(in p) ? Loc.Get(Strings.Track.NotOnThisPc) : Track.DurationLabel(in p, now);
+        => !Track.Withheld(in p, now) && Track.OfflineGone(in p) ? Track.OfflineReason(in p) : Track.DurationLabel(in p, now);
 
     /// <summary>The clock, or for a withheld or offline-gone row its short reason at the reason rung with the long reason as its
     /// tooltip (tuned Classic L4). The reason arm is a real mount (<c>Flow.Show</c>) on the rare flip, so a playable row carries
-    /// no tooltip host.</summary>
-    static Element BoundDurationCell(BoundRow r, bool classic)
+    /// no tooltip host. The reason reads whole: it breaks balanced over two lines and its box is the lane plus the column gap before it, less
+    /// the gap's air (<see cref="CommonReasonLane"/>), fixed at rest.</summary>
+    static Element BoundDurationCell(BoundRow r, bool classic, float colGap)
     {
         Func<bool> withheld = () =>
         {
             var p = r.P;
             return Track.Dimmed(in p, Track.NowUnix);
         };
-        var label = Prop.Of(() =>
+        Func<string> labelOf = () =>
         {
             var p = r.P;
             return LaneLabel(in p, Track.NowUnix);
-        });
-        var clock = Factual(classic, label, LaneInk(r, classic, static () => Tok.TextSecondary), Prop.Of(() => !withheld()));
-        var reason = new TextEl(label)
-        {
-            Size = ClassicTrackRowLayout.ReasonSize, LineHeight = classic ? ClassicTrackRowLayout.BodyLine : ClassicTrackRowLayout.CaptionLine,
-            Color = Tok.TextTertiary, Wrap = TextWrap.NoWrap, MaxLines = 1, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f,
         };
-        return new BoxEl
+        var label = Prop.Of(labelOf);
+        // A download that needs attention says "Failed" here, in critical ink (visuals concept section 2); a withheld row's reason outranks it.
+        Func<bool> failed = () =>
         {
-            Direction = 0, AlignItems = FlexAlign.Center, Justify = FlexJustify.End, MinWidth = 0f,
+            var p = r.P;
+            return !Track.Dimmed(in p, Track.NowUnix) && OfflineUi.MarkOf(p.Track, false) == Wavee.DownloadMark.Attention;
+        };
+        var clock = Factual(classic, label, LaneInk(r, classic, static () => Tok.TextSecondary), Prop.Of(() => !withheld() && !failed()));
+        // A reason longer than the lane ("Not downloaded", "Go online to renew") takes a second line, right-aligned, broken balanced (never one word alone).
+        var reason = ClassicRowCells.ReasonStyle(classic) with { Text = Prop.Of(() => CommonReasonLane.Break(labelOf(), ClassicRowCells.ReasonStyle(classic))) };
+        return CommonReasonLane.Bleed(new BoxEl
+        {
+            Direction = 0, AlignItems = FlexAlign.Center, Justify = FlexJustify.End, Grow = 1f, Shrink = 1f, MinWidth = 0f,
             Children =
             [
                 clock,
                 Flow.Show(withheld, ToolTip.Wrap(reason, Prop.Of<string?>(() =>
                     Track.WithheldReason(r.P.Track, Track.NowUnix) ?? Loc.Get(Strings.Track.NotOnThisPcReason)))),
+                Flow.Show(failed, ClassicRowCells.FailedLane(classic)),
             ],
-        };
+        }, colGap);
     }
 
     // ── trailing chrome ──────────────────────────────────────────────────────────────────────────────────────────────
@@ -875,4 +905,10 @@ internal static class ClassicTrackTable
             ],
         };
     }
+
+    /// <summary>The row's download mark (M5, visuals section 2) in the sync marks' slot after the title, one small component per row that reads the row's
+    /// track bound: a change of the inventory re-renders the mark alone. A sync mark outranks it (offline plan 10.5).</summary>
+    static Element DownloadMark(BoundRow r, Prop<ColorF> ink)
+        => Common.CommonDownloadsMarks.Row(() => r.P.Track.Id, () => r.P.State.OnThisPc, () => SyncUi.MarkOf(r.P.Track) != SyncMark.None,
+            ClassicTrackRowLayout.RowMark, ink);
 }

@@ -50,6 +50,14 @@
 // wears (none for All and for 0). While the strip is skeletal the row is the lone All tab, so the band keeps its two rows from the
 // page's first frame; a vacant query withdraws it. The row is rebuilt (and published, from an effect) only when a tab, a count or the
 // selection changed. Classic draws its own strip and reads none of it.
+//
+// ── OFFLINE (offline-app-behaviour 6.4, package O14) ─────────────────────────────────────────────────────────────────────────
+//
+// While the shell's state is not online (`LocalSearch.ActiveNow`, read tracked) the page binds the query's LOCAL rows
+// (`wavee:search-local:…`, Search.Local.cs) in place of the network ones: the same readiness, tabs, body and views, filled from what
+// this PC holds. A state change re-binds the other set, which is the page's normal loading path (the query is kept; the chip row and
+// the body answer again). The fixed line above the results and the local no-match sentence are the views' (`Search.LocalLineShown`,
+// `Search.LocalLineText`, `Search.NoMatchSubtitle`).
 
 using System.Globalization;
 using FluentGpu.Controls;
@@ -103,7 +111,7 @@ public readonly partial struct Search
         Shell.NavOrigin? _origin;
         HitContext _ctx;
         int _prevChip, _cols = 2;
-        bool _slideArmed, _hadChips, _bodyAnswered, _colsInit;
+        bool _slideArmed, _hadChips, _bodyAnswered, _colsInit, _local;
         int[] _hitScratch = new int[64];
 
         readonly Func<float, int> _colsFor;
@@ -149,13 +157,15 @@ public readonly partial struct Search
             var overlay = UseContext(Overlay.Service);
             string scrollScope = UseContext(Shell.PageScrollScope);
             _sink = UseContext(PageChromeSink.Context);
+            bool local = LocalSearch.ActiveNow;                    // tracked: a connectivity change re-binds the other set of rows
 
-            if (!ReferenceEquals(_scope, scope) || !string.Equals(_query, p.Query, StringComparison.Ordinal))
+            if (!ReferenceEquals(_scope, scope) || !string.Equals(_query, p.Query, StringComparison.Ordinal) || local != _local)
             {
                 _scope = scope;
                 _query = p.Query;
+                _local = local;
                 _echo = p.Query.ToLowerInvariant();
-                _all = p.Query.Length == 0 ? default : Entities.Search(p.Query.AsSpan());
+                _all = p.Query.Length == 0 ? default : Entities.Search(p.Query.AsSpan(), SearchFacet.All, local);
                 _origin = p.Query.Length == 0 ? null : new Shell.NavOrigin(p.Query, Shell.Parse("search".AsSpan(), p.Query.AsSpan()));
                 _hadChips = false;
                 _bodyAnswered = false;
@@ -172,7 +182,7 @@ public readonly partial struct Search
             int chip = _chip.Value;
             UseEffect(_clampChip, _facetCount);
             _facet = (uint)chip < (uint)_facetCount ? _facets[chip] : SearchFacet.All;
-            _row = _facet is SearchFacet.All or SearchFacet.Genres || _query.Length == 0 ? _all : Entities.Search(_query.AsSpan(), _facet);
+            _row = _facet is SearchFacet.All or SearchFacet.Genres || _query.Length == 0 ? _all : Entities.Search(_query.AsSpan(), _facet, _local);
 
             UseEffect(_demand, DepKey.From(_row.Slot, (int)scopeEpoch));
             UseEffect(_demandTracked);
@@ -441,7 +451,7 @@ public readonly partial struct Search
             int n = all.ResultCount;
             var hits = new EntityRef[n];
             for (int i = 0; i < n; i++) hits[i] = all.ResultRef(i);
-            var facetRow = Entities.Search(_query.AsSpan(), SearchFacet.Playlists);
+            var facetRow = Entities.Search(_query.AsSpan(), SearchFacet.Playlists, _local);
             ReadOnlySpan<int> own = facetRow.Knows(SearchFields.Results) ? facetRow.ResultSlots : default;
             var slots = new int[n + own.Length];
             int m = PlaylistShelfItems(hits, own, hero, slots);
@@ -458,7 +468,7 @@ public readonly partial struct Search
             int n = all.ResultCount;
             var hits = new EntityRef[n];
             for (int i = 0; i < n; i++) hits[i] = all.ResultRef(i);
-            var facetRow = Entities.Search(_query.AsSpan(), SearchFacet.Artists);
+            var facetRow = Entities.Search(_query.AsSpan(), SearchFacet.Artists, _local);
             ReadOnlySpan<int> own = facetRow.Knows(SearchFields.Results) ? facetRow.ResultSlots : default;
             var slots = new int[n + own.Length];
             int m = ArtistShelfItems(hits, own, hero, slots);

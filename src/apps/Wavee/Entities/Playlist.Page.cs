@@ -75,6 +75,7 @@ public readonly partial struct Playlist
         Shell.Redirect = static route => IsYourEpisodesRoute(route) ? User.YourEpisodesRoute() : null;
 
         Fetch.ListSettled = ListOpen.Settled;   // wave D3: an unchanged /diff releases a page's reveal hold at once (Playlist.Open.cs)
+        PlaylistOverlay.Install();              // offline plan 7.5: a snapshot that lands under waiting edits shows them (Playlist.Overlay.cs)
         Controls.Library ??= User.LibrarySeam;
         User.InstallSaveVerb();   // the container menus' Save / Follow, through that same seam
         Drag.LikedChipArt ??= User.LikedChipArt();
@@ -131,13 +132,13 @@ public readonly partial struct Playlist
     static IOverlayService? ActionOverlay => !Controls.IsNullOverlay(s_overlay) ? s_overlay
                                            : !Controls.IsNullOverlay(Track.DrawerOverlay) ? Track.DrawerOverlay : null;
 
-    /// <summary>A Spotify account scope with a session that can send (0.2.9 <c>SpotifyEditsLive</c>). SUBSCRIBES to the
-    /// session phase — read it in a render.</summary>
+    /// <summary>A Spotify account scope (0.2.9 <c>SpotifyEditsLive</c>, without its online term: offline plan §7.3 — edits
+    /// wait in the outbox, and the online-only rows of the menu gate themselves).</summary>
     static bool EditsLiveNow()
     {
         var scope = Entities.Current;
         bool account = scope is not null && scope.Key.Provider == "spotify" && scope.MeSlot > Table.None && scope.Key.Account.Length > 0;
-        return SpotifyEditsLiveOf(account, Spotify.Status.Value == Spotify.SessionPhase.Online);
+        return SpotifyEditsLiveOf(account);
     }
 
     // ══ 2. THE PAGE ══════════════════════════════════════════════════════════════════════════════════════════════════
@@ -729,7 +730,13 @@ public readonly partial struct Playlist
                 WaveeLogField.Of("holding", holding), WaveeLogField.Of("readiness", readiness.ToString()),
                 WaveeLogField.Of("countKnown", countKnown), WaveeLogField.Of("rows", slots.Length),
                 WaveeLogField.Of("state", state.ToString()));
-            int count = countKnown && pl.TrackCount > 0 ? pl.TrackCount : slots.Length;
+            // THE COUNT FOLLOWS THE ROWS THE USER CHANGED (offline plan 7.5): the header's count is the server's length, but a
+            // complete list whose rows are no longer the list that length describes (an optimistic edit, or the outbox overlay
+            // laid over a snapshot: both forget the held revision; or a lane still waiting) counts its rows, as the table and
+            // the sidebar do. Without it an add waiting offline read "50 songs" over 51 rows.
+            bool rowsAreLocal = state == EdgeState.Complete
+                                && (Entities.Current.Playlists.Revision[pl.Slot].IsEmpty || PlaylistOverlay.Waits(pl.Uri.Text));
+            int count = rowsAreLocal ? slots.Length : countKnown && pl.TrackCount > 0 ? pl.TrackCount : slots.Length;
             string? meta = arm != MetaArm.Text ? null
                 : pl.IsDj ? (pl.DjTranscriptId.IsEmpty ? Loc.Get(Strings.Player.DjName) : Entities.Strings.Resolve(pl.DescriptionId))
                 : Detail.Text.PlaylistMeta(count, totalMs, durationsKnown && slots.Length > 0, pl.Knows(PlaylistFields.Saves) ? pl.Saves : 0, pl.EpisodeCount);
@@ -928,8 +935,18 @@ public readonly partial struct Playlist
             if (slots.Length == 0) return;
             var rows = new EntityRef[slots.Length];
             for (int i = 0; i < rows.Length; i++) rows[i] = new EntityRef(EntityKind.Track, slots[i]);
+            // Offline (section 8.3): the shuffle starts on a random row that is on this PC, and the walk draws only from those;
+            // the rows stay the whole list, so the bag holds every row again once the connection is back.
+            int start = 0;
+            if (Playback.Playability.LocalOnly)
+            {
+                start = Playback.Playability.RandomPlayable(rows);
+                Playback.Playability.FirstPlayable(rows, 0, out int playable);
+                if (start < 0) { Playback.Playability.SayNothingHere(); return; }
+                if (playable < rows.Length) Playback.Playability.SayPartial(playable, rows.Length, pl.Id);
+            }
             Playback.SetShuffle(true);
-            Playback.PlayRows(rows, 0, pl.Id);
+            Playback.PlayRows(rows, start, pl.Id);
         }
 
         /// <summary>The hero/rail ⋯ (ch 03 item 49): the one container menu, on-page (Play next · Add to queue · Copy to
@@ -1265,7 +1282,7 @@ public readonly partial struct Playlist
         {
             Id = ActionId.RenamePlaylist, IconKey = ActionIcons.Rename,
             Label = static _ => Loc.Get(Strings.Menu.Rename),
-            IsEnabled = static c => ActionOverlay is not null && TargetPlaylist(c) is { } p && p.EditableMetadata && Spotify.PlaylistEdits.CanWrite(out _, out _),
+            IsEnabled = static c => ActionOverlay is not null && TargetPlaylist(c) is { } p && p.EditableMetadata && Spotify.PlaylistEdits.CanEdit(out _, out _),
             Execute = static c =>
             {
                 if (TargetPlaylist(c) is not { } p || ActionOverlay is not { } overlay) return;
@@ -1303,7 +1320,9 @@ public readonly partial struct Playlist
         {
             Id = ActionId.DeletePlaylist, IconKey = ActionIcons.Delete, Destructive = true,
             Label = static _ => Loc.Get(Strings.Detail.Edit.DeletePlaylist),
-            IsEnabled = static c => TargetPlaylist(c) is { } p && p.IsOwner && Spotify.PlaylistEdits.CanWrite(out _, out _)
+            // Online only, except a playlist that exists only on this PC (its create has not left): §7.3.
+            IsEnabled = static c => TargetPlaylist(c) is { } p && p.IsOwner
+                                    && (Spotify.PlaylistEdits.CanWrite(out _, out _) || Spotify.Library.IsLocalOnly(p.Uri.Text))
                                     && (ActionOverlay is not null || c.S.Confirm is not null),
             Execute = static c => { if (TargetPlaylist(c) is { } p) ConfirmDelete(p, ActionOverlay); },
         });

@@ -21,6 +21,7 @@ using FluentGpu.Dsl;
 using FluentGpu.Foundation;
 using FluentGpu.Hooks;
 using FluentGpu.Localization;
+using FluentGpu.Signals;
 using FluentGpu.Theming;
 using Wavee.HomeUi;
 using Wavee.Theming;
@@ -362,6 +363,19 @@ internal sealed class ZuneStageUpNextColumn : Component
                 Children = [new TextEl(text.DurationMs > 0 ? lane.Clock(text.DurationMs) : "") { Size = Px(_q.TimeSize), LineHeight = Px(_q.TimeLine), Color = Ink.InkSecondary, Wrap = TextWrap.NoWrap }],
             });
         kids.Add(RemoveSlot(verbs, row));
+        Element[] content = kids.ToArray();
+        // Offline (8.3, 10.5): a row waiting for the connection steps back as a dimmed track row does, as the queue panels' rows do; bound, so
+        // no row re-renders. The dim sits on the row's content, inside the row's own enter/exit fade and hover fill.
+        if (props.Waiting is { } waiting)
+            content =
+            [
+                new BoxEl
+                {
+                    Direction = 0, AlignItems = FlexAlign.Center, Gap = Px(_q.ColGap), Grow = 1f, MinWidth = 0f,
+                    Opacity = Prop.Of(() => waiting(r).Length > 0 ? Track.RowNotYetOutOpacity : 1f),
+                    Children = content,
+                },
+            ];
 
         var el = new BoxEl
         {
@@ -377,7 +391,7 @@ internal sealed class ZuneStageUpNextColumn : Component
             Enter = new EnterExit(Dy: UR.RowEnterDy, Opacity: 0f, Active: true),
             Exit = new EnterExit(Dy: UR.RowExitDy, Opacity: 0f, Active: true),
             Layout = LayoutTransition.Slide,
-            Children = kids.ToArray(),
+            Children = content,
         };
         return lane.Attach(el, itemId, index, r);
     }
@@ -496,6 +510,9 @@ internal sealed class ZuneStageUpNextColumn : Component
                     Role = AutomationRole.Button, Focusable = true, AllowFocusOnInteraction = false, Cursor = CursorId.Hand, OnClick = clear,
                     Children = [new TextEl(Loc.Get(Strings.Player.Clear)) { Size = Px(UR.SubSize), LineHeight = Px(UR.SubLine), Color = Ink.InkSecondary, HoverColor = Ink.Ink, Case = R.Case.For(LabelKind.Command), MaxLines = 1 }],
                 });
+                // Offline (8.3, 10.5): "waiting for connection" after "clear" while a queued row cannot play now; out of the row otherwise.
+                if (_props.WaitingNote is { } waiting)
+                    word.Add(Sub("", cased: true, shrink: true) with { Text = Prop.Of(waiting), Visible = Prop.Of(() => waiting().Length > 0) });
                 break;
             case QueueSection.NextUp:
                 if (_queue.PlayingFrom is { } pf && pf.Name.Length > 0)

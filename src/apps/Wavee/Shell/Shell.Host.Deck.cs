@@ -50,28 +50,54 @@ public static partial class Shell
     static void AttachPlayback()
     {
         Playback.PlayStarted = static (track, context, unixMs) => RecordPlay(track, context, unixMs);
+        // Offline playback (offline-app-behaviour section 8): the deck follows the published network state (a prepared row
+        // re-chosen, deferred pages asked again, a stalled stream moved on). Under --fake too: the inspector stages the state.
+        Playback.Playability.Watch();
         if (Platform.Args.Fake) return;
-        Playback.RestorePoint restore = SessionDeck.FromDto(Session.DeckSection);
+        SessionDeckDto? saved = Session.DeckSection;
+        Playback.RestorePoint restore = SessionDeck.FromDto(saved);
         // No seed is needed for the first EMPTY point (a takeover, a sign-out) to clear the section: `CaptureDeck` gates
         // on the document's shape, and null over a present section is a change.
         Playback.PersistDeck = static point => OnPersistDeck(point);
-        if (restore.IsEmpty) return;
-        Playback.Restore(in restore);
-        Log.Info("session", "deck restored paused at " + restore.PositionMs + " ms (cursor " + restore.CursorIndex
-            + ", rows " + (restore.Rows?.Length ?? 0) + ")");
+        if (!restore.IsEmpty && Playback.Restore(in restore))
+        {
+            Log.Info("session", "deck restored paused at " + restore.PositionMs + " ms (cursor " + restore.CursorIndex
+                + ", rows " + (restore.Rows?.Length ?? 0) + ")");
+            return;
+        }
+        // The restore did not happen: no catalogue scope yet (a signed-out start), no row for the track, or a deck this build
+        // cannot read. The saved deck is still the user's last one, so it is HELD: an empty point from this run (a volume or
+        // shuffle snapshot, the exit tail) must not overwrite it with nothing (V7 real-window run, 2026-12-09).
+        if (saved is null) return;
+        s_unrestored = true;
+        Log.Info("session", "deck restore stood down (" + (restore.IsEmpty ? "not readable" : "no catalogue row") + "): the saved deck is kept");
     }
+
+    /// <summary>The document holds a deck the launch restore could not lay, and nothing of this run has replaced it yet. UI THREAD.</summary>
+    static bool s_unrestored;
 
     /// <summary><c>Playback.PersistDeck</c>: UI thread, on every snapshot-worthy transition. The ONE equality gate is
     /// <c>Session.CaptureDeck</c>'s, on the produced shape (rows included): a point carrying a rows array cannot be
     /// compared by record equality. The session document's own debounce coalesces the writes.</summary>
-    static void OnPersistDeck(Playback.RestorePoint point) => Session.CaptureDeck(DeckDto(in point));
+    static void OnPersistDeck(Playback.RestorePoint point) => CaptureDeck(DeckDto(in point));
+
+    /// <summary>The one way a deck reaches the document. An EMPTY deck (null) clears the section only once this run's deck has been
+    /// touched (<see cref="Playback.DeckTouched"/>: it held a row, or the account signed out). Before that an empty point means
+    /// "nothing has happened yet", and a held deck (<see cref="s_unrestored"/>) stays for the next launch. A deck of this run's own
+    /// replaces it as before.</summary>
+    static void CaptureDeck(SessionDeckDto? deck)
+    {
+        if (deck is null && s_unrestored && !Playback.DeckTouched) return;
+        s_unrestored = false;
+        Session.CaptureDeck(deck);
+    }
 
     /// <summary>The exit tail's last read of the deck, before the session document's flush writes it. Fail-soft: a fault
     /// here must never cost the flush that follows.</summary>
     static void CaptureDeckForExit()
     {
         if (Platform.Args.Fake || Playback.PersistDeck is null) return;
-        try { Session.CaptureDeck(DeckDto(Playback.RestorePointNow())); }
+        try { CaptureDeck(DeckDto(Playback.RestorePointNow())); }
         catch (Exception ex) { Log.Warn("session", "the deck could not be captured at exit; the last debounced one stands", ex); }
     }
 
@@ -297,14 +323,16 @@ public static partial class Shell
 
         /// <summary>A persisted uri → its identity. A uri no provider owns, and a catalog-kind <c>spotify:</c> uri that is
         /// not a valid gid, are refused BEFORE any parse that interns, so a garbled document never becomes a row. Only an
-        /// id that IS text (Liked Songs, a local file, a module track) takes the interning parse — at boot, UI thread.</summary>
+        /// id that IS text (Liked Songs, a local file, a module track) takes the interning parse — at boot, UI thread. A
+        /// playlist's local-file row (<c>spotify:local:…</c>, <see cref="LocalTrackUri"/>) is a Spotify Track by kind but text by
+        /// form: the gid branch refused it, so a deck quit on a local file came back empty (V19 step 7, 2026-12-09).</summary>
         static bool TryUri(string? text, out EntityId id)
         {
             id = default;
             if (string.IsNullOrEmpty(text)) return false;
             EntityProvider provider = EntityUri.ProviderOf(text.AsSpan(), out EntityKind kind);
             if (provider == EntityProvider.None) return false;
-            if (provider == EntityProvider.Spotify && EntityId.IsGidKind(kind)) return EntityId.TryParseGid(text.AsSpan(), out id);
+            if (provider == EntityProvider.Spotify && EntityId.IsGidKind(kind) && !LocalTrackUri.Is(text)) return EntityId.TryParseGid(text.AsSpan(), out id);
             return EntityId.TryParse(text.AsSpan(), out id);
         }
     }

@@ -14,6 +14,7 @@ using FluentGpu.Localization;
 using FluentGpu.Theming;
 using Wavee.Theming;
 using Wavee.Theming.Contracts;
+using Wavee.Themes.Common;
 using Wavee.Theming.Roles;
 
 namespace Wavee.Themes.Zune;
@@ -37,6 +38,8 @@ internal static class ZuneProfileChip
         Element picture = props.Known
             ? PersonPicture.Create("", avatar, displayName: props.Name, imageSourcePath: props.AvatarUrl)
             : ZuneOverlayParts.SkeletonCircle(avatar);
+
+        picture = CommonChipBadge.Over(picture, avatar, props);   // the offline badge (offline plan 10.3): no width added
 
         Element[] children = !props.ShowName || props.Presenting
             ? [picture]

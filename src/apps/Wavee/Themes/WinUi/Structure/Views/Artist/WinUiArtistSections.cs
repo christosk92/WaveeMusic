@@ -79,6 +79,8 @@ internal static class WinUiArtistSections
     {
         Artist a = p.Artist;
         ColorF accent = p.Accent;
+        // Offline, a list this PC never saved keeps its heading over the one-line vacancy (offline plan §6.6).
+        if (Artist.SectionNotSaved(a, s)) return SectionBlock(Artist.NotSavedTitle(s), Artist.NotSavedLine());
         return s switch
         {
             ArtistSection.Albums => Discography(a, DiscoFacet.Albums, p),

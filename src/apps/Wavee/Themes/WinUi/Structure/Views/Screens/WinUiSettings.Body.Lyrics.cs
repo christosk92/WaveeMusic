@@ -13,6 +13,8 @@
 //   • the "12.3 / 84.0 MB · 4.2 MB/s · 18 s left" line is a description bound to a static Func (relayout of one run).
 // NO LAYOUT JUMPS: every phase is ONE card (Ready: ONE expander) in a keyed arm that fades in (Dy 4) and out, inside a column whose height reflows
 // (MotionTok.ControlNormal) so the rows below glide instead of jumping. While Ready the column drops its reflow: the expander animates its own disclosure.
+// A language's Download (or its Try again) swaps the tall open expander for the short Downloading card under the user's scroll offset, which would leave the
+// card above the view: the swap that a click in the card started glides the card back into view (a minimal move; none when it is still on screen).
 
 using System.Globalization;
 using FluentGpu;
@@ -22,6 +24,7 @@ using FluentGpu.Dsl;
 using FluentGpu.Foundation;
 using FluentGpu.Hooks;
 using FluentGpu.Localization;
+using FluentGpu.Scroll.Runtime;
 using FluentGpu.Signals;
 using Wavee.Theming.Contracts;
 using static FluentGpu.Dsl.Ui;
@@ -147,6 +150,14 @@ internal static partial class WinUiSettings
         static string[]? s_aiLangOrder;
         static long[]? s_aiLangBytes;
 
+        /// <summary>A language's install was started from inside the card: the next phase change brings the card into view.</summary>
+        static bool s_aiFollow;
+
+        NodeHandle _column;
+        readonly Action<NodeHandle> _columnRealized;
+
+        public AiLyricsCardView() => _columnRealized = h => _column = h;
+
         /// <summary>What the card draws as STRUCTURE. Progress bytes, speed and prepare weights are deliberately absent: they
         /// reach the screen through bindings, so a progress write leaves this value equal and the memo silent.</summary>
         readonly record struct AiCardShape(
@@ -190,6 +201,14 @@ internal static partial class WinUiSettings
             var expanded = x.Expanded;
             _ = SettingsFacts.AiLyricsEpoch.Value;
             bool deferred = s_aiRemoveDeferred.Value;
+            var phase = shape.Phase;
+            UseLayoutEffect(() =>
+            {
+                bool follow = s_aiFollow;
+                s_aiFollow = false;
+                if (follow && phase != AiLyrics.SetupPhase.Ready)
+                    Context.Scene?.BringIntoView(_column, float.NaN, Design.Reduced ? ScrollMove.Immediate : ScrollMove.Glide, ScrollEdgeCueResolver.DefaultBandDip);
+            }, DepKey.From((int)phase));
 
             // The full status for the values the shape leaves out (read without subscribing: the shape is the trigger).
             var st = AiLyrics.Current.Peek();
@@ -219,7 +238,7 @@ internal static partial class WinUiSettings
 
             return new BoxEl
             {
-                Direction = 1, Gap = WinUiSettingsRules.CardSpacing, AlignSelf = FlexAlign.Stretch,
+                Direction = 1, Gap = WinUiSettingsRules.CardSpacing, AlignSelf = FlexAlign.Stretch, OnRealized = _columnRealized,
                 Layout = shape.Phase == AiLyrics.SetupPhase.Ready ? null : (LayoutTransition?)s_aiHeightReflow,
                 Children = kids,
             };
@@ -362,7 +381,7 @@ internal static partial class WinUiSettings
             actions.Add(AccentButton(Loc.Get(AiS.Retry), () =>
             {
                 setDetails(false);                                                 // the next failure opens with its details shut
-                AiDownloadThen(AiLanguageBytes(lang), () => AiLyrics.InstallLanguage(lang));
+                AiDownloadThen(AiLanguageBytes(lang), () => AiInstallFollowed(lang));
             }) with { Key = "ai:retry" });
             return new BoxEl
             {
@@ -442,7 +461,7 @@ internal static partial class WinUiSettings
                 : Caption(AiLyrics.Rules.FormatBytes(bytes));
             Element action = isInstalled
                 ? canRemove ? LinkButton(Loc.Get(AiS.Lang.Remove), () => AiLyrics.RemoveLanguage(lang)) : new BoxEl()
-                : StdButton(Loc.Get(AiS.Lang.Download), () => AiDownloadThen(bytes, () => AiLyrics.InstallLanguage(lang)));
+                : StdButton(Loc.Get(AiS.Lang.Download), () => AiDownloadThen(bytes, () => AiInstallFollowed(lang)));
             return new BoxEl
             {
                 Direction = 0, AlignItems = FlexAlign.Center, Gap = Spacing.M, MinHeight = WinUiSettingsRules.AiLanguageRowHeight,
@@ -457,6 +476,13 @@ internal static partial class WinUiSettings
                     new BoxEl { Width = WinUiSettingsRules.AiLanguageActionWidth, Shrink = 0f, Direction = 0, Justify = FlexJustify.End, Children = [action] },
                 ],
             };
+        }
+
+        /// <summary>A language's install from inside the card: the arm that replaces the Ready card is brought into view.</summary>
+        static void AiInstallFollowed(string lang)
+        {
+            s_aiFollow = true;
+            AiLyrics.InstallLanguage(lang);
         }
 
         // ── verbs with a question first ─────────────────────────────────────────────────────────────────────────────────

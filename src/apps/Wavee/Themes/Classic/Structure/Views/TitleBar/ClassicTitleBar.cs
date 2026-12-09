@@ -8,7 +8,7 @@
 //
 //   ONE 48-DIP engine TitleBar in merged mode:
 //     [pane toggle][tabs island: back · forward · text-first tab strip][drag band][CENTRE: the omnibar field][drag band]
-//     [trailing island: identity chip · bell · friends · pin][48 drag strip][caption-leading: the search icon][min/max/close]
+//     [trailing island: downloads · identity chip · bell · friends · pin][48 drag strip][caption-leading: the search icon][min/max/close]
 //
 //   PER WINDOW TIER (TC1, board C-TitleBar) the core allocates the row by the structure's tier budget (`ClassicPolicies.Chrome`):
 //   at Compact the tab strip folds into ONE tab-count button that opens the open tabs as a menu (≡, Back, the search icon, the
@@ -184,8 +184,16 @@ internal static class ClassicTitleBar
     private static Element TrailingIsland(ShellTitleBarProps props)
     {
         var l = props.Layout();
-        if (!l.ShowTrailing) return new BoxEl { Width = 0f, Height = 0f, HitTestVisible = false };
-        var kids = new List<Element>(5) { AuthChip(props, l.Chip) };
+        // The downloads indicator (visuals concept 4b) leads the right group on every route, left of the profile: where the account lives in
+        // the drawer (Compact) it stands alone. The allocator charges its nav button at every stage, so it never moves the row.
+        Element? downloads = DownloadsSlot(props);
+        if (!l.ShowTrailing)
+            return downloads is null
+                ? new BoxEl { Width = 0f, Height = 0f, HitTestVisible = false }
+                : new BoxEl { Direction = 0, Shrink = 0f, AlignItems = FlexAlign.Center, Height = TitleBar.ExpandedHeight, Children = [downloads] };
+        var kids = new List<Element>(6);
+        if (downloads is not null) kids.Add(downloads);
+        kids.Add(AuthChip(props, l.Chip));
         // The ONE "actions in row" stage: bell, friends, pin and full screen enter together (the budget's RowActions). Below it they
         // fold into the profile menu (pin simply drops, the tab menu still offers it; full screen stays in the player bar's menus).
         // Full screen is the island's last: a window-level verb, it sits right beside the caption's minimise (the owner, 2026-11-10).
@@ -202,6 +210,16 @@ internal static class ClassicTitleBar
             Children = kids.ToArray(),
         };
     }
+
+    /// <summary>The downloads indicator's square in a nav button's slot (the budget's width, so the tree is the row the allocator priced), or
+    /// null on a host that offers none.</summary>
+    private static Element? DownloadsSlot(ShellTitleBarProps props)
+        => props.Downloads is not { } indicator ? null : new BoxEl
+        {
+            Key = "chrome-downloads", Direction = 0, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center, Shrink = 0f,
+            Width = ShellPolicy.Now.Chrome.Budget.NavButtonW, Height = TitleBar.ExpandedHeight,
+            Children = [indicator(DownloadsIndicatorForm.Button)],
+        };
 
     /// <summary>The identity form from the AUTH FOLD, never raw session status: a silent resume behind the cache-first
     /// shell is Connecting, and an actionable "Sign in" there would race it (ch 18 W17).

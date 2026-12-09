@@ -80,6 +80,8 @@ internal static class ClassicArtistSections
         Artist a = p.Artist;
         ColorF accent = p.Accent;
         var shelf = layout.Shelf;
+        // Offline, a list this PC never saved keeps its heading over the one-line vacancy (offline plan §6.6).
+        if (Artist.SectionNotSaved(a, s)) return SectionBlock(Artist.NotSavedTitle(s), Artist.NotSavedLine(), accent);
         return s switch
         {
             ArtistSection.Popular => TopBand(p, latch, surface, layout),

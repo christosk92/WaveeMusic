@@ -104,10 +104,28 @@ internal static class WinUiSearchPage
                     Padding = new Edges4(layout.Inset, frame.InsetTop, layout.Inset, WinUiSearchRules.StripGap),
                     Children = [Title(props.Echo, layout), chipRow, new BoxEl { Height = WinUiSearchRules.TabLineH, Shrink = 0f, Fill = Tok.StrokeDividerDefault, HitTestVisible = false, Margin = new Edges4(0f, -Spacing.S, 0f, 0f) }],
                 },
+                LocalLine(layout.Inset),
                 body,
             ],
         };
     }
+
+    /// <summary>The local-results line (offline plan 6.4): one line above the results, reserved while the state is not online
+    /// (<see cref="Search.LocalLineShown"/>), saying where the results come from (<see cref="Search.LocalLineText"/>). Both bound.</summary>
+    static BoxEl LocalLine(float inset) => new BoxEl
+    {
+        Key = "search-local-line", Direction = 0, AlignItems = FlexAlign.Center, Shrink = 0f, MinWidth = 0f, AlignSelf = FlexAlign.Stretch,
+        Padding = new Edges4(inset, Spacing.S, inset, 0f),
+        Visible = FluentGpu.Signals.Prop.Of(static () => Search.LocalLineShown),
+        Children =
+        [
+            R.Type.TrackMeta("") with
+            {
+                Key = "search-local-line-text", Text = FluentGpu.Signals.Prop.Of(static () => Search.LocalLineText()),
+                MaxLines = 1, Trim = TextTrim.CharacterEllipsis, Shrink = 1f, MinWidth = 0f, Case = R.Case.For(Wavee.Theming.Roles.LabelKind.Label),
+            },
+        ],
+    };
 
     // ══ 1. THE TITLE AND THE FACET ROW ═══════════════════════════════════════════════════════════════════════════════
 

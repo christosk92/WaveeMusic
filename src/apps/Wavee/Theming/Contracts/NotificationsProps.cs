@@ -2,7 +2,7 @@
 //
 // THE NOTIFICATION PANEL. The bell and the account menu's row open ONE panel (`Shell.OpenNotificationPanel` owns the popup: placement, light
 // dismiss, focus trap, the panel-opened demand and the close seam the verbs use). What goes in the popup is this key: the header, the filter
-// pills, the pending-sync line and the feed's rows.
+// pills, the Sync group (offline plan 10.6) and the feed's rows.
 //
 // WHAT STAYED CORE. The feed and its states (`Notify.Items`, `SocialState`, `ReleasesState`), the active filter and which rows pass it
 // (`Notify.PassesFilter`), the empty line's key, the relative clock (the 30 s tick that re-renders the open panel), the expanded row, the
@@ -75,8 +75,10 @@ public sealed record NotificationsProps
     /// <summary>The update row's download fraction (bound).</summary>
     public required FloatSignal UpdateProgress { get; init; }
 
-    /// <summary>Playlist changes still syncing (its own component subscribes, so the outbox draining never re-renders the feed).</summary>
-    public required IReadSignal<int> PendingEdits { get; init; }
+    /// <summary>The Sync group (offline plan 10.6), the panel's first group: the outbox's waiting and failed actions, every word and verb built
+    /// by the core. Its own component subscribes, so the outbox draining never re-renders the feed. <see cref="SyncGroup.IsEmpty"/>: the group is
+    /// absent. Replaces the old one-line "n playlist changes still syncing" (<c>PendingEdits</c>, removed).</summary>
+    public required IReadSignal<SyncGroup> Sync { get; init; }
 
     /// <summary>The state and verbs the rows reach.</summary>
     public required INotificationsHost Host { get; init; }
@@ -84,4 +86,71 @@ public sealed record NotificationsProps
     /// <summary>The header's settings door (W-Notifications' gear, design 5.4): closes the panel and opens Settings at the Notifications category.
     /// Null: no door. Appended (contract 1.117).</summary>
     public Action? OpenSettings { get; init; }
+}
+
+// ── the Sync group (offline-app-behaviour 10.6, 7.6.1, 7.7; package O12) ─────────────────────────────────────────────────────────────────────
+//
+// The outbox's actions that wait or failed, as the notification panel's first group. The core (`SyncUi.Group`) reads the outbox and the
+// connection and builds every word and verb; a theme draws the group: the head line (waiting, in Offline mode, sending), the actions waiting
+// longer than 30 days, then the failed heading with "Discard all" and one card per failure with its two choices. Nothing waiting and nothing
+// failed: the group is absent.
+
+/// <summary>What the group's head line says (10.6).</summary>
+public enum SyncHeadState : byte
+{
+    /// <summary>Nothing waits: no head line.</summary>
+    None,
+    /// <summary>"{n} changes waiting to sync" over "They'll be sent when you're back online." (or no body while online and held back).</summary>
+    Waiting,
+    /// <summary>"{n} changes waiting to sync" over "Offline mode is on." with "Go online".</summary>
+    WaitingMode,
+    /// <summary>"Syncing {n} changes…" over an indeterminate bar.</summary>
+    Sending,
+}
+
+/// <summary>One verb of the group: its label (built by the core) and what a press runs.</summary>
+/// <param name="Label">The button's words.</param>
+/// <param name="Run">The verb.</param>
+public readonly record struct SyncVerb(string Label, Action Run);
+
+/// <summary>One card of the group: a failed action (or a group of them: one playlist's lost permission), or an action waiting longer than 30 days.</summary>
+/// <param name="Key">A stable key (the first row's id), for the card's enter and exit.</param>
+/// <param name="Text">The sentence ("Couldn't add 3 songs to Road Trip · You can no longer edit this playlist.").</param>
+/// <param name="Sub">A second, quieter line ("Waiting since Oct 31"), or "".</param>
+/// <param name="Primary">The first choice ("Try again", "Create it", "Add again", "Use mine", "Save to a new playlist", "Discard").</param>
+/// <param name="Secondary">The second choice ("Discard", "Dismiss"), or null.</param>
+public sealed record SyncCard(string Key, string Text, string Sub, SyncVerb Primary, SyncVerb? Secondary);
+
+/// <summary>The Sync group as the panel draws it. Built per change by the core; a theme only draws it.</summary>
+public sealed record SyncGroup
+{
+    /// <summary>Nothing waiting, nothing failed.</summary>
+    public static readonly SyncGroup Empty = new();
+
+    /// <summary>The group is absent.</summary>
+    public bool IsEmpty => Head == SyncHeadState.None && Old.Count == 0 && Failed.Count == 0;
+
+    /// <summary>The head line's state.</summary>
+    public SyncHeadState Head { get; init; }
+
+    /// <summary>The head line ("3 changes waiting to sync", "Syncing 3 changes…"), or "".</summary>
+    public string HeadTitle { get; init; } = "";
+
+    /// <summary>The head line's body ("They'll be sent when you're back online.", "Offline mode is on."), or "".</summary>
+    public string HeadBody { get; init; } = "";
+
+    /// <summary>The head line's verb ("Go online" in Offline mode), or null.</summary>
+    public SyncVerb? HeadVerb { get; init; }
+
+    /// <summary>The actions waiting longer than 30 days, each with "Waiting since {date}" and "Discard".</summary>
+    public IReadOnlyList<SyncCard> Old { get; init; } = [];
+
+    /// <summary>"{n} changes didn't sync", or "" when nothing failed.</summary>
+    public string FailedHeading { get; init; } = "";
+
+    /// <summary>"Discard all" (it asks first), or null when nothing failed.</summary>
+    public SyncVerb? DiscardAll { get; init; }
+
+    /// <summary>One card per failure, oldest first.</summary>
+    public IReadOnlyList<SyncCard> Failed { get; init; } = [];
 }

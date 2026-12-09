@@ -76,6 +76,13 @@ public static partial class Playback
     /// <summary>The deck as a restore point, NOW (UI thread) — the exit tail's last write.</summary>
     public static RestorePoint RestorePointNow() => RestorePoint.Of(in s_state, FrameNowMs());
 
+    /// <summary>This run's deck has held a row (its own, a restored one or a foreign device's mirror) or the account signed out
+    /// (UI thread). Until then an empty <see cref="RestorePoint"/> says only that nothing has happened yet, not that the saved
+    /// deck is gone: the session document keeps a deck the launch restore could not lay (<c>Shell.OnPersistDeck</c>).</summary>
+    public static bool DeckTouched => s_deckTouched;
+
+    static bool s_deckTouched;
+
     /// <summary>Bumped by every context load — local, inbound or a held row set — so a resolve answering after a newer one
     /// is dropped. The inbound load's intake lives in `Playback.Host.Remote.cs`.</summary>
     static long s_contextSeq;
@@ -106,8 +113,15 @@ public static partial class Playback
             EntityRef row = Entities.Ref(context);
             if (row.IsNone) return;
             LocalLibrary.RuleItem(context);   // a spotify:local: uri played on its own (a link, the inspector): ruled before its play
+            if (Playability.Refuse(row)) return;   // offline, a song with no local copy (8.3)
             Span<EntityRef> one = [row];
             PlayRows(one, 0, context, fromMs);
+            return;
+        }
+        // Offline (8.3, 8.4): no resolve. A saved list plays from its own rows, from the first that is on this PC.
+        if (Playability.LocalOnly)
+        {
+            PlayContextOffline(context, startAt, fromMs);
             return;
         }
 
@@ -185,6 +199,35 @@ public static partial class Playback
         PlayRows(rows, start, list, fromMs);
     }
 
+    /// <summary>A context played while the state is local-only (8.3, 8.4): never resolved. A saved list (a playlist, an album)
+    /// plays from its own rows, from <paramref name="startAt"/> when it holds it and it plays, else from its first row on this
+    /// PC; the context is still the whole list, and one toast per context says how much of it plays. A list with nothing
+    /// playable, or a context with no saved list, is refused with its reason. UI thread.</summary>
+    static void PlayContextOffline(EntityId context, EntityId startAt, int fromMs)
+    {
+        if (!Playability.TryRentSavedRows(context, out EntityRef[] rows, out int count))
+        {
+            if (Playability.IsRadio(context)) Playability.SayRadio();
+            else Playability.SayNothingHere();
+            Log.Info("playback", "offline: " + context.Kind + " has no saved list, not played");
+            return;
+        }
+        try
+        {
+            ReadOnlySpan<EntityRef> list = rows.AsSpan(0, count);
+            int start = -1;
+            if (!startAt.IsEmpty)
+                for (int k = 0; k < count; k++)
+                    if (list[k].Id.Equals(startAt)) { start = k; break; }
+            if (start >= 0 && Playability.Refuse(list[start])) return;
+            int first = Playability.FirstPlayable(list, 0, out int playable);
+            if (playable == 0) { Playability.SayNothingHere(); return; }
+            if (start < 0) start = UserShuffle ? Playability.RandomPlayable(list) : first;
+            PlayRows(list, start, context, start >= 0 && list[start].Id.Equals(startAt) ? fromMs : -1);   // its toast says how much plays
+        }
+        finally { ArrayPool<EntityRef>.Shared.Return(rows); }
+    }
+
     /// <summary>Play a context named by its uri TEXT — a station (<c>spotify:station:track:…</c>), a radio, any context
     /// uri that is not a catalog row of its own. The text becomes a text-form <see cref="EntityId"/> (kind Unknown,
     /// provider Spotify), which is what <see cref="State.Context"/> and the PUT body carry, and from there the resolve, the
@@ -225,6 +268,13 @@ public static partial class Playback
     /// outcome on the UI thread, exactly once. UI thread.</summary>
     public static void StartRadio(EntityUri seed, Action<RadioOutcome>? done = null)
     {
+        // Offline (8.3): a radio is made by the provider; nothing is asked. The caller's toast says why (Queue.RadioToast).
+        if (Playability.LocalOnly)
+        {
+            Log.Info("playback", "radio: refused, the state is local-only");
+            done?.Invoke(default);
+            return;
+        }
         string seedUri = RemotePlan.RadioSeedUri(seed.Id);
         if (seedUri.Length == 0 || Entities.Current is null)
         {
@@ -385,6 +435,27 @@ public static partial class Playback
     public static void PlayRows(ReadOnlySpan<EntityRef> rows, int start, EntityId context, int fromMs = -1, PageFacts? facts = null)
     {
         if (Entities.Current is null || (uint)start >= (uint)rows.Length || rows[start].IsNone) return;
+        // Offline (8.3): the deck starts on a row that is on this PC: the start row when it is, else the first after it, else
+        // the first of the list (a row the user clicked was refused before it got here, Track.Invoke). The rows stay the whole
+        // context, the walk passes the rest by. A list started from its head says how much of it plays, once per context;
+        // nothing playable is refused ("Nothing here is on this PC."; a lone row with its own reason).
+        if (Playability.LocalOnly)
+        {
+            bool moved = Playability.Of(rows[start]) != Playable.Yes;
+            int at = Playability.FirstPlayable(rows, moved ? start : 0, out int playable);
+            if (moved)
+            {
+                if (at < 0) at = Playability.FirstPlayable(rows, 0, out _);
+                if (playable == 0 || at < 0)
+                {
+                    if (rows.Length > 1 || !Playability.Refuse(rows[start])) Playability.SayNothingHere();
+                    return;
+                }
+                start = at;
+                fromMs = -1;
+            }
+            if (rows.Length > 1 && playable < rows.Length && (moved || start == 0)) Playability.SayPartial(playable, rows.Length, context);
+        }
         // A file on this PC claims playback here even while another device owns it (Input.HereBit): only this PC can open it.
         bool here = ForwardsPlays && PlaysOnlyHere(context.IsEmpty ? rows[start].Id : context, rows[start].Id);
         // Another device owns playback: the click is a command to IT, sent BEFORE any local layout, Replace or publish —
@@ -1023,6 +1094,17 @@ public static partial class Playback
     {
         long now = FrameNowMs();
         string path = context.Equals(s_pageContext) ? RemotePlan.PageRoute(s_pageUrl) : "";
+        // Offline (8.4): a saved list pages from disk, and the list is then the whole context (no more pages). Any other
+        // context's page waits for the connection: its link is kept and the reducer is told more follow, so the run-out stops
+        // (EndOfContext) and SessionOnline asks again.
+        if (Playability.LocalOnly)
+        {
+            bool saved = Playability.HasSavedList(context);
+            int appended = saved ? AppendSavedRows(context) : 0;
+            Log.Info("playback", saved ? "context page offline: " + appended + " row(s) from the saved list" : "context page deferred: offline");
+            Post(Input.Paged(context, appended, morePages: !saved && path.Length > 0, now));
+            return;
+        }
         if (path.Length == 0 || Entities.Current is null) { Post(Input.Paged(context, 0, morePages: false, now)); return; }
         if (Dj.Of(context) is { } session) { RequestDjPage(context, session); return; }   // a lexicon session pages through its own fetch
         long seq = s_contextSeq;
@@ -1043,6 +1125,52 @@ public static partial class Playback
             });
         });
         if (!queued) Post(Input.Paged(context, 0, morePages: false, now));
+    }
+
+    /// <summary>Offline (8.4): append the saved list's rows the queue does not hold yet, in list order, as Context NextUp, while
+    /// the context is still the one on the deck. Answers how many landed. The next-page link is left as it is: the rows the
+    /// network would have paged are the list's own. UI thread.</summary>
+    static int AppendSavedRows(EntityId context)
+    {
+        if (!context.Equals(s_state.Context) || Entities.Current is null || !Queue.LocalQueueWritable(s_state.Own.Kind)) return 0;
+        Rebind();
+        ReadOnlySpan<int> slots = Playability.SavedSlots(context);
+        if (slots.IsEmpty) return 0;
+        int existing = Queue.Count;
+        int cap = existing + Math.Min(slots.Length, RemotePlan.MaxRows);
+        int[] packed = ArrayPool<int>.Shared.Rent(cap);
+        QueueEdge[] rows = ArrayPool<QueueEdge>.Shared.Rent(cap);
+        try
+        {
+            Queue.PackedRefs.CopyTo(packed);
+            Queue.Rows.CopyTo(rows);
+            int n = existing;
+            for (int k = 0; k < slots.Length && n < cap; k++)
+            {
+                int target = Queue.Pack(new EntityRef(EntityKind.Track, slots[k]));
+                if (target == 0) continue;
+                bool held = false;
+                for (int j = 0; j < existing && !held; j++) held = packed[j] == target;
+                if (held) continue;
+                packed[n] = target;
+                rows[n] = new QueueEdge(0, (byte)QueueProvider.Context, (byte)QueueBucket.NextUp);
+                n++;
+            }
+            int appended = n - existing;
+            if (appended > 0)
+            {
+                FillQueueIds(context, packed.AsSpan(0, n), rows.AsSpan(0, n));
+                Queue.Replace(packed.AsSpan(0, n), rows.AsSpan(0, n), Queue.ContextStart);
+                s_uids.Retain(Queue.Rows);
+                Entities.Publish();
+            }
+            return appended;
+        }
+        finally
+        {
+            ArrayPool<int>.Shared.Return(packed);
+            ArrayPool<QueueEdge>.Shared.Return(rows);
+        }
     }
 
     /// <summary>GET one context-resolve page (a context's or an autoplay answer's next_page_url) on an api thread and
@@ -1345,13 +1473,16 @@ public static partial class Playback
     /// <para>BUT FIRST THE DOCUMENT'S OWN ROWS: when the session document carried the queue (<see cref="RestorePoint.Rows"/>),
     /// they are laid back directly (<see cref="LayPersistedRows"/>) and no seed is decided at all — the queue leaves
     /// <see cref="EdgeState.Unknown"/> here, which is <see cref="Queue.DecideSeed"/>'s guard. That is what brings an
-    /// autoplay queue, or one whose context ran out, back after a restart; the context seed alone could not.</para></summary>
-    public static void Restore(in RestorePoint point)
+    /// autoplay queue, or one whose context ran out, back after a restart; the context seed alone could not.</para>
+    /// <para>Answers whether the deck was handed to playback. False when it stood down (no catalogue scope yet, as on a
+    /// signed-out start, or no row for the track): the caller keeps the saved deck for a later launch
+    /// (<c>Shell.AttachPlayback</c>), since nothing of this run has replaced it.</para></summary>
+    public static bool Restore(in RestorePoint point)
     {
-        if (point.IsEmpty || !point.Track.IsPlayable || Entities.Current is null) return;
+        if (point.IsEmpty || !point.Track.IsPlayable || Entities.Current is null) return false;
         Rebind();                                          // a deck from a retired scope is carried before this one lands
         EntityRef row = Entities.Ref(point.Track);
-        if (row.IsNone) return;
+        if (row.IsNone) return false;
         LocalLibrary.RuleItem(point.Track);
         // A DJ deck (plan-dj D4) resumes from a fresh lexicon session, not from the document's rows: those are an old session's
         // segments, which no page of the new one holds (no DJ keys, no paging). The seed below resolves the session (ResolveDjSeed).
@@ -1368,7 +1499,16 @@ public static partial class Playback
             bool hasContext = !point.Context.IsEmpty && !point.Context.Equals(point.Track);
             Queue.SeedSource source = Queue.DecideSeed(Queue.State, hasCurrent: true, hasClusterTracks: false, hasContext);
             bool seeding;
-            if (source == Queue.SeedSource.Context && !Spotify.Current.IsOnline && !(dj && Dj.AnswersOffline))
+            // 8.6: a context whose list is saved on this PC is rebuilt from disk at once, so Next and Previous work offline.
+            QueueCursor saved = !dj && source == Queue.SeedSource.Context && !Spotify.Current.IsOnline
+                ? LaySavedContext(point.Context, row) : QueueCursor.None;
+            if (!saved.IsNone)
+            {
+                cursor = saved;
+                seeding = true;                            // laid: neither a resolve nor the bare row
+                Log.Info("playback", "queue seed from the saved list of " + point.Context.Kind + " (offline)");
+            }
+            else if (source == Queue.SeedSource.Context && !Spotify.Current.IsOnline && !(dj && Dj.AnswersOffline))
             {
                 Log.Info("playback", "queue seed deferred: the session is not online yet, arming a retry");
                 ArmSeedRetry(point.Context, point.Track);
@@ -1400,6 +1540,40 @@ public static partial class Playback
         s_pageUrl = "";
         ForgetAutoplayPage();
         Post(Input.ContextPages(point.Context, morePages: false, now));
+        return true;
+    }
+
+    /// <summary>8.6: lay a restored deck's context from its saved list (<see cref="Playability.SavedSlots"/>) around
+    /// <paramref name="row"/>, in list order, and answer the deck's cursor; <see cref="QueueCursor.None"/>, with nothing
+    /// written, when the context has no saved list or the list does not hold the row. UI thread, at boot.</summary>
+    static QueueCursor LaySavedContext(EntityId context, EntityRef row)
+    {
+        if (!Playability.TryRentSavedRows(context, out EntityRef[] list, out int count)) return QueueCursor.None;
+        int[] targets = ArrayPool<int>.Shared.Rent(count);
+        int[] packed = ArrayPool<int>.Shared.Rent(RemotePlan.MaxRows);
+        QueueEdge[] laid = ArrayPool<QueueEdge>.Shared.Rent(RemotePlan.MaxRows);
+        try
+        {
+            int start = -1;
+            for (int k = 0; k < count && start < 0; k++) if (list[k] == row) start = k;
+            if (start < 0) return QueueCursor.None;
+            Queue.Pack(list.AsSpan(0, count), targets);
+            int n = RemotePlan.Layout(targets.AsSpan(0, count), start, default, default, default, default,
+                packed.AsSpan(0, RemotePlan.MaxRows), laid.AsSpan(0, RemotePlan.MaxRows), out int deck);
+            if (deck < 0 || n <= 0) return QueueCursor.None;
+            FillQueueIds(context, packed.AsSpan(0, n), laid.AsSpan(0, n));
+            Queue.Replace(packed.AsSpan(0, n), laid.AsSpan(0, n));
+            s_uids.Retain(Queue.Rows);
+            Entities.Publish();                            // boot is no posted drain
+            return Queue.CursorOf(deck);
+        }
+        finally
+        {
+            ArrayPool<EntityRef>.Shared.Return(list);
+            ArrayPool<int>.Shared.Return(targets);
+            ArrayPool<int>.Shared.Return(packed);
+            ArrayPool<QueueEdge>.Shared.Return(laid);
+        }
     }
 
     /// <summary>How many rows around the deck the restore asks the catalog for at playback priority; the rest of the

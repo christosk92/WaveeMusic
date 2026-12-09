@@ -41,6 +41,7 @@ using FluentGpu.Foundation;
 using FluentGpu.Hooks;
 using FluentGpu.Input;
 using FluentGpu.Localization;
+using FluentGpu.Scene;
 using FluentGpu.Scroll.Runtime;
 using FluentGpu.Signals;
 using FluentGpu.Theming;
@@ -247,11 +248,14 @@ internal sealed partial class ZuneBand : Component
         UseLayoutEffect(() =>
         {
             if (Context.Scene is not { } scene || Context.Anim is not { } anim) return;
+            var move = Design.Reduced ? ScrollMove.Immediate : ScrollMove.Glide;
             // A crossing into the rotating tier glides the words to their rotated places (they never jump there).
             _carousel.Slide(scene, anim, carousel, Design.Reduced, enterGlide: true);
-            if (pivotOn && !carousel && !more && _pivots.HandleOf(destinations[Math.Clamp(lit, 0, destinations.Count - 1)].Id) is { IsNull: false } active
-                && scene.IsLive(active))
-                scene.BringIntoView(active, move: Design.Reduced ? ScrollMove.Immediate : ScrollMove.Glide);
+            // The carousel's lead stands on the gutter, so a rotating run rests unscrolled: an offset it brings in (the lit word revealed at Small, a
+            // wheel over the run) glides back to 0 with the words' slide, the two moves adding up to where each word was drawn.
+            if (carousel) ScrollRunHome(scene, _carousel.Strip, move);
+            else if (pivotOn && !more && _pivots.HandleOf(destinations[Math.Clamp(lit, 0, destinations.Count - 1)].Id) is { IsNull: false } active)
+                Reveal(scene, active, move);
             if (_carousel.TakeRefocus() && _carousel.Order.Length > 0 && _carousel.WordOf(_carousel.Order[0]) is { IsNull: false } lead && scene.IsLive(lead))
                 (hooks.MoveFocusVisual ?? hooks.RestoreFocus)?.Invoke(lead);
         }, DepKey.From(orderKey, carousel ? 1 : 0, (int)tiers.Window, lit));
@@ -346,6 +350,31 @@ internal sealed partial class ZuneBand : Component
         Width = width, Shrink = 0f, HitTestVisible = false,
         Animate = Design.Reduced ? null : ZuneBandTiers.InsetMotion,
     };
+
+    /// <summary>Brings <paramref name="word"/> into its run's view (row 1's pivots, row 2's playlist names): the least move that shows it whole, measured
+    /// on the run's LAID width from a layout effect. Not the engine's BringIntoView, which measures on the scroller's handle: in a layout effect the
+    /// handle still holds the previous frame's geometry, and on the mount frame none (viewport 0), so its minimal move aimed past the end and latched
+    /// there as a restore that a later crossing resolved: the run scrolled the lead off its gutter at Compact (the band.first-pivot error).</summary>
+    internal static void Reveal(SceneStore scene, NodeHandle word, ScrollMove move)
+    {
+        if (word.IsNull || !scene.IsLive(word)) return;
+        var run = scene.Parent(word);
+        while (!run.IsNull && !scene.HasScroll(run)) run = scene.Parent(run);
+        if (run.IsNull || scene.ScrollHandleFor(run) is not { } handle) return;
+        var content = scene.ScrollRef(run).ContentNode;
+        if (content.IsNull || !scene.IsLive(content)) return;
+        RectF at = scene.AbsoluteLayoutRect(word);
+        double x = at.X - scene.AbsoluteLayoutRect(content).X, view = scene.AbsoluteLayoutRect(run).W, now = handle.Plan.Dest;
+        double target = x < now ? x : x + at.W > now + view ? x + at.W - view : now;
+        if (Math.Abs(target - now) >= ZuneBandRules.RunStill || handle.RestorePending) handle.ScrollTo(Math.Max(0.0, target), move);
+    }
+
+    /// <summary>A rotating run (the carousel) rests unscrolled: any offset, or a reveal still latched, goes back to 0.</summary>
+    static void ScrollRunHome(SceneStore scene, NodeHandle run, ScrollMove move)
+    {
+        if (run.IsNull || !scene.IsLive(run) || scene.ScrollHandleFor(run) is not { } handle) return;
+        if (handle.Plan.Dest >= ZuneBandRules.RunStill || handle.RestorePending) handle.ScrollTo(0.0, move);
+    }
 
     // ── row 1's parts ────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -549,7 +578,10 @@ internal sealed partial class ZuneBand : Component
             Children = tileKids.ToArray(),
         };
         if (pin.Menu is { } menu && !Controls.IsNullOverlay(overlay)) tileBox = tileBox.WithContextMenu(overlay, menu);
-        var tile = ToolTip.Wrap(tileBox, pin.Label);
+        Element tile = ToolTip.Wrap(tileBox, pin.Label);
+        // A saved pin's download badge stands over the art's bottom right corner, past the tile's clip (visuals concept 4.6); it never moves the pins.
+        if (ZuneBandBadge.Layer(pin.Id) is { } badge)
+            tile = new BoxEl { ZStack = true, Width = art, Height = art, Shrink = 0f, Children = [tile, badge] };
 
         var playing = pin.Playing;
         return new BoxEl

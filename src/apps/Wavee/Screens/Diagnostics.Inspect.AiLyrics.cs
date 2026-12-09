@@ -20,7 +20,7 @@ public static partial class Diagnostics
     {
         /// <summary>The cases `state kind=ai ai=` stages, in the order `help` lists them.</summary>
         internal static readonly string[] AiCases =
-            ["off", "unavailable", "setup", "downloading", "paused", "preparing", "ready", "lang-failed", "setup-failed", "error", "timed", "timing", "none"];
+            ["off", "unavailable", "setup", "downloading", "waiting", "paused", "preparing", "ready", "lang-failed", "setup-failed", "error", "timed", "timing", "none"];
 
         /// <summary>The failure kinds `error=` takes (with `ai=lang-failed|setup-failed|error`).</summary>
         internal static readonly string[] AiErrors = ["notfound", "offline", "network", "hash", "diskfull", "unknown", "runtime", "nonpu", "compile"];
@@ -112,6 +112,13 @@ public static partial class Diagnostics
                 {
                     Phase = AiLyrics.SetupPhase.Downloading, InstalledBytes = 0, PendingDownloadBytes = all,
                     Download = new AiLyrics.DownloadProgress(AiLyrics.DownloadPhase.Downloading, all * 2 / 5, all, 6.5e6, "separator.onnx"),
+                },
+                // held by a transfer gate (no connection): the card's line names the gate in place of the speed
+                "waiting" => ready with
+                {
+                    Phase = AiLyrics.SetupPhase.Downloading, InstalledBytes = 0, PendingDownloadBytes = all,
+                    Download = new AiLyrics.DownloadProgress(AiLyrics.DownloadPhase.Checking, all * 2 / 5, all, 0, "",
+                        FluentGpu.Localization.Loc.Get(Strings.Downloads.Chip.Offline)),
                 },
                 "paused" => ready with
                 {

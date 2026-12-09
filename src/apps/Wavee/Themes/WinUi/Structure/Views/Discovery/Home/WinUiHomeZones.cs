@@ -719,7 +719,7 @@ internal static partial class WinUiHomeZones
         var (title, body, action) = EmptyFacetCopy.Keys(zone.Key);
         return Controls.Vacancy(Controls.VacancyVoice.Empty,
             title: Loc.Get(title), subtitle: Loc.Get(body), actionLabel: Loc.Get(action),
-            onAction: HomeVerbs.OpenBrowse);
+            onAction: HomeVerbs.EmptyFacetAction(zone.Key));
     }
 
     // ══ 3. SHARED ═══════════════════════════════════════════════════════════════════════════════════════════════════

@@ -292,6 +292,7 @@ public static partial class Spotify
 
         Status.Value = s.Phase;
         Fault.Value = s.Fault;
+        NoteLink(phaseBefore, in s, fx);
 
         if ((fx & SessionEffects.CloseAll) == SessionEffects.CloseAll) CloseLogin();
         if ((fx & SessionEffects.CloseAp) != 0) CloseAp();
@@ -365,6 +366,8 @@ public static partial class Spotify
         var scope = Entities.Current;
         if (scope is null) return;
         CatalogScope next = WelcomeScope(scope.Key, account, market, s.Tier);
+        // session.lastScope (offline plan §5.3): the next launch boots into the scope this welcome named, online or not.
+        RememberScope(Platform.Settings, in next);
         if (next == scope.Key) return;
         Entities.Switch(next);
         Playback.Rebind();               // G-241: the restored deck follows the scope switch before the next drain
@@ -460,6 +463,113 @@ public static partial class Spotify
     /// <summary>Close the session WITHOUT signing out: every socket down and the tokens forgotten, the stored credential
     /// kept, so the next <see cref="Login"/> resumes. What a shutdown or a headless run's exit calls. Returns immediately.</summary>
     public static void Disconnect() => Publish(new SessionEvent(SessionEventKind.Disconnect));
+
+    // ── 5b. the provider link (offline-app-behaviour-implementation.md 4.4) ────────────────────────────────────────────
+    //
+    // The session's facts as `Connectivity` reads them, and nothing more: the standing is the phase and the fault, `Kick` is
+    // the existing links kick, `Park` the `Disconnect` that keeps the stored credential, `Unpark` the stored-credential
+    // `Login`. Nothing new is sent; `--fake`'s session (one-way Online, no socket) is never parked.
+
+    /// <summary>When the session's standing entered <see cref="LinkKind.Retrying"/> or <see cref="LinkKind.Refused"/>
+    /// (Environment.TickCount64; 0 otherwise). Written on the UI thread inside <see cref="Apply"/>, read from any thread.</summary>
+    static long s_linkSinceMs;
+    /// <summary>A credential is stored (the composition's boot read, then every transition's <see cref="Session.HasCredential"/>).
+    /// The session's own flag is false until its first login event, and a boot held offline never logs in.</summary>
+    static volatile bool s_credentialStored;
+    /// <summary>The session was Online at least once in this process: a later lost credential is a sign-in, not a first run.</summary>
+    static volatile bool s_everLive;
+    static ProviderLink? s_providerLink;
+
+    /// <summary>The account provider's link for <c>Connectivity</c>, made once by the composition root.
+    /// <paramref name="credentialStored"/>: the boot's read of the credential slot.</summary>
+    internal static IProviderLink Link(bool credentialStored)
+    {
+        s_credentialStored = credentialStored;
+        return s_providerLink ??= new ProviderLink();
+    }
+
+    /// <summary>UI THREAD, from <see cref="Apply"/>: the standing's age, the credential fact, and the link's change event.</summary>
+    static void NoteLink(SessionPhase phaseBefore, in Session s, SessionEffects fx)
+    {
+        if ((fx & SessionEffects.ClearCredential) != 0) s_credentialStored = false;
+        else if (s.HasCredential) s_credentialStored = true;
+        if (s.Phase == SessionPhase.Online) s_everLive = true;
+        LinkKind before = KindOf(phaseBefore), now = KindOf(s.Phase);
+        if (now != before) Volatile.Write(ref s_linkSinceMs, now is LinkKind.Retrying or LinkKind.Refused ? Environment.TickCount64 : 0);
+        s_providerLink?.Raise();
+    }
+
+    static LinkKind KindOf(SessionPhase phase) => phase switch
+    {
+        SessionPhase.Online => LinkKind.Up,
+        SessionPhase.Offline => LinkKind.Parked,
+        SessionPhase.Failed => LinkKind.Refused,
+        _ => LinkKind.Retrying,   // the login ladder and a reconnect: the session is trying
+    };
+
+    /// <summary>The <see cref="IProviderLink"/> adapter over the published <see cref="Current"/> session.</summary>
+    sealed class ProviderLink : IProviderLink
+    {
+        public string ProviderId => "spotify";
+        public string DisplayName => "Spotify";
+
+        public LinkStanding Standing
+        {
+            get
+            {
+                Session s = Current;
+                long since = Volatile.Read(ref s_linkSinceMs);
+                return KindOf(s.Phase) switch
+                {
+                    LinkKind.Up => LinkStanding.Up,
+                    LinkKind.Retrying => LinkStanding.Retrying(since == 0 ? Environment.TickCount64 : since),
+                    LinkKind.Refused => LinkStanding.Refused(since, KeepsCredential(s.Fault)),
+                    _ => LinkStanding.Parked,
+                };
+            }
+        }
+
+        public AccountStanding Account
+        {
+            get
+            {
+                Session s = Current;
+                if (s.Phase == SessionPhase.Online) return AccountStanding.Live;
+                bool stored = s_credentialStored && !(s.Phase == SessionPhase.Failed && !KeepsCredential(s.Fault));
+                if (stored) return AccountStanding.Resumable;
+                return s_everLive || Platform.Scope.Provider != "fake" ? AccountStanding.SignInRequired : AccountStanding.None;
+            }
+        }
+
+        public event Action? Changed;
+
+        public void Raise() => Changed?.Invoke();
+
+        /// <summary>The session's own HTTP clients (<c>Wire.Handler</c> names): the api, the session's mints and the DJ's
+        /// voice. Media hosts (the audio cdn, images, canvas) are other hosts: their answers prove a route, not the service.</summary>
+        public bool OwnsClient(string wireClient) => wireClient is "api" or "session" or "api-tts";
+
+        public void Kick() => Spotify.Kick("connectivity");
+
+        public void Park()
+        {
+            if (Platform.Args.Fake) return;
+            if (Current.Phase is SessionPhase.Offline or SessionPhase.Failed) return;
+            Disconnect();
+        }
+
+        public void Unpark()
+        {
+            if (Platform.Args.Fake) return;
+            if (Current.Phase != SessionPhase.Offline || !s_credentialStored) return;
+            Login();
+        }
+
+        /// <summary>A refusal that keeps the credential (D24): a protocol error, a travel restriction, the network. Only a
+        /// confirmed bad credential, a Free account or no credential at all ask for a sign-in.</summary>
+        static bool KeepsCredential(SessionFault fault)
+            => fault is not (SessionFault.CredentialRejected or SessionFault.NotPremium or SessionFault.NoCredential);
+    }
 
     // ── 6. epochs and threads ────────────────────────────────────────────────────────────────────────────────────────
 

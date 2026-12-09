@@ -46,23 +46,23 @@ internal static class ZuneNotifications
         for (int i = 0; i < props.Rows.Count; i++)
             rows.Add(Row(props, props.Rows[i], overlay, layout));
 
-        Element loaded = rows.Count > 0
-            ? new ScrollEl
-            {
-                MaxHeight = feedMax, ContentSized = true, AutoEdgeFade = true, ScrollKey = "notifications",
-                Content = new BoxEl { Direction = 1, Width = inner, Children = rows.ToArray() },
-            }
-            : PanelEmpty(props.EmptyText, inner);
+        // The Sync group (offline plan 10.6) is the panel's FIRST group: the feed's scroll carries it above the rows (or above the empty line), so a long
+        // list of failures scrolls with the feed under the header and never pushes the panel past its cap.
+        Element sync = Embed.Comp(new SyncGroupProps(props.Sync, layout, inner), static () => new SyncGroupView()) with { Key = "zn:sync" };
+        Element loaded = new ScrollEl
+        {
+            MaxHeight = feedMax, ContentSized = true, AutoEdgeFade = true, ScrollKey = "notifications",
+            Content = new BoxEl { Direction = 1, Width = inner, Children = rows.Count > 0 ? [sync, .. rows] : [sync, PanelEmpty(props.EmptyText, inner)] },
+        };
         // A feed still loading is its skeleton at the feed's loaded size (the rows' own shape, derived, filling the feed's height), never a bare
         // "Loading..." line that the rows then push open (audit B7, V24). One region in every state: the rows landing replace the bars in place.
         var cell = ctx.Hooks.UseRef<LoadingCell?>(null);
         var loading = cell.Value ??= new LoadingCell();
-        loading.Now = props.Loading;
+        loading.Now = props.Loading && props.Sync.Peek().IsEmpty;   // the group stands while the remote feeds load
         Element body = new SkelRegionEl(
             Pending: loading.Read, Failed: s_never, Content: () => loaded, ShimmerSource: () => FeedShimmer(props.Now, inner, feedMax, layout),
             OnFailed: null, Reveal: SkelReveal.FadeOnly, Style: SkeletonStyle.Default, Group: null, SmoothResize: false);
 
-        var pending = props.PendingEdits;
         return new BoxEl
         {
             Key = ZuneOverlayRules.PanelKey, Direction = 1, Width = panelW, MinWidth = panelW, MaxHeight = panelH,
@@ -73,7 +73,6 @@ internal static class ZuneNotifications
                 // never doubles at rest.
                 new BoxEl { Direction = 1, MinWidth = 0f, Children = [PanelHeader(props, layout), Hints.Slot(HintSurfaces.BellHeader)] },
                 FilterWords(props.Filter, props.Host, layout),
-                Embed.Comp(() => new PendingSyncRow(pending)) with { Key = "zn:pending-sync" },
                 body,
             ],
         };
@@ -108,33 +107,116 @@ internal static class ZuneNotifications
         };
     }
 
-    // ── the pending-sync line ───────────────────────────────────────────────────────────────────────────────────────
+    // ── the Sync group (offline plan 10.6, 7.6.1, 7.7) ────────────────────────────────────────────────────────────────
 
-    /// <summary>"n playlist changes still syncing": its own component, so the outbox draining never re-renders the feed; nothing at 0, which is nearly always.</summary>
-    sealed class PendingSyncRow(IReadSignal<int> edits) : Component
+    /// <summary>The group's inputs: the core's group (bound) and the tier's layout (the command words' target), re-pushed on every panel render.</summary>
+    sealed record SyncGroupProps(IReadSignal<SyncGroup> Group, ZuneOverlayLayout Layout, float Width);
+
+    /// <summary>The outbox's waiting and failed actions as flat blocks under hairlines (Z-OfflineSync), every word the core's. Its own component, so
+    /// the outbox draining never re-renders the feed; nothing at all while nothing waits or failed.</summary>
+    sealed class SyncGroupView : Component
     {
         public override Element Render()
         {
-            int pending = edits.Value;
-            if (pending <= 0) return new BoxEl { Height = 0f, HitTestVisible = false };
-            return new BoxEl
+            var p = UseProps<SyncGroupProps>();
+            var g = p.Group.Value;
+            if (g.IsEmpty) return new BoxEl { Height = 0f, HitTestVisible = false };
+            var words = new PanelWords(new ZuneKit(ZuneSettingsTiers.For(p.Layout.Tier)), p.Layout.WordHeight);
+            var kids = new List<Element>(2 + g.Old.Count + g.Failed.Count);
+            if (g.Head != SyncHeadState.None) kids.Add(SyncHead(g, words, p.Width));
+            foreach (var card in g.Old) kids.Add(SyncBlock(card, words));
+            if (g.Failed.Count > 0)
             {
-                Direction = 0, AlignItems = FlexAlign.Center, Gap = ZuneOverlayRules.PendingGap,
-                Children =
-                [
-                    Icon(Icons.Refresh, ZuneOverlayRules.PendingIcon, Tok.TextTertiary),
-                    R.Type.MicroMeta(Strings.Notifications.PendingSync(pending)) with { Color = Tok.TextSecondary, Grow = 1f, Wrap = TextWrap.Wrap, MinWidth = 0f },
-                ],
-            };
+                kids.Add(SyncFailedHeading(g, words));
+                foreach (var card in g.Failed) kids.Add(SyncBlock(card, words));
+            }
+            return new BoxEl { Direction = 1, MinWidth = 0f, Children = kids.ToArray() };
         }
     }
+
+    /// <summary>The panel's command words (the header's and the Sync group's): the kit's word, at least the overlay tier's word height tall and
+    /// wide (32 from Small up, 40 at Compact): the kit's own target is the settings page's, which keeps a bare 26-DIP word above Compact.</summary>
+    readonly record struct PanelWords(ZuneKit Kit, float Height)
+    {
+        public BoxEl Cmd(string text, Action onClick, bool accent = false) => Kit.Cmd(text, onClick, accent: accent) with { MinHeight = Height, MinWidth = Height };
+    }
+
+    /// <summary>The head block: the pending glyph and "{n} changes waiting to sync" over its body, "go online" in Offline mode; or "syncing {n}
+    /// changes…" over the 2-DIP line track.</summary>
+    static Element SyncHead(SyncGroup g, PanelWords kit, float width)
+    {
+        var words = new List<Element>(3)
+        {
+            ZuneText.Cased(R.Type.DenseMeta(g.HeadTitle), LabelKind.Label) with { Color = Tok.TextPrimary, Wrap = TextWrap.Wrap, MinWidth = 0f },
+        };
+        if (g.HeadBody.Length > 0)
+            words.Add(ZuneText.Cased(R.Type.DenseMeta(g.HeadBody), LabelKind.Label) with { Color = Tok.TextSecondary, Wrap = TextWrap.Wrap, MinWidth = 0f });
+        if (g.Head == SyncHeadState.Sending)
+            words.Add(new BoxEl { Margin = ZuneSyncRules.TrackMargin, Children = [ProgressBar.Indeterminate(MathF.Max(1f, width - ZuneSyncRules.Glyph - ZuneSyncRules.GlyphGap))] });
+        if (g.HeadVerb is { } verb)
+            words.Add(new BoxEl { Direction = 0, Margin = ZuneSyncRules.WordsMargin, Children = [kit.Cmd(verb.Label, verb.Run, accent: true)] });
+        return SyncFrame("zn:sync:head", new BoxEl
+        {
+            Direction = 0, Gap = ZuneSyncRules.GlyphGap, AlignItems = FlexAlign.Start, MinWidth = 0f,
+            Children =
+            [
+                new BoxEl { Margin = ZuneSyncRules.GlyphMargin, Shrink = 0f, Children = [Icon(Icons.Refresh, ZuneSyncRules.Glyph, Tok.TextSecondary)] },
+                new BoxEl { Direction = 1, Grow = 1f, Basis = 0f, Gap = ZuneSyncRules.LineGap, MinWidth = 0f, Children = words.ToArray() },
+            ],
+        });
+    }
+
+    /// <summary>"{n} changes didn't sync" in the heading face, with "discard all" (it asks first) as an accent word at the end.</summary>
+    static Element SyncFailedHeading(SyncGroup g, PanelWords kit) => SyncFrame("zn:sync:failed", new BoxEl
+    {
+        Direction = 0, AlignItems = FlexAlign.Center, Gap = ZuneSyncRules.GlyphGap, MinWidth = 0f,
+        Children =
+        [
+            Icon(Icons.Warning, ZuneSyncRules.Glyph, Tok.SystemFillCaution),
+            ZuneText.Cased(R.Type.DenseTitle(g.FailedHeading), LabelKind.Label) with { Color = Tok.TextPrimary, Grow = 1f, Basis = 0f, MinWidth = 0f, Wrap = TextWrap.Wrap },
+            .. g.DiscardAll is { } all ? new Element[] { kit.Cmd(all.Label, all.Run, accent: true) } : [],
+        ],
+    });
+
+    /// <summary>One failure (or one action waiting 30 days): the sentence, the quieter line, the two choices as words (the first in the accent).</summary>
+    static Element SyncBlock(SyncCard card, PanelWords kit)
+    {
+        var kids = new List<Element>(3)
+        {
+            ZuneText.Cased(R.Type.DenseMeta(card.Text), LabelKind.Label) with { Color = Tok.TextPrimary, Wrap = TextWrap.Wrap, MinWidth = 0f },
+        };
+        if (card.Sub.Length > 0)
+            kids.Add(ZuneText.Cased(R.Type.DenseMeta(card.Sub), LabelKind.Label) with { Color = Tok.TextSecondary, Wrap = TextWrap.Wrap, MinWidth = 0f });
+        kids.Add(new BoxEl
+        {
+            Direction = 0, Wrap = true, Gap = ZuneSyncRules.WordsGap, Margin = ZuneSyncRules.WordsMargin,
+            Children = card.Secondary is { } second
+                ? [kit.Cmd(card.Primary.Label, card.Primary.Run, accent: true), kit.Cmd(second.Label, second.Run)]
+                : [kit.Cmd(card.Primary.Label, card.Primary.Run, accent: true)],
+        });
+        return SyncFrame(card.Key, new BoxEl { Direction = 1, Gap = ZuneSyncRules.LineGap, MinWidth = 0f, Children = kids.ToArray() });
+    }
+
+    /// <summary>A block: the padding above and below, the hairline under it, its enter, exit and slide.</summary>
+    static BoxEl SyncFrame(string key, Element content) => new()
+    {
+        Key = key, Direction = 1, MinWidth = 0f,
+        Enter = new EnterExit(Dy: ZuneOverlayRules.RowEnterDy, Opacity: 0f, Active: true),
+        Exit = new EnterExit(Dy: ZuneOverlayRules.RowExitDy, Opacity: 0f, Active: true),
+        Layout = LayoutTransition.Slide,
+        Children =
+        [
+            new BoxEl { Direction = 1, MinWidth = 0f, Padding = ZuneSyncRules.BlockPadding, Children = [content] },
+            new BoxEl { Height = ZuneSyncRules.Hairline, Shrink = 0f, Fill = Tok.StrokeDividerDefault, HitTestVisible = false },
+        ],
+    };
 
     // ── the title row and the filter words ───────────────────────────────────────────────────────────────────────────
 
     static Element PanelHeader(NotificationsProps props, ZuneOverlayLayout layout)
     {
-        var kit = new ZuneKit(ZuneSettingsTiers.For(layout.Tier));
-        var commands = new List<Element>(2)
+        var kit = new PanelWords(new ZuneKit(ZuneSettingsTiers.For(layout.Tier)), layout.WordHeight);
+        var commands = new List<Element>(3)
         {
             // Mark all read must also clear the OS banners it acknowledges (the verb does): the panel only asks.
             kit.Cmd(Loc.Get(Strings.Notifications.MarkAllRead), props.Host.Verbs.MarkAllRead),

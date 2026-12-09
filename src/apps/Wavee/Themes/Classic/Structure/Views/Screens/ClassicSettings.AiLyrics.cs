@@ -19,7 +19,9 @@
 // NO LAYOUT JUMPS: every phase is ONE SettingsCard (Ready: ONE SettingsExpander) in a keyed arm that fades in (Dy 4) and
 // out, inside a column whose height reflows (MotionTok.ControlNormal) so the sections below glide instead of jumping.
 // While Ready the column drops its reflow: the expander animates its own disclosure, and a second reflow on the parent
-// would chase it frame by frame.
+// would chase it frame by frame. A language's Download (or its Try again) swaps the tall open expander for the short
+// Downloading card under the user's scroll offset, which would leave the card above the view: the swap that a click in the
+// card started glides the card back into view (a minimal move; no move when it is still on screen).
 
 using FluentGpu;
 using FluentGpu.Animation;
@@ -28,6 +30,7 @@ using FluentGpu.Dsl;
 using FluentGpu.Foundation;
 using FluentGpu.Hooks;
 using FluentGpu.Localization;
+using FluentGpu.Scroll.Runtime;
 using FluentGpu.Signals;
 using static FluentGpu.Dsl.Ui;
 using AiS = Wavee.Strings.Settings.Lyrics.Ai;
@@ -98,6 +101,14 @@ internal static partial class ClassicSettings
         static string[]? s_aiLangOrder;
         static long[]? s_aiLangBytes;
 
+        /// <summary>A language's install was started from inside the card: the next phase change brings the card into view.</summary>
+        static bool s_aiFollow;
+
+        NodeHandle _column;
+        readonly Action<NodeHandle> _columnRealized;
+
+        public AiLyricsCardView() => _columnRealized = h => _column = h;
+
         static TemplateParts AiLiveDescription()
         {
             var parts = new TemplateParts();
@@ -148,6 +159,14 @@ internal static partial class ClassicSettings
             var expanded = ExpandCell("lyrics.ai", false);
             _ = SettingsFacts.AiLyricsEpoch.Value;
             bool deferred = s_aiRemoveDeferred.Value;
+            var phase = shape.Phase;
+            UseLayoutEffect(() =>
+            {
+                bool follow = s_aiFollow;
+                s_aiFollow = false;
+                if (follow && phase != AiLyrics.SetupPhase.Ready)
+                    Context.Scene?.BringIntoView(_column, float.NaN, Design.Reduced ? ScrollMove.Immediate : ScrollMove.Glide, ScrollEdgeCueResolver.DefaultBandDip);
+            }, DepKey.From((int)phase));
 
             // The full status for the values the shape leaves out (read without subscribing: the shape is the trigger).
             var st = AiLyrics.Current.Peek();
@@ -177,7 +196,7 @@ internal static partial class ClassicSettings
 
             return new BoxEl
             {
-                Direction = 1, Gap = ClassicSettingsRules.CardSpacing, AlignSelf = FlexAlign.Stretch,
+                Direction = 1, Gap = ClassicSettingsRules.CardSpacing, AlignSelf = FlexAlign.Stretch, OnRealized = _columnRealized,
                 Layout = shape.Phase == AiLyrics.SetupPhase.Ready ? null : (LayoutTransition?)s_aiHeightReflow,
                 Children = kids,
             };
@@ -322,7 +341,7 @@ internal static partial class ClassicSettings
             actions.Add(AccentButton(Loc.Get(AiS.Retry), () =>
             {
                 setDetails(false);                                                 // the next failure opens with its details shut
-                AiDownloadThen(AiLanguageBytes(lang), () => AiLyrics.InstallLanguage(lang));
+                AiDownloadThen(AiLanguageBytes(lang), () => AiInstallFollowed(lang));
             }) with { Key = "ai:retry" });
             return new BoxEl
             {
@@ -412,7 +431,7 @@ internal static partial class ClassicSettings
                 : Caption(AiLyrics.Rules.FormatBytes(bytes));
             Element action = isInstalled
                 ? canRemove ? LinkButton(Loc.Get(AiS.Lang.Remove), () => AiLyrics.RemoveLanguage(lang)) : new BoxEl()
-                : StdButton(Loc.Get(AiS.Lang.Download), () => AiDownloadThen(bytes, () => AiLyrics.InstallLanguage(lang)));
+                : StdButton(Loc.Get(AiS.Lang.Download), () => AiDownloadThen(bytes, () => AiInstallFollowed(lang)));
             return new BoxEl
             {
                 Direction = 0, AlignItems = FlexAlign.Center, Gap = Spacing.M, MinHeight = ClassicSettingsRules.AiLanguageRowHeight,
@@ -427,6 +446,13 @@ internal static partial class ClassicSettings
                     new BoxEl { Width = ClassicSettingsRules.AiLanguageActionWidth, Shrink = 0f, Direction = 0, Justify = FlexJustify.End, Children = [action] },
                 ],
             };
+        }
+
+        /// <summary>A language's install from inside the card: the arm that replaces the Ready card is brought into view.</summary>
+        static void AiInstallFollowed(string lang)
+        {
+            s_aiFollow = true;
+            AiLyrics.InstallLanguage(lang);
         }
 
         // ── verbs with a question first ─────────────────────────────────────────────────────────────────────────────────
@@ -467,10 +493,12 @@ internal static partial class ClassicSettings
         static float AiPrepareFraction(in AiLyrics.Status s)
             => (float)AiLyrics.Rules.PrepareFraction(s.Prepare.WeightDone, s.Prepare.WeightTotal, s.Prepare.Done, s.Prepare.Total);
 
-        /// <summary>"12.3 / 84.0 MB · 4.2 MB/s · 18 s left", or the step's own word while it checks, verifies or installs.</summary>
+        /// <summary>"12.3 / 84.0 MB · 4.2 MB/s · 18 s left", or the step's own word while it checks, verifies or installs, or
+        /// why the download waits ("No connection", "Not enough space": the transfer engine's gate, which lifts by itself).</summary>
         static string AiDownloadLine(in AiLyrics.Status s)
         {
             var d = s.Download;
+            if (d.Waiting.Length > 0) return d.Waiting;
             switch (d.Phase)
             {
                 case AiLyrics.DownloadPhase.Checking: return Loc.Get(AiS.Checking);

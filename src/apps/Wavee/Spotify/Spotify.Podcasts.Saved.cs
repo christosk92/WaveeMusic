@@ -18,7 +18,10 @@ public static partial class Spotify
         static string s_savedUri = "";
         static EntityId[] s_savedEpisodes = [];
         static bool s_savedReady, s_savedBusy, s_savedRefreshAgain, s_savedFailed;
-        static int s_savedStatus, s_savedWrites;
+        static int s_savedStatus;
+        /// <summary>The waiting saves and unsaves (offline plan 7.5): episode → saved, overlaid on <see cref="SavedIds"/>
+        /// until the action leaves the outbox (Spotify.Library.Actions.cs). UI thread.</summary>
+        static Dictionary<EntityId, bool> s_savedOverlay = [];
         static Timer? s_savedPushTimer;
 
         /// <summary>Ready/Empty split apart from a genuine transport failure (§D3.1): a successful read with zero
@@ -82,14 +85,31 @@ public static partial class Spotify
         public static bool IsSaved(Episode episode)
         {
             _ = SavedChanged.Value;
-            return IsSavedScope && episode.IsValid && SavedIds.Contains(episode.Id);
+            if (!episode.IsValid) return false;
+            if (s_savedOverlay.Count > 0 && s_savedOverlay.TryGetValue(episode.Id, out bool waiting)) return waiting;
+            return IsSavedScope && SavedIds.Contains(episode.Id);
+        }
+
+        /// <summary>The library host's reconcile: the waiting episode actions, as they now stand. Bumps
+        /// <see cref="SavedChanged"/> only when the overlay moved. UI thread.</summary>
+        internal static void SetSavedOverlay(Scope scope, Dictionary<EntityId, bool> waiting)
+        {
+            if (waiting.Count == 0 && s_savedOverlay.Count == 0) return;
+            bool same = waiting.Count == s_savedOverlay.Count;
+            if (same)
+                foreach (var (id, saved) in waiting)
+                    if (!s_savedOverlay.TryGetValue(id, out bool had) || had != saved) { same = false; break; }
+            if (same) return;
+            s_savedOverlay = waiting;
+            if (waiting.Count > 0) BindSaved(scope);
+            SavedChanged.Value++;
         }
 
         static void BindSaved(Scope scope)
         {
             if (ReferenceEquals(s_savedScope, scope)) return;
             s_savedScope = scope; s_savedUri = ""; s_savedReady = false; s_savedBusy = false;
-            s_savedRefreshAgain = false; s_savedStatus = 0; s_savedWrites = 0; s_savedFailed = false; s_savedEpisodes = []; SavedIds.Clear();
+            s_savedRefreshAgain = false; s_savedStatus = 0; s_savedFailed = false; s_savedEpisodes = []; SavedIds.Clear();
             SavedChanged.Value++;
         }
 
@@ -247,77 +267,99 @@ public static partial class Spotify
                 Items: [new PlaylistMember(item.Uri, item.ItemId!)])).ToArray();
         }
 
+        /// <summary>Save or unsave one episode: written down in the outbox (offline plan 7.3: allowed offline, pending until
+        /// delivered), shown at once through the overlay. A double click coalesces.</summary>
         public static void ToggleSaved(Episode episode)
         {
-            if (Platform.Args.Fake || !episode.IsValid || SavedBusy) return;
+            if (!episode.IsValid) return;
             _ = SetSavedAsync([episode], !IsSaved(episode), CancellationToken.None);
         }
 
-        /// <summary>One explicit-state batch against a fresh canonical snapshot. Writes queue rather than dropping
-        /// when another save is active; the readback supplies canonical item ids for the following batch.</summary>
+        /// <summary>One explicit state for a set of episodes: each save or unsave is one outbox action (UI thread). The
+        /// task answers once every action is written down (Success), or one was refused (nothing of it recorded); the
+        /// delivery is the outbox's (<see cref="ApplySavedRun"/>).</summary>
         public static Task<Mutation> SetSavedAsync(IReadOnlyList<Episode> episodes, bool saved, CancellationToken ct)
         {
-            if (Platform.Args.Fake) return Task.FromResult(new Mutation(false, 501));
             Scope scope = Entities.Current;
+            if (!Library.TakesActions(scope)) return Task.FromResult(new Mutation(false, 501));
             BindSaved(scope);
             string[] uris = episodes.Where(e => e.IsValid && Egress.Admits(e.Id)).Select(e => e.Id.Text).Distinct(StringComparer.Ordinal).ToArray();
             if (uris.Length == 0) return Task.FromResult(new Mutation(true, 200));
+            var written = new Task<EnqueueResult>[uris.Length];
+            for (int i = 0; i < uris.Length; i++) written[i] = Library.EnqueueSavedEpisode(uris[i], saved);
+            return Task.WhenAll(written).ContinueWith(t =>
+            {
+                if (!t.IsCompletedSuccessfully) return new Mutation(false, 0);
+                foreach (EnqueueResult r in t.Result) if (!r.Recorded) return new Mutation(false, 0);
+                return new Mutation(true, 200);
+            }, TaskScheduler.Default);
+        }
+
+        /// <summary>API THREAD: the outbox's delivery of one run of saves (or unsaves): one explicit-state batch against a
+        /// fresh canonical snapshot, then a read back. Never repeats an ambiguous ADD: what landed is reconciled from the
+        /// read. One result per episode, in order; an empty array when the write left and no read back answered (the outbox
+        /// then resolves it, offline plan 7.6.1).</summary>
+        internal static ActionResult[] ApplySavedRun(Scope scope, string[] uris, bool saved, CancellationToken ct)
+        {
             uint epoch = scope.Epoch;
             string account = scope.Key.Account, knownUri = s_savedUri;
-            s_savedWrites++; s_savedBusy = true; SavedChanged.Value++;
-            var done = new TaskCompletionSource<Mutation>(TaskCreationOptions.RunContinuationsAsynchronously);
-            if (!Api.Run(() =>
+            using var accountRequest = Api.ForAccount(account);
+            bool held = false, sent = false;
+            try
             {
-                using var accountRequest = Api.ForAccount(account);
-                bool held = false;
-                try
+                SavedNetwork.Wait(ct); held = true;
+                ct.ThrowIfCancellationRequested();
+                if (!ReferenceEquals(Entities.Current, scope) || scope.Epoch != epoch) return Same(uris.Length, ActionResult.Of(ActionOutcome.AuthRequired));
+                SavedSnapshot snapshot = ReadSavedNetwork(knownUri, ct);
+                var ops = SavedBatchMutationOps(uris, saved, snapshot.Items, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                    static () => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(10)));
+                var results = new ActionResult[uris.Length];
+                if (ops.Length == 0) System.Array.Fill(results, ActionResult.Of(ActionOutcome.AlreadyApplied));
+                else
                 {
-                    SavedNetwork.Wait(ct); held = true;
-                    ct.ThrowIfCancellationRequested();
-                    if (!ReferenceEquals(Entities.Current, scope) || scope.Epoch != epoch)
-                        throw new OperationCanceledException("Account changed before Your Episodes write.");
-                    SavedSnapshot snapshot = ReadSavedNetwork(knownUri, ct);
-                    var ops = SavedBatchMutationOps(uris, saved, snapshot.Items, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                        static () => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(10)));
-                    int status = 200;
-                    if (ops.Length > 0)
-                    {
-                        if (!ReferenceEquals(Entities.Current, scope) || scope.Epoch != epoch)
-                            throw new OperationCanceledException("Account changed before Your Episodes write.");
-                        Span<byte> revision = stackalloc byte[Encode.MaxRevisionBytes];
-                        int length = Encode.ResultingRevision(snapshot.Header, revision);
-                        if (length == 0) throw new SavedReadException(502);
-                        string id = snapshot.Uri["spotify:playlist:".Length..];
-                        var result = Api.PlaylistChanges(id,
-                            Encode.PlaylistChanges(revision[..length], ops, account, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), Encode.NewNonce()), ct);
-                        status = result.Status;
-                        // Never repeat an ambiguous ADD: reconcile what actually landed.
-                        snapshot = ReadSavedNetwork(snapshot.Uri, ct);
-                        var present = snapshot.Items.Select(item => item.Uri).ToHashSet(StringComparer.Ordinal);
-                        if (uris.All(uri => present.Contains(uri) == saved)) status = 200;
-                        else if (result.Ok) status = 409;
-                    }
-                    Complete(snapshot, status);
+                    if (!ReferenceEquals(Entities.Current, scope) || scope.Epoch != epoch) return Same(uris.Length, ActionResult.Of(ActionOutcome.AuthRequired));
+                    Span<byte> revision = stackalloc byte[Encode.MaxRevisionBytes];
+                    int length = Encode.ResultingRevision(snapshot.Header, revision);
+                    if (length == 0) throw new SavedReadException(502);
+                    string id = snapshot.Uri["spotify:playlist:".Length..];
+                    sent = true;
+                    var result = Api.PlaylistChanges(id,
+                        Encode.PlaylistChanges(revision[..length], ops, account, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), Encode.NewNonce()), ct);
+                    // Never repeat an ambiguous ADD: reconcile what actually landed.
+                    snapshot = ReadSavedNetwork(snapshot.Uri, ct);
+                    var present = snapshot.Items.Select(item => item.Uri).ToHashSet(StringComparer.Ordinal);
+                    ActionResult missed = result.Ok ? ActionResult.Of(ActionOutcome.Conflict, "not in Your Episodes after the write")
+                                                    : Library.WriteOutcome(result.Status, result.RetryAfterSeconds);
+                    for (int i = 0; i < uris.Length; i++)
+                        results[i] = present.Contains(uris[i]) == saved ? ActionResult.Of(ActionOutcome.Applied) : missed;
                 }
-                catch (Exception ex)
-                {
-                    int status = ex is SavedReadException read ? read.Status : ex is OperationCanceledException ? 409 : 0;
-                    Log.Warn("podcast", "Your Episodes mutation did not settle", ex);
-                    Complete(null, status);
-                }
-                finally { if (held) SavedNetwork.Release(); }
-            })) Complete(null, 503);
-            return done.Task;
+                SavedSnapshot landed = snapshot;
+                Post(() => LandSaved(scope, epoch, landed, 200, fromWrite: true));
+                return results;
+            }
+            catch (Exception ex) when (!sent)
+            {
+                // Nothing left: the read before the write failed, or the run was cancelled before it.
+                int status = ex is SavedReadException read ? read.Status : 0;
+                Log.Warn("podcast", "Your Episodes mutation not sent", ex);
+                ActionResult why = status == 0 ? ActionResult.Of(ActionOutcome.Unreachable)
+                                 : ex is SavedReadException { NotFound: true } ? ActionResult.Of(ActionOutcome.Invalid, "no Your Episodes playlist")
+                                 : Library.WriteOutcome(status, 0);
+                return Same(uris.Length, why);
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("podcast", "Your Episodes mutation sent, its outcome unknown", ex);
+                return [];
+            }
+            finally { if (held) SavedNetwork.Release(); }
 
-            void Complete(SavedSnapshot? snapshot, int status) => Post(() =>
+            static ActionResult[] Same(int n, ActionResult r)
             {
-                if (ReferenceEquals(Entities.Current, scope) && scope.Epoch == epoch && ReferenceEquals(s_savedScope, scope))
-                {
-                    s_savedWrites = Math.Max(0, s_savedWrites - 1);
-                    LandSaved(scope, epoch, snapshot, status);
-                }
-                done.TrySetResult(new Mutation(status is >= 200 and < 300, status, status == 0 || status >= 500));
-            });
+                var all = new ActionResult[n];
+                System.Array.Fill(all, r);
+                return all;
+            }
         }
 
         public static PlaylistOp[] SavedBatchMutationOps(IReadOnlyList<string> episodeUris, bool saved,
@@ -350,10 +392,12 @@ public static partial class Spotify
         /// <summary><paramref name="confirmedEmpty"/> lands a verified EMPTY read (the account has no listen-later
         /// playlist) with <paramref name="snapshot"/> null — the one 404 that is not a failure (§D3.1). Any other
         /// null snapshot is a genuine transport failure, folded through <see cref="FoldSavedLanding"/>.</summary>
-        static void LandSaved(Scope scope, uint epoch, SavedSnapshot? snapshot, int status, bool confirmedEmpty = false)
+        static void LandSaved(Scope scope, uint epoch, SavedSnapshot? snapshot, int status, bool confirmedEmpty = false, bool fromWrite = false)
         {
-            if (!ReferenceEquals(Entities.Current, scope) || scope.Epoch != epoch || !ReferenceEquals(scope, s_savedScope)) return;
-            s_savedBusy = s_savedWrites > 0; s_savedStatus = status;
+            if (!ReferenceEquals(Entities.Current, scope) || scope.Epoch != epoch) return;
+            BindSaved(scope);
+            if (!fromWrite) s_savedBusy = false;   // a delivered write's read back is not the read the page is waiting on
+            s_savedStatus = status;
             var outcome = snapshot is not null ? SavedLandingOutcome.Data
                 : confirmedEmpty ? SavedLandingOutcome.ConfirmedEmpty : SavedLandingOutcome.Failure;
             (s_savedReady, s_savedFailed) = FoldSavedLanding(outcome, s_savedReady);
@@ -372,6 +416,7 @@ public static partial class Spotify
                 if (!Store.WriteBehind(staging)) Staging.Return(staging);
                 Episode[] episodes = s_savedEpisodes.Select(Entities.Episode).ToArray();
                 Entities.Ensure(episodes, EpisodeFields.Row, FetchPriority.Visible);
+                Library.SavedEpisodesLanded(SavedIds);   // the server's current state, for the outbox (offline plan 7.6.1)
             }
             else if (confirmedEmpty)
             {
@@ -381,7 +426,7 @@ public static partial class Spotify
                 s_savedEpisodes = [];
             }
             SavedChanged.Value++;
-            if (s_savedRefreshAgain)
+            if (!fromWrite && s_savedRefreshAgain)
             {
                 s_savedRefreshAgain = false;
                 _ = ReadSavedAsync(CancellationToken.None);

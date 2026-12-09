@@ -43,20 +43,23 @@ internal static class ClassicNotifications
         for (int i = 0; i < props.Rows.Count; i++)
             rows.Add(Row(props, props.Rows[i], overlay));
 
-        Element body = rows.Count > 0
-            ? new ScrollEl
+        // The Sync group (offline plan 10.6) is the panel's FIRST group: the feed's scroll carries it above the rows (or above the empty line), so
+        // a long list of failures scrolls with the feed under the header and the pills and never pushes the panel past its cap.
+        Element sync = Embed.Comp(new SyncGroupProps(props.Sync, tier), static () => new SyncGroupView()) with { Key = "nc-sync" };
+        Element feed = rows.Count > 0
+            ? new BoxEl
             {
-                MaxHeight = feedMax, ContentSized = true, AutoEdgeFade = true, ScrollKey = "notifications",
-                Content = new BoxEl
-                {
-                    Direction = 1, Width = panelW, Padding = ClassicNotificationRules.FeedPadding,
-                    Gap = ClassicNotificationRules.FeedGap,
-                    Children = rows.ToArray(),
-                },
+                Direction = 1, Width = panelW, Padding = ClassicNotificationRules.FeedPadding,
+                Gap = ClassicNotificationRules.FeedGap,
+                Children = rows.ToArray(),
             }
             : PanelEmpty(props.EmptyText, panelW);
+        Element body = new ScrollEl
+        {
+            MaxHeight = feedMax, ContentSized = true, AutoEdgeFade = true, ScrollKey = "notifications",
+            Content = new BoxEl { Direction = 1, Width = panelW, Children = [sync, feed] },
+        };
 
-        var pending = props.PendingEdits;
         return new BoxEl
         {
             Direction = 1, Width = panelW, MinWidth = panelW,
@@ -66,32 +69,113 @@ internal static class ClassicNotifications
                 PanelHeader(props),
                 Hints.Slot(HintSurfaces.BellHeader),   // the bell's hint under its header (design 6.3: Windows notifications)
                 FilterPills(props.Filter, host),
-                Embed.Comp(() => new PendingSyncRow(pending)) with { Key = "nc-pending-sync" },
                 body,
             ],
         };
     }
 
-    // ── the pending-sync line ───────────────────────────────────────────────────────────────────────────────────────
+    // ── the Sync group (offline plan 10.6, 7.6.1, 7.7) ────────────────────────────────────────────────────────────────
 
-    /// <summary>"n playlist changes still syncing" — the app-wide answer to "did that actually happen?". Its own component
-    /// so the outbox draining never re-renders the feed; nothing at 0, which is nearly always.</summary>
-    sealed class PendingSyncRow(IReadSignal<int> edits) : Component
+    /// <summary>The group's inputs: the core's group (bound) and the tier (Compact's 40-DIP actions), re-pushed on every panel render.</summary>
+    sealed record SyncGroupProps(IReadSignal<SyncGroup> Group, ClassicOverlayTier Tier);
+
+    /// <summary>The outbox's waiting and failed actions, every word the core's. Its own component, so the outbox draining never re-renders the
+    /// feed; nothing at all while nothing waits or failed (zero height, no hit-test). The head line (waiting, in Offline mode with "Go online",
+    /// sending over an indeterminate bar), the actions waiting longer than 30 days, then the failed heading with "Discard all" and a card per
+    /// failure with its two choices.</summary>
+    sealed class SyncGroupView : Component
     {
         public override Element Render()
         {
-            int pending = edits.Value;
-            if (pending <= 0) return new BoxEl { Height = 0f, HitTestVisible = false };
+            var p = UseProps<SyncGroupProps>();
+            var g = p.Group.Value;
+            if (g.IsEmpty) return new BoxEl { Height = 0f, HitTestVisible = false };
+            var kids = new List<Element>(2 + g.Old.Count + g.Failed.Count);
+            if (g.Head != SyncHeadState.None) kids.Add(SyncHead(g, p.Tier));
+            foreach (var card in g.Old) kids.Add(SyncCardEl(card, p.Tier));
+            if (g.Failed.Count > 0)
+            {
+                kids.Add(SyncFailedHeading(g, p.Tier));
+                foreach (var card in g.Failed) kids.Add(SyncCardEl(card, p.Tier));
+            }
             return new BoxEl
             {
-                Direction = 0, AlignItems = FlexAlign.Center, Gap = ClassicNotificationRules.PendingGap, Padding = ClassicNotificationRules.PendingPadding,
-                Children =
-                [
-                    Icon(Icons.Refresh, ClassicNotificationRules.PendingIcon, Tok.TextTertiary),
-                    new TextEl(Strings.Notifications.PendingSync(pending)) { Size = ClassicNotificationRules.PendingTextSize, Color = Tok.TextSecondary, Grow = 1f },
-                ],
+                Direction = 1, Padding = ClassicNotificationRules.SyncPadding, Gap = ClassicNotificationRules.SyncGap, MinWidth = 0f,
+                Children = kids.ToArray(),
             };
         }
+    }
+
+    /// <summary>The head line: the pending glyph, "{n} changes waiting to sync" over its body, and "Go online" in Offline mode; or "Syncing {n}
+    /// changes…" over an indeterminate bar.</summary>
+    static Element SyncHead(SyncGroup g, ClassicOverlayTier tier)
+    {
+        var words = new List<Element>(3)
+        {
+            new TextEl(g.HeadTitle) { Size = ClassicNotificationRules.SyncTextSize, LineHeight = ClassicNotificationRules.SyncLine, Weight = 600, Color = Tok.TextPrimary, Wrap = TextWrap.Wrap, MinWidth = 0f },
+        };
+        if (g.HeadBody.Length > 0)
+            words.Add(new TextEl(g.HeadBody) { Size = ClassicNotificationRules.SyncSubSize, LineHeight = ClassicNotificationRules.SyncSubLine, Color = Tok.TextSecondary, Wrap = TextWrap.Wrap, MinWidth = 0f });
+        if (g.Head == SyncHeadState.Sending)
+            words.Add(new BoxEl { Margin = ClassicNotificationRules.SyncBarMargin, Children = [ProgressBar.Indeterminate(ClassicNotificationRules.SyncBarWidth)] });
+        var row = new List<Element>(3)
+        {
+            new BoxEl { Margin = ClassicNotificationRules.SyncGlyphMargin, Shrink = 0f, Children = [Icon(Icons.Refresh, ClassicNotificationRules.SyncGlyph, Tok.TextSecondary)] },
+            new BoxEl { Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, Children = words.ToArray() },
+        };
+        if (g.HeadVerb is { } verb) row.Add(SyncButton(verb, tier) with { AlignSelf = FlexAlign.Center });
+        return SyncFrame("nc-sync:head", new BoxEl { Direction = 0, Gap = ClassicNotificationRules.SyncRowGap, AlignItems = FlexAlign.Start, MinWidth = 0f, Children = row.ToArray() });
+    }
+
+    /// <summary>"{n} changes didn't sync" after the caution glyph, with "Discard all" (it asks first) at the end.</summary>
+    static Element SyncFailedHeading(SyncGroup g, ClassicOverlayTier tier) => new BoxEl
+    {
+        Key = "nc-sync:failed", Direction = 0, AlignItems = FlexAlign.Center, Gap = ClassicNotificationRules.SyncRowGap, Padding = ClassicNotificationRules.SyncHeadingPadding, MinWidth = 0f,
+        Enter = new EnterExit(Dy: ClassicNotificationRules.CardEnterDy, Opacity: 0f, Active: true),
+        Exit = new EnterExit(Dy: ClassicNotificationRules.CardExitDy, Opacity: 0f, Active: true),
+        Layout = LayoutTransition.Slide,
+        Children =
+        [
+            Icon(Icons.Warning, ClassicNotificationRules.SyncGlyph, Tok.SystemFillCaution),
+            new TextEl(g.FailedHeading) { Size = ClassicNotificationRules.SyncTextSize, LineHeight = ClassicNotificationRules.SyncLine, Weight = 600, Color = Tok.TextPrimary, Grow = 1f, MinWidth = 0f, Wrap = TextWrap.Wrap },
+            .. g.DiscardAll is { } all ? new Element[] { SyncButton(all, tier) } : [],
+        ],
+    };
+
+    /// <summary>One failure (or one action waiting 30 days): the sentence, the quieter line under it, and the two choices.</summary>
+    static Element SyncCardEl(SyncCard card, ClassicOverlayTier tier)
+    {
+        var kids = new List<Element>(3)
+        {
+            new TextEl(card.Text) { Size = ClassicNotificationRules.SyncTextSize, LineHeight = ClassicNotificationRules.SyncLine, Color = Tok.TextPrimary, Wrap = TextWrap.Wrap, MinWidth = 0f },
+        };
+        if (card.Sub.Length > 0)
+            kids.Add(new TextEl(card.Sub) { Size = ClassicNotificationRules.SyncSubSize, LineHeight = ClassicNotificationRules.SyncSubLine, Color = Tok.TextSecondary, Wrap = TextWrap.Wrap, MinWidth = 0f });
+        kids.Add(new BoxEl
+        {
+            Direction = 0, Wrap = true, Gap = ClassicNotificationRules.SyncActionsGap, Margin = ClassicNotificationRules.SyncActionsMargin,
+            Children = card.Secondary is { } second ? [SyncButton(card.Primary, tier), SyncButton(second, tier)] : [SyncButton(card.Primary, tier)],
+        });
+        return SyncFrame(card.Key, new BoxEl { Direction = 1, MinWidth = 0f, Children = kids.ToArray() });
+    }
+
+    /// <summary>The group's card: the card fill and stroke, its corners, its enter, exit and slide.</summary>
+    static BoxEl SyncFrame(string key, Element content) => new()
+    {
+        Key = key, Direction = 1, MinWidth = 0f,
+        Padding = ClassicNotificationRules.SyncCardPadding, Corners = CornerRadius4.All(ClassicNotificationRules.SyncCardRadius),
+        Fill = Tok.FillCardDefault, BorderWidth = ClassicNotificationRules.SyncCardStroke, BorderColor = Tok.StrokeCardDefault,
+        Enter = new EnterExit(Dy: ClassicNotificationRules.CardEnterDy, Opacity: 0f, Active: true),
+        Exit = new EnterExit(Dy: ClassicNotificationRules.CardExitDy, Opacity: 0f, Active: true),
+        Layout = LayoutTransition.Slide,
+        Children = [content],
+    };
+
+    /// <summary>A choice: the standard button, 40 DIP tall at Compact (the Compact target).</summary>
+    static BoxEl SyncButton(SyncVerb verb, ClassicOverlayTier tier)
+    {
+        var button = Button.Standard(verb.Label, verb.Run) with { Shrink = 0f };
+        return tier.StripRetryHeight > 0f ? button with { Height = tier.StripRetryHeight, MinHeight = tier.StripRetryHeight } : button;
     }
 
     // ── header and pills ────────────────────────────────────────────────────────────────────────────────────────────

@@ -101,7 +101,7 @@ public static partial class Diagnostics
             None, Help, Status, Mount, Unmount, GoTo, Resize, Frames, Settle, Reset,
             Click, Hover, Key, Type, Scroll, Play, Option, Theme, Find, Dump, Render, Tiers, Lint, Crossing, Trace, State, Dialog,
             Views, Crossings, Setting, Settings, Hint, Recent, Drag, Skeleton, Window, Transport, Home, Hold, Focus, Said, Perf, Film, Pointer, PodcastPages, Nudge, Mix, Dj, Timecode, Drop, LocalScan, LocalIndex, Decode, Friends,
-            MixStyles, DjTts, Lesson, Usage, Quit,   // Quit stays last: the spec table is sized by it
+            MixStyles, DjTts, Lesson, Usage, Downloads, Offline, Outbox, Quit,   // Quit stays last: the spec table is sized by it
         }
 
         // ── the verb table ──────────────────────────────────────────────────────────────────────────────────────────
@@ -350,7 +350,7 @@ public static partial class Diagnostics
 
         /// <summary>The words `state kind=` takes: the ones Shell.SetInspectState (Shell.UI.cs) switches on, which answers false for any
         /// other (the verb then names these). Declared before <see cref="Specs"/>, which reads it.</summary>
-        public static readonly string[] StateKinds = ["empty", "nomatch", "error", "offline", "offline-rows", "loading", "cold-list", "cold-head", "cold-rows", "cold-warm", "cold-faces", "cold-book", "cold-book-chapters", "cold-book-facts", "regen", "regen-edit", "rescope", "rescope-land", "cold-credits", "credits-land", "home-refresh", "home-reanswer", "home-cold", "home-land", "home-following", "home-previews", "daylist-generic", "daylist-land", "head", "head-land", "ai", "runtime", "hdcp", "music-folders", "local-peek", "spotify-match", "linked-video", "none"];
+        public static readonly string[] StateKinds = ["empty", "nomatch", "error", "offline", "offline-rows", "loading", "cold-list", "cold-head", "cold-rows", "cold-warm", "cold-faces", "cold-book", "cold-book-chapters", "cold-book-facts", "regen", "regen-edit", "rescope", "rescope-land", "cold-credits", "credits-land", "home-refresh", "home-reanswer", "home-cold", "home-land", "home-following", "home-previews", "daylist-generic", "daylist-land", "head", "head-land", "ai", "runtime", "hdcp", "music-folders", "local-peek", "spotify-match", "linked-video", "net", "stale", "downloads", "none"];
 
         /// <summary>Every verb, in the order `help` lists them.</summary>
         public static readonly VerbSpec[] Specs =
@@ -525,14 +525,17 @@ public static partial class Diagnostics
                     Arg("words", ArgType.Bool, "with kind=ai ai=timed: the playing track's lyrics also take word timing (each line's words share its span; the store upgrade a cached result takes), so the lyrics surfaces draw it word by word (a line-synced fake: mount lyrics=line); the next mount empties the lyrics store", "false"),
                     Arg("runtime", ArgType.Enum, "with kind=runtime: the Playback settings' runtime card's staged status (no runtime installed or loaded; the next mount puts the boot's back); problem: the error bar with the diagnostics doors and Retry setup, setup: the not-set-up bar, ready: the facts", "problem", string.Join("|", InspectSession.RuntimeCases)),
                     Arg("issue", ArgType.Enum, "with kind=runtime runtime=problem: the typed reason the bar names", "wrongarch", string.Join("|", InspectSession.RuntimeIssues)),
-                    Arg("value", ArgType.Enum, "with kind=music-folders: the local library seeded in memory (no disk, no thread, no setting): none (no folder), scanning (two folders, the first mid-scan), ready (both scanned: an album, loose and unplayable files, a missing one, a cloud-only one), offline (both folders unreachable, their entries kept), changed (ready plus a background change just restated: +4 added, 1 moved), missing (ready with three missing songs and no other unplayable file), listing (the first scan's first second: two folders, nothing read yet), paused (scanning held by battery saver), noaccess (ready, but one music folder refuses this user and a subfolder of the other could not be read), checking (ready plus a network share just added, its reachability being asked off the UI thread), network-online|network-waking|network-slow|network-signin|network-offline (ready plus a NAS share, \\\\nas\\share\\flac, last walked 12 min ago, in that state; slow walks it), folder (path= as the one music folder, walked and read by the real scanner into the in-memory index, synchronously: #240's real-file matching), startup (path= as the one music folder of the in-memory settings, then the app's own start-up, LocalLibrary.Use, over the scratch profile's index file on its own threads: the load, the start-up scan and the restate land over the next frames; once per process, before any other value; state kind=rescope after it is the login's scope switch); with kind=spotify-match (\"Your files and Spotify\"): off (matching off), offer (matching off, the offer on On this PC's Home), matching (the fake catalogue's albums as files, half matched, the chip counting), review (all matched, the review open), focus (the review opened on one untagged song, as Spotify match… opens it), accepted (Exact and Strong accepted, the review closed), versions (phase 2: two copies of Savin' Me both linked to the fake Savin' Me, the copy renamed Savin' Me (hardstyle remix) and set to play by default), versions-spotify (the same, no default chosen), link (the index as it is, e.g. after music-folders value=startup: each file linked to the fake song of its title closest in length, a file named ...remix... set to play by default); with kind=local-peek (what \"Find music on this PC\" counted, no disk; after music-folders value=none): counting (Music and Downloads still counted), landed (Music 1,204 songs with 238 cloud-only, Downloads 37 songs and 12 videos), empty (Downloads holds no song), capped (Music stopped at the 50,000-entry cap), none (no folder to offer); with kind=linked-video (a Spotify track's video version, Shell/Video.LinkedVideos.cs): attach (uri= path=: the file joins the library, linked as the track's video, as the menu's Link a video file and the row's .mp4 drop do), seed-legacy (uri= path=: an old-style attachment in the old store, as an older build left it), migrate (the start-up move of the old store into links), unlink (uri=), default (uri=: Play by default picks the track's video version), list (the reply only)", "ready", "none|scanning|ready|offline|changed|missing|listing|paused|noaccess|checking|network-online|network-waking|network-slow|network-signin|network-offline|folder|startup|counting|landed|empty|capped|off|offer|matching|review|focus|accepted|versions|versions-spotify|link|attach|seed-legacy|migrate|unlink|default|list"),
+                    Arg("value", ArgType.Enum, "with kind=music-folders: the local library seeded in memory (no disk, no thread, no setting): none (no folder), scanning (two folders, the first mid-scan), ready (both scanned: an album, loose and unplayable files, a missing one, a cloud-only one), offline (both folders unreachable, their entries kept), changed (ready plus a background change just restated: +4 added, 1 moved), missing (ready with three missing songs and no other unplayable file), listing (the first scan's first second: two folders, nothing read yet), paused (scanning held by battery saver), noaccess (ready, but one music folder refuses this user and a subfolder of the other could not be read), checking (ready plus a network share just added, its reachability being asked off the UI thread), network-online|network-waking|network-slow|network-signin|network-offline (ready plus a NAS share, \\\\nas\\share\\flac, last walked 12 min ago, in that state; slow walks it), folder (path= as the one music folder, walked and read by the real scanner into the in-memory index, synchronously: #240's real-file matching), startup (path= as the one music folder of the in-memory settings, then the app's own start-up, LocalLibrary.Use, over the scratch profile's index file on its own threads: the load, the start-up scan and the restate land over the next frames; once per process, before any other value; state kind=rescope after it is the login's scope switch); with kind=spotify-match (\"Your files and Spotify\"): off (matching off), offer (matching off, the offer on On this PC's Home), matching (the fake catalogue's albums as files, half matched, the chip counting), review (all matched, the review open), focus (the review opened on one untagged song, as Spotify match… opens it), accepted (Exact and Strong accepted, the review closed), versions (phase 2: two copies of Savin' Me both linked to the fake Savin' Me, the copy renamed Savin' Me (hardstyle remix) and set to play by default), versions-spotify (the same, no default chosen), link (the index as it is, e.g. after music-folders value=startup: each file linked to the fake song of its title closest in length, a file named ...remix... set to play by default); with kind=local-peek (what \"Find music on this PC\" counted, no disk; after music-folders value=none): counting (Music and Downloads still counted), landed (Music 1,204 songs with 238 cloud-only, Downloads 37 songs and 12 videos), empty (Downloads holds no song), capped (Music stopped at the 50,000-entry cap), none (no folder to offer); with kind=linked-video (a Spotify track's video version, Shell/Video.LinkedVideos.cs): attach (uri= path=: the file joins the library, linked as the track's video, as the menu's Link a video file and the row's .mp4 drop do), seed-legacy (uri= path=: an old-style attachment in the old store, as an older build left it), migrate (the start-up move of the old store into links), unlink (uri=), default (uri=: Play by default picks the track's video version), list (the reply only); with kind=net (Connectivity.Stage, in place of the fold; absent: report only): online, connecting (a launch's grace), offline (no network), portal (a network sign-in page), service (the provider not answering), mode (Offline mode); with kind=downloads (a made-up board through Transfers.Stage, no engine; every engine verb inert while it stands; the next mount puts the real board back; default mixed): none (the real board back), empty (no rows), waiting (the active board before anything started: 7 rows, all Waiting), active (2 groups, 3 running at fixed figures, 4 waiting), blocked-storage (6 rows on Storage, the Storage banner), blocked-metered (1 running with an override, 5 on Metered, the Metered banner), blocked-offline (all Offline, the Offline banner), paused (paused all, the Paused banner), error (2 Failed: checksum and not found, 1 retrying, 6 recent issues), mixed (one row of every reason and state: the alignment picture), many (2,000 rows in 40 groups)", "ready", "none|scanning|ready|offline|changed|missing|listing|paused|noaccess|checking|network-online|network-waking|network-slow|network-signin|network-offline|folder|startup|counting|landed|empty|capped|off|offer|matching|review|focus|accepted|versions|versions-spotify|link|attach|seed-legacy|migrate|unlink|default|list|online|connecting|portal|service|mode|waiting|active|blocked-storage|blocked-metered|blocked-offline|error|mixed|many"),
+                    Arg("age", ArgType.String, "with kind=stale: how long ago the open page last answered, staged (3d, 12h, 90m, 45s, or off for the real age); the page status line writes its stamp as though the page came from disk that old and the service could not be asked (offline plan 6.3, 10.4, run V8)", "3d"),
+                    Arg("account", ArgType.Enum, "with kind=net: the account standing staged beside the state (live: signed in; resumable: a stored credential, session not up; signin: refused or signed out; none: a first run)", null, "live|resumable|signin|none"),
                     Arg("path", ArgType.String, "with kind=music-folders value=folder or startup: the folder of real music files to scan (the app's own index file is never touched); with kind=linked-video: the video file"),
                     Arg("hdcp", ArgType.Enum, "with kind=hdcp: the video's screen as the HDCP guard would judge it (no real screen): blocked = protection did not take there (the song plays, every video surface shows the protected-video warning), clear = the window moved to a screen that carries HDCP (the block lifts, the row goes back to its video); the next mount puts the boot's guard back", "blocked", "blocked|clear")], s_settleArgs),
             },
             new(Verb.Dialog, "dialog", "Open the crash prompt (crash, hang), Report a problem (report) or the artist gallery's lightbox over bundled photographs (lightbox) over the current page; key esc closes it", "dialog kind=report")
             {
                 Positional = ["kind"], NeedsMount = true, Acts = true,
-                Args = Join([Arg("kind", ArgType.Enum, "the dialog (rename: the Rename dialog on the spotify-match versions fixture's copy)", null, "crash|hang|report|lightbox|rename")], s_settleArgs),
+                Args = Join([Arg("kind", ArgType.Enum, "the dialog (rename: the Rename dialog on the spotify-match versions fixture's copy; signin: the sign-in door of a signed-out profile, offline plan 10.10)", null, "crash|hang|report|lightbox|rename|signin"),
+                    Arg("code", ArgType.Enum, "with kind=signin: none (the default: no pairing code; once online one is asked for and the refused wire fails it in place) or staged (a made-up live pairing code, in memory)", "none", "none|staged")], s_settleArgs),
             },
             new(Verb.Skeleton, "skeleton", "Compare a page's loading skeleton with the page loaded: the pending fixture (it never loads) against the loaded uri, every shown key's top and height and every Skel.Region's height, in DIP; firstMoved is the jump a person sees when the data lands", "skeleton loaded=spotify:artist:ar3")
             {
@@ -941,6 +944,97 @@ public static partial class Diagnostics
                         IntArg("every", "with do=play: ms of position between series samples", "1000", 50, 60_000),
                         Arg("disk", ArgType.Bool, "with do=reset: also delete the spill folder", "false")],
             },
+            new(Verb.Downloads, "downloads", "The transfer engine on the fixture provider (offline-transfer-engine-implementation.md §13.2): snapshot answers the engine's JSON (§13.3; the board's, staged or real, until the engine runs); step advances a staged board's figures n ticks of the engine's 4 Hz publish (state kind=downloads value=active first), running frames= frames after each when mounted; the engine verbs (start, add, env, policy, verb, wait, suspend, resume, move, sweep, stop, crash) run the real engine in the scratch profile on the fixture's in-process transport (start first; the others reply 'engine not running' before it). M5's doors on the offline manager: standin (id=<page> group=<collection>: a page's header saves and links that collection), header (id=<page> [max=ms]: the header control's phase, words and counts, after watching max ms), press (id=<page> [verb=pause|resume|cancel]: the header's press, the collection's Pause / Resume, or the confirm's Remove), finished (n=<songs> [max=]: the indicator's 'Downloaded · n songs' note, held; with max= cleared after 4 s). wait replies ok:false when max passes first; start stages online/unmetered/plugged/idle but not the drive (a real drive below its floor blocks Storage: env free=200g total=500g)", "downloads do=step n=8")
+            {
+                Positional = ["do"],
+                Args =
+                [
+                    Arg("do", ArgType.Enum, "what to do", "snapshot", string.Join("|", InspectSession.DownloadsVerbs)),
+                    IntArg("idle", "with do=start: ms without a byte before a run is a stall (the engine's 60,000)", null, 100, 600_000),
+                    IntArg("connect", "with do=start: ms allowed to connect (the engine's 15,000)", null, 100, 600_000),
+                    Arg("flush", ArgType.String, "with do=start: a resume point every this many bytes (1m, 512k; the engine's 8m)"),
+                    IntArg("files", "with do=add: how many fixture files (tone-<n>.wav)", "1", 1, 10_000),
+                    Arg("bytes", ArgType.String, "with do=add: each file's length (8m, 512k, 1g)", "8m"),
+                    Arg("group", ArgType.String, "with do=add: the group the files join; with do=verb: the group a group verb acts on; with do=standin: the collection the page stands in for (fixture:playlist:12)", "fixture"),
+                    Arg("class", ArgType.Enum, "with do=add: the transfer class", "user", "interactive|prefetch|user|repair"),
+                    IntArg("parts", "with do=add: sources with their own digest (a pack's parts)", "1", 1, 64),
+                    Arg("fault", ArgType.String, "with do=add: the files' fault list, kind[@offset][xN][:arg] comma-separated (reset@4m, stall@2m, short@7m, long, 503x3, 429:5, 416, norange, etag@6m, html, badhashx2, badpart:2, expire:5, planfailx2, slow:256k, percon:1m, rtt:300, connectx5, diskfull@3m, sharingx2, corrupt, crashcommit; §13.4)"),
+                    Arg("online", ArgType.Bool, "with do=env: the staged network is up"),
+                    Arg("portal", ArgType.Bool, "with do=env: the network answers with its own sign-in page"),
+                    Arg("metered", ArgType.Bool, "with do=env: the network is metered; with do=policy: downloads may use a metered network"),
+                    Arg("battery", ArgType.Bool, "with do=env: on battery; with do=policy: downloads may run on battery"),
+                    Arg("saver", ArgType.Bool, "with do=env: battery saver is on"),
+                    Arg("playback", ArgType.Enum, "with do=env: what playback asks of the link", null, "idle|streaming|urgent"),
+                    IntArg("minute", "with do=env: the local minute of the day (the schedule window's clock)", null, 0, 1_439),
+                    Arg("free", ArgType.String, "with do=env: every volume's free bytes (200g; negative: the real drive again)"),
+                    Arg("total", ArgType.String, "with do=env: every volume's size (500g)"),
+                    Arg("window", ArgType.String, "with do=policy: the schedule window in minutes after midnight, start-end (60-420; 0-0: any time)"),
+                    IntArg("cap", "with do=policy: the bandwidth cap in KiB per second (0: none)", null, 0, 10_000_000),
+                    Arg("quota", ArgType.String, "with do=policy: the storage limit (50g; 0: none)"),
+                    Arg("paused", ArgType.Bool, "with do=policy: pause all"),
+                    Arg("verb", ArgType.Enum, "with do=verb: the public verb; with do=press: pause|resume (the collection) or cancel (Remove download)", null, "pause|resume|cancel|retry|boost|forget"),
+                    Arg("id", ArgType.String, "with do=verb: the transfer (fixture:tone-1); with do=standin|header|press: the page (spotify:playlist:pl6)"),
+                    Arg("gates", ArgType.List, "with do=verb verb=boost: the gates the boost lifts", null, "metered|battery|schedule|all"),
+                    Arg("until", ArgType.Enum, "with do=wait: the condition, waited for on the wall clock", "idle", "idle|done|blocked|failed"),
+                    IntArg("max", "with do=wait: the most ms to wait; with do=header: ms to watch first; with do=finished: clear the note after 4 s", "20000", 1, 600_000),
+                    IntArg("n", "with do=step: ticks (a quarter second of figures each); with do=finished: the songs", "1", 1, 10_000),
+                    IntArg("frames", "with do=step: frames run after each tick when mounted", "15", 0, 600),
+                    Arg("to", ArgType.Path, "with do=move: the new folder of the fixture's root"),
+                    Arg("mode", ArgType.Enum, "with do=move: move the files, or start empty and delete or keep the old folder", "move", "move|empty-delete|empty-keep"),
+                ],
+            },
+            new(Verb.Offline, "offline", "The offline download manager on the fixture offline provider (offline-app-behaviour-implementation.md section 14, M1 and M4): snapshot answers the manager's JSON (offline.db's schema, the binding and its epoch, the counts, every collection, the entries with the provider's local verdict, the fixture's verdicts and drops); bind registers the fixture provider and binds it; unbind closes the binding (sign-out); mark saves a collection (on=false removes it) and waits for its membership; verdict sets the fixture's local answer for an item; drop makes the fixture drop an item's next transfers or commit answers; clock moves the manager's clock; wait polls the inventory until the collection (uri=, else every one) is Downloaded or Partial with nothing Queued or Acquiring, or with on=false until no asset is Retiring; lease holds (on=false releases) an inspector read lease on an item's asset; link stands a collection's entries in for a loaded list's rows (to=); stage stands a collection up as Ready without the transfer engine. Opens offline.db in the scratch profile when the transfer engine has not", "offline do=mark uri=fixture:playlist:12")
+            {
+                Positional = ["do", "by"],
+                Args =
+                [
+                    Arg("do", ArgType.Enum, "what to do", "snapshot", string.Join("|", InspectSession.OfflineVerbs)),
+                    Arg("provider", ArgType.String, "with do=bind: the offline provider", "fixture"),
+                    Arg("account", ArgType.String, "with do=bind: the account the binding is for (opaque)", "fixture-user"),
+                    Arg("uri", ArgType.String, "with do=mark: the collection (fixture:playlist:<n>, fixture:album:<n>, fixture:episode:<n>); with do=show: the fixture show", null, "", "collection"),
+                    Arg("on", ArgType.Bool, "with do=mark: save (true) or remove (false); with do=wait: false waits for the cleanup; with do=lease: false releases", "true"),
+                    Arg("quality", ArgType.Enum, "with do=mark: the quality asked for", "normal", "low|normal|high|veryhigh|lossless"),
+                    Arg("item", ArgType.String, "with do=verdict, do=drop or do=lease: the item (5 is fixture:track:5; or a full key)"),
+                    Arg("value", ArgType.Enum, "with do=verdict: the fixture's local answer for the item", null, string.Join("|", InspectSession.OfflineVerdicts)),
+                    Arg("what", ArgType.Enum, "with do=drop: drop the item's next transfers (a transient fault at plan time) or its commit answers (the file is placed, the answer is lost)", "transfer", "transfer|commit"),
+                    IntArg("n", "with do=drop: how many", "1", 1, 1_000),
+                    Arg("by", ArgType.String, "with do=clock: a signed span (+24h, -90m, 30s, 2d) or reset"),
+                    Arg("to", ArgType.String, "with do=link: the playlist or album whose rows the collection's entries stand in for (spotify:playlist:pl6)"),
+                    Arg("repair", ArgType.String, "with do=stage: this item's asset is then marked Repair, so its row reads Failed (3 is fixture:track:3)"),
+                    Arg("keep", ArgType.String, "with do=show: the show's new-episode policy: how many to keep (3), on or off"),
+                    Arg("link", ArgType.String, "with do=show: the show page whose episodes the fixture show stands for (spotify:show:X)"),
+                    IntArg("publish", "with do=show: publish this many new fixture episodes, then run a pass", "1", 1, 50),
+                    Arg("played", ArgType.String, "with do=show: mark this episode played (on=false: unplayed)"),
+                    Arg("check", ArgType.Bool, "with do=show: run one policy pass", "false"),
+                    IntArg("wait", "the most ms to wait for the manager's work (the bind, the membership read, the publish; with do=wait, the condition: default 120000)", "10000", 100, 600_000),
+                ],
+            },
+            new(Verb.Outbox, "outbox", "The offline-actions outbox on the fixture action provider, in memory (offline-app-behaviour-implementation.md 11.1, 7.6.1; runs V9, V10, V18): list prints the rows and the fixture's server; stage puts made-up pending, failed and uncertain rows in (nothing written); enqueue writes one action down as a user verb would, coalescing included (a create without target= gets a local uri); replay runs one delivery pass with the fixture answering outcome= (apply: truthfully; conflict: once per key) and ResolveAsync answering resolve= (truth: from its state by the 7.6.1 rules) - needs a mount; drop-response makes the fixture apply kinds= and drop the answer (once per key), so the run's rows become Uncertain; restart is a start's recovery (Sending becomes Uncertain); retry and discard are the Sync group's verbs on id=; reset leaves memory mode. Refused while offline.db is attached to the real outbox", "outbox do=stage pending=3 failed=1")
+            {
+                Positional = ["do"],
+                Args = Join(
+                [
+                    Arg("do", ArgType.Enum, "what to do", "list", string.Join("|", InspectSession.OutboxVerbs)),
+                    IntArg("pending", "with do=stage: pending rows", "3", 0, 5_000),
+                    IntArg("failed", "with do=stage: failed rows (Invalid)", "0", 0, 5_000),
+                    IntArg("uncertain", "with do=stage: uncertain rows (a lost answer)", "0", 0, 5_000),
+                    Arg("target", ArgType.String, "with do=stage|enqueue: the set or playlist uri (stage: fixture:list:existing; a fixture:set:… target stages likes)"),
+                    Arg("kind", ArgType.String, "with do=stage|enqueue: the ActionKind (ListAdd, LibraryAdd, ListCreate, ListRename, ListRemove, ListMove, ...)"),
+                    Arg("subject", ArgType.String, "with do=enqueue: the item acted on (default fixture:track:20, 21, ...)"),
+                    Arg("subjects", ArgType.String, "with do=stage: the songs the staged rows name, comma separated, row n the n-th (so the row marks show on real rows; past the list, fixture:track:11, 12, ...)"),
+                    Arg("text", ArgType.String, "with do=enqueue: the new name or description (ListCreate, ListRename, ListDescribe)"),
+                    Arg("seen", ArgType.String, "with do=enqueue: the text the user saw (rename resolution)"),
+                    Arg("item", ArgType.String, "with do=enqueue: the item's identity (ListRemove, ListMove)"),
+                    Arg("anchor", ArgType.String, "with do=enqueue: the neighbour's item identity an add or a move goes after"),
+                    IntArg("to", "with do=enqueue kind=ListMove: the destination index", null, 0, 100_000),
+                    IntArg("n", "with do=enqueue: how many actions (subjects numbered)", "1", 1, 5_000),
+                    Arg("outcome", ArgType.Enum, "with do=replay: the fixture's answer to every action", "apply", string.Join("|", InspectSession.OutboxOutcomes)),
+                    Arg("resolve", ArgType.Enum, "with do=replay: the fixture's answer to ResolveAsync", "truth", string.Join("|", InspectSession.OutboxResolves)),
+                    IntArg("after", "with do=replay outcome=retry: the provider's retry delay in ms (0: the outbox's backoff)", "0", 0, 3_600_000),
+                    Arg("kinds", ArgType.List, "with do=drop-response: the ActionKinds whose answer the fixture drops (none: clear)"),
+                    IntArg("id", "with do=retry|discard: the row", null, 1, int.MaxValue),
+                ], s_settleArgs),
+            },
             new(Verb.Quit, "quit", "Unmount and end the server", "quit") { Aliases = ["exit"] },
         ];
 
@@ -971,7 +1065,7 @@ public static partial class Diagnostics
             "perf" => Verb.Perf, "film" => Verb.Film, "pointer" => Verb.Pointer, "podcastpages" => Verb.PodcastPages, "nudge" => Verb.Nudge, "timecode" => Verb.Timecode, "drop" => Verb.Drop, "localscan" => Verb.LocalScan, "localindex" => Verb.LocalIndex, "decode" => Verb.Decode,
             "djtts" => Verb.DjTts,
             "quit" or "exit" => Verb.Quit,
-            "mixstyles" => Verb.MixStyles, "lesson" => Verb.Lesson, "usage" => Verb.Usage,
+            "mixstyles" => Verb.MixStyles, "lesson" => Verb.Lesson, "usage" => Verb.Usage, "downloads" => Verb.Downloads, "offline" => Verb.Offline, "outbox" => Verb.Outbox,
             "friends" => Verb.Friends,
             _ => Verb.None,
         };

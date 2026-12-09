@@ -11,6 +11,7 @@ using FluentGpu.Foundation;
 using FluentGpu.Localization;
 using FluentGpu.Theming;
 using Wavee.Theming.Contracts;
+using Wavee.Themes.Common;
 using static FluentGpu.Dsl.Ui;
 
 namespace Wavee.Themes.Classic;
@@ -29,6 +30,8 @@ internal static class ClassicProfileChip
         Element picture = props.Known
             ? PersonPicture.Create("", avatar, displayName: props.Name, imageSourcePath: props.AvatarUrl)
             : new BoxEl { Width = avatar, Height = avatar, Shrink = 0f, Corners = CornerRadius4.All(avatar / 2f), Fill = Tok.FillSubtleSecondary };
+
+        picture = CommonChipBadge.Over(picture, avatar, props);   // the offline badge (offline plan 10.3): no width added
 
         Element[] children = !props.ShowName || props.Presenting
             ? [picture]

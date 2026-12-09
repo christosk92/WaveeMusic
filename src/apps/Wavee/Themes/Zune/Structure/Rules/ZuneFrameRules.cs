@@ -344,8 +344,9 @@ public static class ZuneFrameRules
 
     // ── the content states and the page head ─────────────────────────────────────────────────────────────────────────────
 
-    /// <summary>The offline lane's inset: the page <paramref name="gutter"/> either side, 16 from the top, nothing below.</summary>
-    public static Edges4 OfflineLanePadding(float gutter) => new(gutter, 16f, gutter, 0f);
+    /// <summary>The offline lane's inset inside its page row (<see cref="PageRow"/>: the gutters either side are the row's spacers): 16 from the top,
+    /// nothing below.</summary>
+    public static Edges4 OfflineLanePadding() => new(0f, 16f, 0f, 0f);
 
     /// <summary>The page loading bar's height under the band (<c>CommonPageBusy</c>): Zune's busy line, the same as Home's status bar.</summary>
     public const float PageBusyH = ZuneHomeRules.BusyH;
