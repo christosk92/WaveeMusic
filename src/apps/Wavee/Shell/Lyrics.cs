@@ -3382,9 +3382,11 @@ public static partial class Lyrics
             return doc with { Lines = lines };
         }
 
-        /// <summary>The SAME document when no line changes. <c>HtmlDecode</c> spells <c>&amp;apos;</c> and, on a
-        /// second pass, <c>&amp;amp;apos;</c>. It does not spell <c>&amp;apos</c> with no semicolon, which is what
-        /// colour-lyrics sends, so that one form is replaced. <c>&amp;apostrophe</c> is left alone.</summary>
+        /// <summary>The SAME document when no line changes. Colour-lyrics sends <c>&amp;apos</c> with no semicolon;
+        /// another provider for the same song already spells the apostrophe, and the first one to arrive is what
+        /// gets shown — so the song flipped between the two. <c>HtmlDecode</c> spells <c>&amp;apos;</c> and, on a
+        /// second pass, <c>&amp;amp;apos;</c>. The bare form is replaced here, on every provider.
+        /// <c>&amp;apostrophe</c> is left alone.</summary>
         static Doc Apostrophes(Doc doc)
         {
             int n = doc.Lines.Count;
