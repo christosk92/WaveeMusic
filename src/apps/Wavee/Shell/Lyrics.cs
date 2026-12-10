@@ -3384,9 +3384,9 @@ public static partial class Lyrics
 
         /// <summary>The SAME document when no line changes. Colour-lyrics sends <c>&amp;apos</c> with no semicolon;
         /// another provider for the same song already spells the apostrophe, and the first one to arrive is what
-        /// gets shown — so the song flipped between the two. <c>HtmlDecode</c> spells <c>&amp;apos;</c> and, on a
-        /// second pass, <c>&amp;amp;apos;</c>. The bare form is replaced here, on every provider.
-        /// <c>&amp;apostrophe</c> is left alone.</summary>
+        /// gets shown — so the song flipped between the two. Only that spelling and the double-escaped
+        /// <c>&amp;amp;apos</c> (each with or without a semicolon) become an apostrophe. A following letter or digit
+        /// keeps the text (<c>&amp;apostrophe</c>), and every other entity stays as written.</summary>
         static Doc Apostrophes(Doc doc)
         {
             int n = doc.Lines.Count;
@@ -3415,29 +3415,45 @@ public static partial class Lyrics
             return lines is null ? doc : doc with { Lines = lines };
         }
 
-        /// <summary>The SAME instance when nothing in <paramref name="s"/> decodes.</summary>
+        /// <summary>The SAME instance when <paramref name="s"/> contains no apostrophe entity.</summary>
         static string Apostrophe(string s)
         {
             if (s.Length == 0 || s.IndexOf('&') < 0) return s;
-            string cur = System.Net.WebUtility.HtmlDecode(s);
-            if (!string.Equals(cur, s, StringComparison.Ordinal)) cur = System.Net.WebUtility.HtmlDecode(cur);
-            if (cur.IndexOf("&apos", StringComparison.Ordinal) < 0)
-                return string.Equals(cur, s, StringComparison.Ordinal) ? s : cur;
-
-            var sb = new StringBuilder(cur.Length);
-            int start = 0, from = 0, i;
-            bool any = false;
-            while ((i = cur.IndexOf("&apos", from, StringComparison.Ordinal)) >= 0)
+            StringBuilder? sb = null;
+            int start = 0;
+            for (int i = 0; i < s.Length; i++)
             {
-                int after = i + 5;
-                if (after < cur.Length && char.IsAsciiLetterOrDigit(cur[after])) { from = i + 1; continue; }
-                any = true;
-                sb.Append(cur, start, i - start).Append('\'');
-                start = from = after < cur.Length && cur[after] == ';' ? after + 1 : after;
+                if (s[i] != '&') continue;
+                int take = ApostropheToken(s, i);
+                if (take == 0) continue;
+                sb ??= new StringBuilder(s.Length);
+                sb.Append(s, start, i - start).Append('\'');
+                i += take - 1;
+                start = i + 1;
             }
-            return any ? sb.Append(cur, start, cur.Length - start).ToString()
-                : string.Equals(cur, s, StringComparison.Ordinal) ? s : cur;
+            return sb is null ? s : sb.Append(s, start, s.Length - start).ToString();
         }
+
+        /// <summary>The length of an <c>&amp;apos</c> or <c>&amp;amp;apos</c> token at <paramref name="i"/>, including a
+        /// trailing semicolon, or 0 when the match is a longer word (<c>&amp;apostrophe</c>).</summary>
+        static int ApostropheToken(string s, int i)
+        {
+            const string doubled = "&amp;apos";
+            if (MatchAt(s, i, doubled)) return TokenLength(s, i, doubled.Length);
+            const string bare = "&apos";
+            if (MatchAt(s, i, bare)) return TokenLength(s, i, bare.Length);
+            return 0;
+        }
+
+        static int TokenLength(string s, int i, int stem)
+        {
+            int after = i + stem;
+            if (after < s.Length && char.IsAsciiLetterOrDigit(s[after])) return 0;
+            return after < s.Length && s[after] == ';' ? stem + 1 : stem;
+        }
+
+        static bool MatchAt(string s, int i, string token)
+            => i + token.Length <= s.Length && string.CompareOrdinal(s, i, token, 0, token.Length) == 0;
 
         static int FirstKept(bool[] drop)
         {
