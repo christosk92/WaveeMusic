@@ -3280,7 +3280,9 @@ public static partial class Lyrics
     ///
     /// <para>Applied at a SINGLE chokepoint (the aggregator's per-source fetch), so every provider — INCLUDING the
     /// document used as the comparison reference — is cleaned by the same rule and both sides of every comparison stay
-    /// consistent.</para></summary>
+    /// consistent. The same pass spells apostrophes: a provider (Spotify's colour-lyrics among them) sends
+    /// <c>&amp;apos</c> with no semicolon, and sometimes <c>&amp;amp;apos</c>. <c>WebUtility.HtmlDecode</c> leaves the
+    /// semicolon-less form literal, so the line was painted as <c>&amp;apos</c>.</para></summary>
     public static class Clean
     {
         /// <summary>Token overlap with the track's own title+artist above which a LEADING line is the provider's title
@@ -3309,6 +3311,9 @@ public static partial class Lyrics
             credits = 0;
             int n = doc.Lines.Count;
             if (n == 0) return doc;
+
+            // Before the row rules, so a credit check and the painted line see "don't", not "don&apos".
+            doc = DecodeEntities(doc);
 
             var drop = new bool[n];
 
@@ -3378,6 +3383,121 @@ public static partial class Lyrics
                 if (lines[lastIdx].EndMs is null) lines[lastIdx] = lines[lastIdx] with { EndMs = doc.Lines[i].StartMs };
             }
             return doc with { Lines = lines };
+        }
+
+        /// <summary>Spell the apostrophes a provider left as HTML. Returns the SAME document when nothing changes.
+        /// Two passes of <see cref="System.Net.WebUtility.HtmlDecode"/> turn a double-escaped
+        /// <c>&amp;amp;apos;</c> into <c>&amp;apos;</c> and then into <c>'</c>. The semicolon-less forms
+        /// (<c>&amp;apos</c>, <c>&amp;#39</c>, <c>&amp;#x27</c>) are what the colour-lyrics wire actually sends;
+        /// <c>HtmlDecode</c> does not recognise them. A name that keeps going (<c>&amp;apostrophe</c>,
+        /// <c>&amp;#391</c>) stays literal.</summary>
+        static Doc DecodeEntities(Doc doc)
+        {
+            int n = doc.Lines.Count;
+            List<Line>? lines = null;
+            for (int i = 0; i < n; i++)
+            {
+                Line next = DecodeLine(doc.Lines[i]);
+                if (ReferenceEquals(next, doc.Lines[i])) continue;
+                if (lines is null)
+                {
+                    lines = new List<Line>(n);
+                    for (int j = 0; j < n; j++) lines.Add(doc.Lines[j]);
+                }
+                lines[i] = next;
+            }
+            return lines is null ? doc : doc with { Lines = lines };
+        }
+
+        static Line DecodeLine(Line line)
+        {
+            string text = DecodeText(line.Text);
+            string? translation = line.Translation is { } tr ? DecodeText(tr) : null;
+            string? romanization = line.Romanization is { } ro ? DecodeText(ro) : null;
+            IReadOnlyList<Syllable> syl = line.Syllables;
+            List<Syllable>? copy = null;
+            for (int i = 0; i < syl.Count; i++)
+            {
+                string t = DecodeText(syl[i].Text);
+                if (string.Equals(t, syl[i].Text, StringComparison.Ordinal)) continue;
+                copy ??= new List<Syllable>(syl);
+                copy[i] = syl[i] with { Text = t };
+            }
+            if (copy is null
+                && string.Equals(text, line.Text, StringComparison.Ordinal)
+                && string.Equals(translation, line.Translation, StringComparison.Ordinal)
+                && string.Equals(romanization, line.Romanization, StringComparison.Ordinal))
+                return line;
+            return line with { Text = text, Syllables = copy ?? syl, Translation = translation, Romanization = romanization };
+        }
+
+        /// <summary>The SAME instance when <paramref name="s"/> has no <c>&amp;</c> or nothing in it decodes.</summary>
+        static string DecodeText(string s)
+        {
+            if (s.Length == 0 || s.IndexOf('&') < 0) return s;
+            string cur = System.Net.WebUtility.HtmlDecode(s);
+            if (!string.Equals(cur, s, StringComparison.Ordinal) && cur.IndexOf('&') >= 0)
+            {
+                string again = System.Net.WebUtility.HtmlDecode(cur);
+                if (!string.Equals(again, cur, StringComparison.Ordinal)) cur = again;
+            }
+            return BareApostrophes(cur);
+        }
+
+        /// <summary>Apostrophe entities the semicolon-requiring decoder leaves behind.</summary>
+        static string BareApostrophes(string s)
+        {
+            int amp = s.IndexOf('&');
+            if (amp < 0) return s;
+            StringBuilder? sb = null;
+            int start = 0;
+            for (int i = amp; i < s.Length; i++)
+            {
+                if (s[i] != '&' || !TryBareApostrophe(s, i, out int consumed)) continue;
+                sb ??= new StringBuilder(s.Length);
+                sb.Append(s, start, i - start);
+                sb.Append('\'');
+                i += consumed - 1;
+                start = i + 1;
+            }
+            if (sb is null) return s;
+            sb.Append(s, start, s.Length - start);
+            return sb.ToString();
+        }
+
+        static bool TryBareApostrophe(string s, int i, out int consumed)
+        {
+            consumed = 0;
+            if (Match(s, i, "&apos", out int after) && !NameContinues(s, after))
+            {
+                consumed = TakeSemi(s, after, 5);
+                return true;
+            }
+            if (Match(s, i, "&#39", out after) && (after >= s.Length || s[after] is < '0' or > '9'))
+            {
+                consumed = TakeSemi(s, after, 4);
+                return true;
+            }
+            if ((Match(s, i, "&#x27", out after) || Match(s, i, "&#X27", out after)) && !HexContinues(s, after))
+            {
+                consumed = TakeSemi(s, after, 5);
+                return true;
+            }
+            return false;
+
+            static bool Match(string s, int i, string name, out int after)
+            {
+                after = i + name.Length;
+                return after <= s.Length && string.CompareOrdinal(s, i, name, 0, name.Length) == 0;
+            }
+
+            static bool NameContinues(string s, int after)
+                => after < s.Length && s[after] is (>= 'A' and <= 'Z') or (>= 'a' and <= 'z') or (>= '0' and <= '9');
+
+            static bool HexContinues(string s, int after)
+                => after < s.Length && s[after] is (>= '0' and <= '9') or (>= 'a' and <= 'f') or (>= 'A' and <= 'F');
+
+            static int TakeSemi(string s, int after, int bare) => after < s.Length && s[after] == ';' ? bare + 1 : bare;
         }
 
         static int FirstKept(bool[] drop)
