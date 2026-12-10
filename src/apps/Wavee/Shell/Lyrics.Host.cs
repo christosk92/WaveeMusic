@@ -1268,16 +1268,19 @@ public static partial class Lyrics
                     // cover the rows that actually render.
                     var swept = Clean.Apply(fromDisk);
                     int junk = fromDisk.Lines.Count - swept.Lines.Count;
-                    if (swept.Lines.Count > 0 && junk > 0) fromDisk = swept;
+                    // An apostrophe rewrite keeps the line count, so it is not "junk". Adopt it anyway.
+                    bool spelled = swept.Lines.Count > 0 && junk == 0 && !ReferenceEquals(swept, fromDisk);
+                    if (swept.Lines.Count > 0 && (junk > 0 || spelled)) fromDisk = swept;
                     else junk = 0;
                     // Overwrite the file DIRECTLY, not through the never-downgrade guard: this is the one case where a
                     // "downgrade" is the correction, and the guard exists to stop exactly the write we want here.
-                    if (unsingable || junk > 0)
+                    if (unsingable || junk > 0 || spelled)
                     {
                         disk.Save(trackId, fromDisk, entry.Provisional);
                         string why = unsingable && junk > 0 ? $"unsingable word timing + {junk} non-lyric line(s)"
                             : unsingable ? "unsingable word timing (stripped to line sync)"
-                            : $"{junk} non-lyric line(s)";
+                            : junk > 0 ? $"{junk} non-lyric line(s)"
+                            : "apostrophes stored as &apos";
                         Log.Info(Diag.Category, $"repaired the cached document for {trackId} — {why} — and re-persisted it");
                     }
                     lock (_gate)
@@ -1850,12 +1853,14 @@ public static partial class Lyrics
                 int removed = c.Document.Lines.Count - cleaned.Lines.Count;
                 if (cleaned.Lines.Count == 0)
                     return new Probed(null, Outcome.Miss, Ms(), With("every line was provider metadata or instrumental filler"));
+                // Entity-only rewrites keep the line count, so reference inequality is the "did Clean change it" test.
+                if (!ReferenceEquals(cleaned, c.Document))
+                    c = c with { Document = cleaned };
                 if (removed > 0)
                 {
                     Probe.Note(source.Id, credits > 0
                         ? $"dropped {removed} non-lyric line(s) ({credits} credit header(s), {removed - credits} blank/♪/boilerplate/title header)"
                         : $"dropped {removed} non-lyric line(s) (blank/♪/boilerplate/title header)");
-                    c = c with { Document = cleaned };
                 }
                 // DECOY gate — the anti-scraping tell (206 nonsense lines, every one exactly 4000 ms, running to 13:56
                 // on a 3:30 track). Neither check is about whether the timing is SINGABLE (that is the word-timing gate
