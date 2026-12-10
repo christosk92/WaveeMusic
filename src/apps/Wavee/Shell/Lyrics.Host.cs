@@ -1248,30 +1248,6 @@ public static partial class Lyrics
             finally { lock (_gate) _inFlight.Remove(trackId); }
         }
 
-        /// <summary>True when a cached document still has an apostrophe entity the cleaner would spell. Used only
-        /// to say why a repair was re-persisted.</summary>
-        static bool ContainsApos(Doc doc)
-        {
-            for (int i = 0; i < doc.Lines.Count; i++)
-            {
-                var line = doc.Lines[i];
-                if (Has(line.Text) || Has(line.Translation) || Has(line.Romanization)) return true;
-                var syl = line.Syllables;
-                for (int s = 0; s < syl.Count; s++) if (Has(syl[s].Text)) return true;
-            }
-            return false;
-
-            static bool Has(string? s) => s is not null && (
-                s.Contains("&apos", StringComparison.Ordinal)
-                || s.Contains("&#39", StringComparison.Ordinal)
-                || s.Contains("&#x27", StringComparison.Ordinal)
-                || s.Contains("&#X27", StringComparison.Ordinal)
-                || s.Contains("&amp;apos", StringComparison.Ordinal)
-                || s.Contains("&amp;#39", StringComparison.Ordinal)
-                || s.Contains("&amp;#x27", StringComparison.Ordinal)
-                || s.Contains("&amp;#X27", StringComparison.Ordinal));
-        }
-
         async Task<Doc?> FetchAndCacheAsync(string trackId)
         {
             // Read-through, BEFORE resolve and before the fan-out: resolving can itself hit the network, so a disk hit
@@ -1290,27 +1266,21 @@ public static partial class Lyrics
                     // Same self-heal for junk lines. The header rule is metadata-driven and a disk hit deliberately
                     // never resolves the track, so it is skipped here — the other two families are metadata-free and
                     // cover the rows that actually render.
-                    bool apos = ContainsApos(fromDisk);
                     var swept = Clean.Apply(fromDisk);
                     int junk = fromDisk.Lines.Count - swept.Lines.Count;
-                    bool adopted = false;
-                    if (swept.Lines.Count > 0 && !ReferenceEquals(swept, fromDisk))
-                    {
-                        fromDisk = swept;
-                        adopted = true;
-                    }
+                    // An apostrophe rewrite keeps the line count, so it is not "junk". Adopt it anyway.
+                    bool spelled = swept.Lines.Count > 0 && junk == 0 && !ReferenceEquals(swept, fromDisk);
+                    if (swept.Lines.Count > 0 && (junk > 0 || spelled)) fromDisk = swept;
                     else junk = 0;
                     // Overwrite the file DIRECTLY, not through the never-downgrade guard: this is the one case where a
                     // "downgrade" is the correction, and the guard exists to stop exactly the write we want here.
-                    // An apostrophe-only rewrite has the same line count, so it has to be adopted on its own.
-                    if (unsingable || adopted)
+                    if (unsingable || junk > 0 || spelled)
                     {
                         disk.Save(trackId, fromDisk, entry.Provisional);
                         string why = unsingable && junk > 0 ? $"unsingable word timing + {junk} non-lyric line(s)"
                             : unsingable ? "unsingable word timing (stripped to line sync)"
                             : junk > 0 ? $"{junk} non-lyric line(s)"
                             : "apostrophes stored as &apos";
-                        if (apos && (unsingable || junk > 0)) why += " + apostrophes stored as &apos";
                         Log.Info(Diag.Category, $"repaired the cached document for {trackId} — {why} — and re-persisted it");
                     }
                     lock (_gate)
