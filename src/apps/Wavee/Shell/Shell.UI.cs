@@ -158,27 +158,32 @@ public static partial class Shell
     /// it changes (a crossing into or out of Huge, a Huge window resized), and a crossing to a one-panel tier folds a lone second pane into
     /// the panel. The tier's pane ARRANGEMENT (contract 1.29) goes out with them: which bodies dock beside the primary and on which side,
     /// capped by the rule's MaxDocked (the structure clamps that by its own option, Zune's `maxDockedPanes`).</summary>
-    static void PublishPanelTier(Theming.PanelTierRule rule, float viewportWidth)
+    static void PublishPanelTier(Theming.PanelTierRule rule, float viewportWidth, Theming.PanelPolicy panel)
     {
+        float nav = Sidebar.PresentedWidth.Value;
         // A tier with a dock line (P6 W4a, WinUI) docks only where the page keeps its floor beside the nav pane and the panel; below it the
         // panel floats at the same width (held on the way back while it is OPEN, so a resize never chatters at the line; a closed panel docks at the line itself). Read live: the nav pane's presented
         // width (a hamburger docks or undocks the panel) and the committed panel width (a seam drag commits on release, never mid-gesture).
         if (rule.Docks && rule.DockContentFloor > 0f)
         {
-            var placed = rule.PlacementAt(viewportWidth, Sidebar.PresentedWidth.Value, Ui.RailWidth.Value,
+            // A yielding tier (WinUI's dock and yield) narrows the docked panel toward the policy's least width before it floats, so the line
+            // is the least width's; the committed width is the ceiling's to set, below.
+            var placed = rule.PlacementAt(viewportWidth, nav, rule.DockYields ? panel.MinWidth : Ui.RailWidth.Value,
                 dockedNow: !Ui.RailOpen.Peek() || Ui.PanelPlacement.Peek() == Theming.Contracts.PanelPlacement.Dock);
             if (placed != rule.Placement) rule = rule with { Placement = placed };
         }
         float floor = rule.FloorFor(viewportWidth);
+        float ceiling = rule.CeilingFor(viewportWidth, nav, panel.DockGap);
         var panes = rule.Arrangement;
         Ui.PanelPlacement.SetIfChanged(rule.Placement);
         Ui.RailFits.SetIfChanged(rule.Docks);
         if (panes.Count > 0) Ui.PanelPanes.SetIfChanged(panes);   // kept through a one-pane tier: nothing reads it there, and the next docking tier's lands with it
         Ui.SecondPaneAllowed.SetIfChanged(rule.DocksTwo);
-        if (Ui.PanelFloor.Peek() != floor)
+        if (Ui.PanelFloor.Peek() != floor || !Ui.PanelCeiling.Peek().Equals(ceiling))
         {
             Ui.PanelFloor.Value = floor;
-            PanelHost.Shared.FitWidthToFloor(floor);
+            Ui.PanelCeiling.Value = ceiling;
+            PanelHost.Shared.FitWidthToTier(floor, ceiling);
         }
         PanelHost.Shared.FoldSecondIntoPrimary();
     }
@@ -324,13 +329,17 @@ public static partial class Shell
                 Sidebar.FollowTier(tiers.WindowNow, policies.NavPane);
                 var size0 = vp.Peek();
                 // A structure without a nav tree presents no pane from the first frame (P5 ZK).
+                bool yields0 = Sidebar.YieldsToPanel(policies.Panel.For(tiers.WindowNow), FrameModel.BandOf(tiers.WindowNow), size0.Width,
+                    Sidebar.Editing.Peek(), Sidebar.UserCollapsed.Peek(), Sidebar.Width.Peek(), Ui.RailOpen.Peek(), Sidebar.PanelYieldDeclined.Peek(),
+                    policies.NavPane);
+                Sidebar.YieldedToPanel.SetIfChanged(yields0);
                 var pane0 = FrameModel.Gate(FrameModel.Seed(new WindowFacts(size0.Width, size0.Height), tiers.WindowNow,
-                    Sidebar.UserCollapsed.Peek(), Sidebar.Editing.Peek(), Sidebar.Width.Peek(), policies.NavPane), ShellCaps.Now.NavTree);
+                    Sidebar.UserCollapsed.Peek() || yields0, Sidebar.Editing.Peek(), Sidebar.Width.Peek(), policies.NavPane), ShellCaps.Now.NavTree);
                 Sidebar.Band.SetIfChanged(pane0.Band);
                 Sidebar.Mode.SetIfChanged(pane0.Mode);
                 Sidebar.PresentedWidth.SetIfChanged(pane0.PresentedWidth);
                 // The panel's placement is known before the first layout too, so a launch at any size lays the panel out where it belongs.
-                PublishPanelTier(policies.Panel.For(tiers.WindowNow), size0.Width);
+                PublishPanelTier(policies.Panel.For(tiers.WindowNow), size0.Width, policies.Panel);
             }
             // The content tier is estimated from the sidebar the seed above just settled, then the facts are published.
             tiers.Complete(Context);
@@ -372,6 +381,11 @@ public static partial class Shell
                 var nav = ShellPolicy.Tracked.NavPane;
                 bool dragging = FrameModel.PresentsDrag(_sidebarDragging.Value, band, nav);
                 float seam = dragging ? Sidebar.Seam.Value : 0f;
+                // WinUI's dock and yield: an expanded pane presents its rail while the open panel needs the room (never written to the collapse).
+                bool yields = Sidebar.YieldsToPanel(ShellPolicy.Tracked.Panel.For(tiers.Window), band, size.Width, editing, collapsed, expandedWidth,
+                    Ui.RailOpen.Value, Sidebar.PanelYieldDeclined.Value, nav);
+                Sidebar.YieldedToPanel.SetIfChanged(yields);
+                collapsed |= yields;
                 // A structure without a nav tree presents no pane at all (P5 ZK); the stored width and collapse are left alone.
                 var pane = FrameModel.Gate(FrameModel.Present(new WindowFacts(size.Width, size.Height), band, collapsed, editing, expandedWidth,
                     dragging, seam, nav), ShellCaps.Tracked.NavTree);
@@ -484,7 +498,9 @@ public static partial class Shell
             UseSignalEffect(static () => Spotify.Friends.OnWindowHidden(s_hooks?.WindowOccluded?.Value ?? false));
             UseSignalEffect(() => _pageStageHosts.SetIfChanged(
                 Video.DockedHosting.PageStageHosts(Ui.ActiveStagePlayable.Value, Playback.CurrentId.Value.Text)));
-            UseSignalEffect(() => PublishPanelTier(ShellPolicy.Tracked.Panel.For(tiers.Window), vp.Value.Width));
+            UseSignalEffect(() => PublishPanelTier(ShellPolicy.Tracked.Panel.For(tiers.Window), vp.Value.Width, ShellPolicy.Tracked.Panel));
+            // The pane the user asked back while it had yielded to the panel yields again the next time the panel opens.
+            UseSignalEffect(static () => { if (!Ui.RailOpen.Value) Sidebar.PanelYieldDeclined.SetIfChanged(false); });
             // A policy change (a theme switch) moves the panel's bounds: the committed width follows them. The stored preference is
             // left alone, so the next launch loads it again through the new bounds.
             UseSignalEffect(() => PanelHost.Shared.FitWidthTo(ShellPolicy.Tracked.Panel));

@@ -610,6 +610,21 @@ public static partial class Sidebar
     /// <summary>The overlay pane (the drawer in Tiny, the pane over a forced rail in Narrow) is open. Session-only.</summary>
     public static readonly Signal<bool> OverlayOpen = new(false);
 
+    /// <summary>The user asked for the expanded pane back while it had yielded to the open panel (<c>PanelTierRule.NavYieldRoom</c>): it stays
+    /// expanded (the docked panel narrows instead) until the panel closes. Session-only; the shell clears it when the panel closes.</summary>
+    public static readonly Signal<bool> PanelYieldDeclined = new(false);
+
+    /// <summary>The expanded pane has yielded to the open panel right now (the shell's presentation effect writes it).</summary>
+    public static readonly Signal<bool> YieldedToPanel = new(false);
+
+    /// <summary>Does the pane yield to the open panel (<see cref="Shell.FrameRules.NavYields"/>)? Only in a band where it would present expanded,
+    /// and never while the sidebar is being edited (Edit presents the pane). Pure: the presentation effect and the content-width estimate ask it
+    /// the same question with the same inputs.</summary>
+    public static bool YieldsToPanel(Theming.PanelTierRule rule, SidebarWindowBand band, float viewportWidth, bool editing, bool userCollapsed,
+        float expandedWidth, bool railOpen, bool declined, Theming.NavPanePolicy? nav)
+        => !editing && SidebarPaneModeRules.Resolve(band, false, false, nav) == SidebarPaneMode.Expanded
+            && Shell.FrameRules.NavYields(rule, viewportWidth, expandedWidth, railOpen, userCollapsed, declined);
+
     /// <summary>Edit mode (P4). False until then; the title bar, the overlay guards and the seam already read it.</summary>
     public static readonly Signal<bool> Editing = new(false);
 
@@ -638,6 +653,8 @@ public static partial class Sidebar
     {
         if (Editing.Peek() || !ShellCaps.Now.NavTree) return;
         if (SidebarPaneModeRules.HasOverlay(Band.Peek())) { OverlayOpen.Value = !OverlayOpen.Peek(); return; }
+        // A pane that yielded to the open panel comes back on the user's word, without writing the collapse (it never was the user's).
+        if (YieldedToPanel.Peek()) { PanelYieldDeclined.Value = true; return; }
         Apply(SidebarResizeRules.Toggle(ResizeState()));
     }
 
@@ -649,6 +666,7 @@ public static partial class Sidebar
     {
         if (Editing.Peek() || !ShellCaps.Now.NavTree) return;
         if (SidebarPaneModeRules.HasOverlay(Band.Peek())) { OverlayOpen.SetIfChanged(true); return; }
+        if (YieldedToPanel.Peek()) { PanelYieldDeclined.Value = true; return; }
         if (UserCollapsed.Peek()) Apply(SidebarResizeRules.Toggle(ResizeState()));
     }
 

@@ -175,10 +175,19 @@ public static class WinUiPlayerTiers
     /// <summary>The pane's width (340) and the docked pane's drag range (280-480).</summary>
     public const float PanelW = 340f, PanelMinW = 280f, PanelMaxW = 480f;
 
-    /// <summary>The page's floor beside a docked pane (the board's 480) and the hold before an overlay docks again (24).</summary>
-    public const float DockFloor = WinUiTiers.ContentFloorW, DockHold = 24f;
+    /// <summary>Dock and yield: the pane never floats over the page above Compact. Room is found in two steps. An expanded nav pane yields to its
+    /// rail while the pane is open where the board's sum (nav + 340 + 480) does not fit the window (<see cref="NavYieldRoom"/>); then the docked pane
+    /// narrows from the user's width toward its 280 so the page keeps <see cref="PageFloor"/> (the rail's Small band: 641 - 48 - 300 leaves 293).
+    /// The hold before an overlay docks again (24) stays for a window where even 280 cannot dock.</summary>
+    public const float PageFloor = 300f, DockHold = 24f;
 
-    private static readonly PanelTierRule s_docked = new PanelTierRule(PanelPlacement.Dock) { DockContentFloor = DockFloor, DockHold = DockHold };
+    /// <summary>The room the pane and the page need right of the nav pane before it stays expanded beside an open pane: the board's 340 + 480.</summary>
+    public const float NavYieldRoom = PanelW + WinUiTiers.ContentFloorW;
+
+    private static readonly PanelTierRule s_docked = new PanelTierRule(PanelPlacement.Dock)
+    {
+        DockContentFloor = PageFloor, DockHold = DockHold, DockYields = true, NavYieldRoom = NavYieldRoom,
+    };
 
     /// <summary>Huge's two panes: Queue + Now playing LEFT of the primary (Lyrics + Friends), each docked pane its own tab group; linked, so both
     /// open and close as one, and the primary shows Lyrics where it was asked for a body the left pane holds.</summary>

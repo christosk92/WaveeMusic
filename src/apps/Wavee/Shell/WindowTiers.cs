@@ -52,13 +52,6 @@ public static class WindowTiers
         return MathF.Max(0f, vp - pane - panels);
     }
 
-    /// <summary>What the docked panels reserve in a window <paramref name="viewportWidth"/> wide in window tier <paramref name="window"/>
-    /// under <paramref name="panel"/>: the primary while it is open and the tier docks it (at its width brought up to the tier's floor), and
-    /// the second pane while the queue is open beside it and the tier docks two.</summary>
-    public static float PanelsReserved(PanelPolicy panel, WidthTier window, float viewportWidth, bool railOpen, Shell.RailMode mode,
-        float railWidth, bool queueBeside)
-        => Shell.FrameRules.PanelsReserved(panel.For(window), viewportWidth, railOpen, mode, railWidth, queueBeside, panel.DockGap, panel.PaneGap);   // every docked pane, linked ones included (P5 ZT2), each with the gap the frame lays
-
     /// <summary>The tiers of a window of <paramref name="viewportWidth"/> by <paramref name="viewportHeight"/> whose content
     /// region is <paramref name="contentWidth"/> wide, through <paramref name="policy"/>. With no <paramref name="previous"/>
     /// it is a FRESH resolve (each edge at its <c>At</c>: a launch, a navigation, a first mount); with one, each ladder holds
@@ -253,20 +246,26 @@ public static class WindowTiers
             bool peek = track ? Sidebar.DragPeek.Value : Sidebar.DragPeek.Peek();
             float expanded = track ? Sidebar.Width.Value : Sidebar.Width.Peek();
             var nav = track ? ShellPolicy.Tracked.NavPane : ShellPolicy.Now.NavPane;
-            var mode = SidebarPaneModeRules.Resolve(band, collapsed, editing, nav);
-            float presented = SidebarPaneModeRules.PresentedWidth(mode, expanded, viewportWidth, nav);
             // The panels are the ones the LOGICAL window tier lays out (its docking rule, its floor), for the same reason as the pane.
             bool railOpen = track ? Shell.Ui.RailOpen.Value : Shell.Ui.RailOpen.Peek();
             float railWidth = track ? Shell.Ui.RailWidth.Value : Shell.Ui.RailWidth.Peek();
             var railMode = track ? Shell.Ui.Mode.Value : Shell.Ui.Mode.Peek();
             bool queueBeside = track ? Shell.Ui.QueueBeside.Value : Shell.Ui.QueueBeside.Peek();
             var panel = track ? ShellPolicy.Tracked.Panel : ShellPolicy.Now.Panel;
-            float panels = PanelsReserved(panel, (WidthTier)logical, viewportWidth, railOpen, railMode, railWidth, queueBeside);
+            // An expanded pane that yields to the open panel presents its rail, as the presentation effect has it (WinUI's dock and yield).
+            bool declined = track ? Sidebar.PanelYieldDeclined.Value : Sidebar.PanelYieldDeclined.Peek();
+            if (Sidebar.YieldsToPanel(panel.For((WidthTier)logical), band, viewportWidth, editing, collapsed, expanded, railOpen, declined, nav))
+                collapsed = true;
+            var mode = SidebarPaneModeRules.Resolve(band, collapsed, editing, nav);
+            float presented = SidebarPaneModeRules.PresentedWidth(mode, expanded, viewportWidth, nav);
             // A structure without a nav tree presents no pane (FrameModel.Gate): it takes nothing from the content, whatever the band says. Without this the
             // Wide band's Expanded verdict reserved the pane's 320 under Zune, so the content tier read Small for every window under 1328 and the pages
             // laid out on a narrower gutter than the band above them.
             bool navTree = track ? ShellCaps.Tracked.NavTree : ShellCaps.Now.NavTree;
             float pane = navTree ? Shell.FrameRules.SidebarPaneWidth(peek, expanded, presented) : 0f;
+            // A yielding tier holds the docked panel under its ceiling beside that pane (the width the frame presents).
+            float panels = Shell.FrameRules.PanelsReserved(panel.For((WidthTier)logical), viewportWidth, railOpen, railMode, railWidth, queueBeside,
+                panel.DockGap, panel.PaneGap, pane);
             return EstimateContentWidth(viewportWidth, pane, panels);
         }
     }

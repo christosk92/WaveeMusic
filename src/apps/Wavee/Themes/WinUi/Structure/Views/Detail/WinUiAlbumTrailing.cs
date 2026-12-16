@@ -146,7 +146,7 @@ internal static class WinUiAlbumTrailing
         // nodes (positional wrappers re-dealt every later section to its neighbour's box). What moves to the aside cross-fades on the form swap.
         var sections = new List<Element>(7);
         if (p.Videos.Count > 0) sections.Add(Keyed("section:videos", VideosSection(p.Videos, p.CustomVideo, p.Overlay), enter));
-        if (p.About is { } lead) sections.Add(Keyed("section:about", AboutSection(lead, ctx.Tier().Window), enter));
+        if (p.About is { } lead) sections.Add(Keyed("section:about", AboutSection(lead, WinUiDetailTiers.ColumnOf(ctx.Tier())), enter));
         if (p.Fans.Count > 0) sections.Add(Keyed("section:fans", Section(Loc.Get(Strings.Detail.FansAlsoLike), FansRow(p.Fans)), enter));
         for (int i = 0; i < p.Lists.Count; i++)
             sections.Add(Keyed("section:" + (p.Lists[i].Key ?? i.ToString(CultureInfo.InvariantCulture)), ListSection(p.Lists[i]), enter));

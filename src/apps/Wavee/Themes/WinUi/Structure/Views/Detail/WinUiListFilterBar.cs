@@ -20,7 +20,7 @@ internal static class WinUiListFilterBar
     public static Element Template(ListFilterBarProps p, in ViewContext ctx)
     {
         if (p.Titles.Length == 0) return new BoxEl { Key = "list-filters:off", HitTestVisible = false };
-        float h = ctx.Tier().Window == WidthTier.Compact ? WinUiDetailRules.CompactTarget : Controls.ChipHeight;
+        float h = WinUiDetailTiers.ColumnOf(ctx.Tier()) == WidthTier.Compact ? WinUiDetailRules.CompactTarget : Controls.ChipHeight;
         Element? notes = p.NotesOn is bool on ? NotesButton(on, p.ToggleNotes, h) : null;
         var chips = CommonListFilterBar.Chips(p, (key, label, sel, click, tip) => Pill(key, label, sel, click, tip, h), Loc.Get(Strings.Detail.Filter.AllChip));
         var divider = new BoxEl { Width = 1f, Height = WinUiDetailRules.FilterDividerHeight, Shrink = 0f, Fill = Tok.StrokeDividerDefault, Margin = new Edges4(Spacing.XS, 0f, Spacing.XS, 0f) };

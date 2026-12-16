@@ -291,7 +291,7 @@ public static class WinUiListRules
     /// <summary>The detail tiers WinUI publishes for the table: its form and lane caps per window tier. W6a extends THIS record (a partial method has one body) with
     /// the hero, the rail and the asides.</summary>
     public static DetailTierPolicy DetailTiers { get; } = new(Compact, Small, Standard, Huge,
-        RailTitleShort: 28f, RailTitleTall: 40f, DescriptionShort: 3, DescriptionRegular: 6);
+        RailTitleShort: 28f, RailTitleTall: 40f, DescriptionShort: 3, DescriptionRegular: 6) { CompactColumn = true };
 
     /// <summary>A row's height in a window tier's table record at a density.</summary>
     public static float TableRowFor(WidthTier window, WinUiDensity density, bool classic)

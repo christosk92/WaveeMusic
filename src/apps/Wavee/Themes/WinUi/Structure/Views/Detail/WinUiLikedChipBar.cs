@@ -25,7 +25,7 @@ internal static class WinUiLikedChipBar
     {
         if (p.Titles.Length == 0) return new BoxEl { Key = "chips:off", HitTestVisible = false };
 
-        TemplateParts? parts = ctx.Tier().Window == WidthTier.Compact ? s_compact : null;
+        TemplateParts? parts = WinUiDetailTiers.ColumnOf(ctx.Tier()) == WidthTier.Compact ? s_compact : null;
         var selectAll = p.SelectAll;
         var select = p.Select;
         string? selected = p.Selected;

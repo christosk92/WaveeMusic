@@ -121,6 +121,30 @@ public readonly record struct PanelTierRule(
     /// <summary>How far past <see cref="DockContentFloor"/> a floating panel waits before it docks again (the board's 24). Appended (P6 W4a).</summary>
     public float DockHold { get; init; }
 
+    /// <summary>Below the dock line the docked panel YIELDS instead of floating: it narrows from the user's width toward the policy's least width so
+    /// the page keeps <see cref="DockContentFloor"/> (<see cref="CeilingFor"/>), and floats only where even the least width would leave the page
+    /// under it. The user's width is never rewritten: the panel comes back to it once there is room (WinUI, dock and yield). Appended.</summary>
+    public bool DockYields { get; init; }
+
+    /// <summary>The room the panel and the page need right of the nav pane (WinUI's 340 + 480): while the panel is open and docked, an expanded nav
+    /// pane collapses to its rail where the window leaves less than this beside it, and comes back when the panel closes
+    /// (<see cref="NavYieldsAt"/>). 0 (the default): the nav pane never yields. Appended.</summary>
+    public float NavYieldRoom { get; init; }
+
+    /// <summary>The widest a docked panel may present in a window <paramref name="viewportWidth"/> wide beside a nav pane
+    /// <paramref name="navWidth"/> wide and the frame's <paramref name="dockGap"/>, so the page keeps <see cref="DockContentFloor"/>; infinite where
+    /// the rule does not yield (<see cref="DockYields"/>) or does not dock. Whole DIP.</summary>
+    public float CeilingFor(float viewportWidth, float navWidth, float dockGap)
+    {
+        if (!Docks || !DockYields || !(DockContentFloor > 0f) || !float.IsFinite(viewportWidth)) return float.PositiveInfinity;
+        return MathF.Floor(viewportWidth - MathF.Max(0f, navWidth) - MathF.Max(0f, dockGap) - DockContentFloor);
+    }
+
+    /// <summary>Does an expanded nav pane <paramref name="expandedNavWidth"/> wide yield to its rail in a window <paramref name="viewportWidth"/>
+    /// wide (<see cref="NavYieldRoom"/>)? Whether the panel is open is the caller's.</summary>
+    public bool NavYieldsAt(float viewportWidth, float expandedNavWidth)
+        => Docks && NavYieldRoom > 0f && float.IsFinite(viewportWidth) && viewportWidth - MathF.Max(0f, expandedNavWidth) < NavYieldRoom;
+
     /// <summary>The placement in a window <paramref name="viewportWidth"/> wide beside a nav pane <paramref name="navWidth"/> wide, for a panel
     /// <paramref name="panelWidth"/> wide, given whether it is docked now (<paramref name="dockedNow"/>: narrowing keeps it docked down to the
     /// floor itself, widening docks it only past the floor plus the hold). The declared placement where the tier has no dock line or does not
