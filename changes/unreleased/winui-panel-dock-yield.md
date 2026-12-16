@@ -9,4 +9,5 @@ Now playing and Friends open as a docked pane at every width from 641 up, so the
 looking at. In a narrow window the pane gives up width to keep the page usable, and the navigation pane folds to its
 rail while the side panel needs the room (the menu button still opens it). An album, playlist or Liked Songs shown
 beside the pane lays out like it does in a narrow window, with the cover above the title and the compact track list,
-instead of a squeezed wide layout with cut-off titles.
+instead of a squeezed wide layout with cut-off titles, and its cover glides to its new place as the pane opens
+or closes.

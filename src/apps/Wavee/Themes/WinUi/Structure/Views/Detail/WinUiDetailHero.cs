@@ -49,6 +49,12 @@ internal static partial class WinUiDetailFrame
     static readonly LayoutTransition HeroHeightMotion = new(
         TransitionChannels.Size, TransitionDynamics.Tween(280f, Easing.SmoothOut), Size: SizeMode.Reflow, Anchor: SizeAnchor.Leading, Axes: SizeAxes.Height);
 
+    /// <summary>The stacked cover's lead (the air that centres it) easing through REAL layout: a form change the docked pane drives runs while the page's
+    /// width still eases, and a position slide measured beside that live reflow started from the reflow's start (the cover dipped half the page's first
+    /// step, then slid back). Carried by layout, the cover rides one curve from the gutter to the centre.</summary>
+    static readonly LayoutTransition HeroLeadMotion = new(
+        TransitionChannels.Size, TransitionDynamics.Tween(280f, Easing.SmoothOut), Size: SizeMode.Reflow, Anchor: SizeAnchor.Leading, Axes: SizeAxes.Width);
+
     /// <summary>The hero's style, as the table reads it (<see cref="StyleKeys.DetailHero"/>): no loading band (the words shimmer in place, audit B7 r2); the
     /// list's page inset eases through real layout when a tier changes it (audit B9: the rows, the chrome and the tail ride it instead of stepping).</summary>
     public static readonly DetailHeroStyle HeroStyle = new() { InsetMotion = WinUiDiscoveryMotion.WidthReflow };
@@ -172,7 +178,11 @@ internal static partial class WinUiDetailFrame
             Element cover = Cover(spec.Identity, spec.Slots, spec.Actions, balance.Cover);
             // A head not read yet (audit B7 r2: blank reserved lines beside a live Play) shimmers its words in place: the loading band's own rows at their
             // sizes, the Play split and the verbs as bones, one cross-dissolve when the header answers; the cover and the list bar stay real.
-            Element hero = Compose(form, inset, cover, rows.ToArray(), toolbar: ToolbarOf(parts, tier, form), center, hang,
+            // The stacked cover's lead: half the room beside it, against the column the page is settling to (the published content width, which a docked
+            // pane publishes at once while the page's own width still eases), never more than the column measured now.
+            float column = tiers.ContentWidth > 0f ? MathF.Min(tiers.ContentWidth, availW) : availW;
+            float lead = form.Stacked ? MathF.Max(0f, (column - 2f * inset - balance.Cover) * 0.5f) : 0f;
+            Element hero = Compose(form, inset, cover, rows.ToArray(), toolbar: ToolbarOf(parts, tier, form), center, hang, lead,
                 pending: _headerPending, shimmer: () => SkeletonWords(spec, tier, form, center, avatar, fold));
 
             Element expanded = new BoxEl { Direction = 1, Animate = HeroHeightMotion, OnBoundsChanged = _measure, Children = [hero] };
@@ -533,7 +543,7 @@ internal static partial class WinUiDetailFrame
 
     /// <summary>The hero's arrangement from its parts: the cover beside the words (bottom-aligned while they fit beside it, top-aligned once taller), or over
     /// them, both centred (stacked); then the toolbar.</summary>
-    static Element Compose(WinUiHeroForm form, float inset, Element cover, Element[] words, Element toolbar, bool center, float hang,
+    static Element Compose(WinUiHeroForm form, float inset, Element cover, Element[] words, Element toolbar, bool center, float hang, float lead,
         Func<bool>? pending = null, Func<Element[]>? shimmer = null)
     {
         // The words FLIP with the cover's resize (the same 280 ms): laid out at the new cover's edge at once, they sat on the still-shrinking cover
@@ -552,7 +562,19 @@ internal static partial class WinUiDetailFrame
         // Words taller than it sink the cover to the action row's foot only while they overrun it by the eyebrow's row at most (W-Playlist's words stand a
         // hair taller than the cover); past that the spacer stops growing and the cover hangs level with the title, not a cover's height under the eyebrow
         // beside a two-line title, the description, the facts, a daylist's strip and the actions (owner screenshot 2026-10-26).
-        Element coverColumn = new BoxEl { Direction = 1, Shrink = 0f, Children = [new BoxEl { Grow = 1f, MaxHeight = hang }, cover] };
+        // The stacked form centres the cover with its LEAD (0 beside the words), an air that eases through real layout (HeroLeadMotion), so the cover
+        // glides to the centre and back on the same curve as the page around it. The column's own slide carries only the rest of its move (the row
+        // turning into a column, the inset's step).
+        Element coverColumn = new BoxEl
+        {
+            Key = "hero-cover-column", Direction = 0, Shrink = 0f, Layout = WinUiDetailKit.Shove,
+            AlignSelf = form.Stacked ? FlexAlign.Start : FlexAlign.Auto,
+            Children =
+            [
+                new BoxEl { Key = "hero-cover-lead", Width = lead, MinWidth = 0f, Shrink = 0f, HitTestVisible = false, Layout = HeroLeadMotion },
+                new BoxEl { Direction = 1, Shrink = 0f, Children = [new BoxEl { Grow = 1f, MaxHeight = hang }, cover] },
+            ],
+        };
         Element row = new BoxEl
         {
             Direction = form.Stacked ? (byte)1 : (byte)0, Gap = form.Gap, Animate = HeroReflowMotion,
