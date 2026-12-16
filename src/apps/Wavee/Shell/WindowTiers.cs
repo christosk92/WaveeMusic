@@ -12,6 +12,9 @@
 //     frame that is not resized, right before FLIP capture. So a resized frame still publishes the OLD tier (the old tier's
 //     layout is laid out at the new size and snapped, exactly as before), and the new tier crosses on the next frame as an
 //     ordinary animated update: moved nodes FLIP, swapped subtrees cross-fade.
+//   · A crossing a STATE change finds (a docked panel opening, the nav pane collapsing: the content estimate's signals) lands in
+//     the commit of the write that caused it (the engine's `TierRegistry.CommitWindowOpen`), so the page's new form and the
+//     panel's reflow start together and every FLIP is measured from the same "before".
 //
 // WHAT IT PUBLISHES: `ThemeHost.Facts.Tiers` (core models) and, through `ThemeFactsContext`, `ctx.Tier()` (templates). The
 // fact is republished when a tier or a rung changes, or a modal resize ends at a new size; never once per resized frame, and
