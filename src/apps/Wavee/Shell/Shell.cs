@@ -1278,6 +1278,11 @@ public static partial class Shell
         /// 3840); 0 where the tier has no floor. The committed <see cref="RailWidth"/> never presents below it.</summary>
         public static readonly FloatSignal PanelFloor = new(0f);
 
+        /// <summary>The widest a docked panel presents at this window width so the page keeps the tier's floor (WinUI's dock and yield:
+        /// <c>PanelTierRule.CeilingFor</c>); infinite where the tier does not yield. The committed <see cref="RailWidth"/> never presents above it,
+        /// nor below the policy's least width.</summary>
+        public static readonly FloatSignal PanelCeiling = new(float.PositiveInfinity);
+
         /// <summary>The queue is open BESIDE the primary panel: shown as the second docked pane where the tier docks two
         /// (<see cref="SecondPaneAllowed"/>), remembered elsewhere. Session chrome, like <see cref="RailOpen"/>.</summary>
         public static readonly Signal<bool> QueueBeside = new(false);
@@ -1898,18 +1903,36 @@ public static partial class Shell
         /// (200-500), NOT the active policy's (Zune's 340-only panel docks at its 360 floor at Huge); 0 where there is no floor.</summary>
         public static float FloorWidth(float floor) => floor > 0f && float.IsFinite(floor) ? Math.Clamp(floor, RailMinW, RailMaxW) : 0f;
 
+        /// <summary>The width a docked panel presents for the user's <paramref name="preferred"/> width under the tier's <paramref name="floor"/>
+        /// and <paramref name="ceiling"/>: the preference inside the active policy's bounds, held under the ceiling (never under the policy's least
+        /// width), then brought up to the floor (a tier has one or the other).</summary>
+        public static float FittedRailWidth(float preferred, float floor, float ceiling)
+        {
+            float w = ClampRailWidth(preferred);
+            if (float.IsFinite(ceiling)) w = MathF.Min(w, ClampRailWidth(ceiling));
+            return MathF.Max(w, FloorWidth(floor));
+        }
+
+        /// <summary>Does the expanded nav pane yield to its rail (<c>PanelTierRule.NavYieldsAt</c>)? Only while the panel is open, the user has not
+        /// collapsed the pane already and has not asked for it back while this panel stays open (<paramref name="declined"/>).</summary>
+        public static bool NavYields(Theming.PanelTierRule rule, float viewportWidth, float expandedNavWidth, bool railOpen, bool userCollapsed,
+            bool declined)
+            => railOpen && !userCollapsed && !declined && rule.NavYieldsAt(viewportWidth, expandedNavWidth);
+
         /// <summary>Everything the docked panes take from the content row in a window <paramref name="viewportWidth"/> wide under
         /// <paramref name="rule"/>: the primary while it is open and docked (at its width brought up to the floor) and each docked pane of the
         /// rule's arrangement that is open, each with the gap the structure's frame lays before it (<paramref name="dockGap"/> before the
         /// primary, <paramref name="paneGap"/> before each pane: <c>PanelPolicy.DockGap</c> / <c>PaneGap</c>; contract 1.29; what
         /// <c>WindowTiers.PanelsReserved</c> estimates the content width from).</summary>
         public static float PanelsReserved(Theming.PanelTierRule rule, float viewportWidth, bool railOpen, RailMode mode, float railWidth,
-            bool queueBeside, float dockGap = RailGapW, float paneGap = RailGapW)
+            bool queueBeside, float dockGap = RailGapW, float paneGap = RailGapW, float navWidth = 0f)
         {
             float floor = rule.FloorFor(viewportWidth);
             var panes = rule.Arrangement;
             bool docked = railOpen && rule.Docks;
-            float total = (docked ? dockGap : 0f) + RailReservedWidth(railOpen, rule.Docks, MathF.Max(railWidth, FloorWidth(floor)));
+            // The primary at the width it presents: under a yielding tier's ceiling (beside the nav pane), up to a tier's floor.
+            float presented = FittedRailWidth(railWidth, floor, rule.CeilingFor(viewportWidth, navWidth, dockGap));
+            float total = (docked ? dockGap : 0f) + RailReservedWidth(railOpen, rule.Docks, presented);
             for (int i = 0; i < panes.Count; i++)
                 if (PaneOpen(in panes, i, queueBeside, railOpen, mode)) total += paneGap + SecondWidth(floor);
             return total;
@@ -1919,10 +1942,11 @@ public static partial class Shell
         /// preview width through the one rail clamp, or null when there is nothing to commit (a non-finite preview, or the
         /// pointer ended where the rail already was). Nothing reaches the layout, the docked video or the settings until
         /// this answers a width.</summary>
-        public static float? RailDragCommit(float dragWidth, float committedWidth, float floor = 0f)
+        public static float? RailDragCommit(float dragWidth, float committedWidth, float floor = 0f, float ceiling = float.PositiveInfinity)
         {
             if (!float.IsFinite(dragWidth)) return null;
-            float w = MathF.Max(ClampRailWidth(dragWidth), floor > 0f ? ClampRailWidth(floor) : 0f);
+            float w = MathF.Max(MathF.Min(ClampRailWidth(dragWidth), float.IsFinite(ceiling) ? ClampRailWidth(ceiling) : float.PositiveInfinity),
+                floor > 0f ? ClampRailWidth(floor) : 0f);
             return MathF.Abs(w - committedWidth) < 0.01f ? null : w;
         }
 

@@ -35,7 +35,7 @@ internal static class WinUiPlaylistTune
         bool busy = p.Applying is not null;
         var pick = p.Pick;
         // Compact's chips take the 40 touch target, as Liked's do.
-        TemplateParts? parts = ctx.Tier().Window == WidthTier.Compact ? s_compact : null;
+        TemplateParts? parts = WinUiDetailTiers.ColumnOf(ctx.Tier()) == WidthTier.Compact ? s_compact : null;
 
         var chips = new Element[choices.Count];
         for (int i = 0; i < choices.Count; i++)

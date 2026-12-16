@@ -38,7 +38,7 @@ public static partial class Shell
     public sealed class PanelCells(Signal<bool> open, Signal<RailMode> mode, FloatSignal width, FloatSignal dragWidth,
         FloatSignal dockedVideoHeight, Signal<bool> dockedVideoPinned, FloatSignal bodyHeight, Signal<bool> fits,
         Signal<bool>? queueBeside = null, Signal<bool>? secondAllowed = null, FloatSignal? floor = null,
-        Signal<Theming.Contracts.PanelPlacement>? placement = null, Signal<Theming.PanelArrangement>? panes = null)
+        Signal<Theming.Contracts.PanelPlacement>? placement = null, Signal<Theming.PanelArrangement>? panes = null, FloatSignal? ceiling = null)
     {
         public Signal<bool> Open { get; } = open;
         public Signal<RailMode> Mode { get; } = mode;
@@ -63,13 +63,16 @@ public static partial class Shell
         /// <summary>The least width a docked panel keeps in the window tier (0: none).</summary>
         public FloatSignal Floor { get; } = floor ?? new FloatSignal(0f);
 
+        /// <summary>The widest a docked panel presents in the window tier at this width (a yielding tier's ceiling; infinite: none).</summary>
+        public FloatSignal Ceiling { get; } = ceiling ?? new FloatSignal(float.PositiveInfinity);
+
         /// <summary>Where the window tier lays the panel out.</summary>
         public Signal<Theming.Contracts.PanelPlacement> Placement { get; } = placement ?? new Signal<Theming.Contracts.PanelPlacement>(Theming.Contracts.PanelPlacement.Dock);
 
         /// <summary>The shell's panel: the very signals every reader binds.</summary>
         public static readonly PanelCells Frame = new(Ui.RailOpen, Ui.Mode, Ui.RailWidth, Ui.RailDragWidth,
             Ui.DockedVideoHeight, Ui.DockedVideoHeightPinned, Ui.RailBodyHeight, Ui.RailFits,
-            Ui.QueueBeside, Ui.SecondPaneAllowed, Ui.PanelFloor, Ui.PanelPlacement, Ui.PanelPanes);
+            Ui.QueueBeside, Ui.SecondPaneAllowed, Ui.PanelFloor, Ui.PanelPlacement, Ui.PanelPanes, Ui.PanelCeiling);
 
         /// <summary>A private set at <see cref="Ui"/>'s defaults (closed, Lyrics, 340 wide, fits).</summary>
         public static PanelCells Fresh() => new(new Signal<bool>(false), new Signal<RailMode>(RailMode.Lyrics),
@@ -343,7 +346,7 @@ public static partial class Shell
         /// <summary>Seed the sizes from the store (no startup animation: runs before the root component exists).</summary>
         public void SeedSizes()
         {
-            Cells.Width.Value = sizes.LoadWidth();
+            Cells.Width.Value = FrameRules.FittedRailWidth(sizes.LoadWidth(), Cells.Floor.Peek(), Cells.Ceiling.Peek());
             Cells.DragWidth.Value = Cells.Width.Peek();
             Cells.DockedVideoHeight.Value = sizes.LoadDockedVideoHeight(Cells.Width.Peek());
             Cells.DockedVideoPinned.Value = sizes.DockedVideoPinned();
@@ -447,13 +450,14 @@ public static partial class Shell
             Cells.QueueBeside.Value = false;
         }
 
-        /// <summary>The window tier's floor moved (a crossing into or out of Huge, or a Huge window resized): the committed width is the
-        /// stored preference brought up to <paramref name="floor"/> (never persisted), so every reader of the width (the reservation, the
-        /// docked video, the seam) sees the width on screen. The floor is honoured above the policy's own bounds
+        /// <summary>The window tier's floor or ceiling moved (a crossing into or out of Huge, a Huge window resized, a yielding tier's window or
+        /// nav pane resized): the committed width is the stored preference brought up to <paramref name="floor"/> and held under
+        /// <paramref name="ceiling"/> (never persisted), so every reader of the width (the reservation, the docked video, the seam) sees the width
+        /// on screen, and the preference comes back once there is room. The floor is honoured above the policy's own bounds
         /// (<see cref="FrameRules.FloorWidth"/>: Zune's 340-only panel docks at 360 at Huge).</summary>
-        public void FitWidthToFloor(float floor)
+        public void FitWidthToTier(float floor, float ceiling)
         {
-            float target = MathF.Max(sizes.LoadWidth(), FrameRules.FloorWidth(floor));
+            float target = FrameRules.FittedRailWidth(sizes.LoadWidth(), floor, ceiling);
             if (Cells.Width.Peek() != target) Cells.Width.Value = target;
             if (Cells.DragWidth.Peek() != target) Cells.DragWidth.Value = target;
         }
@@ -463,7 +467,7 @@ public static partial class Shell
             // A drag that went past the minimum closed the panel: it commits nothing. The width the user left the panel at stays the
             // committed (and stored) one, so it reopens there, not at the minimum the release clamped the preview to.
             if (!Cells.Open.Peek()) return;
-            if (FrameRules.RailDragCommit(Cells.DragWidth.Peek(), Cells.Width.Peek(), Cells.Floor.Peek()) is not { } w) return;
+            if (FrameRules.RailDragCommit(Cells.DragWidth.Peek(), Cells.Width.Peek(), Cells.Floor.Peek(), Cells.Ceiling.Peek()) is not { } w) return;
             Cells.Width.Value = w;
             Cells.DragWidth.Value = w;
             sizes.SaveWidth(w);
@@ -477,7 +481,9 @@ public static partial class Shell
         public void FitWidthTo(Theming.PanelPolicy policy)
         {
             float committed = Cells.Width.Peek();
-            float fitted = MathF.Max(policy.ClampWidth(committed), FrameRules.FloorWidth(Cells.Floor.Peek()));
+            float ceiling = Cells.Ceiling.Peek();
+            float held = float.IsFinite(ceiling) ? MathF.Min(policy.ClampWidth(committed), policy.ClampWidth(ceiling)) : policy.ClampWidth(committed);
+            float fitted = MathF.Max(held, FrameRules.FloorWidth(Cells.Floor.Peek()));
             if (fitted != committed) Cells.Width.Value = fitted;
             if (Cells.DragWidth.Peek() != fitted) Cells.DragWidth.Value = fitted;
         }
