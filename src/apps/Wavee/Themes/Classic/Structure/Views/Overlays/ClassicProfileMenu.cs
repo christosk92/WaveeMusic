@@ -1,8 +1,8 @@
 // ── Themes/Classic/Structure/Views/Overlays/ClassicProfileMenu.cs — Classic's `Overlay.ProfileMenu` (themes plan 6.1, T11a) ───────
 //
 // The account flyout (ch 19 W4-W7), moved from `Shell.Overlays.UI.cs`: the header over stock WinUI menu rows. The header is a 40-DIP avatar
-// beside the name (14/600) and a tier line (a 10-DIP star and the badge at 12, in the premium ink for Premium; an invisible 10-DIP spacer for
-// Free, so both badges share one baseline); the email line is omitted (0.3 carries no email column, which is also what 0.2.9 did when it had
+// beside the name (14/600) and the plan at 12 ("Spotify Premium" in Classic's own premium green, `R.Ink.PremiumText`; Free in the secondary
+// ink; no star); the email line is omitted (0.3 carries no email column, which is also what 0.2.9 did when it had
 // none). An unknown identity keeps the header's height with quiet bars; an unknown tier hides its row rather than printing "Spotify Free"
 // speculatively. The rows (which exist, their labels and what each does: every row closes the menu FIRST, then acts) are the core's.
 
@@ -77,19 +77,8 @@ internal static class ClassicProfileMenu
         };
     }
 
-    /// <summary>A 10-DIP star (or an invisible 10-DIP spacer for Free, so both badges share one baseline) + the badge at 12.</summary>
+    /// <summary>The plan at 12: Premium in the premium green, Free in the secondary ink.</summary>
     static Element TierLine(bool premium)
-    {
-        ColorF ink = premium ? ClassicOverlayRules.PremiumInk : Tok.TextSecondary;
-        return new BoxEl
-        {
-            Direction = 0, Gap = ClassicOverlayRules.TierGap, AlignItems = FlexAlign.Center,
-            Children =
-            [
-                premium ? Icon(Icons.FavoriteStar, ClassicOverlayRules.TierStar, ink) : new BoxEl { Width = ClassicOverlayRules.TierStar, Shrink = 0f },
-                new TextEl(Loc.Get(premium ? Strings.Auth.PremiumBadge : Strings.Auth.FreeBadge))
-                    { Size = ClassicOverlayRules.TierTextSize, LineHeight = ClassicOverlayRules.TierTextLine, Color = ink },
-            ],
-        };
-    }
+        => new TextEl(Loc.Get(premium ? Strings.Auth.PremiumBadge : Strings.Auth.FreeBadge))
+            { Size = ClassicOverlayRules.TierTextSize, LineHeight = ClassicOverlayRules.TierTextLine, Color = premium ? R.Ink.PremiumText : Tok.TextSecondary };
 }
