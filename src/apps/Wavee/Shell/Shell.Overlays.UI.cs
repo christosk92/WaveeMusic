@@ -471,29 +471,27 @@ public static partial class Shell
         if (overlay is not null) ConfirmLogout(overlay);
     }
 
-    /// <summary>The account flyout: the rows in the row table's order (the body, the header over stock WinUI menu rows, is `Overlay.ProfileMenu`).</summary>
+    /// <summary>The account flyout: its actions by name (<see cref="MenuParts"/>) and, built from them, the rows in the row table's order (the body
+    /// is `Overlay.ProfileMenu`: a theme draws the rows, or places the parts itself).</summary>
     static Element ProfileMenuContent(AccountIdentity identity, Spotify.Tier tier, int unread, bool actionsInMenu,
         IOverlayService overlay, Action close, Action openNotifications)
     {
-        var table = Actions.ProfileRules.Rows(PickAndPlayFile is not null, actionsInMenu, NotificationsLauncher is not null,
-            hasProfile: User.Me.IsValid);
+        var parts = MenuParts(overlay, close);
+        var table = Actions.ProfileRules.Rows(parts.Play is not null, actionsInMenu, NotificationsLauncher is not null,
+            hasProfile: parts.Profile is not null);
         var items = new List<MenuFlyoutItem>(table.Length);
         for (int i = 0; i < table.Length; i++)
         {
-            // Every row closes the menu FIRST, then acts (a modal opened over a closing menu would lose its focus restore).
             switch (table[i])
             {
                 case Actions.ProfileRow.Profile:
-                    // Own profile (#161): `User.Me` through the one composer, so --fake's bare account row routes too.
-                    items.Add(new MenuFlyoutItem(Loc.Get(Strings.Person.List.Menu.Profile), Icons.Contact,
-                        Invoke: () => { close(); GoTo(ProfileRoute.For(User.Me)); }));
+                    items.Add(new MenuFlyoutItem(Loc.Get(Strings.Person.List.Menu.Profile), Icons.Contact, Invoke: parts.Profile));
                     break;
                 case Actions.ProfileRow.Settings:
-                    items.Add(new MenuFlyoutItem(Loc.Get(Strings.Auth.Settings), Icons.Settings,
-                        Invoke: () => { close(); GoTo(new Route(RouteKind.Settings)); }));
+                    items.Add(new MenuFlyoutItem(Loc.Get(Strings.Auth.Settings), Icons.Settings, Invoke: parts.Settings));
                     break;
                 case Actions.ProfileRow.Play:
-                    items.Add(MenuFlyoutItem.SubMenu(Loc.Get(Strings.Play.Menu), PlayItems(overlay, close), Icons.MusicNote));
+                    items.Add(parts.Play!.Value);
                     break;
                 case Actions.ProfileRow.Separator:
                     items.Add(MenuFlyoutItem.Separator);
@@ -504,30 +502,20 @@ public static partial class Shell
                         Icons.Bell, Invoke: () => { close(); openNotifications(); }));
                     break;
                 case Actions.ProfileRow.Friends:
-                    items.Add(new MenuFlyoutItem(Loc.Get(Strings.Shell.Friends), Icons.Friends,
-                        Invoke: () => { close(); Ui.Toggle(RailMode.Friends); }));
+                    items.Add(new MenuFlyoutItem(Loc.Get(Strings.Shell.Friends), Icons.Friends, Invoke: parts.Friends));
                     break;
                 case Actions.ProfileRow.AppMode:
-                    // App mode as the three-way choice Settings offers (design 5.4): the SAME dial and writer, so System is never lost
-                    // to a light/dark flip.
-                    AppModeItems(items);
+                    AppModeItems(items, parts);
                     break;
                 case Actions.ProfileRow.PrivateSession:
-                    // Private session (owner decision 7): the Settings switch's own writer; its state shows at rest.
-                    bool privateOn = s_privateSession.Current is true;
-                    items.Add(MenuFlyoutItem.Toggle(Loc.Get(Strings.Profile.PrivateSession), privateOn,
-                        () => s_privateSession.WriteToggle(!privateOn, SettingsSurfaces.ProfileMenu), Icons.RevealPassword));
+                    items.Add(MenuFlyoutItem.Toggle(parts.PrivateSessionLabel, parts.PrivateSession,
+                        () => parts.SetPrivateSession(!parts.PrivateSession), Icons.RevealPassword));
                     break;
                 case Actions.ProfileRow.Support:
-                    // The rate & star door (rate-nudge-implementation.md §6): a Store install rates, every other install stars; the same flow as
-                    // the card's primary and the About door (RateNudge.DoorPrimary), never a second copy.
-                    items.Add(new MenuFlyoutItem(
-                        Loc.Get(RateNudge.DoorAsk(RateNudge.Channel) == RateNudge.Ask.Rate ? Strings.RateNudge.Door.Rate : Strings.RateNudge.Door.Star),
-                        Icons.FavoriteStar, Invoke: () => { close(); RateNudge.DoorPrimary(); }));
+                    items.Add(new MenuFlyoutItem(parts.SupportLabel, Icons.FavoriteStar, Invoke: parts.Support));
                     break;
                 case Actions.ProfileRow.LogOut:
-                    items.Add(new MenuFlyoutItem(Loc.Get(Strings.Auth.LogOut), Icons.SignOut,
-                        Invoke: () => { close(); ConfirmLogout(overlay); }));
+                    items.Add(new MenuFlyoutItem(parts.LogOutLabel, Icons.SignOut, Invoke: parts.LogOut));
                     break;
             }
         }
@@ -536,24 +524,52 @@ public static partial class Shell
         {
             Known = identity.Known, Name = identity.Name, AvatarUrl = identity.AvatarUrl,
             ShowsTier = Actions.ProfileRules.ShowsTier(tier), Premium = tier == Spotify.Tier.Premium,
-            Items = items, Close = close,
+            Items = items, Close = close, Parts = parts,
         });
+    }
+
+    /// <summary>The account menu's actions by name. Every action closes the menu FIRST, then acts (a modal opened over a closing menu would lose
+    /// its focus restore); App mode and Private session write their Settings dials with the profile menu as the source and leave it open.</summary>
+    static ProfileMenuParts MenuParts(IOverlayService overlay, Action close)
+    {
+        // App mode as the three-way choice Settings offers (design 5.4): the SAME dial and writer, so System is never lost to a light/dark flip.
+        var choices = s_appMode.ChoiceKeys;
+        var labels = new string[choices.Count];
+        for (int i = 0; i < labels.Length; i++) labels[i] = Loc.Get(choices[i]);
+        return new ProfileMenuParts
+        {
+            // Own profile (#161): `User.Me` through the one composer, so --fake's bare account row routes too. ABSENT without a user row.
+            Profile = User.Me.IsValid ? () => { close(); GoTo(ProfileRoute.For(User.Me)); } : null,
+            Settings = () => { close(); GoTo(new Route(RouteKind.Settings)); },
+            // Play ▸ only when the build can play something of its own (ABSENT, never disabled).
+            Play = PickAndPlayFile is not null ? MenuFlyoutItem.SubMenu(Loc.Get(Strings.Play.Menu), PlayItems(overlay, close), Icons.MusicNote) : null,
+            Friends = () => { close(); Ui.Toggle(RailMode.Friends); },
+            AppModeTitle = Loc.Get(s_appMode.TitleKey), AppModeChoices = labels, AppMode = s_appMode.Current is int m ? m : 0,
+            SetAppMode = index => s_appMode.WriteChoice(index, SettingsSurfaces.ProfileMenu),
+            // Private session (owner decision 7): the Settings switch's own writer; its state shows at rest.
+            PrivateSessionLabel = Loc.Get(Strings.Profile.PrivateSession), PrivateSession = s_privateSession.Current is true,
+            SetPrivateSession = on => s_privateSession.WriteToggle(on, SettingsSurfaces.ProfileMenu),
+            // The rate & star door (rate-nudge-implementation.md §6): a Store install rates, every other install stars; the same flow as the
+            // card's primary and the About door (RateNudge.DoorPrimary), never a second copy.
+            SupportLabel = Loc.Get(RateNudge.DoorAsk(RateNudge.Channel) == RateNudge.Ask.Rate ? Strings.RateNudge.Door.Rate : Strings.RateNudge.Door.Star),
+            Support = () => { close(); RateNudge.DoorPrimary(); },
+            LogOutLabel = Loc.Get(Strings.Auth.LogOut),
+            LogOut = () => { close(); ConfirmLogout(overlay); },
+        };
     }
 
     static readonly SettingsDial s_appMode = SettingsSpec.Dial("appearance.appMode"), s_privateSession = SettingsSpec.Dial("account.privateSession");
 
-    /// <summary>The App mode group: its name, then System · Light · Dark as radio rows (the dial's own choices, its value checked), each
-    /// written through the dial with the profile menu as the source.</summary>
-    static void AppModeItems(List<MenuFlyoutItem> items)
+    /// <summary>The App mode group as rows: its name, then System · Light · Dark as radio rows (the dial's own choices, its value checked), each
+    /// written through <see cref="ProfileMenuParts.SetAppMode"/>.</summary>
+    static void AppModeItems(List<MenuFlyoutItem> items, ProfileMenuParts parts)
     {
-        int mode = s_appMode.Current is int m ? m : 0;
-        items.Add(MenuFlyoutItem.Header(Loc.Get(s_appMode.TitleKey)));
-        var choices = s_appMode.ChoiceKeys;
+        items.Add(MenuFlyoutItem.Header(parts.AppModeTitle));
         IconRef[] glyphs = [Icons.ThisPc, Icons.Sun, Icons.Moon];
-        for (int i = 0; i < choices.Count; i++)
+        for (int i = 0; i < parts.AppModeChoices.Count; i++)
         {
             int index = i;
-            items.Add(MenuFlyoutItem.RadioItem(Loc.Get(choices[i]), i == mode, () => s_appMode.WriteChoice(index, SettingsSurfaces.ProfileMenu),
+            items.Add(MenuFlyoutItem.RadioItem(parts.AppModeChoices[i], i == parts.AppMode, () => parts.SetAppMode(index),
                 i < glyphs.Length ? glyphs[i] : default));
         }
     }

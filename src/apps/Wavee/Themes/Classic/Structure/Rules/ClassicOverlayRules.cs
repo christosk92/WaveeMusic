@@ -66,12 +66,8 @@ public static class ClassicOverlayRules
     /// <summary>The unknown name's bar margin.</summary>
     public static readonly Edges4 HeaderNameBarMargin = new(0f, 3f, 0f, 3f);
 
-    /// <summary>The tier line: the gap, the star (and the Free spacer of its width, so both badges share one baseline), the badge's size and line.</summary>
-    public const float TierGap = 5f, TierStar = 10f, TierTextSize = 12f, TierTextLine = 16f;
-
-    /// <summary>The premium tier ink, the ONE hand-authored colour in this surface, applied to the star and the badge. A property (never a
-    /// field) so a live theme flip re-resolves it.</summary>
-    public static ColorF PremiumInk => Theme.Dark ? ColorF.FromRgba(0xE6, 0xC2, 0x6C) : ColorF.FromRgba(0x8A, 0x63, 0x12);
+    /// <summary>The plan line: its size and line height.</summary>
+    public const float TierTextSize = 12f, TierTextLine = 16f;
 
     // ── the runtime banner ──────────────────────────────────────────────────────────────────────────────────────────
 

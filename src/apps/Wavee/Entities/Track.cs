@@ -62,7 +62,7 @@ public enum TrackFields : uint
     Identity = Title | Artists | Album | Duration | Explicit | Image,
     /// <summary>What a list row must know before it paints as REAL (title, album, duration, explicit, image): Identity
     /// minus <see cref="Artists"/>, because the credit line rides the <c>TrackArtists</c> edge and a disk-restored row
-    /// withholds that bit until the edge re-lands (<c>TrackShape.PersistedIdentity</c>) — a warm open must reveal at
+    /// withholds that bit until its persisted run lands (<c>TrackShape.LandRun</c>) or the edge re-lands — a warm open must reveal at
     /// once and let the credits fill in place. The table's reveal gate and the row's own shimmer/real decision read this
     /// group and nothing narrower.</summary>
     Face = Title | Album | Duration | Explicit | Image,
@@ -565,7 +565,7 @@ public static partial class Entities
                 // fuller answer already set — same rule as the image guard right below (Fix 4).
                 if (!row.Title.IsEmpty) t.SetText(ref t.Title, slot, s.Intern(row.Title));
                 // Same guard as Title/Image right above and below: a thin answer with no credit line (a disk load,
-                // whose row never carries `ArtistLine` — see `TrackShape.PersistedIdentity`) must not blank a line a
+                // whose credits run was not on disk carries no `ArtistLine` — see `TrackShape.LandRun`) must not blank a line a
                 // fuller live answer already interned (bug C's secondary defect, Track.cs:512 in the handoff).
                 if (!row.ArtistLine.IsEmpty) t.SetText(ref t.ArtistLine, slot, s.Intern(row.ArtistLine));
                 // An answer that carries no cover never blanks the one a playlist item already set — nothing
@@ -740,24 +740,19 @@ public static partial class Entities
 /// <see cref="TrackFields.Video"/> — the counterpart's uri, the VERDICT flag, the still and the natural size (only the user's own mp4 is left out, since the curation linked-video list re-applies it) — and
 /// <see cref="TrackFields.Audio"/>).
 ///
-/// <para><b>Deliberately NOT persisted:</b> <see cref="TrackTable.ArtistLine"/> — it reads as the credit line
-/// (ch 01 GAP 2), but the click targets behind it are <c>Edges.TrackArtists</c>, which this shape does not persist
-/// (only the five <c>LibraryEdge</c> relations are, per the store's own scope). Because of that, the
-/// <see cref="TrackFields.Artists"/> bit inside <see cref="TrackFields.Identity"/> is masked OUT of
-/// <c>PersistedFields</c> below — on both <see cref="Save"/> and <see cref="Load"/>, since they share the one
-/// constant. <b>Do not restore it.</b> A row that came back from disk claiming Identity known WITH Artists would
-/// tell <c>Fetch.NeedOf = wanted &amp; ~Known &amp; ~Asked</c> "never ask again" for a fact this cache genuinely
-/// cannot answer, and there is no route that answers Artists on its own: <c>TrackV4</c> is the only producer of
-/// both the credit line and the <c>TrackArtists</c> edge run, and a relation that arrives only as a side effect of
-/// a row answer is asked by asking for the row's own group (<c>Fetch.Routes.cs</c>'s <see cref="FetchEdge"/> doc).
-/// An earlier version of this comment argued the credit line "is left to re-arrive with the network's next
-/// Identity answer" — that premise is false: marking Identity known is exactly what guarantees there is no next
-/// Identity answer (bug C, 2026-09-15 — a cached track showed LESS than an uncached one, forever). Masking the
-/// bit costs one extra Identity round trip per cached track after a restart, which is what every track paid
-/// before persistence existed at all. <see cref="TrackFields.Tags"/>, <see cref="TrackFields.Publishing"/> and
-/// <see cref="TrackFields.Files"/> are markers with no column of their own (their data is an edge or lives on
-/// <see cref="AlbumTable"/>) and are masked out of the persisted <c>known</c> bits for the same reason — a bit
-/// with no data behind it is a promise the disk cannot keep.</para>
+/// <para><b>The credits and the chips are RUNS, and they persist as runs</b> (Store.RowEdges.cs, 2026-12-16).
+/// <see cref="TrackFields.Artists"/> is the <c>TrackArtists</c> run plus the credit line; <see cref="TrackFields.Tags"/>
+/// is the <c>TrackTags</c> run. Neither is a column, so <see cref="Save"/> writes each one BESIDE the row
+/// (<see cref="RowWriter.SaveRun"/>, same transaction) and adds the bit to the persisted <c>known</c> only when the run
+/// it vouches for was written; <see cref="Load"/> keeps both bits OFF and asks for the runs
+/// (<see cref="RowReader.WantRun"/>), and <see cref="LandRun"/> sets each bit only when its run came back and was
+/// staged exactly as <c>TrackV4</c> / kind 6 stage it. That is bug C's rule kept, not relaxed (2026-09-15: a cached
+/// track showed LESS than an uncached one, forever, because a restored Identity claimed Artists with no edge behind it):
+/// the bit and the data are on disk together or the bit stays off. Until this the bits were simply masked, and the
+/// price was the owner's 2026-12-16 report — every track of every reopened playlist re-asked TrackV4 + kind 6 after
+/// every relaunch. <see cref="TrackFields.Publishing"/> and <see cref="TrackFields.Files"/> are markers with no column
+/// and no run here (their data lives on <see cref="AlbumTable"/> / the format ladder) and stay masked — a bit with no
+/// data behind it is a promise the disk cannot keep.</para>
 ///
 /// <para><b>Two Flags sub-ranges, two columns.</b> <see cref="TrackTable.Flags"/> is ONE shared column in memory but
 /// its bits belong to independently-gated groups (<see cref="TrackFlags.IdentityMask"/> to Identity,
@@ -809,6 +804,10 @@ public sealed class TrackShape : KindShape
     /// its click targets live only in <c>Edges.TrackArtists</c>, which nothing below persists. Title, Album,
     /// Duration, Explicit and Image ARE real columns (<see cref="Save"/>), so restoring their bits is honest.</summary>
     const uint PersistedIdentity = (uint)TrackFields.Identity & ~(uint)TrackFields.Artists;
+    /// <summary>The groups that persist as a RUN beside the row (Store.RowEdges.cs), never through <c>PersistedFields</c>:
+    /// each one is written only with its run and restored only when that run comes back.</summary>
+    const uint RunFields = (uint)(TrackFields.Artists | TrackFields.Tags);
+    static readonly EdgeRelation[] s_rowRelations = [EdgeRelation.TrackArtists, EdgeRelation.TrackTags];
     /// <summary>What <see cref="Save"/> may write and <see cref="Load"/> may restore into <c>Known</c> — ONE
     /// constant shared by both, so they can never drift apart. Bug C's root cause was exactly a <c>Known</c> bit
     /// (Artists) surviving a disk restore without the data its live answer implies; keeping Save and Load on the
@@ -818,6 +817,7 @@ public sealed class TrackShape : KindShape
     public override EntityKind Kind => EntityKind.Track;
     public override string Table => "track";
     public override ReadOnlySpan<StoreColumn> Columns => Cols;
+    public override ReadOnlySpan<EdgeRelation> RowRelations => s_rowRelations;
 
     public override void Save(Staging s, RowWriter w)
     {
@@ -871,6 +871,17 @@ public sealed class TrackShape : KindShape
             else { w.Null(12); w.Null(13); w.Null(14); w.Null(15); }
             if (extras) w.Int(17, (int)row.Authority); else w.Null(17);
 
+            // The runs, before the row's own upsert and in its transaction: a bit is persisted only with its run.
+            if ((row.Known & (uint)TrackFields.Artists) != 0
+                && w.SaveRun(w.RunOf(Relation.TrackArtists, in row.Id), EdgeRelation.TrackArtists, in row.Id, row.ArtistLine, textPayload: false))
+                known |= (uint)TrackFields.Artists;
+            if ((row.Known & (uint)TrackFields.Tags) != 0
+                && w.SaveRun(w.RunOf(Relation.TrackTags, in row.Id), EdgeRelation.TrackTags, in row.Id, default, textPayload: true))
+            {
+                known |= (uint)TrackFields.Tags;
+                if (!extras) w.Int(17, (int)row.Authority);   // the chips' bit lands at the authority that answered it
+            }
+
             w.Emit(row.Id, known, Entities.Now, Entities.Now);
         }
     }
@@ -902,5 +913,38 @@ public sealed class TrackShape : KindShape
         row.CamelotColor = (uint)r.Int(15);
         row.Known = r.Known & PersistedFields;
         row.Authority = (Authority)Math.Max(r.Int(16), r.Int(17));
+        // The run groups come back only with their runs (LandRun), after the read's rows are in.
+        int index = into.Tracks.Count - 1;
+        if ((r.Known & (uint)TrackFields.Artists) != 0) r.WantRun(EdgeRelation.TrackArtists, index);
+        if ((r.Known & (uint)TrackFields.Tags) != 0) r.WantRun(EdgeRelation.TrackTags, index);
+    }
+
+    /// <summary>Stage a persisted run exactly as the wire's decoder stages it — the credits as a <c>TrackArtists</c> run
+    /// plus the credit line (<c>Spotify.Decode.TrackV4</c>), the chips as a <c>TrackTags</c> run, empty or not (kind 6,
+    /// finding 27) — and only then restore the bit it vouches for.</summary>
+    public override void LandRun(Staging into, int index, EdgeRelation relation, RowRun run)
+    {
+        var tracks = into.Tracks;
+        if ((uint)index >= (uint)tracks.Count) return;
+        StagedId id = tracks[index].Id;
+        if (relation == EdgeRelation.TrackArtists)
+        {
+            var artists = into.Run(Relation.TrackArtists);
+            for (int i = 0; i < run.Count; i++)
+                if (run.Children[i].Length > 0) artists.Add(new StagedId(into.AddText(System.Text.Encoding.UTF8.GetBytes(run.Children[i]))));
+            if (artists.Count == 0) { artists.Discard(); return; }      // a credit run is never empty on the wire
+            artists.End(in id);
+            ref var row = ref into.Tracks[index];
+            if (run.Payloads[0] is { Length: > 0 } line) row.ArtistLine = into.AddText(line);
+            row.Known |= (uint)TrackFields.Artists;
+        }
+        else if (relation == EdgeRelation.TrackTags)
+        {
+            var tags = into.Run(Relation.TrackTags);
+            for (int i = 0; i < run.Count; i++)
+                if (run.Payloads[i] is { Length: > 0 } chip) tags.Add().Text = into.AddText(chip);
+            tags.EndEvenIfEmpty(in id);
+            into.Tracks[index].Known |= (uint)TrackFields.Tags;
+        }
     }
 }
