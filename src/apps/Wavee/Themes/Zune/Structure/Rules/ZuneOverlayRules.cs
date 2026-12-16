@@ -63,9 +63,6 @@ public static class ZuneOverlayRules
     /// <summary>The unknown name's bar margin.</summary>
     public static readonly Edges4 HeaderNameBarMargin = new(0f, 7f, 0f, 7f);
 
-    /// <summary>The tier line: the spacer a Free badge keeps where Premium has its star, and the star.</summary>
-    public const float TierStar = 10f, TierGap = 5f;
-
     // ── the context menu (board Z-Overlays "track menu") ─────────────────────────────────────────────────────────────
 
     /// <summary>The header's tile: 40, a circle for an artist (the radius), and its decode size.</summary>
