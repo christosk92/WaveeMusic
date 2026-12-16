@@ -177,6 +177,15 @@ public static class WinUiDetailRules
     /// <summary>The Liked chip line's end fade where it rides the page bar.</summary>
     public const float ChipRailFade = 24f;
 
+    /// <summary>A chip line's air (the Liked chips, a list's own filter bar): the rail's 8 split evenly, 4 above and 4 under, so the line stands centred
+    /// between what is over it (the list bar at rest, the pinned band once it sticks) and the list's rule. The core's 8 all sat under it, so the stuck
+    /// chips touched the band. The rail's extent (40 + 8, the table's arithmetic) is unchanged.</summary>
+    public static Edges4 ChipRailAir => new(0f, Spacing.S / 2f, 0f, Spacing.S / 2f);
+
+    /// <summary>A chip's hit slop above and under its 32 plate at Compact: the target is the Compact 40, the plate keeps the stock 32 (40-tall plates read
+    /// as slabs in a narrow window).</summary>
+    public static Edges4 CompactChipSlop => new(0f, (CompactTarget - Target) / 2f, 0f, (CompactTarget - Target) / 2f);
+
     /// <summary>A list's own filter bar (`WinUiListFilterBar`): the pills' 14 sides, the Notes toggle's quote mark at 16, the hairline between the toggle
     /// and the pills 20 tall.</summary>
     public const float FilterPillPadX = 14f, FilterMarkSize = 16f, FilterDividerHeight = 20f;

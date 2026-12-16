@@ -59,6 +59,10 @@ public interface ISeekRailHost
     /// <summary>Is the deck playing (the live line breathes only while it is).</summary>
     IReadSignal<bool> Playing { get; }
 
+    /// <summary>Is the pointer on the rail: hovering it (through <see cref="HoverMove"/> and <see cref="PointerExit"/>) or scrubbing it. Tracked:
+    /// read it inside a bind (a scrubbable hairline thickens while it holds), never in a render.</summary>
+    Func<bool> PointerOn { get; }
+
     /// <summary>The keyboard ladder's commit clock: zero-size machinery every rail places, so the Left/Right steps commit wherever a rail is.</summary>
     Element KeyLadderTick();
 }
@@ -88,8 +92,13 @@ public sealed record SeekRailProps
     public bool HoverTip { get; init; }
 
     /// <summary>The progress HAIRLINE of the Compact mini player bar (contract 1.15, TC2): the played fraction as a thin line across the
-    /// bar's top edge, no thumb, no hit test (the mini bar is a door to the now-playing sheet, where the rail seeks).</summary>
+    /// bar's top edge, no thumb (the mini bar is a door to the now-playing sheet).</summary>
     public bool Hairline { get; init; }
+
+    /// <summary>The <see cref="Hairline"/> seeks: the line is a scrub target through a hit band taller than the line (a 2-DIP line is no target),
+    /// wired like the rail (press, drag, commit, cancel; hover and exit always, so <see cref="ISeekRailHost.PointerOn"/> tracks the pointer).
+    /// The mini player bar's edge; a hairline elsewhere (a Home tile's progress) stays a picture. A template that draws no band ignores it.</summary>
+    public bool Scrubs { get; init; }
 
     /// <summary>The chapter decoration's core host (it mounts <see cref="ViewKeys.SeekChapters"/>) while <see cref="ChapterRail"/>
     /// holds; null otherwise (the picture places an inert box in its layer).</summary>

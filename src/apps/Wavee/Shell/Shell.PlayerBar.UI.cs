@@ -76,8 +76,12 @@ public static partial class Shell
     /// name, so the render census tells the stage's rail from the bar's and the strips' (the census names a component by its type).</summary>
     sealed class StageSeekRail(PlayerChromeFeed? feed, Action<bool>? onScrubbing, IReadSignal<bool>? reveal) : BarSeekRail(feed, onScrubbing, reveal);
 
-    /// <summary>The mini player bar's progress hairline (TC2): the same rail host, drawn as a line with no thumb and no hit test.</summary>
+    /// <summary>A progress hairline (TC2): the same rail host, drawn as a line with no thumb and no hit test (a Home tile's progress).</summary>
     public static Element ProgressLine() => Embed.Comp(static () => new BarSeekRail(hairline: true, reveal: PageShown));
+
+    /// <summary>The mini player bar's progress hairline: the line that seeks (<see cref="SeekRailProps.Scrubs"/>): hover thickens it, a press or a
+    /// drag on its band scrubs, as the full bar's rail does.</summary>
+    public static Element ProgressScrub() => Embed.Comp(static () => new BarSeekRail(hairline: true, reveal: PageShown, scrubs: true));
 
     // ── THE PAGE UNDER THE STAGE ─────────────────────────────────────────────────────────────────────────────────────
 
@@ -548,7 +552,8 @@ public static partial class Shell
         readonly Action _onExit;
         readonly Action<RectF> _onBounds;
 
-        readonly bool _hairline;   // the mini bar's progress line (TC2): no thumb, no hit test, never a scrub
+        readonly bool _hairline;   // a progress line (TC2): no thumb
+        readonly bool _scrubs;     // the hairline seeks (the mini bar's edge, SeekRailProps.Scrubs); else it is a picture
 
         readonly bool _drawn;   // the caller draws (SeekBarDrawn): the props carry its drawing
 
@@ -578,9 +583,10 @@ public static partial class Shell
         SeekRailSurface Surface => _chromeFeed is not null ? SeekRailSurface.OnMedia : _onScrubbing is not null ? SeekRailSurface.Stage : SeekRailSurface.Bar;
 
         public BarSeekRail(PlayerChromeFeed? chromeFeed = null, Action<bool>? onScrubbing = null, IReadSignal<bool>? reveal = null, bool hairline = false,
-            bool drawn = false)
+            bool drawn = false, bool scrubs = false)
         {
             _hairline = hairline;
+            _scrubs = hairline && scrubs;
             _drawn = drawn;
             _chromeFeed = chromeFeed;
             _onScrubbing = onScrubbing;
@@ -684,7 +690,7 @@ public static partial class Shell
             if (mode == SeekRailMode.Line)
                 return ViewSlots.View(ViewKeys.SeekRail, new SeekRailProps { Host = this, Enabled = enabled, Line = true });
             if (_hairline)
-                return ViewSlots.View(ViewKeys.SeekRail, new SeekRailProps { Host = this, Enabled = enabled, Pending = pending, Hairline = true });
+                return ViewSlots.View(ViewKeys.SeekRail, new SeekRailProps { Host = this, Enabled = enabled, Pending = pending, Hairline = true, Scrubs = _scrubs });
 
             var chapterId = Playback.CurrentId.Value;
             uint chapterEpoch = Entities.ScopeEpoch.Value;
@@ -738,6 +744,7 @@ public static partial class Shell
         Action<RectF> ISeekRailHost.BoundsChanged => _onBounds;
         Action<NodeHandle> ISeekRailHost.ThumbRealized => _onThumbRealized;
         IReadSignal<bool> ISeekRailHost.Playing => Playback.IsPlaying;
+        Func<bool> ISeekRailHost.PointerOn => _pointerOnNow;
 
         // The keyboard ladder's commit clock (zero-size; the rail never re-renders for it): mounted wherever a rail is, so the bar,
         // the fullscreen stage and the on-media transport all commit their Left/Right steps.

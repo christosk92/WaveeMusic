@@ -142,7 +142,7 @@ public static partial class Shell
             Credits = static () => BarCredits(),
             OverflowRow = OverflowItem,
             VideoPlacementMenu = static () => Video.PlacementMenu(includeFullscreen: true),
-            ProgressLine = static () => ProgressLine(),
+            ProgressLine = static () => ProgressScrub(),
             OpenNowPlaying = static () => PanelHost.Shared.SetMode(RailMode.NowPlaying),
             OpenMiniPlayer = static () => MiniPlayer.Toggle("bar"),
             ToggleNowPlaying = static () => PlayerVerbs.Default.OpenPanel(RailMode.NowPlaying),

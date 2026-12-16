@@ -16,8 +16,10 @@ namespace Wavee.Themes.Common;
 internal static class CommonListFilterBar
 {
     /// <summary>The bar: <paramref name="notes"/> (null: the list writes no notes) and <paramref name="divider"/> before <paramref name="chips"/> on one
-    /// scrolling line, and <paramref name="caption"/> (the look's line for <see cref="ListFilterBarProps.Caption"/>) under it while a chip is on.</summary>
-    public static Element Compose(ListFilterBarProps p, Element? notes, Element divider, Element[] chips, Func<string, Element> caption, float inlineFade)
+    /// scrolling line, and <paramref name="caption"/> (the look's line for <see cref="ListFilterBarProps.Caption"/>) under it while a chip is on. <paramref name="railAir"/>
+    /// re-splits the rail's own air (its 8, all under it by default) where a look centres the line; the extent stays the rail's.</summary>
+    public static Element Compose(ListFilterBarProps p, Element? notes, Element divider, Element[] chips, Func<string, Element> caption, float inlineFade,
+                                  Edges4? railAir = null)
     {
         Element[] kids = notes is null ? chips : [notes, divider, .. chips];
         if (p.Inline)
@@ -32,7 +34,7 @@ internal static class CommonListFilterBar
                 SuppressScrollBar = true, ScrollKey = p.ScrollKey,
             };
 
-        var rail = Controls.ChipRail(kids, p.ScrollKey);
+        var rail = Controls.ChipRail(kids, p.ScrollKey, railAir);
         // A chip that is on always has its line (its room is the host's arithmetic: ListFilterBarProps.CaptionLine), words or not yet.
         if (p.Caption is not { } text) return rail with { Key = "list-filters" };
         return new BoxEl

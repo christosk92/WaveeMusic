@@ -549,11 +549,14 @@ public readonly partial struct Track
         /// <summary>The list column's insets in the hero list, TRACKED (the args, the tiers, and whatever the structure reads), so a bound spacer follows a
         /// crossing on the frame it commits: the structure's page inset (<see cref="Theming.ListPolicy.InsetHeroList"/>, or a trailing band's, which pads
         /// the rows and the band alike), and the width its hero's side columns take in the columns form (<c>DetailHeroStyle.ListInsets</c>, audit B9).</summary>
+        /// <summary>The structure's page inset the hero list stands inside (<see cref="Theming.ListPolicy.InsetHeroList"/>, or a trailing band's); 0: none.</summary>
+        float ListPageInset(TableArgs a) => ConfigOf(a).HasTrailing || ShellPolicy.Tracked.Lists.InsetHeroList ? PageInsetNow() : 0f;
+
         internal global::Wavee.Theming.Contracts.DetailListInsets InsetsNow()
         {
             var a = _args.Value!;
             if (a.Vertical is null || a.Embedded) return default;
-            float page = ConfigOf(a).HasTrailing || ShellPolicy.Tracked.Lists.InsetHeroList ? PageInsetNow() : 0f;
+            float page = ListPageInset(a);
             var side = _heroStyle?.ListInsets is { } insets
                 ? insets(new global::Wavee.Theming.Contracts.DetailInsetQuery(a.Form, TiersNow(), a.Columns, _tableW.Value))
                 : default;

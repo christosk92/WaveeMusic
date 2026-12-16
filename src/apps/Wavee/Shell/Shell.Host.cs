@@ -993,6 +993,7 @@ public static partial class Shell
         Origins.Write(normalized, origin);        // every Go writes; null OVERWRITES — latest arrival wins
         Current.Value = normalized;
         RouteCommitted();
+        LeaveOverlaidPanel();
         if (normalized.Kind == RouteKind.Settings && before != RouteKind.Settings && normalized.Arg.IsEmpty) OnSettingsEntered?.Invoke();
         CanBack.Value = s_nav.CanBack;
         CanForward.Value = false;
@@ -1012,6 +1013,14 @@ public static partial class Shell
         User.NoteLibraryRoute(Current.Peek());   // the library's word lands on the kind last shown (User.LibraryLanding)
         ToolTip.CloseOpen();
         HintFacts.PageCommitted();   // a page left a moment after its swap (hints #10)
+    }
+
+    /// <summary>A navigation the user makes (a link, Back, Forward) while the panel lies OVER the page (a floating pane, the Compact bottom sheet:
+    /// <see cref="Ui.RailFits"/> false) closes it, so the page it went to shows: an artist's name in the Now playing sheet left the sheet up over the
+    /// artist's page. A docked panel stands beside the page and stays. A redirect swap or a tab switch is not such a move and leaves it.</summary>
+    static void LeaveOverlaidPanel()
+    {
+        if (Ui.RailOpen.Peek() && !Ui.RailFits.Peek()) PanelHost.Shared.Close();
     }
 
     /// <summary>A route that is really ANOTHER page (Spotify's listen-later playlist is the Podcasts library's Your
@@ -1063,6 +1072,7 @@ public static partial class Shell
         Motion.Value = NavTransitionKind.Back;
         Current.Value = s_nav.Current;
         RouteCommitted();
+        LeaveOverlaidPanel();
         CanBack.Value = s_nav.CanBack;
         CanForward.Value = s_nav.CanForward;
         History.Store.Add(s_nav.Current);
@@ -1079,6 +1089,7 @@ public static partial class Shell
         Motion.Value = NavTransitionKind.Forward;
         Current.Value = s_nav.Current;
         RouteCommitted();
+        LeaveOverlaidPanel();
         CanBack.Value = s_nav.CanBack;
         CanForward.Value = s_nav.CanForward;
         History.Store.Add(s_nav.Current);

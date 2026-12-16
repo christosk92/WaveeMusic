@@ -362,19 +362,20 @@ internal static partial class WinUiPlayerBar
     };
 
     /// <summary>The Mini bar's 2-px accent progress edge over the bar's top edge (on the divider), the whole width; it fades in and out with the
-    /// form.</summary>
+    /// form. The edge seeks: the line's band (<see cref="WinUiTransportLayout.MiniScrubBand"/>, the template's) takes the pointer over the bar's
+    /// top, the rest of the layer lets it through to the bar.</summary>
     private static BoxEl ProgressEdge(PlayerBarProps props, PlayerBarView v) => new()
     {
-        Key = PL.EdgeKey, Direction = 1, Grow = 1f, HitTestVisible = false, Enter = PL.EdgeFade, Exit = PL.EdgeFade, Transition = PL.EdgeFadeMotion,
+        Key = PL.EdgeKey, Direction = 1, Grow = 1f, HitTestPassThrough = true, Enter = PL.EdgeFade, Exit = PL.EdgeFade, Transition = PL.EdgeFadeMotion,
         Children =
         [
-            new BoxEl
-            {
-                Height = WinUiTransportLayout.MiniProgressH, Shrink = 0f, Direction = 0, ClipToBounds = true,
-                Children = v.TopEdgeSweeps
-                    ? [ProgressBar.Indeterminate(v.Metrics.TopEdgeWidth)]
-                    : [props.ProgressLine is { } progress ? progress() : new BoxEl { Grow = 1f }],
-            },
+            v.TopEdgeSweeps || props.ProgressLine is null
+                ? new BoxEl
+                {
+                    Height = WinUiTransportLayout.MiniProgressH, Shrink = 0f, Direction = 0, ClipToBounds = true, HitTestVisible = false,
+                    Children = v.TopEdgeSweeps ? [ProgressBar.Indeterminate(v.Metrics.TopEdgeWidth)] : [new BoxEl { Grow = 1f }],
+                }
+                : new BoxEl { Shrink = 0f, Direction = 0, HitTestPassThrough = true, Children = [props.ProgressLine()] },
         ],
     };
 
