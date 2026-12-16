@@ -76,16 +76,6 @@ internal static class ZuneProfileMenu
 
     /// <summary>"premium" with a star in the accent, or "free" in the secondary ink behind a spacer of the star's width (so both badges share one baseline).</summary>
     static Element TierLine(bool premium)
-    {
-        ColorF ink = premium ? Tok.AccentTextPrimary : Tok.TextSecondary;
-        return new BoxEl
-        {
-            Direction = 0, Gap = ZuneOverlayRules.TierGap, AlignItems = FlexAlign.Center,
-            Children =
-            [
-                premium ? Ui.Icon(Icons.FavoriteStar, ZuneOverlayRules.TierStar, ink) : new BoxEl { Width = ZuneOverlayRules.TierStar, Shrink = 0f },
-                ZuneText.Cased(R.Type.DenseMeta(Loc.Get(premium ? Strings.Auth.PremiumBadge : Strings.Auth.FreeBadge)), LabelKind.Label) with { Color = ink },
-            ],
-        };
-    }
+        => ZuneText.Cased(R.Type.DenseMeta(Loc.Get(premium ? Strings.Auth.PremiumBadge : Strings.Auth.FreeBadge)), LabelKind.Label)
+            with { Color = premium ? Tok.AccentTextPrimary : Tok.TextSecondary };
 }

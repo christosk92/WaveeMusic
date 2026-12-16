@@ -73,6 +73,33 @@ public static class WinUiOverlayRules
     /// field) so a live theme flip re-resolves it.</summary>
     public static ColorF PremiumInk => Theme.Dark ? ColorF.FromRgba(0xE6, 0xC2, 0x6C) : ColorF.FromRgba(0x8A, 0x63, 0x12);
 
+    // ── MOCKUP (design/account-flyout, never shipped): the redesign directions ────────────────────────────────────────
+
+    /// <summary>Which direction the mockup draws: 1 tidy list, 2 account card, 3 header actions.</summary>
+    public static int MockDirection = 2;
+
+    /// <summary>A custom row's inset matching a stock menu row (4 margin + 11 padding), its glyph and glyph gap.</summary>
+    public const float MockRowInset = 4f, MockRowPad = 11f, MockGlyph = 16f, MockGlyphGap = 12f, MockRowRadius = 4f, MockRowH = 36f;
+
+    /// <summary>The plan pill: padding, star-to-word gap, radius, wash alpha.</summary>
+    public static readonly Edges4 MockPillPadding = new(6f, 1f, 8f, 2f);
+    public const float MockPillGap = 4f, MockPillRadius = 10f;
+
+    /// <summary>The premium wash under the pill: the ink at 14 %.</summary>
+    public static ColorF MockPremiumWash => PremiumInk with { A = Theme.Dark ? 0.14f : 0.06f };
+
+    /// <summary>The header's padding in the card directions and C's smaller avatar.</summary>
+    public static readonly Edges4 MockHeaderPadding = new(15f, 8f, 11f, 8f);
+    public const float MockHeaderAvatarSmall = 32f, MockChevron = 12f;
+
+    /// <summary>The quick row (segmented and switch) padding and gap.</summary>
+    public static readonly Edges4 MockQuickPadding = new(15f, 2f, 15f, 2f);
+    public const float MockQuickGap = 8f, MockSegIconGap = 6f, MockSegPad = 8f;
+
+    /// <summary>The footer link row's padding and its type size.</summary>
+    public static readonly Edges4 MockFooterPadding = new(7f, 2f, 7f, 2f);
+    public const float MockFooterText = 12f;
+
     // ── the runtime banner ──────────────────────────────────────────────────────────────────────────────────────────
 
     /// <summary>The banner's inner cap.</summary>

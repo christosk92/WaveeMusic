@@ -79,17 +79,6 @@ internal static class ClassicProfileMenu
 
     /// <summary>A 10-DIP star (or an invisible 10-DIP spacer for Free, so both badges share one baseline) + the badge at 12.</summary>
     static Element TierLine(bool premium)
-    {
-        ColorF ink = premium ? ClassicOverlayRules.PremiumInk : Tok.TextSecondary;
-        return new BoxEl
-        {
-            Direction = 0, Gap = ClassicOverlayRules.TierGap, AlignItems = FlexAlign.Center,
-            Children =
-            [
-                premium ? Icon(Icons.FavoriteStar, ClassicOverlayRules.TierStar, ink) : new BoxEl { Width = ClassicOverlayRules.TierStar, Shrink = 0f },
-                new TextEl(Loc.Get(premium ? Strings.Auth.PremiumBadge : Strings.Auth.FreeBadge))
-                    { Size = ClassicOverlayRules.TierTextSize, LineHeight = ClassicOverlayRules.TierTextLine, Color = ink },
-            ],
-        };
-    }
+        => new TextEl(Loc.Get(premium ? Strings.Auth.PremiumBadge : Strings.Auth.FreeBadge))
+            { Size = ClassicOverlayRules.TierTextSize, LineHeight = ClassicOverlayRules.TierTextLine, Color = premium ? R.Ink.PremiumText : Tok.TextSecondary };
 }

@@ -537,7 +537,32 @@ public static partial class Shell
             Known = identity.Known, Name = identity.Name, AvatarUrl = identity.AvatarUrl,
             ShowsTier = Actions.ProfileRules.ShowsTier(tier), Premium = tier == Spotify.Tier.Premium,
             Items = items, Close = close,
+            Parts = MenuParts(overlay, close),
         });
+    }
+
+    /// <summary>The account menu's actions by name, each closing the menu first exactly as its row does.</summary>
+    static ProfileMenuParts MenuParts(IOverlayService overlay, Action close)
+    {
+        var choices = s_appMode.ChoiceKeys;
+        var labels = new string[choices.Count];
+        for (int i = 0; i < labels.Length; i++) labels[i] = Loc.Get(choices[i]);
+        bool privateOn = s_privateSession.Current is true;
+        return new ProfileMenuParts
+        {
+            Profile = User.Me.IsValid ? () => { close(); GoTo(ProfileRoute.For(User.Me)); } : null,
+            Settings = () => { close(); GoTo(new Route(RouteKind.Settings)); },
+            Play = PickAndPlayFile is not null ? MenuFlyoutItem.SubMenu(Loc.Get(Strings.Play.Menu), PlayItems(overlay, close), Icons.MusicNote) : null,
+            Friends = () => { close(); Ui.Toggle(RailMode.Friends); },
+            AppModeTitle = Loc.Get(s_appMode.TitleKey), AppModeChoices = labels, AppMode = s_appMode.Current is int m ? m : 0,
+            SetAppMode = index => s_appMode.WriteChoice(index, SettingsSurfaces.ProfileMenu),
+            PrivateSessionLabel = Loc.Get(Strings.Profile.PrivateSession), PrivateSession = privateOn,
+            SetPrivateSession = on => s_privateSession.WriteToggle(on, SettingsSurfaces.ProfileMenu),
+            SupportLabel = Loc.Get(RateNudge.DoorAsk(RateNudge.Channel) == RateNudge.Ask.Rate ? Strings.RateNudge.Door.Rate : Strings.RateNudge.Door.Star),
+            Support = () => { close(); RateNudge.DoorPrimary(); },
+            LogOutLabel = Loc.Get(Strings.Auth.LogOut),
+            LogOut = () => { close(); ConfirmLogout(overlay); },
+        };
     }
 
     static readonly SettingsDial s_appMode = SettingsSpec.Dial("appearance.appMode"), s_privateSession = SettingsSpec.Dial("account.privateSession");
