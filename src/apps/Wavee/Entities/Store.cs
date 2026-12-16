@@ -286,13 +286,23 @@ public abstract class KindShape
     /// <summary>Turn ONE sqlite row into one staged row of this kind (append it to the staging's list). Store thread:
     /// copy text with <see cref="RowReader.Text"/>, which lands it in the arena, and never intern.</summary>
     public abstract void Load(RowReader r, Staging into);
+
+    /// <summary>The relations this kind keeps on disk BESIDE its rows (<c>edge</c> + <c>edge_state</c>, Store.RowEdges.cs):
+    /// a track's credits and descriptor chips, an album's billed artists. The sweep deletes them with an evicted row.
+    /// Empty for a kind whose groups are all columns.</summary>
+    public virtual ReadOnlySpan<EdgeRelation> RowRelations => default;
+
+    /// <summary>A persisted run asked for by <see cref="RowReader.WantRun"/> came back: stage it beside the row at
+    /// <paramref name="index"/> of this kind's staged list, and restore the group bit it vouches for. Store thread.
+    /// Called only for a run that IS on disk; a row whose run is missing keeps the bit off and is asked again.</summary>
+    public virtual void LandRun(Staging into, int index, EdgeRelation relation, RowRun run) { }
 }
 
 /// <summary>The bind side of a row. Owned by the store thread; a shape only ever calls it from
 /// <see cref="KindShape.Save"/>. Every column resets to NULL after each <see cref="Emit"/>, so a row that does not
 /// set a column writes NULL rather than the previous row's value — and NULL is what the upsert's
 /// <c>coalesce(excluded.x, x)</c> reads as "this answer said nothing about that column".</summary>
-public sealed class RowWriter
+public sealed partial class RowWriter
 {
     internal SqliteCommand Cmd = null!;
     internal SqliteParameter[] Cols = [];
@@ -403,7 +413,7 @@ public sealed class RowWriter
 
 /// <summary>The read side of a row. Ordinals 0-3 are the shared bookkeeping; a shape's own columns start at 4 and
 /// are addressed by the index they were declared at, so a shape never counts ordinals.</summary>
-public sealed class RowReader
+public sealed partial class RowReader
 {
     internal SqliteDataReader R = null!;
     internal Staging S = null!;
@@ -1935,10 +1945,17 @@ public static partial class Store
                     reader.R = r;
                     while (r.Read())
                     {
+                        reader.NoteRead();
                         sql.Shape.Load(reader, staging);
                         rows++;
                     }
                 }
+                // The row's own relations (credits, chips) are one batched read per relation, AFTER the rows, so the
+                // staging the commit gets is the same rows + runs a wire answer would have staged (Store.RowEdges.cs).
+                if (reader.HasPendingRuns) ReadRuns(db, sql.Shape, reader, staging);
+                // A hit is a USE: the LRU clock the sweep ranks by moves forward for the rows a page just read off the
+                // disk (Store.RowEdges.cs's TouchRead — until 2026-12-16 only a provider's answer ever moved it).
+                if (reader.HasStaleTouches) TouchRead(db, sql.Shape.Table, reader);
             }
         }
         catch (Exception ex) { s_faults++; Fault("read", ex); }
@@ -2054,7 +2071,9 @@ public static partial class Store
                     RowWriter w = PrepareUpsert(db, sql, tx);
                     w.S = staging;
                     w.Rows = 0;
-                    sql.Shape.Save(staging, w);
+                    w.BeginBatch(db.Write, tx);                // a row's own runs ride the row's transaction
+                    try { sql.Shape.Save(staging, w); }
+                    finally { w.EndBatch(); }
                     rows += w.Rows;
                 }
                 tx.Commit();
@@ -2569,7 +2588,7 @@ public static partial class Store
                 // budget, so a list nothing could evict is the 0.2.9 extension tier again — bytes the ceiling measures
                 // and no sweep can reach. Keyed by the same uri, deleted in the same batch transaction.
                 DeleteRows(db, sql.Shape.Table, uris, victims.AsSpan(0, plan.Victims),
-                           lists: sql.Shape.Kind == EntityKind.Playlist);
+                           lists: sql.Shape.Kind == EntityKind.Playlist, RowEdgeKinds(sql.Shape));
                 bytes = plan.BytesAfter;
                 evicted += plan.Victims;
                 s_evicted += plan.Victims;
@@ -2609,7 +2628,8 @@ public static partial class Store
     /// <summary>Delete the sweep's victims in bounded batches, one transaction each. <paramref name="lists"/>: the rows
     /// are playlists, and each one's persisted list (<c>list_head</c> + <c>list_item</c>, keyed by the same uri) goes in
     /// the same transaction — a list whose header was evicted is a cold list, and the budget has to be able to reach it.</summary>
-    static void DeleteRows(Db db, string table, List<string> uris, ReadOnlySpan<int> victims, bool lists)
+    static void DeleteRows(Db db, string table, List<string> uris, ReadOnlySpan<int> victims, bool lists,
+                           string? rowEdgeKinds = null)
     {
         lock (db.WriteLock)
         {
@@ -2622,6 +2642,10 @@ public static partial class Store
                 cmd.CommandText = lists
                     ? $"DELETE FROM {table} WHERE scope_id=$s AND uri=$u; DELETE FROM list_item WHERE scope_id=$s AND list=$u; DELETE FROM list_head WHERE scope_id=$s AND list=$u;"
                     : $"DELETE FROM {table} WHERE scope_id=$s AND uri=$u;";
+                // A row's own runs (Store.RowEdges.cs) leave with it, or the budget measures bytes no sweep can reach.
+                if (rowEdgeKinds is not null)
+                    cmd.CommandText += $" DELETE FROM edge WHERE scope_id=$s AND kind IN ({rowEdgeKinds}) AND parent=$u;"
+                                     + $" DELETE FROM edge_state WHERE scope_id=$s AND kind IN ({rowEdgeKinds}) AND parent=$u;";
                 cmd.Parameters.Add(new SqliteParameter("$s", s_scopeId));
                 var pu = new SqliteParameter("$u", DBNull.Value);
                 cmd.Parameters.Add(pu);
