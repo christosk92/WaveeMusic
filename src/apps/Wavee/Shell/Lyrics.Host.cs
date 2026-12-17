@@ -1280,7 +1280,7 @@ public static partial class Lyrics
                         string why = unsingable && junk > 0 ? $"unsingable word timing + {junk} non-lyric line(s)"
                             : unsingable ? "unsingable word timing (stripped to line sync)"
                             : junk > 0 ? $"{junk} non-lyric line(s)"
-                            : "apostrophes stored as &apos";
+                            : "apostrophes stored as &apos;";
                         Log.Info(Diag.Category, $"repaired the cached document for {trackId} — {why} — and re-persisted it");
                     }
                     lock (_gate)

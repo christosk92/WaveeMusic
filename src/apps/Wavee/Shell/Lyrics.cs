@@ -3280,7 +3280,7 @@ public static partial class Lyrics
     ///
     /// <para>Applied at a SINGLE chokepoint (the aggregator's per-source fetch), so every provider — INCLUDING the
     /// document used as the comparison reference — is cleaned by the same rule and both sides of every comparison stay
-    /// consistent. Apostrophes that arrived as <c>&amp;apos</c> (no semicolon) are spelled here too.</para></summary>
+    /// consistent. Apostrophes that arrived as <c>&amp;apos;</c> are spelled here too.</para></summary>
     public static class Clean
     {
         /// <summary>Token overlap with the track's own title+artist above which a LEADING line is the provider's title
@@ -3382,11 +3382,11 @@ public static partial class Lyrics
             return doc with { Lines = lines };
         }
 
-        /// <summary>The SAME document when no line changes. Colour-lyrics sends <c>&amp;apos</c> with no semicolon;
-        /// another provider for the same song already spells the apostrophe, and the first one to arrive is what
-        /// gets shown — so the song flipped between the two. Only that spelling and the double-escaped
-        /// <c>&amp;amp;apos</c> (each with or without a semicolon) become an apostrophe. A following letter or digit
-        /// keeps the text (<c>&amp;apostrophe</c>), and every other entity stays as written.</summary>
+        /// <summary>The SAME document when no line changes. A provider (seen on kugou in the lyric cache) leaves
+        /// <c>&amp;apos;</c> in the line; another provider for the same song already spells the apostrophe, and the
+        /// first one to arrive is what gets shown — so the song flipped between the two. Only <c>&amp;apos;</c> and
+        /// the double-escaped <c>&amp;amp;apos;</c> become an apostrophe (semicolon required). Every other entity,
+        /// including a bare <c>&amp;apos</c> without one, stays as written.</summary>
         static Doc Apostrophes(Doc doc)
         {
             int n = doc.Lines.Count;
@@ -3434,22 +3434,15 @@ public static partial class Lyrics
             return sb is null ? s : sb.Append(s, start, s.Length - start).ToString();
         }
 
-        /// <summary>The length of an <c>&amp;apos</c> or <c>&amp;amp;apos</c> token at <paramref name="i"/>, including a
-        /// trailing semicolon, or 0 when the match is a longer word (<c>&amp;apostrophe</c>).</summary>
+        /// <summary>The length of an <c>&amp;apos;</c> or <c>&amp;amp;apos;</c> token at <paramref name="i"/>, or 0
+        /// when the semicolon is missing (a bare <c>&amp;apos</c> or a longer word stays as written).</summary>
         static int ApostropheToken(string s, int i)
         {
-            const string doubled = "&amp;apos";
-            if (MatchAt(s, i, doubled)) return TokenLength(s, i, doubled.Length);
-            const string bare = "&apos";
-            if (MatchAt(s, i, bare)) return TokenLength(s, i, bare.Length);
+            const string doubled = "&amp;apos;";
+            if (MatchAt(s, i, doubled)) return doubled.Length;
+            const string named = "&apos;";
+            if (MatchAt(s, i, named)) return named.Length;
             return 0;
-        }
-
-        static int TokenLength(string s, int i, int stem)
-        {
-            int after = i + stem;
-            if (after < s.Length && char.IsAsciiLetterOrDigit(s[after])) return 0;
-            return after < s.Length && s[after] == ';' ? stem + 1 : stem;
         }
 
         static bool MatchAt(string s, int i, string token)
