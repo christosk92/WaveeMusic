@@ -99,7 +99,7 @@ hand-edit `<WaveeBuild>`: the feed's monotonic gate depends on it.
 | **`gh` authenticated** — `gh auth login` | used for the release, the feed, and (via `gh auth token`) the issue/PR lookups the notes tool makes |
 | **`src/apps/Wavee.PlayPlay` junction** | a release build is **PlayPlay-inclusive**; preflight hard-fails without it. `-PublicOnly` opts out and builds the public variant deliberately |
 | **The crash Worker's `wrangler`, logged in** — the `symbols` and `media` steps upload with `ops\crash\worker\node_modules\.bin\wrangler.cmd`, never a global one | `npm --prefix ops/crash/worker ci`, then `npx wrangler login` inside `ops/crash/worker`; preflight `wrangler (crash symbols)` runs `wrangler whoami` |
-| **1Password CLI (`op`), unlocked** — the crash ingest key (§5b) | `op read "op://Personal/Wavee crash ingest key/credential" --account my.1password.eu` must print the key (Windows Hello unlock); preflight checks `op whoami` first and prints `op signin --account my.1password.eu` |
+| **1Password CLI (`op`), readable** — the crash ingest key (§5b) | `op read "op://Personal/Wavee crash ingest key/credential" --account my.1password.eu` must print the key (Windows Hello unlock). With the 1Password app's CLI integration (the owner's setup) `op whoami` says "not signed in" in any other terminal, a child process or an agent's shell, while `op read` still works there; so preflight accepts either `op whoami` or an authenticated `op vault list`, and only an `action` here means the steps would fail. An agent runs the release from its own shell: no `op signin` dance, no PowerShell-tool workaround |
 
 The junction is per-checkout: a `-Go` links the release worktree's junction to the one in the checkout you run it from
 (`CLAUDE.md` carries the `New-Item -ItemType Junction` recipe for a checkout that has none).
@@ -361,7 +361,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ops\release\release.ps1 -Hot
 
 It renames the open `release/0.3.12` to `release/0.3.13` (its open PRs follow: a base-branch rename retargets them;
 the `release/**` ruleset may need the owner's bypass for the rename) and creates `release/0.3.12` from `wavee-v0.3.11`
-(its `engine.lock` is the engine that shipped). The fix is a normal PR into `release/0.3.12` with a change file
+(its `engine.lock` is the engine that shipped). Right after the rename GitHub briefly answers the create with 422 "Reference
+already exists" (the old name is still a redirect); the runner retries that answer for 40 s, and a re-run resumes after the rename. The fix is a normal PR into `release/0.3.12` with a change file
 (`kind: fixed`); an engine fix goes on `wavee-hotfix/0.3.12` in fluent-gpu from its `wavee-v0.3.11` tag, and the
 hotfix's `engine.lock` points at it. Then `release.ps1 -Version 0.3.12 -Go` releases it (no highlight needed), and
 `forward-port` merges it into `release/0.3.13`.
