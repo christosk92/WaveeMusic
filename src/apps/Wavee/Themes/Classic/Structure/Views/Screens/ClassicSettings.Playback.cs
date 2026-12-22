@@ -279,7 +279,7 @@ internal static partial class ClassicSettings
                 Direction = 1, Gap = Spacing.S, Grow = 1f, Shrink = 1f, Basis = 0f, MinWidth = 0f,
                 Children =
                 [
-                    Controls.EqualizerCurve(EqGains(), s_onEqBand, eqOn),
+                    Controls.EqualizerCurve(EqGains(), s_onEqBand, eqOn, cutAboveHz: Settings.Eq.CurveCutHz(SettingsFacts.Live)),
                     new BoxEl
                     {
                         Direction = 0, Justify = FlexJustify.End,
@@ -288,6 +288,24 @@ internal static partial class ClassicSettings
                 ],
             },
             align: SettingsCard.ContentAlignment.Vertical);
+        var items = new List<Element>(3)
+        {
+            ChildRow(row, "sound.equalizer.preset") is { } presetRow ? Framed(presetRow, presetItem, item: true) : presetItem,
+        };
+        // The FM radio preset's strength and its live station meter, while it is the preset: a drawer under the preset (it wipes open
+        // and shut, the curve rides its edge).
+        if (ChildRow(row, "sound.equalizer.fm") is { } fmRow && ChildElement(fmRow) is { } fmItem)
+        {
+            Element station = Item(Loc.Get(Strings.Settings.Sound.Station), Loc.Get(Strings.Settings.Sound.StationSub),
+                new BoxEl { Direction = 1, Grow = 1f, Shrink = 1f, Basis = 0f, MinWidth = 0f, Children = [Controls.BroadcastMeter(eqOn)] },
+                align: SettingsCard.ContentAlignment.Vertical);
+            items.Add(new BoxEl
+            {
+                Key = "playback.equalizer.fm", Direction = 1, AlignSelf = FlexAlign.Stretch, MinWidth = 0f, ClipToBounds = true,
+                Animate = Design.Reveal.Drawer, Children = [fmItem, station],
+            });
+        }
+        items.Add(ChildRow(row, "sound.equalizer.curve") is { } curveRow ? Framed(curveRow, curveItem, item: true) : curveItem);
         return SettingsExpander.Create(new SettingsExpander.Options
         {
             Header = row.Label,
@@ -296,11 +314,7 @@ internal static partial class ClassicSettings
             Content = Badged(row, RowToggle(row.Dial)),
             Style = ToggleHeaderStyle(RowToggle(row.Dial)),
             IsExpanded = ExpandCell(row.Id, eqOn),
-            Items =
-            [
-                ChildRow(row, "sound.equalizer.preset") is { } presetRow ? Framed(presetRow, presetItem, item: true) : presetItem,
-                ChildRow(row, "sound.equalizer.curve") is { } curveRow ? Framed(curveRow, curveItem, item: true) : curveItem,
-            ],
+            Items = items,
         }) with { Key = "playback.equalizer" };
     }
 

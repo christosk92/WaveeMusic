@@ -70,11 +70,12 @@ internal static partial class ZuneSettings
            or "playback.linkedVideos" or "playback.runtime" or "storage.cache.location"
            || StoragePart(id) is not null;
 
-    /// <summary>A dial another dial's section draws (the plan in the account card, the curve's reset, the quiet hours' end beside their start), and the
+    /// <summary>A dial another dial's section draws (the plan in the account card, the curve's reset, the FM radio preset's strength under the preset, the quiet
+    /// hours' end beside their start), and the
     /// update rows a Store install has no use for (the Store owns its updates) or only a Store install has.</summary>
     static bool Skipped(string id) => id switch
     {
-        "account.plan" or "sound.equalizer.reset" or "notifications.quiet.to" => true,
+        "account.plan" or "sound.equalizer.reset" or "sound.equalizer.fm" or "notifications.quiet.to" => true,
         "help.update.store" => !Platform.Version.IsStore,
         "help.update.channel" or "help.update.installOnQuit" or "help.update.onMetered" => Platform.Version.IsStore,
         "help.showSummaryAgain" => SettingsContext.Overlay is null || !ReleaseNotes.CanShowSummaryAgain,

@@ -44,6 +44,8 @@ public interface ISettingsFacts
     bool CanDerive { get; }
 
     bool EqualizerEnabled { get; }
+    /// <summary>The equalizer's preset is FM radio (its strength shows under the preset).</summary>
+    bool EqualizerFmRadio { get; }
     bool CrossfadeEnabled { get; }
 
     /// <summary>#154: a timecode output is chosen (the "Send timecode" switch is enabled only then).</summary>
@@ -106,6 +108,7 @@ public sealed class LiveSettingsFacts : ISettingsFacts
     public ToastDeliverySetting ToastDelivery => SettingsFacts.ToastDelivery();
     public bool CanDerive => Spotify.Audio.CanDerive;
     public bool EqualizerEnabled => Platform.Settings.Get(Platform.Keys.EqualizerEnabled);
+    public bool EqualizerFmRadio => string.Equals(Platform.Settings.Get(Platform.Keys.EqualizerPreset), Settings.Eq.FmRadioId, StringComparison.OrdinalIgnoreCase);
     public bool CrossfadeEnabled => Platform.Settings.Get(Platform.Keys.CrossfadeEnabled);
     public bool TimecodeDeviceChosen => Platform.Settings.Get(Platform.Keys.TimecodeLtcDeviceId).Length > 0;
     public bool OutputStandsIn => Playback.Audio.ChosenStandsIn();

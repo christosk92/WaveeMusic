@@ -282,6 +282,8 @@ public static partial class Platform
         public static readonly SettingKey<bool> EqualizerEnabled = new("playback.eq.enabled", false);
         public static readonly SettingKey<string> EqualizerPreset = new("playback.eq.preset", "flat");
         public static readonly SettingKey<string> EqualizerGains = new("playback.eq.gains", "0,0,0,0,0,0,0,0,0,0");
+        /// <summary>How hard the FM radio preset's broadcast processor works: 0 Light · 1 Medium · 2 Heavy (persisted ints, append only).</summary>
+        public static readonly SettingKey<int> BroadcastStrength = new("playback.broadcast.strength", 1);
         public static readonly SettingKey<bool> CrossfadeEnabled = new("playback.crossfade.enabled", false);
         public static readonly SettingKey<int> CrossfadeMs = new("playback.crossfade.ms", 5000);
         /// <summary>#48 Mix: the local mirror of the account's "Listen without Mix" opt-outs (MixOptOut, Entities/Mix.cs): one line per

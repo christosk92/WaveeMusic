@@ -126,7 +126,8 @@ internal static partial class WinUiSettings
         return s_eqGains;
     }
 
-    /// <summary>The equalizer's expander: its switch in the header; the preset (the selected preset's sentence as its description); the curve, Vertical at every
+    /// <summary>The equalizer's expander: its switch in the header; the preset (the selected preset's sentence as its description); FM radio's strength while
+    /// it is the preset, with its live station meter; the curve (FM radio's 15 kHz edge shaded), Vertical at every
     /// width (the full lane of the card), with "Reset curve to flat" under it. The curve's column claims the lane with Grow 1 / Basis 0 / MinWidth 0 (without
     /// them the chart measures its own guess back and overruns the card).</summary>
     static Element EqualizerCard(RowCtx x)
@@ -149,12 +150,30 @@ internal static partial class WinUiSettings
         Element curve = new BoxEl
         {
             Direction = 1, Gap = Spacing.S, Grow = 1f, Shrink = 1f, Basis = 0f, MinWidth = 0f,
-            Children = [Controls.EqualizerCurve(EqGains(), s_onEqBand, eqOn), HostedItem(x, "sound.equalizer.reset", reset)],
+            Children = [Controls.EqualizerCurve(EqGains(), s_onEqBand, eqOn, cutAboveHz: Settings.Eq.CurveCutHz(SettingsFacts.Live)),
+                HostedItem(x, "sound.equalizer.reset", reset)],
         };
         Element curveItem = DialCard(ItemCard(curveRow?.Label ?? Loc.Get(Strings.Settings.Sound.Curve),
             Loc.Get(eqOn ? Strings.Settings.Sound.CurveOn : Strings.Settings.Sound.CurveOff), curve) with { Form = CardForm.Vertical });
-        var items = new List<Element>(2);
+        var items = new List<Element>(3);
         if (presetRow is not null) items.Add(ChildHost(x, presetRow, presetItem));
+        // The FM radio preset's strength and its live station meter, while it is the preset: a drawer under the preset (it wipes open
+        // and shut, the curve rides its edge).
+        if (Child(x, "sound.equalizer.fm") is { } fmRow)
+        {
+            Element meter = new BoxEl
+            {
+                Direction = 1, Grow = 1f, Shrink = 1f, Basis = 0f, MinWidth = 0f,
+                Children = [Controls.BroadcastMeter(eqOn)],
+            };
+            Element station = DialCard(ItemCard(Loc.Get(Strings.Settings.Sound.Station), Loc.Get(Strings.Settings.Sound.StationSub), meter)
+                with { Form = CardForm.Vertical });
+            items.Add(new BoxEl
+            {
+                Key = "playback.equalizer.fm", Direction = 1, AlignSelf = FlexAlign.Stretch, MinWidth = 0f, ClipToBounds = true,
+                Animate = Design.Reveal.Drawer, Children = [ChildHost(x, fmRow), station],
+            });
+        }
         if (curveRow is not null) items.Add(ChildHost(x, curveRow, curveItem));
         else items.Add(curveItem);
         return Expander(BaseCard(x, DialToggle(row.Dial, row.Enabled)), items, x.Expanded) with { Key = "playback.equalizer" };
