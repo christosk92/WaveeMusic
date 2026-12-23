@@ -396,6 +396,54 @@ public static partial class Playback
             return n;
         }
 
+        /// <summary>One splitmix64 step, advancing <paramref name="state"/> in place. PURE.</summary>
+        public static ulong NextMix(ref ulong state)
+        {
+            state += 0x9E3779B97F4A7C15UL;
+            ulong z = state;
+            z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9UL;
+            z = (z ^ (z >> 27)) * 0x94D049BB133111EBUL;
+            return z ^ (z >> 31);
+        }
+
+        /// <summary>Build a uniform random sample of up to <paramref name="maxContext"/> valid rows from
+        /// <paramref name="context"/> for a shuffled play (#397), keeping <paramref name="start"/> on the deck (or
+        /// picking a uniform random valid row when <paramref name="start"/> &lt; 0). Writes ALL valid indices of
+        /// <paramref name="context"/> into <paramref name="pool"/>: <c>pool[0]</c> is <paramref name="chosenStart"/>,
+        /// <c>pool[1..sampledCount)</c> are the other rows entering the initial queue window in uniform random order,
+        /// and <c>pool[sampledCount..validCount)</c> are the remaining rows in uniform random order (ready to page in as
+        /// the queue drains). Returns the total valid row count (0 when nothing playable or an explicit
+        /// <paramref name="start"/> is invalid). PURE, allocation-free.</summary>
+        public static int SampleContext(ReadOnlySpan<int> context, int start, int maxContext, ulong seed,
+            Span<int> pool, out int sampledCount, out int chosenStart)
+        {
+            sampledCount = 0;
+            chosenStart = -1;
+            if (maxContext <= 0 || context.IsEmpty || pool.Length < context.Length) return 0;
+            int valid = 0, startAt = -1;
+            for (int i = 0; i < context.Length; i++)
+            {
+                if (context[i] <= 0) continue;
+                if (i == start) startAt = valid;
+                pool[valid++] = i;
+            }
+            if (valid == 0) return 0;
+            if (start >= 0)
+            {
+                if (startAt < 0) return 0;
+                (pool[0], pool[startAt]) = (pool[startAt], pool[0]);
+            }
+            else
+            {
+                int pick = (int)(NextMix(ref seed) % (ulong)valid);
+                (pool[0], pool[pick]) = (pool[pick], pool[0]);
+            }
+            chosenStart = pool[0];
+            if (valid > 2) ShuffleOrder.Permute(pool.Slice(1, valid - 1), seed);
+            sampledCount = Math.Min(valid, maxContext);
+            return valid;
+        }
+
         /// <summary>A context page's <c>next_page_url</c> → the spclient path that answers it (G-242), the way librespot's
         /// <c>get_next_page</c> reads it: an <c>hm://</c> ident is the same path on spclient, an <c>https://</c> url loses its
         /// host, a bare path is kept. "" for no url. Cold: one string per page.</summary>
@@ -573,6 +621,25 @@ public static partial class Playback
                     w++;
                     break;
                 }
+            }
+        }
+
+        /// <summary>Reshuffle the upcoming CONTEXT NextUp rows after <paramref name="deck"/> in place (#397) so a newly
+        /// appended context page mixes uniformly into the remaining context window. History, the deck, the user's waiting
+        /// queue and any autoplay tail stay untouched. PURE, allocation-free.</summary>
+        public static void ShuffleUpcomingContext(Span<int> refs, Span<QueueEdge> rows, int deck, ulong seed, Span<int> positions)
+        {
+            int count = rows.Length;
+            if ((uint)deck >= (uint)count || refs.Length < count) return;
+            int m = 0;
+            for (int i = deck + 1; i < count; i++)
+                if (rows[i].Bucket == (byte)QueueBucket.NextUp && rows[i].Provider == (byte)QueueProvider.Context) positions[m++] = i;
+            for (int i = m - 1; i > 0; i--)
+            {
+                int j = (int)(RemotePlan.NextMix(ref seed) % (ulong)(i + 1));
+                int a = positions[i], b = positions[j];
+                (refs[a], refs[b]) = (refs[b], refs[a]);
+                (rows[a], rows[b]) = (rows[b], rows[a]);
             }
         }
     }
