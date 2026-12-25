@@ -277,9 +277,15 @@ public static partial class Playback
             {
                 if (provider == QueueProvider.Autoplay && station.Length > 0) s_autoplay.SetStation(context, station);
                 FillQueueIds(context, packed.AsSpan(0, n), rows.AsSpan(0, n));
+                if (provider == QueueProvider.Context)
+                {
+                    ExtendHeldRows(context, packed.AsSpan(existing, appended), rows.AsSpan(existing, appended));
+                    if (s_state.Shuffle && !s_state.ShuffleLocked)
+                        ShuffleAppendedContext(packed.AsSpan(0, n), rows.AsSpan(0, n), existing);
+                }
                 Queue.Replace(packed.AsSpan(0, n), rows.AsSpan(0, n), Queue.ContextStart);
             }
-            s_uids.Retain(Queue.Rows);
+            s_uids.Retain(Queue.Rows, s_heldItemIds);
             s_autoplay.Retain(Queue.Rows);
             return appended;
         }

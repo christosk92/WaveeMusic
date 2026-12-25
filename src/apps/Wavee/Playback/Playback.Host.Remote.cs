@@ -253,6 +253,7 @@ public static partial class Playback
             if (written < 0) return;
             s_orderRefs = null;                           // a saved unshuffle order no longer describes these rows
             s_orderRows = null;
+            ClearHeldRows();
             // G-245: update_context restates the context in its own order — shuffle it again (saving THAT order for an
             // unshuffle); set_queue is already the order the controller wants played.
             if (ReshufflesAfter(body.Kind, s_state.Shuffle))

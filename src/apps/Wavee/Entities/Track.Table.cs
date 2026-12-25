@@ -2404,9 +2404,14 @@ public readonly partial struct Track
         /// history and the rows, and publishes before its one Play.
         /// <para>B2: for an episode-capable source, every row is tagged by its own kind (<see cref="EntityKind.Track"/>
         /// or <see cref="EntityKind.Episode"/>) rather than assumed Track.</para></summary>
-        void StartVisible(int display)
+        void StartVisible(int display, bool shuffle = false)
         {
-            if (_latest.Profile.PlayFrom is { } custom) { custom(display); return; }
+            if (_latest.Profile.PlayFrom is { } custom)
+            {
+                if (shuffle) Playback.SetShuffle(true);
+                custom(display < 0 ? 0 : display);
+                return;
+            }
             var src = _latest.Source;
             var view = ViewNow();
             if (view.Length == 0) return;
@@ -2414,18 +2419,18 @@ public readonly partial struct Track
             Playback.PageFacts? facts = Playback.ForwardsPlays ? RemoteFacts(src, view) : null;
             if (!src.HasEpisodes)
             {
-                if ((uint)display >= (uint)view.Length) display = 0;
+                int start = display < 0 ? -1 : (uint)display >= (uint)view.Length ? 0 : display;
                 EntityRef[] refs = System.Buffers.ArrayPool<EntityRef>.Shared.Rent(view.Length);
                 try
                 {
                     for (int i = 0; i < view.Length; i++) refs[i] = new EntityRef(EntityKind.Track, src.At(view[i]).Slot);
-                    Playback.PlayRows(refs.AsSpan(0, view.Length), display, src.Context.Id, -1, facts);
+                    Playback.PlayRows(refs.AsSpan(0, view.Length), start, src.Context.Id, -1, facts, shuffle: shuffle);
                 }
                 finally { System.Buffers.ArrayPool<EntityRef>.Shared.Return(refs); }
                 return;
             }
             var refList = new List<EntityRef>(view.Length);
-            int target = 0;
+            int target = display < 0 ? -1 : 0;
             for (int i = 0; i < view.Length; i++)
             {
                 int o = view[i];
@@ -2435,7 +2440,7 @@ public readonly partial struct Track
                 refList.Add(new EntityRef(kind == EntityKind.Episode ? EntityKind.Episode : EntityKind.Track, slot));
             }
             if (refList.Count == 0) return;
-            Playback.PlayRows(refList.ToArray(), target, src.Context.Id, -1, facts);
+            Playback.PlayRows(refList.ToArray(), target, src.Context.Id, -1, facts, shuffle: shuffle);
         }
 
         /// <summary>What a play forwarded to another device sends beside the rows (remote-play plan 4.1, 4.2; read by
@@ -2483,13 +2488,9 @@ public readonly partial struct Track
         }
 
         /// <summary>The page's ONE shuffle (G-264; 0.2.9 `DetailShell.Shuffle`): the command bar, its "…" item and the vertical
-        /// hero's satellite (<see cref="HeroSpec"/>) all land here. Shuffle on, then the visible order from its first row
-        /// through the play funnel — the posted shuffle reorders the next-up run under the new deck in the same drain.</summary>
-        internal void Shuffle()
-        {
-            Playback.SetShuffle(true);
-            StartVisible(0);
-        }
+        /// hero's satellite (<see cref="HeroSpec"/>) all land here. Plays the visible order shuffled from a random starting
+        /// row over the whole list (#397).</summary>
+        internal void Shuffle() => StartVisible(-1, shuffle: true);
 
         /// <summary>"Play next" / "Add to queue" on the whole context through the registered track verb (capped at 50, 0.2.9
         /// DetailQueueActions). An unregistered or disabled verb does nothing — the verb owns its toast.</summary>

@@ -145,7 +145,7 @@ public static partial class Playback
     /// (<see cref="PlayRows"/>): a playlist's go inline in the order shown, the row by its list uid and index (remote-play
     /// plan 4.1, 4.2).</summary>
     static bool ForwardPlayToOwner(EntityId context, EntityId startAt, int fromMs, ReadOnlySpan<EntityRef> rows = default, int start = -1,
-        PageFacts? facts = null)
+        PageFacts? facts = null, bool? shuffle = null)
     {
         if (!ForwardsPlays) return false;
         if (PlaysOnlyHere(context, startAt))
@@ -156,7 +156,7 @@ public static partial class Playback
         string target = Devices.IdOf(s_state.Own.Device);
         if (target.Length == 0) { Log.Warn("playback", "play dropped: the owner is not in the roster"); return true; }
         // The one play send (Playback.Host.Forward.cs): the Liked rule, then the envelope.
-        SendPlay(target, s_state.Own.Device, ForwardPlayEnvelope.For(context, startAt), startAt, s_state.Shuffle, fromMs, null, false,
+        SendPlay(target, s_state.Own.Device, ForwardPlayEnvelope.For(context, startAt), startAt, shuffle ?? s_state.Shuffle, fromMs, null, false,
             rows, start, facts);
         return true;
     }
@@ -181,7 +181,7 @@ public static partial class Playback
             rows[k] = new EntityRef(EntityKind.Track, slots[k]);
             if (start < 0 && !startAt.IsEmpty && rows[k].Id.Equals(startAt)) start = k;
         }
-        if (start < 0) start = UserShuffle && startAt.IsEmpty ? Random.Shared.Next(rows.Length) : 0;
+        if (start < 0 && !startAt.IsEmpty) start = 0;
         PlayRows(rows, start, list, fromMs);
     }
 
@@ -349,6 +349,7 @@ public static partial class Playback
             ++s_contextSeq;
             s_orderRefs = null;
             s_orderRows = null;
+            ClearHeldRows();
             FillQueueIds(playlist, packed.AsSpan(0, n), rows.AsSpan(0, n));
             if (UserShuffle) Reorder(packed.AsSpan(0, n), rows.AsSpan(0, n), deck, shuffle: true);
             Queue.Replace(packed.AsSpan(0, n), rows.AsSpan(0, n), contextStart: deck + 1);   // the old context stays history, outside the radio's wrap
@@ -377,19 +378,30 @@ public static partial class Playback
     }
 
     /// <summary>Play rows the caller already HOLDS as the context — a page's visible (sorted, filtered) order, a menu's one
-    /// track — from <paramref name="start"/>, at <paramref name="fromMs"/>. UI thread. The queue is laid out by
-    /// <see cref="RemotePlan.Layout"/> (history, the deck, the user's still-waiting queued rows, the rest as next up, the
-    /// next-up run shuffled when shuffle is on), published at once so the queue surfaces answer the click in its own frame,
-    /// and one Play is posted. A context resolve still in flight is superseded. <paramref name="facts"/> (a list page's, built
-    /// only while another device owns playback: <see cref="ForwardsPlays"/>) tells that device the rows as shown.</summary>
-    public static void PlayRows(ReadOnlySpan<EntityRef> rows, int start, EntityId context, int fromMs = -1, PageFacts? facts = null)
+    /// track — from <paramref name="start"/> (or a uniform random valid row when <paramref name="start"/> &lt; 0 and
+    /// shuffling, else the first valid row), at <paramref name="fromMs"/>. UI thread. The queue is laid out by
+    /// <see cref="RemotePlan.Layout"/> (or uniformly sampled across the whole list via <see cref="RemotePlan.SampleContext"/>
+    /// when shuffling, #397), with rows past <see cref="RemotePlan.MaxRows"/> kept in <see cref="s_heldPending"/> so
+    /// paging and shuffle toggles cover the entire list. Published at once so the queue surfaces answer the click in its own
+    /// frame, and one Play is posted. A context resolve still in flight is superseded. <paramref name="facts"/> (a list page's,
+    /// built only while another device owns playback: <see cref="ForwardsPlays"/>) tells that device the rows as shown.
+    /// <paramref name="shuffle"/> starts this play shuffled without racing a separate <see cref="SetShuffle"/> post.</summary>
+    public static void PlayRows(ReadOnlySpan<EntityRef> rows, int start, EntityId context, int fromMs = -1, PageFacts? facts = null, bool shuffle = false)
     {
-        if (Entities.Current is null || (uint)start >= (uint)rows.Length || rows[start].IsNone) return;
+        if (Entities.Current is null || rows.IsEmpty) return;
+        bool shuffling = shuffle || UserShuffle;
+        ulong seed = NextShuffleSeed();
+        if (start < 0)
+        {
+            start = PickStartRow(rows, shuffling, ref seed);
+            if (start < 0) return;
+        }
+        else if ((uint)start >= (uint)rows.Length || rows[start].IsNone) return;
         // A file on this PC claims playback here even while another device owns it (Input.HereBit): only this PC can open it.
         bool here = ForwardsPlays && PlaysOnlyHere(context.IsEmpty ? rows[start].Id : context, rows[start].Id);
         // Another device owns playback: the click is a command to IT, sent BEFORE any local layout, Replace or publish —
         // local rows laid out now would sit under the owner's untouched header. The panel follows its next cluster.
-        if (ForwardPlayToOwner(context.IsEmpty ? rows[start].Id : context, rows[start].Id, fromMs, rows, start, facts)) return;
+        if (ForwardPlayToOwner(context.IsEmpty ? rows[start].Id : context, rows[start].Id, fromMs, rows, start, facts, shuffling)) return;
         Rebind();                                          // the queue this play keeps from must be this scope's (G-241)
         int existing = Math.Max(1, Queue.Count);
         int[] targets = ArrayPool<int>.Shared.Rent(rows.Length);
@@ -397,8 +409,8 @@ public static partial class Playback
         QueueEdge[] keptRows = ArrayPool<QueueEdge>.Shared.Rent(existing);
         int[] autoTargets = ArrayPool<int>.Shared.Rent(existing);
         QueueEdge[] autoRows = ArrayPool<QueueEdge>.Shared.Rent(existing);
-        int[] packed = ArrayPool<int>.Shared.Rent(RemotePlan.MaxRows);
-        QueueEdge[] laid = ArrayPool<QueueEdge>.Shared.Rent(RemotePlan.MaxRows);
+        int[]? packed = null;
+        QueueEdge[]? laid = null;
         try
         {
             Queue.Pack(rows, targets);
@@ -406,27 +418,70 @@ public static partial class Playback
             bool sameContext = RemotePlan.SameContext(context, s_state.Context);
             int kept = RemotePlan.KeptQueue(Queue.PackedRefs, Queue.Rows, keptTargets, keptRows);
             int auto = RemotePlan.KeptAutoplay(Queue.PackedRefs, Queue.Rows, sameContext, autoTargets, autoRows);
-            int n = RemotePlan.Layout(targets.AsSpan(0, rows.Length), start, keptTargets.AsSpan(0, kept), keptRows.AsSpan(0, kept),
-                autoTargets.AsSpan(0, auto), autoRows.AsSpan(0, auto),
-                packed.AsSpan(0, RemotePlan.MaxRows), laid.AsSpan(0, RemotePlan.MaxRows), out int deck);
+            int valid = 0, deckPos = -1;
+            for (int k = 0; k < rows.Length; k++)
+            {
+                if (targets[k] <= 0) continue;
+                if (k == start) deckPos = valid;
+                valid++;
+            }
+            if (deckPos < 0) return;
+            int cap = Math.Max(RemotePlan.MaxRows, kept + 1);
+            packed = ArrayPool<int>.Shared.Rent(cap);
+            laid = ArrayPool<QueueEdge>.Shared.Rent(cap);
+            int n, deck;
+            int[]? nextHeldAll = null;
+            ulong[]? nextHeldIds = null;
+            int[]? nextHeldPending = null;
+            ulong[]? nextHeldPendingIds = null;
+            if (valid > RemotePlan.MaxRows - kept || rows.Length > RemotePlan.MaxRows)
+            {
+                nextHeldAll = new int[valid];
+                nextHeldIds = new ulong[valid];
+                for (int k = 0, w = 0; k < rows.Length; k++) if (targets[k] > 0) nextHeldAll[w++] = targets[k];
+                FillHeldItemIds(context, nextHeldAll, nextHeldIds);
+                n = LayoutHeldList(nextHeldAll, nextHeldIds, deckPos, nextHeldAll[deckPos],
+                    new QueueEdge(nextHeldIds[deckPos], (byte)QueueProvider.Context, (byte)QueueBucket.NowPlaying), shuffling, seed,
+                    keepHistory: false, sameContext, liveDeck: 0,
+                    packed.AsSpan(0, cap), laid.AsSpan(0, cap), out deck, out nextHeldPending, out nextHeldPendingIds);
+            }
+            else
+            {
+                n = RemotePlan.Layout(targets.AsSpan(0, rows.Length), start, keptTargets.AsSpan(0, kept), keptRows.AsSpan(0, kept),
+                    autoTargets.AsSpan(0, auto), autoRows.AsSpan(0, auto),
+                    packed.AsSpan(0, RemotePlan.MaxRows), laid.AsSpan(0, RemotePlan.MaxRows), out deck);
+            }
             if (deck < 0) return;
             ++s_contextSeq;
             s_orderRefs = null;
             s_orderRows = null;
+            ClearHeldRows();
             FillQueueIds(context, packed.AsSpan(0, n), laid.AsSpan(0, n));
-            if (UserShuffle) deck = RelayContext(packed.AsSpan(0, n), laid.AsSpan(0, n), deck, contextStart: 0, shuffle: true);
+            if (shuffling && nextHeldAll is null)
+                deck = RelayContext(packed.AsSpan(0, n), laid.AsSpan(0, n), deck, contextStart: 0, shuffle: true);
+            if (nextHeldAll is not null)
+            {
+                s_heldContext = context;
+                s_heldAll = nextHeldAll;
+                s_heldItemIds = nextHeldIds;
+                s_heldPending = nextHeldPending;
+                s_heldPendingIds = nextHeldPendingIds;
+                s_heldCursor = 0;
+            }
             Queue.Replace(packed.AsSpan(0, n), laid.AsSpan(0, n));
             Entities.Publish();
             EntityRef row = rows[start];
             long now = FrameNowMs();
+            bool morePages = s_heldPending is { Length: > 0 };
             // A video-first list (PlaylistVideo) starts in video mode; the reducer's wish then carries it to the rows after.
             PlayableKind kind = PlaylistVideo.IsVideoFirst(context) && RowMayHaveVideo(row) ? PlayableKind.Video : PlayableKind.Audio;
             Post(Input.PlayFrom(row, row.Id, context, Queue.CursorOf(deck), kind, Math.Max(0, fromMs), now,
                 ClaimCause.UserPlay, paused: false, explicitPosition: fromMs >= 0, here: here));
-            s_pageUrl = "";                                // the caller's rows ARE the context: nothing to page (G-242)
+            if (shuffle) Post(Input.ShuffleOrdered(true));
+            s_pageUrl = "";                                // the caller's rows ARE the context: nothing to page over HTTP (G-242)
             if (!sameContext) ForgetAutoplayPage();
             Dj.Leave(context);
-            Post(Input.ContextPages(context, morePages: false, now));
+            Post(Input.ContextPages(context, morePages: morePages, now));
         }
         finally
         {
@@ -435,9 +490,24 @@ public static partial class Playback
             ArrayPool<QueueEdge>.Shared.Return(keptRows);
             ArrayPool<int>.Shared.Return(autoTargets);
             ArrayPool<QueueEdge>.Shared.Return(autoRows);
-            ArrayPool<int>.Shared.Return(packed);
-            ArrayPool<QueueEdge>.Shared.Return(laid);
+            if (packed is not null) ArrayPool<int>.Shared.Return(packed);
+            if (laid is not null) ArrayPool<QueueEdge>.Shared.Return(laid);
         }
+    }
+
+    static int PickStartRow(ReadOnlySpan<EntityRef> rows, bool random, ref ulong seed)
+    {
+        if (!random)
+        {
+            for (int i = 0; i < rows.Length; i++) if (!rows[i].IsNone) return i;
+            return -1;
+        }
+        int c = (int)(RemotePlan.NextMix(ref seed) % (ulong)rows.Length);
+        if (!rows[c].IsNone) return c;
+        int valid = 0, pick = -1;
+        for (int i = 0; i < rows.Length; i++)
+            if (!rows[i].IsNone && RemotePlan.NextMix(ref seed) % (ulong)(++valid) == 0) pick = i;
+        return pick;
     }
 
     /// <summary>Append the user's still-waiting queued rows of the queue about to be replaced (<see cref="RemotePlan.KeptQueue"/>)
@@ -612,84 +682,134 @@ public static partial class Playback
                 + " first=" + System.Text.Encoding.UTF8.GetString(buffer.Utf8(context[0].Uri))
                 + " last=" + System.Text.Encoding.UTF8.GetString(buffer.Utf8(context[^1].Uri))
                 + " -> starting at row 0");
-        if (start < 0 && (!transfer || (!load.HasCurrent && load.AlwaysPlaySomething)) && context.Length > 0) start = 0;
+        // The context's own restrictions (the DJ: shuffle and repeat disallowed, plan-dj §2.5) win over the user's shuffle and a
+        // controller's override; another context plays in the user's own shuffle, held while a locked one played.
+        ToggleLock locks = dj is null ? ToggleLock.None : LocksOf(dj.Facts);
+        bool shuffle = (locks & ToggleLock.Shuffle) == 0 && (load.Shuffle >= 0 ? load.Shuffle == 1 : UserShuffle);
+        if (start < 0 && (!transfer || (!load.HasCurrent && load.AlwaysPlaySomething)) && context.Length > 0)
+        {
+            bool explicitSkip = !transfer && (!load.SkipToUid.IsEmpty || !load.SkipToUri.IsEmpty || load.SkipToIndex >= 0);
+            if (!transfer && shuffle && !explicitSkip)
+            {
+                ulong pickSeed = NextShuffleSeed();
+                start = PickPlayableStart(buffer, context, ref pickSeed);
+            }
+            else start = 0;
+        }
 
         int cap = RemotePlan.MaxRows;
         EntityRef[] refs = ArrayPool<EntityRef>.Shared.Rent(cap);
         QueueEdge[] rows = ArrayPool<QueueEdge>.Shared.Rent(cap);
         try
         {
-            int n = 0;
-            if (start > 0)
-                for (int k = RemotePlan.HistoryFrom(start, context.Length); k < start; k++)
-                    AddRow(buffer, in context[k], QueueBucket.History, refs, rows, ref n);
-            int at = n;
-            if (start >= 0) AddRow(buffer, in context[start], QueueBucket.NowPlaying, refs, rows, ref n);
-            else if (transfer && load.HasCurrent) AddRow(buffer, in load.Current, QueueBucket.NowPlaying, refs, rows, ref n);
-            if (n == at)
+            int n = 0, at = 0;
+            if (!transfer && dj is null && start >= 0 && context.Length > cap)
             {
-                Log.Info("playback", "context load had nothing to play (rows=" + context.Length + ")");
-                return;
-            }
-            // A play keeps the user's still-waiting queue right after the new deck row; a transfer brings the remote's.
-            if (!transfer) AddKeptQueue(refs, rows, ref n, cap);
-            else
-            {
-                ReadOnlySpan<ClusterTrack> queued = buffer.Tracks(load.TrackStart, load.TrackCount);
-                for (int k = 0; k < queued.Length && n < cap; k++)
+                if (!CollectResolvedContext(contextId, buffer, context, start, out int[] heldAll, out ulong[] heldIds, out int deckPos))
                 {
-                    // A remote playing out of its user queue carries the current row at the queue's head.
-                    if (k == 0 && load.IsPlayingQueue && buffer.Utf8(queued[k].Uri).SequenceEqual(buffer.Utf8(load.Current.Uri))) continue;
-                    if (dj is not null && buffer.Utf8(queued[k].Uri).StartsWith("spotify:media:"u8)) continue;   // a DJ narration item is the sender's
-                    AddRow(buffer, in queued[k], QueueBucket.UserQueue, refs, rows, ref n);
+                    Log.Info("playback", "context load had nothing to play (rows=" + context.Length + ")");
+                    return;
+                }
+                int keptCount = CountUpcomingQueue();
+                int heldCap = Math.Max(cap, keptCount + 1);
+                int[] heldPacked = ArrayPool<int>.Shared.Rent(heldCap);
+                QueueEdge[] heldRows = ArrayPool<QueueEdge>.Shared.Rent(heldCap);
+                try
+                {
+                    n = LayoutHeldList(heldAll, heldIds, deckPos, heldAll[deckPos],
+                        new QueueEdge(heldIds[deckPos], (byte)QueueProvider.Context, (byte)QueueBucket.NowPlaying),
+                        shuffle, NextShuffleSeed(), keepHistory: false, sameContext, liveDeck: 0,
+                        heldPacked.AsSpan(0, heldCap), heldRows.AsSpan(0, heldCap), out at, out int[]? pending, out ulong[]? pendingIds);
+                    s_orderRefs = null;
+                    s_orderRows = null;
+                    ClearHeldRows();
+                    FillQueueIds(contextId, heldPacked.AsSpan(0, n), heldRows.AsSpan(0, n));
+                    s_heldContext = contextId;
+                    s_heldAll = heldAll;
+                    s_heldItemIds = heldIds;
+                    s_heldPending = pending;
+                    s_heldPendingIds = pendingIds;
+                    s_heldCursor = 0;
+                    Queue.Replace(heldPacked.AsSpan(0, n), heldRows.AsSpan(0, n));
+                    s_uids.Retain(Queue.Rows, s_heldItemIds);
+                }
+                finally
+                {
+                    ArrayPool<int>.Shared.Return(heldPacked);
+                    ArrayPool<QueueEdge>.Shared.Return(heldRows);
                 }
             }
-            for (int k = start + 1; k < context.Length && n < cap; k++)
-                AddRow(buffer, in context[k], QueueBucket.NextUp, refs, rows, ref n);
-            if (sameContext) AddKeptAutoplay(refs, rows, ref n, cap);
-            // AI DJ (plan-dj §1.5): how this DJ play began decides its welcome (Dj.AtStart): a start on the session's first track puts the
-            // welcome on the deck, the first track waits behind the user's kept queue, and the planner lays the first intro right before it
-            // (Playback.Dj.Narration.cs). A transfer (and the launch restore, Playback.Dj.Restore.cs) carries on mid-session: no welcome.
-            Dj.DjStart djStart = transfer ? Dj.DjStart.Transfer : Dj.DjStart.Play;
-            if (dj is not null && Dj.AtStart(contextId, dj, djStart, start == 0 ? rows[at].ItemId : 0, refs[at].Id, now) is { Packed: not 0 } welcome
-                && n < cap)
+            else
             {
-                int first = at + 1;
-                while (first < n && rows[first].Bucket == (byte)QueueBucket.UserQueue) first++;
-                EntityRef firstRef = refs[at];
-                QueueEdge firstRow = rows[at] with { Bucket = (byte)QueueBucket.NextUp };
-                Array.Copy(refs, first, refs, first + 1, n - first);
-                Array.Copy(rows, first, rows, first + 1, n - first);
-                refs[first] = firstRef;
-                rows[first] = firstRow;
-                refs[at] = Queue.Unpack(welcome.Packed);
-                rows[at] = new QueueEdge(welcome.ItemId, (byte)QueueProvider.Narration, (byte)QueueBucket.NowPlaying);
-                n++;
-            }
-            // A DJ transferred here (plan-dj D4): the transferred track is the deck at its position, where the fresh session lists it
-            // (StartIndex, by uid then uri) or alone before the session when it does not (a fresh session's segments are new ones); the
-            // transfer's own queue, then the session's rows after it. Each row is laid once, so nothing plays twice.
-            if (dj is not null && transfer)
-                Log.Info("dj", "transfer into Wavee: the transferred track " + (start >= 0 ? "is row " + start + " of the fresh session" : "is no row of the fresh session")
-                    + ", on the deck at " + RemotePlan.StartPositionMs(in load, UnixNowMs()) + " ms; " + (context.Length - Math.Max(0, start + 1))
-                    + " session row(s) follow " + load.TrackCount + " queued row(s) of its own; reason=" + dj.Reason);
+                if (start > 0)
+                    for (int k = RemotePlan.HistoryFrom(start, context.Length); k < start; k++)
+                        AddRow(buffer, in context[k], QueueBucket.History, refs, rows, ref n);
+                at = n;
+                if (start >= 0) AddRow(buffer, in context[start], QueueBucket.NowPlaying, refs, rows, ref n);
+                else if (transfer && load.HasCurrent) AddRow(buffer, in load.Current, QueueBucket.NowPlaying, refs, rows, ref n);
+                if (n == at)
+                {
+                    Log.Info("playback", "context load had nothing to play (rows=" + context.Length + ")");
+                    return;
+                }
+                // A play keeps the user's still-waiting queue right after the new deck row; a transfer brings the remote's.
+                if (!transfer) AddKeptQueue(refs, rows, ref n, cap);
+                else
+                {
+                    ReadOnlySpan<ClusterTrack> queued = buffer.Tracks(load.TrackStart, load.TrackCount);
+                    for (int k = 0; k < queued.Length && n < cap; k++)
+                    {
+                        // A remote playing out of its user queue carries the current row at the queue's head.
+                        if (k == 0 && load.IsPlayingQueue && buffer.Utf8(queued[k].Uri).SequenceEqual(buffer.Utf8(load.Current.Uri))) continue;
+                        if (dj is not null && buffer.Utf8(queued[k].Uri).StartsWith("spotify:media:"u8)) continue;   // a DJ narration item is the sender's
+                        AddRow(buffer, in queued[k], QueueBucket.UserQueue, refs, rows, ref n);
+                    }
+                }
+                for (int k = start + 1; k < context.Length && n < cap; k++)
+                    AddRow(buffer, in context[k], QueueBucket.NextUp, refs, rows, ref n);
+                if (sameContext) AddKeptAutoplay(refs, rows, ref n, cap);
+                // AI DJ (plan-dj §1.5): how this DJ play began decides its welcome (Dj.AtStart): a start on the session's first track puts the
+                // welcome on the deck, the first track waits behind the user's kept queue, and the planner lays the first intro right before it
+                // (Playback.Dj.Narration.cs). A transfer (and the launch restore, Playback.Dj.Restore.cs) carries on mid-session: no welcome.
+                Dj.DjStart djStartLocal = transfer ? Dj.DjStart.Transfer : Dj.DjStart.Play;
+                if (dj is not null && Dj.AtStart(contextId, dj, djStartLocal, start == 0 ? rows[at].ItemId : 0, refs[at].Id, now) is { Packed: not 0 } welcome
+                    && n < cap)
+                {
+                    int first = at + 1;
+                    while (first < n && rows[first].Bucket == (byte)QueueBucket.UserQueue) first++;
+                    EntityRef firstRef = refs[at];
+                    QueueEdge firstRow = rows[at] with { Bucket = (byte)QueueBucket.NextUp };
+                    Array.Copy(refs, first, refs, first + 1, n - first);
+                    Array.Copy(rows, first, rows, first + 1, n - first);
+                    refs[first] = firstRef;
+                    rows[first] = firstRow;
+                    refs[at] = Queue.Unpack(welcome.Packed);
+                    rows[at] = new QueueEdge(welcome.ItemId, (byte)QueueProvider.Narration, (byte)QueueBucket.NowPlaying);
+                    n++;
+                }
+                // A DJ transferred here (plan-dj D4): the transferred track is the deck at its position, where the fresh session lists it
+                // (StartIndex, by uid then uri) or alone before the session when it does not (a fresh session's segments are new ones); the
+                // transfer's own queue, then the session's rows after it. Each row is laid once, so nothing plays twice.
+                if (dj is not null && transfer)
+                    Log.Info("dj", "transfer into Wavee: the transferred track " + (start >= 0 ? "is row " + start + " of the fresh session" : "is no row of the fresh session")
+                        + ", on the deck at " + RemotePlan.StartPositionMs(in load, UnixNowMs()) + " ms; " + (context.Length - Math.Max(0, start + 1))
+                        + " session row(s) follow " + load.TrackCount + " queued row(s) of its own; reason=" + dj.Reason);
 
-            // The context's own restrictions (the DJ: shuffle and repeat disallowed, plan-dj §2.5) win over the user's shuffle and a
-            // controller's override; another context plays in the user's own shuffle, held while a locked one played.
-            ToggleLock locks = dj is null ? ToggleLock.None : LocksOf(dj.Facts);
-            bool shuffle = (locks & ToggleLock.Shuffle) == 0 && (load.Shuffle >= 0 ? load.Shuffle == 1 : UserShuffle);
-            int[] packed = ArrayPool<int>.Shared.Rent(n);
-            try
-            {
-                Queue.Pack(refs.AsSpan(0, n), packed);
-                s_orderRefs = null;
-                s_orderRows = null;
-                FillQueueIds(contextId, packed.AsSpan(0, n), rows.AsSpan(0, n));
-                if (shuffle) at = RelayContext(packed.AsSpan(0, n), rows.AsSpan(0, n), at, contextStart: 0, shuffle: true);
-                Queue.Replace(packed.AsSpan(0, n), rows.AsSpan(0, n));
-                s_uids.Retain(Queue.Rows);
+                int[] packed = ArrayPool<int>.Shared.Rent(n);
+                try
+                {
+                    Queue.Pack(refs.AsSpan(0, n), packed);
+                    s_orderRefs = null;
+                    s_orderRows = null;
+                    ClearHeldRows();
+                    FillQueueIds(contextId, packed.AsSpan(0, n), rows.AsSpan(0, n));
+                    if (shuffle) at = RelayContext(packed.AsSpan(0, n), rows.AsSpan(0, n), at, contextStart: 0, shuffle: true);
+                    Queue.Replace(packed.AsSpan(0, n), rows.AsSpan(0, n));
+                    s_uids.Retain(Queue.Rows);
+                }
+                finally { ArrayPool<int>.Shared.Return(packed); }
             }
-            finally { ArrayPool<int>.Shared.Return(packed); }
+            Dj.DjStart djStart = transfer ? Dj.DjStart.Transfer : Dj.DjStart.Play;
 
             EntityRef row = Queue.RefAt(at);
             long from = RemotePlan.StartPositionMs(in load, UnixNowMs());
@@ -716,9 +836,10 @@ public static partial class Playback
             if (!sameContext) ForgetAutoplayPage();
             if (dj is not null) Dj.Begin(contextId, dj, pageUrl, djStart);   // before ContextPages: its refill reads the session
             else Dj.Leave(contextId);
-            Apply(Input.ContextPages(contextId, pageUrl.Length > 0, now));   // after the Play: it names the new context
+            bool morePages = pageUrl.Length > 0 || s_heldPending is { Length: > 0 };
+            Apply(Input.ContextPages(contextId, morePages, now));            // after the Play: it names the new context
             Log.Info("playback", "context load rows=" + n + " start=" + at + " shuffle=" + (shuffle ? 1 : 0)
-                + " cause=" + cause + " pages=" + (pageUrl.Length > 0 ? "more" : "one"));
+                + " cause=" + cause + " pages=" + (morePages ? "more" : "one"));
         }
         finally
         {
@@ -775,19 +896,22 @@ public static partial class Playback
     /// <summary>One wire row → a queue row: its identity (allocating the catalog row), its uid kept exactly
     /// (<see cref="UidBook"/>, G-075) and its provenance. A row with no playable identity — a page marker, a delimiter —
     /// is skipped rather than queued as a hole.</summary>
+    static Dictionary<int, ulong>? ShowCanonicalIds(Scope? scope, EntityId context)
+    {
+        if (scope is null || context.Kind != EntityKind.Show || !scope.Shows.TryGetSlot(context, out int show)) return null;
+        var targets = scope.Edges.ShowEpisodes.Targets(show);
+        var payload = scope.Edges.ShowEpisodes.Payload(show);
+        var canonical = new Dictionary<int, ulong>(targets.Length);
+        for (int k = 0; k < targets.Length && k < payload.Length; k++)
+            if (!payload[k].ItemId.IsEmpty)
+                canonical[targets[k]] = s_uids.ItemIdOf(System.Text.Encoding.UTF8.GetBytes(Entities.Strings.Resolve(payload[k].ItemId)));
+        return canonical;
+    }
+
     static void FillQueueIds(EntityId context, ReadOnlySpan<int> packed, Span<QueueEdge> rows)
     {
-        Dictionary<int, ulong>? canonical = null;
         var scope = Entities.Current;
-        if (scope is not null && context.Kind == EntityKind.Show && scope.Shows.TryGetSlot(context, out int show))
-        {
-            var targets = scope.Edges.ShowEpisodes.Targets(show);
-            var payload = scope.Edges.ShowEpisodes.Payload(show);
-            canonical = new Dictionary<int, ulong>();
-            for (int k = 0; k < targets.Length && k < payload.Length; k++)
-                if (!payload[k].ItemId.IsEmpty)
-                    canonical[targets[k]] = s_uids.ItemIdOf(System.Text.Encoding.UTF8.GetBytes(Entities.Strings.Resolve(payload[k].ItemId)));
-        }
+        Dictionary<int, ulong>? canonical = ShowCanonicalIds(scope, context);
         // A playlist's rows carry the list's own item ids (report 3.1: the item_id as lowercase hex IS the row's uid for connect-state,
         // play commands and pathfinder), so a controller names the row Wavee plays — a spotify:local: item included (#240 E2) — by the
         // uid every other client uses. A track listed twice takes its ids in list order; an id already in the queue is never reused.
@@ -806,6 +930,26 @@ public static partial class Playback
                 ? held : NextListed(listed, used, row) is var own and not 0 ? own : Queue.MintItemIds(1);
             used?.Add(item);
             rows[k] = rows[k] with { ItemId = item };
+        }
+    }
+
+    /// <summary>Assign playlist/show/minted item ids to held rows in original LIST order before any shuffling (#397) so
+    /// duplicate tracks keep their exact playlist occurrence uid across sampling, paging, and shuffle toggles.</summary>
+    static void FillHeldItemIds(EntityId context, ReadOnlySpan<int> all, Span<ulong> ids)
+    {
+        var scope = Entities.Current;
+        Dictionary<int, ulong>? canonical = ShowCanonicalIds(scope, context);
+        Dictionary<int, System.Collections.Generic.Queue<ulong>>? listed = scope is not null && context.Kind == EntityKind.Playlist ? ListedItemIds(scope, context) : null;
+        HashSet<ulong>? used = listed is not null ? new HashSet<ulong>(all.Length) : null;
+        if (used is not null) for (int k = 0; k < ids.Length; k++) if (ids[k] != 0) used.Add(ids[k]);
+        for (int k = 0; k < all.Length; k++)
+        {
+            if (ids[k] != 0) continue;
+            var row = Queue.Unpack(all[k]);
+            ulong item = row.Kind == EntityKind.Episode && canonical is not null && canonical.TryGetValue(row.Slot, out ulong held)
+                ? held : NextListed(listed, used, row) is var own and not 0 ? own : Queue.MintItemIds(1);
+            used?.Add(item);
+            ids[k] = item;
         }
     }
 
@@ -884,6 +1028,119 @@ public static partial class Playback
     static int[]? s_orderRefs;
     static QueueEdge[]? s_orderRows;
 
+    /// <summary>Held rows backing a context larger than <see cref="RemotePlan.MaxRows"/> (#397):
+    /// <see cref="s_heldAll"/> + <see cref="s_heldItemIds"/> keep every valid packed target and its list-order item id so
+    /// toggling shuffle ON/OFF spans the whole list and preserves duplicate-track uids, and <see cref="s_heldPending"/> +
+    /// <see cref="s_heldPendingIds"/> keep rows not yet paged into the queue so <see cref="RequestPage"/> pages locally.</summary>
+    static EntityId s_heldContext;
+    static int[]? s_heldAll;
+    static ulong[]? s_heldItemIds;
+    static int[]? s_heldPending;
+    static ulong[]? s_heldPendingIds;
+    static int s_heldCursor;
+    static long s_seedSalt;
+
+    static ulong NextShuffleSeed()
+        => (ulong)System.Diagnostics.Stopwatch.GetTimestamp()
+           ^ ((ulong)Interlocked.Increment(ref s_seedSalt) * 0x9E3779B97F4A7C15UL);
+
+    static void ClearHeldRows()
+    {
+        s_heldContext = default;
+        s_heldAll = null;
+        s_heldItemIds = null;
+        s_heldPending = null;
+        s_heldPendingIds = null;
+        s_heldCursor = 0;
+    }
+
+    static void ExtendHeldRows(EntityId context, ReadOnlySpan<int> targets, ReadOnlySpan<QueueEdge> rows)
+    {
+        if (!context.Equals(s_heldContext) || s_heldAll is null || s_heldItemIds is null || targets.IsEmpty) return;
+        int oldLen = s_heldAll.Length, add = Math.Min(targets.Length, rows.Length);
+        Array.Resize(ref s_heldAll, oldLen + add);
+        Array.Resize(ref s_heldItemIds, oldLen + add);
+        for (int k = 0; k < add; k++) { s_heldAll[oldLen + k] = targets[k]; s_heldItemIds[oldLen + k] = rows[k].ItemId; }
+    }
+
+    static int CountUpcomingQueue()
+    {
+        ReadOnlySpan<int> livePacked = Queue.PackedRefs;
+        ReadOnlySpan<QueueEdge> liveRows = Queue.Rows;
+        int div = Queue.Divider(liveRows, -1), kept = 0;
+        for (int i = div + 1; i < liveRows.Length && i < livePacked.Length; i++)
+            if (livePacked[i] > 0 && Queue.IsUpcoming(liveRows, div, i) && Queue.SectionOf(in liveRows[i]) == QueueSection.Queue) kept++;
+        return kept;
+    }
+
+    static bool IsPlayableContextTrack(ClusterBuffer buffer, in ClusterTrack track, bool skipBanned)
+    {
+        ReadOnlySpan<byte> uri = buffer.Utf8(track.Uri);
+        if (uri.IsEmpty) return false;
+        EntityId id = EntityId.Parse(uri);
+        if (!id.IsPlayable) return false;
+        if (skipBanned && (Spotify.Library.IsBanned(id)
+            || (!track.ArtistUri.IsEmpty && Spotify.Library.IsBanned(id.Text,
+                [System.Text.Encoding.UTF8.GetString(buffer.Utf8(track.ArtistUri))])))) return false;
+        return !Entities.Ref(id).IsNone;
+    }
+
+    static int PickPlayableStart(ClusterBuffer buffer, ReadOnlySpan<ClusterTrack> context, ref ulong seed)
+    {
+        int c = (int)(RemotePlan.NextMix(ref seed) % (ulong)context.Length);
+        if (IsPlayableContextTrack(buffer, in context[c], skipBanned: true)) return c;
+        int cleanCount = 0, cleanPick = -1, anyCount = 0, anyPick = -1;
+        for (int i = 0; i < context.Length; i++)
+        {
+            if (IsPlayableContextTrack(buffer, in context[i], skipBanned: true))
+            { if (RemotePlan.NextMix(ref seed) % (ulong)(++cleanCount) == 0) cleanPick = i; }
+            else if (IsPlayableContextTrack(buffer, in context[i], skipBanned: false))
+            { if (RemotePlan.NextMix(ref seed) % (ulong)(++anyCount) == 0) anyPick = i; }
+        }
+        return cleanPick >= 0 ? cleanPick : anyPick >= 0 ? anyPick : 0;
+    }
+
+    static bool CollectResolvedContext(EntityId contextId, ClusterBuffer buffer, ReadOnlySpan<ClusterTrack> context, int start,
+        out int[] all, out ulong[] ids, out int deckPos)
+    {
+        int[] tmpTargets = ArrayPool<int>.Shared.Rent(context.Length);
+        ulong[] tmpIds = ArrayPool<ulong>.Shared.Rent(context.Length);
+        deckPos = -1;
+        int valid = 0;
+        try
+        {
+            for (int k = 0; k < context.Length; k++)
+            {
+                ReadOnlySpan<byte> uri = buffer.Utf8(context[k].Uri);
+                if (uri.IsEmpty) continue;
+                EntityId id = EntityId.Parse(uri);
+                if (!id.IsPlayable) continue;
+                if (k != start && (Spotify.Library.IsBanned(id)
+                    || (!context[k].ArtistUri.IsEmpty && Spotify.Library.IsBanned(id.Text,
+                        [System.Text.Encoding.UTF8.GetString(buffer.Utf8(context[k].ArtistUri))])))) continue;
+                EntityRef row = Entities.Ref(id);
+                if (row.IsNone) continue;
+                int target = Queue.Pack(row);
+                if (target <= 0) continue;
+                LocalLibrary.RuleItem(id);
+                if (k == start) deckPos = valid;
+                tmpTargets[valid] = target;
+                tmpIds[valid] = s_uids.ItemIdOf(buffer.Utf8(context[k].Uid));
+                valid++;
+            }
+            if (valid == 0 || deckPos < 0) { all = []; ids = []; return false; }
+            all = tmpTargets.AsSpan(0, valid).ToArray();
+            ids = tmpIds.AsSpan(0, valid).ToArray();
+            FillHeldItemIds(contextId, all, ids);
+            return true;
+        }
+        finally
+        {
+            ArrayPool<int>.Shared.Return(tmpTargets);
+            ArrayPool<ulong>.Shared.Return(tmpIds);
+        }
+    }
+
     /// <summary>A controller's <c>add_to_queue</c>. The queue's version bump re-arms the next row on the next drain.</summary>
     static void EnqueueRemote(EntityId id)
     {
@@ -902,21 +1159,209 @@ public static partial class Playback
     {
         if (Entities.Current is null) return;
         int count = Queue.Count;
-        if (count == 0) { s_orderRefs = null; s_orderRows = null; return; }
+        if (count == 0) { s_orderRefs = null; s_orderRows = null; ClearHeldRows(); return; }
         int deck = s_state.Cursor.Index;
         if (!FollowsQueue(in s_state, Queue.RefAt(deck))) return;      // no local deck row to lay the context around
+        int contextStart = Queue.ContextStart;
+        if (contextStart == 0 && s_heldAll is not null && s_state.Context.Equals(s_heldContext)
+            && ReorderHeldQueue(shuffle, deck, now)) return;
         int[] packed = ArrayPool<int>.Shared.Rent(count);
         QueueEdge[] rows = ArrayPool<QueueEdge>.Shared.Rent(count);
         try
         {
             Queue.PackedRefs.CopyTo(packed);
             Queue.Rows.CopyTo(rows);
-            int contextStart = Queue.ContextStart;
             int at = RelayContext(packed.AsSpan(0, count), rows.AsSpan(0, count), deck, contextStart, shuffle);
             if (at < 0) return;
             Queue.Replace(packed.AsSpan(0, count), rows.AsSpan(0, count), contextStart);
             StepOne(Input.Recursor(Queue.CursorOf(at), now));
             WatchQueue(now);
+        }
+        finally
+        {
+            ArrayPool<int>.Shared.Return(packed);
+            ArrayPool<QueueEdge>.Shared.Return(rows);
+        }
+    }
+
+    /// <summary>Shared layout for a held list larger than <see cref="RemotePlan.MaxRows"/> (#397), used by
+    /// <see cref="PlayRows"/>, <see cref="StartContext"/> and <see cref="ReorderHeldQueue"/>: reads kept
+    /// user-queue/autoplay (and optional non-context history) from the live queue, lays the deck and a uniformly sampled or
+    /// sequential context window up to <paramref name="outPacked"/>'s length while preserving each occurrence's
+    /// <paramref name="allIds"/> item id, and returns overflow rows in <paramref name="pending"/> / <paramref name="pendingIds"/>.</summary>
+    static int LayoutHeldList(ReadOnlySpan<int> all, ReadOnlySpan<ulong> allIds, int deckPos, int deckTarget, QueueEdge deckRow,
+        bool shuffle, ulong seed, bool keepHistory, bool sameContext, int liveDeck,
+        Span<int> outPacked, Span<QueueEdge> outRows, out int deck, out int[]? pending, out ulong[]? pendingIds)
+    {
+        ReadOnlySpan<int> livePacked = Queue.PackedRefs;
+        ReadOnlySpan<QueueEdge> liveRows = Queue.Rows;
+        int cap = Math.Min(outPacked.Length, outRows.Length), n = 0;
+        pending = null;
+        pendingIds = null;
+        if (keepHistory)
+            for (int i = 0; i < liveDeck && n < cap - 1; i++)
+                if (liveRows[i].Provider != (byte)QueueProvider.Context) { outPacked[n] = livePacked[i]; outRows[n++] = liveRows[i] with { Bucket = (byte)QueueBucket.History }; }
+        int histCount = n;
+        if (!shuffle && deckPos > 0)
+        {
+            int histCap = Math.Max(n, cap - 1 - CountUpcomingQueue());
+            for (int k = RemotePlan.HistoryFrom(deckPos, all.Length); k < deckPos && n < histCap; k++)
+            { outPacked[n] = all[k]; outRows[n++] = new QueueEdge(allIds[k], (byte)QueueProvider.Context, (byte)QueueBucket.History); }
+        }
+        deck = n;
+        outPacked[n] = deckTarget;
+        outRows[n++] = deckRow with { Bucket = (byte)QueueBucket.NowPlaying };
+        int kept = RemotePlan.KeptQueue(livePacked, liveRows, outPacked[n..cap], outRows[n..cap]);
+        n += kept;
+        if (shuffle)
+        {
+            int maxContext = Math.Max(deckPos >= 0 ? 1 : 0, cap - histCount - (deckPos < 0 ? 1 : 0) - kept);
+            int[] pool = ArrayPool<int>.Shared.Rent(all.Length);
+            try
+            {
+                int valid = RemotePlan.SampleContext(all, deckPos, maxContext, seed, pool, out int sampled, out _);
+                for (int k = deckPos >= 0 ? 1 : 0; k < sampled && n < cap; k++)
+                { int idx = pool[k]; outPacked[n] = all[idx]; outRows[n++] = new QueueEdge(allIds[idx], (byte)QueueProvider.Context, (byte)QueueBucket.NextUp); }
+                if (valid > sampled)
+                {
+                    int rem = valid - sampled;
+                    pending = new int[rem];
+                    pendingIds = new ulong[rem];
+                    for (int k = 0; k < rem; k++) { int idx = pool[sampled + k]; pending[k] = all[idx]; pendingIds[k] = allIds[idx]; }
+                }
+            }
+            finally { ArrayPool<int>.Shared.Return(pool); }
+        }
+        else
+        {
+            int nextIdx = deckPos >= 0 ? deckPos + 1 : 0;
+            while (nextIdx < all.Length && n < cap)
+            { outPacked[n] = all[nextIdx]; outRows[n++] = new QueueEdge(allIds[nextIdx++], (byte)QueueProvider.Context, (byte)QueueBucket.NextUp); }
+            if (nextIdx < all.Length) { pending = all[nextIdx..].ToArray(); pendingIds = allIds[nextIdx..].ToArray(); }
+        }
+        if (sameContext && n < cap) n += RemotePlan.KeptAutoplay(livePacked, liveRows, true, outPacked[n..cap], outRows[n..cap]);
+        return n;
+    }
+
+    static int IndexOfHeldRow(ReadOnlySpan<int> all, ReadOnlySpan<ulong> allIds, int target, ulong itemId)
+    {
+        if (itemId != 0)
+            for (int i = 0; i < all.Length && i < allIds.Length; i++)
+                if (all[i] == target && allIds[i] == itemId) return i;
+        return all.IndexOf(target);
+    }
+
+    /// <summary>Toggle shuffle ON or OFF over the ENTIRE held list (<see cref="s_heldAll"/>, #397).</summary>
+    static bool ReorderHeldQueue(bool shuffle, int deck, long now)
+    {
+        int[]? all = s_heldAll;
+        ulong[]? allIds = s_heldItemIds;
+        int count = Queue.Count;
+        if (all is null || allIds is null || all.Length == 0 || (uint)deck >= (uint)count) return false;
+        int deckTarget = Queue.PackedRefs[deck];
+        QueueEdge deckRow = Queue.Rows[deck];
+        int deckPos = deckRow.Provider == (byte)QueueProvider.Context ? IndexOfHeldRow(all, allIds, deckTarget, deckRow.ItemId) : -1;
+        int reserved = deckPos < 0 ? 1 : 0;
+        ReadOnlySpan<QueueEdge> liveRows = Queue.Rows;
+        for (int i = 0; i < deck; i++) if (liveRows[i].Provider != (byte)QueueProvider.Context) reserved++;
+        for (int i = deck + 1; i < count; i++) if (liveRows[i].Provider == (byte)QueueProvider.Queue) reserved++;
+        int cap = Math.Max(RemotePlan.MaxRows, reserved + 1);
+        int[] outPacked = ArrayPool<int>.Shared.Rent(cap);
+        QueueEdge[] outRows = ArrayPool<QueueEdge>.Shared.Rent(cap);
+        try
+        {
+            int n = LayoutHeldList(all, allIds, deckPos, deckTarget, deckRow, shuffle, NextShuffleSeed(),
+                keepHistory: true, sameContext: true, deck, outPacked.AsSpan(0, cap), outRows.AsSpan(0, cap),
+                out int at, out int[]? pending, out ulong[]? pendingIds);
+            s_orderRefs = null;
+            s_orderRows = null;
+            s_heldPending = pending;
+            s_heldPendingIds = pendingIds;
+            s_heldCursor = 0;
+            FillQueueIds(s_state.Context, outPacked.AsSpan(0, n), outRows.AsSpan(0, n));
+            Queue.Replace(outPacked.AsSpan(0, n), outRows.AsSpan(0, n), contextStart: 0);
+            s_uids.Retain(Queue.Rows, s_heldItemIds);
+            bool moreRemote = s_state.Context.Equals(s_pageContext) && RemotePlan.PageRoute(s_pageUrl).Length > 0;
+            StepOne(Input.Recursor(Queue.CursorOf(at), now));
+            StepOne(Input.ContextPages(s_state.Context, morePages: pending is { Length: > 0 } || moreRemote, now));
+            WatchQueue(now);
+            return true;
+        }
+        finally
+        {
+            ArrayPool<int>.Shared.Return(outPacked);
+            ArrayPool<QueueEdge>.Shared.Return(outRows);
+        }
+    }
+
+    /// <summary>Mix newly appended context rows (<c>AppendRows</c>, #397) into the remaining upcoming Context NextUp
+    /// window when shuffle is on, recording their list order in <see cref="s_orderRefs"/> / <see cref="s_orderRows"/> first.</summary>
+    static void ShuffleAppendedContext(Span<int> packed, Span<QueueEdge> rows, int appendedFrom)
+    {
+        int appended = rows.Length - appendedFrom;
+        if (s_orderRefs is not null && s_orderRows is not null && appended > 0)
+        {
+            int oldLen = s_orderRefs.Length;
+            Array.Resize(ref s_orderRefs, oldLen + appended);
+            Array.Resize(ref s_orderRows, oldLen + appended);
+            packed.Slice(appendedFrom, appended).CopyTo(s_orderRefs.AsSpan(oldLen, appended));
+            rows.Slice(appendedFrom, appended).CopyTo(s_orderRows.AsSpan(oldLen, appended));
+        }
+        int deck = s_state.Cursor.Index;
+        if ((uint)deck >= (uint)rows.Length || Queue.Unpack(packed[deck]) != s_state.Current) deck = Queue.Divider(rows, -1);
+        int room = rows.Length - deck - 1;
+        if (deck < 0 || room < 2) return;
+        int[] positions = ArrayPool<int>.Shared.Rent(room);
+        try { ShuffleOrder.ShuffleUpcomingContext(packed, rows, deck, NextShuffleSeed(), positions.AsSpan(0, room)); }
+        finally { ArrayPool<int>.Shared.Return(positions); }
+    }
+
+    /// <summary>Append the next chunk of a large held <see cref="PlayRows"/> context (<see cref="s_heldPending"/>, #397)
+    /// into the queue locally with no HTTP call. True when the context was served by held rows (even if none remain).</summary>
+    static bool PageHeldRows(EntityId context, long now)
+    {
+        if (!context.Equals(s_heldContext) || s_heldPending is null || s_heldCursor >= s_heldPending.Length) return false;
+        if (Entities.Current is null || !Queue.LocalQueueWritable(s_state.Own.Kind))
+        {
+            Post(Input.Paged(context, 0, morePages: false, now));
+            return true;
+        }
+        Rebind();
+        int remaining = s_heldPending.Length - s_heldCursor;
+        int take = Math.Min(remaining, RemotePlan.MaxRows);
+        int existing = Queue.Count;
+        int cap = existing + take;
+        int[] packed = ArrayPool<int>.Shared.Rent(cap);
+        QueueEdge[] rows = ArrayPool<QueueEdge>.Shared.Rent(cap);
+        try
+        {
+            Queue.PackedRefs.CopyTo(packed);
+            Queue.Rows.CopyTo(rows);
+            int n = existing;
+            for (int k = 0; k < take; k++)
+            {
+                int idx = s_heldCursor + k;
+                int target = s_heldPending[idx];
+                if (target <= 0) continue;
+                ulong itemId = s_heldPendingIds is not null && (uint)idx < (uint)s_heldPendingIds.Length ? s_heldPendingIds[idx] : 0;
+                packed[n] = target;
+                rows[n] = new QueueEdge(itemId, (byte)QueueProvider.Context, (byte)QueueBucket.NextUp);
+                n++;
+            }
+            s_heldCursor += take;
+            int appended = n - existing;
+            bool more = s_heldCursor < s_heldPending.Length;
+            bool moreRemote = context.Equals(s_pageContext) && RemotePlan.PageRoute(s_pageUrl).Length > 0;
+            if (appended > 0)
+            {
+                FillQueueIds(context, packed.AsSpan(0, n), rows.AsSpan(0, n));
+                Queue.Replace(packed.AsSpan(0, n), rows.AsSpan(0, n), Queue.ContextStart);
+                s_uids.Retain(Queue.Rows, s_heldItemIds);
+            }
+            Log.Info("playback", "held context page appended " + appended + " row(s), "
+                + (more ? (s_heldPending.Length - s_heldCursor) + " remain" : "the last"));
+            Post(Input.Paged(context, appended, morePages: appended > 0 && (more || moreRemote), now));
+            return true;
         }
         finally
         {
@@ -1022,6 +1467,7 @@ public static partial class Playback
     static void RequestPage(EntityId context)
     {
         long now = FrameNowMs();
+        if (PageHeldRows(context, now)) return;
         string path = context.Equals(s_pageContext) ? RemotePlan.PageRoute(s_pageUrl) : "";
         if (path.Length == 0 || Entities.Current is null) { Post(Input.Paged(context, 0, morePages: false, now)); return; }
         if (Dj.Of(context) is { } session) { RequestDjPage(context, session); return; }   // a lexicon session pages through its own fetch
@@ -1699,6 +2145,7 @@ public static partial class Playback
         s_seedArmedCurrent = default;
         s_orderRefs = null;
         s_orderRows = null;
+        ClearHeldRows();
         s_registration = default;
         s_registeredId = default;
         ArmProgressMirror(false);                        // a fact's episode must not tick into the next fact's scope

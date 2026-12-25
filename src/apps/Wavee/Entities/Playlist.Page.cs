@@ -928,8 +928,7 @@ public readonly partial struct Playlist
             if (slots.Length == 0) return;
             var rows = new EntityRef[slots.Length];
             for (int i = 0; i < rows.Length; i++) rows[i] = new EntityRef(EntityKind.Track, slots[i]);
-            Playback.SetShuffle(true);
-            Playback.PlayRows(rows, 0, pl.Id);
+            Playback.PlayRows(rows, -1, pl.Id, shuffle: true);
         }
 
         /// <summary>The hero/rail ⋯ (ch 03 item 49): the one container menu, on-page (Play next · Add to queue · Copy to
