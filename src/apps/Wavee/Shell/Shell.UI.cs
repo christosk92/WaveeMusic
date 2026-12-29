@@ -204,9 +204,9 @@ public static partial class Shell
         Min = panel.MinWidth, Max = panel.MaxWidth, Polarity = SplitterPolarity.Leading, ShowIndicator = true, InvertCollapsed = true,
     };
 
-    /// <summary>The window width the chrome row was last resolved at (the frame's allocation effect): a resolve at the same width is
-    /// not a resize, so the promotion reserve does not apply.</summary>
-    static float s_chromeResolvedW = float.NaN;
+    /// <summary>The window width, and the zoom, the chrome row was last resolved at (the frame's allocation effect): a resolve at the same
+    /// width, or after a zoom step, is not a resize, so the promotion reserve does not apply.</summary>
+    static float s_chromeResolvedW = float.NaN, s_chromeResolvedZoom = float.NaN;
 
     // The shell chords. KeyPreview is modifier-blind, so every chord rides the dispatcher's accelerator seam (matched after
     // focused routing declines it). Zoom is spelled per VK: Ctrl+Shift+= types "+" on many layouts and the keypad keys are
@@ -281,6 +281,8 @@ public static partial class Shell
         TemplateParts? _seamParts;
         TemplateParts? _railSeamParts;
         readonly ZoomService.AutoLoop _autoZoom = new();
+        /// <summary>How many sizes of a stream arrived (<see cref="ZoomService.SizeArrival.Stream"/>): what the auto zoom's quiet timer watches.</summary>
+        readonly Signal<int> _streamSizes = new(0);
         Video.PlacementState _videoWas = Video.State.Surface.Peek();
         bool _railWas = Ui.RailOpen.Peek();
         Video.DockedHost _hostWas = Video.DockedHost.Rail;
@@ -436,20 +438,19 @@ public static partial class Shell
                 float z = zoom.Peek();
                 float baseW = size.Width * z, baseH = size.Height * z;
                 ZoomService.NoteWindow(baseW);
-                if (_autoZoom.Arrive(Environment.TickCount64, baseW, baseH, inModal) == ZoomService.SizeArrival.Settled)
-                    _autoZoom.Step(ZoomService.Mode, baseW, baseH, z, static run => run());
+                switch (_autoZoom.Arrive(Environment.TickCount64, baseW, baseH, inModal))
+                {
+                    case ZoomService.SizeArrival.Settled: _autoZoom.Step(ZoomService.Mode, baseW, baseH, z, static run => run()); break;
+                    case ZoomService.SizeArrival.Stream: _streamSizes.Value = _streamSizes.Peek() + 1; break;
+                }
             });
             // A STREAM of sizes (a second one within DebounceMs of the previous, e.g. a scripted resize animation) waits here for
-            // the quiet; an isolated size was already settled above and finds nothing left to do. The debounce is only the
-            // quiet timer: the step uses the loop's LATEST base, never the debounced copy, which a settled step above may have
-            // outrun (a stale base would undo the zoom just written). The zoom is tracked, as it always was: a Ctrl+-, the wheel
+            // the quiet; an isolated size was already settled above and starts no wait. The timer COUNTS the stream's sizes: it used to
+            // debounce the size itself, and a debounced value that comes back to what it was tells nobody, so a stream that ended on
+            // the size it left kept the zoom of the size in between (#400: F11 twice within half a second left the window at the full
+            // screen's 150 %). The step uses the loop's LATEST base. The zoom is tracked, as it always was: a Ctrl+-, the wheel
             // or the palette moving it in Auto re-runs this at once, and the loop pins Manual instead of undoing the pick.
-            var quiet = UseDebouncedValue(() =>
-            {
-                var size = vp.Value;
-                float z = zoom.Value;
-                return new Size2(size.Width * z, size.Height * z);
-            }, ZoomService.DebounceMs);
+            var quiet = UseDebouncedValue(_streamSizes, ZoomService.DebounceMs);
             UseSignalEffect(() =>
             {
                 _ = quiet.Value;
@@ -565,9 +566,13 @@ public static partial class Shell
                 // THE NAME is priced at what it measures (PriceName also subscribes this effect to the identity: a name landing re-allocates).
                 // The promotion reserve is for a resize drag only: at an unchanged width (sign-in settling the chip, the name landing,
                 // a tab closing) a stage that fits enters at once.
-                // The first resolve is not a resize either: the seed it would hold against was never on screen.
-                bool resized = !float.IsNaN(s_chromeResolvedW) && w != s_chromeResolvedW;
+                // The first resolve is not a resize either: the seed it would hold against was never on screen. Nor is a zoom step: a window
+                // back from full screen is laid out once at the full screen's zoom, so narrower than it is, and a stage held back against
+                // that one frame stayed hidden at a width it fits (#400: bell, friends and pin gone after a quick F11 twice).
+                float z = zoom.Peek();
+                bool resized = !float.IsNaN(s_chromeResolvedW) && w != s_chromeResolvedW && z == s_chromeResolvedZoom;
                 s_chromeResolvedW = w;
+                s_chromeResolvedZoom = z;
                 var budget = ShellCaps.Budget(ShellPolicy.Tracked.Chrome.BudgetFor(tiers.Window), caps);
                 float extent = budget.ReserveSearchSpace ? budget.TabMinW : s_tabExtent.Value;
                 var next = Chrome.Resolve(w, extent, old, FrameRules.ChipFor(Auth.Value),
