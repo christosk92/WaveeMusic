@@ -58,9 +58,12 @@ public static partial class DropAnywhere
     /// <summary>The live drag's zones (a new array once per drag: the panel re-renders on that edge only).</summary>
     public static IReadSignal<DropZoneLook[]> Zones => s_zones;
 
-    /// <summary>The content region's centre relative to the window's (the panel centres on the content, board 22). Written by the
-    /// shell when the region's bounds change.</summary>
+    /// <summary>The page's centre relative to the window's (the panel centres on the page, board 22): between a docked sidebar and an
+    /// open docked pane. Written by the shell when the region's bounds change and when a drag arms.</summary>
     public static readonly Signal<Point2> CentreOffset = new(default);
+
+    /// <summary>The page's width, the same span as <see cref="CentreOffset"/>: the panel fits inside it (0: not laid out yet).</summary>
+    public static readonly Signal<float> ContentWidth = new(0f);
 
     static void Over(int where)
     {
@@ -423,6 +426,7 @@ public static partial class DropAnywhere
         Zones = s_zones,
         Hot = s_hot,
         CentreOffset = CentreOffset,
+        ContentWidth = ContentWidth,
         PanelTarget = Panel,
         ZoneTarget = ZoneTarget,
     };

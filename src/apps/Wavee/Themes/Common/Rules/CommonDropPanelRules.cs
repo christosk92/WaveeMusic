@@ -23,6 +23,11 @@ internal static class CommonDropPanelRules
     /// <summary>The card's widest: its zones at full width, the gaps and the padding.</summary>
     public static float DropPanelMaxW(int zones) => zones * DropZoneW + Math.Max(0, zones - 1) * DropZoneGap + 2f * DropPanelPad;
 
+    /// <summary>The span the card fits in: the page's width less the layer's margins (16 each side). NaN (no width) before the page is
+    /// laid out, so the card then fits the window as before.</summary>
+    public static float SpanWidth(float pageWidth)
+        => pageWidth > 0f ? Math.Max(0f, pageWidth - DropLayerPadding.Left - DropLayerPadding.Right) : float.NaN;
+
     /// <summary>The strokes: 1 for the card and a resting zone (dashed 4 on, 4 off), 2 for the lit zone; the lit zone's accent tint.</summary>
     public const float DropStroke = 1f, DropHotStroke = 2f, DropDash = 4f, DropHotTintA = 0.16f;
 

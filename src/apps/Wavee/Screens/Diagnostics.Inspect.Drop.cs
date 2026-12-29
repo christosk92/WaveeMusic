@@ -177,6 +177,7 @@ public static partial class Diagnostics
                 w.WriteNumber("hotZone", DropAnywhere.Hot.Peek());
                 w.WriteNumber("centreDx", DropAnywhere.CentreOffset.Peek().X);
                 w.WriteNumber("centreDy", DropAnywhere.CentreOffset.Peek().Y);
+                w.WriteNumber("contentW", DropAnywhere.ContentWidth.Peek());
             }
             RunFrames(2);
             return Settled(id, name, a, Body);

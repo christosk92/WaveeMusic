@@ -6,8 +6,9 @@
 // Spotify links: Open · Play), each a glyph plate, the verb and its one-line consequence. The zone under the pointer lights: an accent
 // stroke and tint and an accent plate. The core decides the zones and runs a drop (`DropAnywhere`); this draws them.
 //
-// TIERS: none needed. The card is at most its zones' width and keeps 16 from the window's edges; narrower, the zones shrink together and
-// their words wrap (two lines each), the 226 zone height holding, so the card never changes height inside a drag.
+// TIERS: none needed. The card is at most its zones' width and keeps 16 from the page's edges (a docked sidebar and an open docked pane
+// bound the page); narrower, the zones shrink together and their words wrap (two lines each), the 226 zone height holding, so the card never
+// changes height inside a drag.
 
 using FluentGpu.Animation;
 using FluentGpu.Controls;
@@ -35,6 +36,7 @@ internal static class CommonDropPanel
         var looks = zonesOf.Value;   // subscribe: the zones change once per drag
         var hot = props.Hot;
         var centre = props.CentreOffset;
+        var page = props.ContentWidth;
         var zones = new Element[looks.Length];
         for (int i = 0; i < looks.Length; i++) zones[i] = DropZone(looks[i], i, hot, zoneTarget(i));
         var card = new BoxEl
@@ -44,17 +46,25 @@ internal static class CommonDropPanel
             Corners = CornerRadius4.All(Radii.Overlay), Fill = Prop.Of(static () => Tok.FillSolidBase),
             BorderColor = Prop.Of(static () => Tok.StrokeSurfaceDefault), BorderWidth = CommonDropPanelRules.DropStroke, Shadow = Elevation.Flyout,
             DropTarget = props.PanelTarget,
-            Transform = Prop.Of(() => centre is null ? Affine2D.Identity : Affine2D.Translation(centre.Value.X, centre.Value.Y)),
             Children = zones,
+        };
+        // The page's span: as wide as the page less the layer's margins, moved onto the page's centre. The card shrinks inside it, so an
+        // open docked pane narrows the card the way a narrow window does instead of covering its last zone.
+        var span = new BoxEl
+        {
+            Direction = 0, Justify = FlexJustify.Center, AlignItems = FlexAlign.Center, Shrink = 1f, MinWidth = 0f, HitTestPassThrough = true,
+            Width = Prop.Of(() => CommonDropPanelRules.SpanWidth(page?.Value ?? 0f)),
+            Transform = Prop.Of(() => centre is null ? Affine2D.Identity : Affine2D.Translation(centre.Value.X, centre.Value.Y)),
+            Children = [card],
         };
         // The boundary holds the whole full-bleed layer (a ZStack layer fills the stack), so the card inside is a real flex child that
         // shrinks with a narrow window; the layer fades in and out and is gone while hidden.
         return Flow.Show(() => over.Value, new BoxEl
         {
-            // A centred ROW: the card is its main-axis child, so it keeps its zones' width and shrinks only where the window is narrower.
+            // A centred ROW: the span is its main-axis child, so the card keeps its zones' width and shrinks only where the page is narrower.
             Grow = 1f, HitTestPassThrough = true, Direction = 0, Justify = FlexJustify.Center, AlignItems = FlexAlign.Center,
             Padding = CommonDropPanelRules.DropLayerPadding, Animate = CommonDropPanelRules.DropPanelMotion,
-            Children = [card],
+            Children = [span],
         });
     }
 

@@ -824,16 +824,20 @@ public static partial class Shell
         if (s_scene is not { } scene || s_contentRegion.IsNull || !scene.IsLive(s_contentRegion)) return;
         RectF r = scene.AbsoluteRect(s_contentRegion);
         scene.SpotlightScrimClip = r.IsEmpty ? null : r;
-        // The drop panel centres on the page, not the window (board 22): the content region less a docked sidebar on its left, as an
-        // offset from the window's centre.
+        // The drop panel centres on the page, not the window (board 22), and fits inside it: across, the pages' box (the content region
+        // less a docked sidebar on its left and the open docked panes on its right, in every structure); down, the content region.
         RectF root = scene.AbsoluteRect(scene.Root);
-        float left = r.X;
-        if (!s_sidebarColumn.IsNull && scene.IsLive(s_sidebarColumn) && scene.AbsoluteRect(s_sidebarColumn) is { IsEmpty: false } side
-            && side.X <= r.X + 1f && side.X + side.W < r.X + r.W)
-            left = Math.Max(left, side.X + side.W);
-        var centre = r.IsEmpty || root.IsEmpty ? default
-            : new Point2((left + r.X + r.W) / 2f - (root.X + root.W / 2f), r.Y + r.H / 2f - (root.Y + root.H / 2f));
+        float left = r.X, right = r.X + r.W;
+        if (PageBox() is { IsEmpty: false } page)
+        {
+            left = Math.Max(left, page.X);
+            right = Math.Min(right, page.X + page.W);
+        }
+        bool laid = !r.IsEmpty && !root.IsEmpty && right > left;
+        var centre = laid ? new Point2((left + right) / 2f - (root.X + root.W / 2f), r.Y + r.H / 2f - (root.Y + root.H / 2f)) : default;
+        float width = laid ? right - left : 0f;
         if (DropAnywhere.CentreOffset.Peek() != centre) DropAnywhere.CentreOffset.Value = centre;
+        if (DropAnywhere.ContentWidth.Peek() != width) DropAnywhere.ContentWidth.Value = width;
     }
 
     // ── the small frame views' props (T4c) ──────────────────────────────────────────────────────────────────────────────
