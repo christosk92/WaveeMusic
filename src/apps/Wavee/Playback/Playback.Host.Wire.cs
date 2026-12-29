@@ -746,6 +746,7 @@ public static partial class Playback
         s_state.Cursor = landed >= 0 && Queue.RefAt(landed) == s_state.Current ? Queue.CursorOf(landed) : QueueCursor.None;
         s_orderRefs = null;                               // packed targets of the retired scope: meaningless now
         s_orderRows = null;
+        ClearHeldRows();
         s_followScope = null;
         s_queueVersion = 0;
         s_watchId = default;
