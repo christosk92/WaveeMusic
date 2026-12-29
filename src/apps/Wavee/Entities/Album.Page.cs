@@ -457,9 +457,8 @@ public readonly partial struct Album
             int n = 0;
             for (int i = 0; i < slots.Length; i++)
                 if (!new Track(slots[i]).NotYetOut(now)) rows[n++] = new EntityRef(EntityKind.Track, slots[i]);
-            Playback.SetShuffle(true);
-            if (n > 0) Playback.PlayRows(rows.AsSpan(0, n), 0, a.Id);
-            else Actions.Services.Play?.Invoke(a.Uri);
+            if (n > 0) Playback.PlayRows(rows.AsSpan(0, n), -1, a.Id, shuffle: true);
+            else { Playback.SetShuffle(true); Actions.Services.Play?.Invoke(a.Uri); }
         }
 
         /// <summary>The hero ⋯ (W20): the one container menu, on-page — see <see cref="Album.HeroMenu"/>.</summary>

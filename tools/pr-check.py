@@ -181,7 +181,15 @@ def main(argv):
     info = pr_base_with_gh(root, a.pr, branch if branch and branch != 'HEAD' else None)
     want = release.split('/', 1)[1] if release else None
     if info:
-        if want and info['baseRefName'] != want:
+        target = info['baseRefName']
+        # A hotfix (release.ps1 -Hotfix X) leaves two open branches: release/X, cut from the last shipped tag and not yet tagged
+        # wavee-vX, takes the fix; the newest one keeps the waiting work. Either is a right base.
+        hotfix = (want and target != want and target.startswith('release/')
+                  and not git('tag', '--list', 'wavee-v' + target.split('/', 1)[1], cwd=root).strip()
+                  and git('ls-remote', '--heads', 'origin', target, cwd=root).strip())
+        if hotfix:
+            rep.note('base', f"PR #{info['number']} targets {target}, an open hotfix branch (untagged; {want} keeps the waiting work)")
+        elif want and target != want:
             rep.error('base', f"PR #{info['number']} targets {info['baseRefName']}; target {want} (the open release "
                               f"branch; main is what shipped and takes no PRs)")
         else:

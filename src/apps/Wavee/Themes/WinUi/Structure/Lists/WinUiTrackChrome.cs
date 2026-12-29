@@ -54,11 +54,11 @@ internal static class WinUiTrackChrome
     {
         UnavailableBar = UnavailableBar,
         HidesChromeOnEmptyLead = true,   // Z-State-Empty-Playlist: the lead and its finder are the page, no sort, filter or header over nothing
-        UnavailableBarExtent = static tiers => WinUiListRules.UnavailableExtent(tiers.Policy is null ? WidthTier.Standard : tiers.Window),
-        UnavailableBarExtentWithSecondary = static tiers => WinUiListRules.UnavailableExtent(tiers.Policy is null ? WidthTier.Standard : tiers.Window, secondary: true),
+        UnavailableBarExtent = static tiers => WinUiListRules.UnavailableExtent(WinUiDetailTiers.ColumnOf(in tiers)),
+        UnavailableBarExtentWithSecondary = static tiers => WinUiListRules.UnavailableExtent(WinUiDetailTiers.ColumnOf(in tiers), secondary: true),
     };
 
-    static WidthTier TierOf(in TierFacts tiers) => tiers.Policy is null ? WidthTier.Standard : tiers.Window;
+    static WidthTier TierOf(in TierFacts tiers) => WinUiDetailTiers.ColumnOf(in tiers);   // the page's column (Compact beside a docked pane)
 
     /// <summary>A header word: Caption 12 (the ramp's rung), sentence case as written.</summary>
     static TextEl Word(string text, ColorF ink)

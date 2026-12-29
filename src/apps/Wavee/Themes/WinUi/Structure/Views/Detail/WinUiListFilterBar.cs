@@ -22,7 +22,7 @@ internal static class WinUiListFilterBar
     {
         if (p.Titles.Length == 0) return new BoxEl { Key = "list-filters:off", HitTestVisible = false };
         float h = Controls.ChipHeight;
-        Edges4 slop = ctx.Tier().Window == WidthTier.Compact ? WinUiDetailRules.CompactChipSlop : default;
+        Edges4 slop = WinUiDetailTiers.ColumnOf(ctx.Tier()) == WidthTier.Compact ? WinUiDetailRules.CompactChipSlop : default;
         Element? notes = p.NotesOn is bool on ? NotesButton(on, p.ToggleNotes, h, slop) : null;
         var chips = CommonListFilterBar.Chips(p, (key, label, sel, click, tip) => Pill(key, label, sel, click, tip, h, slop), Loc.Get(Strings.Detail.Filter.AllChip));
         var divider = new BoxEl { Width = 1f, Height = WinUiDetailRules.FilterDividerHeight, Shrink = 0f, Fill = Tok.StrokeDividerDefault, Margin = new Edges4(Spacing.XS, 0f, Spacing.XS, 0f) };

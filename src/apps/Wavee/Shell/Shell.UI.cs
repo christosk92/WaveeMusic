@@ -158,27 +158,32 @@ public static partial class Shell
     /// it changes (a crossing into or out of Huge, a Huge window resized), and a crossing to a one-panel tier folds a lone second pane into
     /// the panel. The tier's pane ARRANGEMENT (contract 1.29) goes out with them: which bodies dock beside the primary and on which side,
     /// capped by the rule's MaxDocked (the structure clamps that by its own option, Zune's `maxDockedPanes`).</summary>
-    static void PublishPanelTier(Theming.PanelTierRule rule, float viewportWidth)
+    static void PublishPanelTier(Theming.PanelTierRule rule, float viewportWidth, Theming.PanelPolicy panel)
     {
+        float nav = Sidebar.PresentedWidth.Value;
         // A tier with a dock line (P6 W4a, WinUI) docks only where the page keeps its floor beside the nav pane and the panel; below it the
         // panel floats at the same width (held on the way back while it is OPEN, so a resize never chatters at the line; a closed panel docks at the line itself). Read live: the nav pane's presented
         // width (a hamburger docks or undocks the panel) and the committed panel width (a seam drag commits on release, never mid-gesture).
         if (rule.Docks && rule.DockContentFloor > 0f)
         {
-            var placed = rule.PlacementAt(viewportWidth, Sidebar.PresentedWidth.Value, Ui.RailWidth.Value,
+            // A yielding tier (WinUI's dock and yield) narrows the docked panel toward the policy's least width before it floats, so the line
+            // is the least width's; the committed width is the ceiling's to set, below.
+            var placed = rule.PlacementAt(viewportWidth, nav, rule.DockYields ? panel.MinWidth : Ui.RailWidth.Value,
                 dockedNow: !Ui.RailOpen.Peek() || Ui.PanelPlacement.Peek() == Theming.Contracts.PanelPlacement.Dock);
             if (placed != rule.Placement) rule = rule with { Placement = placed };
         }
         float floor = rule.FloorFor(viewportWidth);
+        float ceiling = rule.CeilingFor(viewportWidth, nav, panel.DockGap);
         var panes = rule.Arrangement;
         Ui.PanelPlacement.SetIfChanged(rule.Placement);
         Ui.RailFits.SetIfChanged(rule.Docks);
         if (panes.Count > 0) Ui.PanelPanes.SetIfChanged(panes);   // kept through a one-pane tier: nothing reads it there, and the next docking tier's lands with it
         Ui.SecondPaneAllowed.SetIfChanged(rule.DocksTwo);
-        if (Ui.PanelFloor.Peek() != floor)
+        if (Ui.PanelFloor.Peek() != floor || !Ui.PanelCeiling.Peek().Equals(ceiling))
         {
             Ui.PanelFloor.Value = floor;
-            PanelHost.Shared.FitWidthToFloor(floor);
+            Ui.PanelCeiling.Value = ceiling;
+            PanelHost.Shared.FitWidthToTier(floor, ceiling);
         }
         PanelHost.Shared.FoldSecondIntoPrimary();
     }
@@ -199,9 +204,9 @@ public static partial class Shell
         Min = panel.MinWidth, Max = panel.MaxWidth, Polarity = SplitterPolarity.Leading, ShowIndicator = true, InvertCollapsed = true,
     };
 
-    /// <summary>The window width the chrome row was last resolved at (the frame's allocation effect): a resolve at the same width is
-    /// not a resize, so the promotion reserve does not apply.</summary>
-    static float s_chromeResolvedW = float.NaN;
+    /// <summary>The window width, and the zoom, the chrome row was last resolved at (the frame's allocation effect): a resolve at the same
+    /// width, or after a zoom step, is not a resize, so the promotion reserve does not apply.</summary>
+    static float s_chromeResolvedW = float.NaN, s_chromeResolvedZoom = float.NaN;
 
     // The shell chords. KeyPreview is modifier-blind, so every chord rides the dispatcher's accelerator seam (matched after
     // focused routing declines it). Zoom is spelled per VK: Ctrl+Shift+= types "+" on many layouts and the keypad keys are
@@ -276,6 +281,8 @@ public static partial class Shell
         TemplateParts? _seamParts;
         TemplateParts? _railSeamParts;
         readonly ZoomService.AutoLoop _autoZoom = new();
+        /// <summary>How many sizes of a stream arrived (<see cref="ZoomService.SizeArrival.Stream"/>): what the auto zoom's quiet timer watches.</summary>
+        readonly Signal<int> _streamSizes = new(0);
         Video.PlacementState _videoWas = Video.State.Surface.Peek();
         bool _railWas = Ui.RailOpen.Peek();
         Video.DockedHost _hostWas = Video.DockedHost.Rail;
@@ -324,13 +331,17 @@ public static partial class Shell
                 Sidebar.FollowTier(tiers.WindowNow, policies.NavPane);
                 var size0 = vp.Peek();
                 // A structure without a nav tree presents no pane from the first frame (P5 ZK).
+                bool yields0 = Sidebar.YieldsToPanel(policies.Panel.For(tiers.WindowNow), FrameModel.BandOf(tiers.WindowNow), size0.Width,
+                    Sidebar.Editing.Peek(), Sidebar.UserCollapsed.Peek(), Sidebar.Width.Peek(), Ui.RailOpen.Peek(), Sidebar.PanelYieldDeclined.Peek(),
+                    policies.NavPane);
+                Sidebar.YieldedToPanel.SetIfChanged(yields0);
                 var pane0 = FrameModel.Gate(FrameModel.Seed(new WindowFacts(size0.Width, size0.Height), tiers.WindowNow,
-                    Sidebar.UserCollapsed.Peek(), Sidebar.Editing.Peek(), Sidebar.Width.Peek(), policies.NavPane), ShellCaps.Now.NavTree);
+                    Sidebar.UserCollapsed.Peek() || yields0, Sidebar.Editing.Peek(), Sidebar.Width.Peek(), policies.NavPane), ShellCaps.Now.NavTree);
                 Sidebar.Band.SetIfChanged(pane0.Band);
                 Sidebar.Mode.SetIfChanged(pane0.Mode);
                 Sidebar.PresentedWidth.SetIfChanged(pane0.PresentedWidth);
                 // The panel's placement is known before the first layout too, so a launch at any size lays the panel out where it belongs.
-                PublishPanelTier(policies.Panel.For(tiers.WindowNow), size0.Width);
+                PublishPanelTier(policies.Panel.For(tiers.WindowNow), size0.Width, policies.Panel);
             }
             // The content tier is estimated from the sidebar the seed above just settled, then the facts are published.
             tiers.Complete(Context);
@@ -372,6 +383,11 @@ public static partial class Shell
                 var nav = ShellPolicy.Tracked.NavPane;
                 bool dragging = FrameModel.PresentsDrag(_sidebarDragging.Value, band, nav);
                 float seam = dragging ? Sidebar.Seam.Value : 0f;
+                // WinUI's dock and yield: an expanded pane presents its rail while the open panel needs the room (never written to the collapse).
+                bool yields = Sidebar.YieldsToPanel(ShellPolicy.Tracked.Panel.For(tiers.Window), band, size.Width, editing, collapsed, expandedWidth,
+                    Ui.RailOpen.Value, Sidebar.PanelYieldDeclined.Value, nav);
+                Sidebar.YieldedToPanel.SetIfChanged(yields);
+                collapsed |= yields;
                 // A structure without a nav tree presents no pane at all (P5 ZK); the stored width and collapse are left alone.
                 var pane = FrameModel.Gate(FrameModel.Present(new WindowFacts(size.Width, size.Height), band, collapsed, editing, expandedWidth,
                     dragging, seam, nav), ShellCaps.Tracked.NavTree);
@@ -422,20 +438,19 @@ public static partial class Shell
                 float z = zoom.Peek();
                 float baseW = size.Width * z, baseH = size.Height * z;
                 ZoomService.NoteWindow(baseW);
-                if (_autoZoom.Arrive(Environment.TickCount64, baseW, baseH, inModal) == ZoomService.SizeArrival.Settled)
-                    _autoZoom.Step(ZoomService.Mode, baseW, baseH, z, static run => run());
+                switch (_autoZoom.Arrive(Environment.TickCount64, baseW, baseH, inModal))
+                {
+                    case ZoomService.SizeArrival.Settled: _autoZoom.Step(ZoomService.Mode, baseW, baseH, z, static run => run()); break;
+                    case ZoomService.SizeArrival.Stream: _streamSizes.Value = _streamSizes.Peek() + 1; break;
+                }
             });
             // A STREAM of sizes (a second one within DebounceMs of the previous, e.g. a scripted resize animation) waits here for
-            // the quiet; an isolated size was already settled above and finds nothing left to do. The debounce is only the
-            // quiet timer: the step uses the loop's LATEST base, never the debounced copy, which a settled step above may have
-            // outrun (a stale base would undo the zoom just written). The zoom is tracked, as it always was: a Ctrl+-, the wheel
+            // the quiet; an isolated size was already settled above and starts no wait. The timer COUNTS the stream's sizes: it used to
+            // debounce the size itself, and a debounced value that comes back to what it was tells nobody, so a stream that ended on
+            // the size it left kept the zoom of the size in between (#400: F11 twice within half a second left the window at the full
+            // screen's 150 %). The step uses the loop's LATEST base. The zoom is tracked, as it always was: a Ctrl+-, the wheel
             // or the palette moving it in Auto re-runs this at once, and the loop pins Manual instead of undoing the pick.
-            var quiet = UseDebouncedValue(() =>
-            {
-                var size = vp.Value;
-                float z = zoom.Value;
-                return new Size2(size.Width * z, size.Height * z);
-            }, ZoomService.DebounceMs);
+            var quiet = UseDebouncedValue(_streamSizes, ZoomService.DebounceMs);
             UseSignalEffect(() =>
             {
                 _ = quiet.Value;
@@ -484,7 +499,9 @@ public static partial class Shell
             UseSignalEffect(static () => Spotify.Friends.OnWindowHidden(s_hooks?.WindowOccluded?.Value ?? false));
             UseSignalEffect(() => _pageStageHosts.SetIfChanged(
                 Video.DockedHosting.PageStageHosts(Ui.ActiveStagePlayable.Value, Playback.CurrentId.Value.Text)));
-            UseSignalEffect(() => PublishPanelTier(ShellPolicy.Tracked.Panel.For(tiers.Window), vp.Value.Width));
+            UseSignalEffect(() => PublishPanelTier(ShellPolicy.Tracked.Panel.For(tiers.Window), vp.Value.Width, ShellPolicy.Tracked.Panel));
+            // The pane the user asked back while it had yielded to the panel yields again the next time the panel opens.
+            UseSignalEffect(static () => { if (!Ui.RailOpen.Value) Sidebar.PanelYieldDeclined.SetIfChanged(false); });
             // A policy change (a theme switch) moves the panel's bounds: the committed width follows them. The stored preference is
             // left alone, so the next launch loads it again through the new bounds.
             UseSignalEffect(() => PanelHost.Shared.FitWidthTo(ShellPolicy.Tracked.Panel));
@@ -549,9 +566,13 @@ public static partial class Shell
                 // THE NAME is priced at what it measures (PriceName also subscribes this effect to the identity: a name landing re-allocates).
                 // The promotion reserve is for a resize drag only: at an unchanged width (sign-in settling the chip, the name landing,
                 // a tab closing) a stage that fits enters at once.
-                // The first resolve is not a resize either: the seed it would hold against was never on screen.
-                bool resized = !float.IsNaN(s_chromeResolvedW) && w != s_chromeResolvedW;
+                // The first resolve is not a resize either: the seed it would hold against was never on screen. Nor is a zoom step: a window
+                // back from full screen is laid out once at the full screen's zoom, so narrower than it is, and a stage held back against
+                // that one frame stayed hidden at a width it fits (#400: bell, friends and pin gone after a quick F11 twice).
+                float z = zoom.Peek();
+                bool resized = !float.IsNaN(s_chromeResolvedW) && w != s_chromeResolvedW && z == s_chromeResolvedZoom;
                 s_chromeResolvedW = w;
+                s_chromeResolvedZoom = z;
                 var budget = ShellCaps.Budget(ShellPolicy.Tracked.Chrome.BudgetFor(tiers.Window), caps);
                 float extent = budget.ReserveSearchSpace ? budget.TabMinW : s_tabExtent.Value;
                 var next = Chrome.Resolve(w, extent, old, FrameRules.ChipFor(Auth.Value),
@@ -837,16 +858,20 @@ public static partial class Shell
         if (s_scene is not { } scene || s_contentRegion.IsNull || !scene.IsLive(s_contentRegion)) return;
         RectF r = scene.AbsoluteRect(s_contentRegion);
         scene.SpotlightScrimClip = r.IsEmpty ? null : r;
-        // The drop panel centres on the page, not the window (board 22): the content region less a docked sidebar on its left, as an
-        // offset from the window's centre.
+        // The drop panel centres on the page, not the window (board 22), and fits inside it: across, the pages' box (the content region
+        // less a docked sidebar on its left and the open docked panes on its right, in every structure); down, the content region.
         RectF root = scene.AbsoluteRect(scene.Root);
-        float left = r.X;
-        if (!s_sidebarColumn.IsNull && scene.IsLive(s_sidebarColumn) && scene.AbsoluteRect(s_sidebarColumn) is { IsEmpty: false } side
-            && side.X <= r.X + 1f && side.X + side.W < r.X + r.W)
-            left = Math.Max(left, side.X + side.W);
-        var centre = r.IsEmpty || root.IsEmpty ? default
-            : new Point2((left + r.X + r.W) / 2f - (root.X + root.W / 2f), r.Y + r.H / 2f - (root.Y + root.H / 2f));
+        float left = r.X, right = r.X + r.W;
+        if (PageBox() is { IsEmpty: false } page)
+        {
+            left = Math.Max(left, page.X);
+            right = Math.Min(right, page.X + page.W);
+        }
+        bool laid = !r.IsEmpty && !root.IsEmpty && right > left;
+        var centre = laid ? new Point2((left + right) / 2f - (root.X + root.W / 2f), r.Y + r.H / 2f - (root.Y + root.H / 2f)) : default;
+        var size = laid ? new Size2(right - left, r.H) : new Size2(root.W, root.H);
         if (DropAnywhere.CentreOffset.Peek() != centre) DropAnywhere.CentreOffset.Value = centre;
+        if (DropAnywhere.ContentSize.Peek() != size) DropAnywhere.ContentSize.Value = size;
     }
 
     // ── the small frame views' props (T4c) ──────────────────────────────────────────────────────────────────────────────

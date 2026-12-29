@@ -89,8 +89,15 @@ public static class WinUiDetailTiers
         _ => Huge,
     };
 
-    /// <summary>The record of <paramref name="facts"/>; Standard's where no frame resolved the tiers (a view mounted alone).</summary>
-    public static WinUiDetailTier Of(in TierFacts facts) => facts.Policy is null ? Standard : For(facts.Window);
+    /// <summary>The width class a detail page is laid out at: the window tier, but Compact wherever the page's own column is (a docked pane beside it in
+    /// a Small or wider window: dock and yield leaves it 300-640), as <see cref="WinUiListRules.DetailTiers"/> answers for the table. The page's hero,
+    /// table, list bar, chips and insets all read it, so a page that narrow is the Compact page (the stacked hero, the Compact rows, the 16 inset and
+    /// the 40 targets), never the window tier's side-by-side hero and lanes squeezed into it. Standard where no frame resolved the tiers.</summary>
+    public static WidthTier ColumnOf(in TierFacts facts)
+        => facts.Policy is null ? WidthTier.Standard : facts.Content == WidthTier.Compact ? WidthTier.Compact : facts.Window;
+
+    /// <summary>The record of <paramref name="facts"/>: <see cref="ColumnOf"/>'s; Standard's where no frame resolved the tiers (a view mounted alone).</summary>
+    public static WinUiDetailTier Of(in TierFacts facts) => For(ColumnOf(in facts));
 
     /// <summary>Is the wide aside (3200 and up) the one this window draws?</summary>
     public static bool AsideIsWide(in TierFacts facts)
