@@ -613,10 +613,9 @@ internal static class WinUiTrackChrome
             return items;
         }
 
-        // Requested for WinUI's composition (a structure never asks which theme is active, WVTH004). The qualified id is the WinUI style's `rowDensity`: Classic's
-        // stand-in menu sent Classic's `density` (a `RowDensity`), which WinUI's cell does not hold, so its "Row size" was a no-op under WinUI.
+        // The shared menu writes the active composition's style, including Record Room's own density.
         static void RequestDensity(WinUiDensity density)
-            => _ = ThemeHost.Apply(new OptionChange(WinUiTheme.Id, WinUiListRules.DensityQualifiedId, density));
+            => ThemeHost.Request(WinUiDensityOption.Option.Id, density);
 
         /// <summary>Filter: the funnel and its word (or the funnel alone at Compact), the accent text when active and the count badge while filters are on.
         /// The labelled form always reserves the badge's slot, so a filter turning on moves nothing.</summary>

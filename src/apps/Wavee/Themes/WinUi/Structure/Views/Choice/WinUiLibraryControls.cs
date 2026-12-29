@@ -139,6 +139,8 @@ internal static class WinUiLibraryControls
         public override Element Render()
         {
             var a = UseProps<HeadProps>().Args;
+            if (UseContext(RecordRoomLibrary.Hosted)?.Invoke() == true)
+                return new BoxEl { Height = 0f, Shrink = 0f };
             // The selected kind: re-seeded when the route's kind changes, and when the page comes back on screen (a pick of "Liked Songs" left the pill there).
             _selected = SelectedOf(a.Kinds);
             var selection = _selection = UseSignal(_selected);

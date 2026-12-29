@@ -1075,6 +1075,13 @@
     "notReady": "Lokaal afspelen is nog niet gereed — meld je eerst aan."
   },
   "theme": {
+    "recordroom": {
+      "name": "Record Room",
+      "description": "Speler, songteksten en wachtrij aan de linkerkant",
+      "jacket": "Platenhoes",
+      "sleeve": "Toon de plaat achter de hoes",
+      "sleeveSub": "Schakel dit uit om alleen de albumhoes te zien. Andere stijlen zoals Canvas blijven hetzelfde."
+    },
     "classic": {
       "name": "Wavee Classic",
       "description": "Het huidige Wavee: zijbalk, tabbladen, kleurvlakken"

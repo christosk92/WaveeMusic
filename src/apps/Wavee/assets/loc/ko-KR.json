@@ -1072,6 +1072,13 @@
     "notReady": "로컬 재생이 아직 준비되지 않았습니다 — 먼저 로그인하세요."
   },
   "theme": {
+    "recordroom": {
+      "name": "Record Room",
+      "description": "왼쪽에 플레이어, 가사 및 재생 대기열 표시",
+      "jacket": "레코드 재킷",
+      "sleeve": "앨범 표지 뒤에 레코드 표시",
+      "sleeveSub": "이 옵션을 끄면 앨범 표지만 표시됩니다. Canvas 등 다른 플레이어 스타일은 그대로 유지됩니다."
+    },
     "classic": {
       "name": "Wavee Classic",
       "description": "지금의 Wavee: 사이드바, 탭, 워시"

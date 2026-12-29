@@ -38,6 +38,8 @@ namespace Wavee.Themes.WinUi;
 /// <summary>WinUI's two-row title bar.</summary>
 internal static class WinUiTitleBar
 {
+    internal static readonly Context<BandProps?> RoomNavigation = new(null);
+
     /// <summary>The registered template of <see cref="ViewKeys.ShellTitleBar"/>.</summary>
     public static Element Template(ShellTitleBarProps props, in ViewContext ctx)
     {
@@ -101,7 +103,8 @@ internal static class WinUiTitleBar
             var svc = _svc;
             var model = _model;
             var anchor = _anchor;
-            return Embed.Comp(() => Bar(props, tiers, facts, svc, model, anchor));
+            var destinations = UseContext(RoomNavigation);
+            return Embed.Comp(() => Bar(props, tiers, facts, svc, model, anchor, destinations));
         }
 
         /// <summary>The door's open: the same rows under the toolbar row's start (a second ask while it is open closes it).</summary>
@@ -119,7 +122,7 @@ internal static class WinUiTitleBar
     }
 
     private static TitleBar Bar(ShellTitleBarProps props, Func<TierFacts> tiers, IReadSignal<ThemeFacts> facts, IOverlayService svc,
-        Func<ContextMenuModel?> windowMenu, Ref<NodeHandle> toolbar)
+        Func<ContextMenuModel?> windowMenu, Ref<NodeHandle> toolbar, BandProps? destinations)
     {
         WinUiTitleBarLayout Tier() => WinUiTiers.TitleBarOf(tiers());
         bool Strip() => facts.Value.Capabilities.ShowsTabStrip;
@@ -154,8 +157,8 @@ internal static class WinUiTitleBar
             Tabs = () => Embed.Comp(() => new StripHost(props, tiers)),
             TabsVersion = props.TabsVersion,
             ContentVersion = props.ContentVersion,
-            Lead = () => LeadItems(props, Tier(), toolbar),
-            Wordmark = () => !Strip() && Tier().Mark ? Mark() : new BoxEl { Width = 0f, Height = 0f },
+            Lead = () => LeadItems(props, Tier(), toolbar, destinations),
+            Wordmark = () => destinations is null && !Strip() && Tier().Mark ? Mark() : new BoxEl { Width = 0f, Height = 0f },
             TrailingItems = () => TrailItems(props, Tier()),
             CenterAlign = Prop.Of(() => Tier().AlignWith(Strip())),
             RowSpacing = () => new TitleBarSpacing(WinUiFrameRules.LeadPad, Tier().DragStrip),
@@ -245,11 +248,28 @@ internal static class WinUiTitleBar
 
     // ── the toolbar's clusters ───────────────────────────────────────────────────────────────────────────────────────────
 
-    private static IReadOnlyList<TitleBarItem> LeadItems(ShellTitleBarProps props, WinUiTitleBarLayout tier, Ref<NodeHandle> toolbar)
+    private static IReadOnlyList<TitleBarItem> LeadItems(ShellTitleBarProps props, WinUiTitleBarLayout tier, Ref<NodeHandle> toolbar, BandProps? destinations)
     {
         var back = new TitleBarItem("back", () => Embed.Comp(() => new HistoryButton(props, forward: false, toolbar)) with { Key = WinUiFrameRules.BackKey });
         if (!tier.Forward) return [back];
-        return [back, new TitleBarItem("forward", () => Embed.Comp(() => new HistoryButton(props, forward: true, toolbar)) with { Key = WinUiFrameRules.ForwardKey })];
+        var forward = new TitleBarItem("forward", () => Embed.Comp(() => new HistoryButton(props, forward: true, toolbar)) with { Key = WinUiFrameRules.ForwardKey });
+        if (destinations is null || !tier.PinAndFriends) return [back, forward];
+        // Let TitleBar own the interaction rectangles and the drag space between them.
+        var items = new List<TitleBarItem> { back, forward };
+        foreach (var target in destinations.Destinations())
+            if (target.Id is "home" or "library")
+                items.Add(new TitleBarItem("room." + target.Id, () => Embed.Comp(() => new RoomLink(target))));
+        return items;
+    }
+
+    private sealed class RoomLink(BandDestination target) : Component
+    {
+        public override Element Render()
+        {
+            var style = WinUiSearch.ToolStyleFor(TierContext.DrawnIn(UseContext(ThemeFactsContext.Signal)).Value.Tiers);
+            string glyph = target.Id == "library" ? Icons.Library : target.Glyph;
+            return ToolTip.Wrap(IconButton.Create(glyph, target.Go, style) with { Key = "room." + target.Id }, target.Label);
+        }
     }
 
     private static IReadOnlyList<TitleBarItem> TrailItems(ShellTitleBarProps props, WinUiTitleBarLayout tier)

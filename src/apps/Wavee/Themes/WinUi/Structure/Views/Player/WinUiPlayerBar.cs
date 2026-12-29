@@ -521,7 +521,7 @@ internal static partial class WinUiPlayerBar
         FontSize = size, Weight = weight, Foreground = ink, Speed = PL.MarqueeSpeed, FadeBand = PL.MarqueeFade,
     };
 
-    static ColorF InkOf(NowPlayingInk ink) => ink switch
+    internal static ColorF InkOf(NowPlayingInk ink) => ink switch
     {
         NowPlayingInk.Secondary => Tok.TextSecondary,
         NowPlayingInk.Critical => Tok.SystemFillCritical,

@@ -1,7 +1,7 @@
 """previews.py - the theme picker stills (Settings > Appearance > Theme and the setup wizard's Theme step): each shipped theme's
 Home in light and in dark, rendered from the real app by the headless inspector and composed to read at the size of a picker card.
 
-    python -I tools/settings-explain/previews.py --exe C:/WAVEE/scratch/<lane>/run/Wavee.exe            # all six, into the assets
+    python -I tools/settings-explain/previews.py --exe C:/WAVEE/scratch/<lane>/run/Wavee.exe            # all themes, into the assets
     python -I tools/settings-explain/previews.py --exe <exe> --themes zune --modes light
     python -I tools/settings-explain/previews.py --exe <exe> --out C:/WAVEE/scratch/<lane>/previews       # anywhere but the assets
     python -I tools/settings-explain/previews.py --check                     # size, format and pixels of the committed stills
@@ -41,7 +41,7 @@ import threading
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))                       # WaveeMusic
 ASSETS = os.path.join(ROOT, "src", "apps", "Wavee", "assets", "themes")
-THEMES = ("classic", "winui", "zune")
+THEMES = ("classic", "winui", "zune", "recordroom")
 MODES = ("dark", "light")
 
 WINDOW = (1440, 960)          # the mount (DIP): every theme at its Standard tier
@@ -90,6 +90,8 @@ def render_home(rec, inspect_mod, exe, theme, mode, path):
     sess = rec.Session(inspect_mod, exe)
     try:
         sess.cmd("mount w=%d h=%d theme=%s kind=%s route=home images=real scale=%d" % (WINDOW[0], WINDOW[1], theme, mode, RENDER_SCALE))
+        if theme == "recordroom":
+            sess.cmd("play uri=spotify:track:tr4 next=5 context=spotify:album:al2")
         sess.cmd("frames 120")
         sess.render(path)
     except rec.ClipError as e:
@@ -106,6 +108,9 @@ def compose(rec, cfg, theme, mode, render_path):
     from PIL import Image, ImageDraw, ImageFilter
     W, H = SIZE
     dark = mode == "dark"
+    # Record Room uses the WinUI style and window materials.
+    if theme == "recordroom":
+        theme = "winui"
     ground, accent = rec.hexrgb(cfg["ground"][theme][mode]), rec.hexrgb(cfg["accent"][theme][mode])
     bd = cfg["backdrop"][theme]
     base = rec.backdrop(bd["kind"], ground, accent, float(bd["strength"][mode]) * BACKDROP_GAIN, (W, H)).convert("RGBA")

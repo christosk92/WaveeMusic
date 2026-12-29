@@ -50,11 +50,36 @@ internal static class WinUiFrame
 {
     /// <summary>The registered template of <see cref="ViewKeys.ShellFrame"/>.</summary>
     public static Element Template(ShellFrameProps props, in ViewContext ctx)
+        => Build(props, in ctx, null);
+
+    public static Element RecordRoom(ShellFrameProps props, in ViewContext ctx)
+    {
+        var tiers = ctx.TierReader();
+        bool Expanded() => RecordRoomRules.Expanded(tiers(), props.SidebarPresentedWidth.Value);
+        return Ctx.Provide(WinUiTitleBar.RoomNavigation, props.NavPane.Band, Build(props, in ctx, Expanded));
+    }
+
+    private static Element Build(ShellFrameProps props, in ViewContext ctx, Func<bool>? expanded)
     {
         var tiers = ctx.TierReader();
         var facts = TierContext.DrawnIn(ctx.Hooks.UseContext(ThemeFactsContext.Signal));
         bool reduced = ctx.Reduced;
         var dock = new DockWidth(props);
+        Element bar = ctx.View(ViewKeys.PlayerBar, props.PlayerBar);
+        Element panels = PanelLayer(props, in ctx, tiers, reduced, dock);
+        if (expanded is not null)
+        {
+            // Only one transport and one set of media surfaces can own the live session at a time.
+            bar = new BoxEl
+            {
+                Direction = 1, MinHeight = 0f, ClipToBounds = true, Shrink = 0f,
+                Height = Prop.Of(() => expanded() ? 0f : WinUiTiers.FrameOf(tiers()).BarH),
+                Animate = reduced ? null : WinUiPlayerTiers.SlotMotion,
+                Children = [Flow.Show(() => !expanded(), RoomFace("room.bottom", bar, reduced))],
+            };
+            panels = Flow.Show(() => !expanded() || !RecordRoomRules.InPlayer(props.Panel.Read()),
+                RoomFace("room.panel", panels, reduced));
+        }
         var column = new BoxEl
         {
             // Window-tall, bound: the body yields instead of shoving the play bar off the bottom.
@@ -77,17 +102,17 @@ internal static class WinUiFrame
                             Direction = 1, Grow = 1f, Shrink = 1f, MinHeight = 0f,
                             Children =
                             [
-                                ContentRegion(props, in ctx, tiers, dock),
+                                ContentRegion(props, in ctx, tiers, dock, expanded),
                                 new BoxEl
                                 {
                                     // The bar's slot is the box the page above yields to. It hugs the bar: the bar's own root eases its 64 <-> 72 change at the
                                     // 641 crossing through real layout, and the view's anchor follows that live height, so the page above yields frame by frame.
                                     Key = WinUiFrameLayout.PlayerBarKey, Direction = 1, Shrink = 0f, Visible = Prop.Of(props.ChromeMounted),
-                                    Children = [ctx.View(ViewKeys.PlayerBar, props.PlayerBar)],
+                                    Children = [bar],
                                 },
                             ],
                         },
-                        PanelLayer(props, in ctx, tiers, reduced, dock),
+                        panels,
                     ],
                 },
             ],
@@ -133,8 +158,20 @@ internal static class WinUiFrame
         Children = [ctx.View(ViewKeys.ShellTitleBar, props.TitleBar)],
     };
 
-    private static Element ContentRegion(ShellFrameProps props, in ViewContext ctx, Func<TierFacts> tiers, DockWidth dock)
+    private static BoxEl RoomFace(string key, Element face, bool reduced) => new()
     {
+        Key = key, Direction = 1, Grow = 1f, MinHeight = 0f, MinWidth = 0f, HitTestPassThrough = true,
+        Enter = reduced ? null : WinUiScreenMotion.SwapFade, Exit = reduced ? null : WinUiScreenMotion.SwapFade,
+        Transition = WinUiScreenMotion.SwapFadeMotion, Children = [face],
+    };
+
+    private static Element ContentRegion(ShellFrameProps props, in ViewContext ctx, Func<TierFacts> tiers, DockWidth dock, Func<bool>? expanded)
+    {
+        var nav = ctx.View(ViewKeys.ShellNavPane, props.NavPane);
+        Element[] left = expanded is null
+            ? [Flow.Show(props.SidebarPaneDocked, nav)]
+            : [Flow.Show(() => !expanded() && props.SidebarPaneDocked(), RoomFace("room.navigation", nav, ctx.Reduced)),
+               Flow.Show(expanded, RoomFace("room.expanded", Embed.Comp(props, static () => new RecordRoomPlayer()), ctx.Reduced))];
         var panes = props.DockedPanes ?? s_noPanes;
         LayoutTransition? reserve = ctx.Reduced ? null : WinUiFrameRules.PanelReserveAnim;
         var row = new List<Element>(6 + panes.Count)
@@ -154,11 +191,11 @@ internal static class WinUiFrame
                     {
                         Direction = 1, Grow = 1f, IsolateLayout = true, ClipToBounds = true,
                         Opacity = Prop.Of(() => props.SidebarFade.Value),
-                        Children = [Flow.Show(props.SidebarPaneDocked, ctx.View(ViewKeys.ShellNavPane, props.NavPane))],
+                        Children = left,
                     },
                 ],
             },
-            ContentCard(props, in ctx, tiers),
+            ContentCard(props, in ctx, tiers, expanded),
             // The panel's breathing room exists only while the panel is docked inline. It and the reservation ease on the panel's slide, through
             // real layout, so the page's edge rides the sliding pane's edge every frame (open, close, a drag that closes it); a seam drag
             // (transitions suppressed) moves them with the pointer.
@@ -196,9 +233,20 @@ internal static class WinUiFrame
 
     /// <summary>The content layer: the card fill, the clipped page host (FLIPping with the pane) and the hairline. The tier's shape is BOUND,
     /// so a crossing reshapes it without a re-render.</summary>
-    private static Element ContentCard(ShellFrameProps props, in ViewContext ctx, Func<TierFacts> tiers)
+    private static Element ContentCard(ShellFrameProps props, in ViewContext ctx, Func<TierFacts> tiers, Func<bool>? expanded)
     {
         CornerRadius4 Corners() => WinUiFrameRules.CardCorners(WinUiTiers.FrameOf(tiers()).SquareCard);
+        Element content = props.ContentHost();
+        if (expanded is not null && props.NavPane.Band is { } band)
+        {
+            content = new BoxEl
+            {
+                Direction = 1, Grow = 1f, Shrink = 1f, MinWidth = 0f, MinHeight = 0f,
+                Children = [Flow.Show(expanded, Embed.Comp(band, static () => new RecordRoomLibrary())),
+                    new BoxEl { Grow = 1f, Shrink = 1f, MinHeight = 0f, ClipToBounds = true,
+                        Children = [Ctx.Provide(RecordRoomLibrary.Hosted, expanded, content)] }],
+            };
+        }
         return new BoxEl
         {
             Key = WinUiFrameLayout.ContentKey,
@@ -211,7 +259,7 @@ internal static class WinUiFrame
                     Grow = 1f, Shrink = 1f, MinWidth = 0f, MinHeight = 0f,
                     Fill = ColorF.Transparent, Corners = Prop.Of(Corners), ClipToBounds = true, IsolateLayout = true,
                     Animate = ctx.Reduced ? null : WinUiFrameRules.ContentCardAnim, RelativeTo = WinUiFrameRules.ContentRowMorphId,
-                    Children = [props.ContentHost()],
+                    Children = [content],
                 },
                 Stroke(tiers, Corners),
             ],

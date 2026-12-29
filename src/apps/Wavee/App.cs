@@ -242,18 +242,20 @@ public static class App
     }
 
     /// <summary>The ids of the themes this app ships, in picker order (what the `--inspect` server's `mount theme=` accepts).</summary>
-    public static readonly string[] ShippedThemeIds = [Wavee.Themes.Classic.ClassicTheme.Id, Wavee.Themes.Zune.ZuneTheme.Id, Wavee.Themes.WinUi.WinUiTheme.Id];
+    public static readonly string[] ShippedThemeIds = [Wavee.Themes.Classic.ClassicTheme.Id, Wavee.Themes.Zune.ZuneTheme.Id,
+        Wavee.Themes.WinUi.WinUiTheme.Id, Wavee.Themes.RecordRoom.RecordRoomTheme.Id];
 
     /// <summary>Installs the shipped compositions and activates the stored one (<c>theme.id</c>): the boot's one call, and what
     /// the `--inspect` server repeats to switch theme between mounts (Screens/Diagnostics.Inspect.Kit.cs). App.cs is where
     /// WVTH001 lets core name the theme packages.</summary>
     public static void InstallThemes()
         => Wavee.Theming.ThemeHost.Install(Wavee.Themes.Classic.ClassicTheme.Create(), Wavee.Themes.Zune.ZuneTheme.Create(),
-            Wavee.Themes.WinUi.WinUiTheme.Create());
+            Wavee.Themes.WinUi.WinUiTheme.Create(), Wavee.Themes.RecordRoom.RecordRoomTheme.Create());
 
     /// <summary>The manifests of the shipped compositions, in picker order (the theme picker still check reads their previews).</summary>
     static IReadOnlyList<Wavee.Theming.ThemeManifest> ShippedManifests()
-        => [Wavee.Themes.Classic.ClassicTheme.Create().Manifest, Wavee.Themes.Zune.ZuneTheme.Create().Manifest, Wavee.Themes.WinUi.WinUiTheme.Create().Manifest];
+        => [Wavee.Themes.Classic.ClassicTheme.Create().Manifest, Wavee.Themes.Zune.ZuneTheme.Create().Manifest,
+            Wavee.Themes.WinUi.WinUiTheme.Create().Manifest, Wavee.Themes.RecordRoom.RecordRoomTheme.Manifest];
 
     [STAThread]
     static int Main(string[] args)

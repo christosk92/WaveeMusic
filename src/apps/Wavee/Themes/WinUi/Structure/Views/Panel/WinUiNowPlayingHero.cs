@@ -64,7 +64,7 @@ internal static class WinUiNowPlayingHero
 
     /// <summary>The head: "Now playing" and the chip at rest (the frosted chip alone over the edge-to-edge canvas: the tabs already say "Now
     /// playing"); "Player style", Cancel and Done while picking. A fixed 36 row.</summary>
-    internal static Element Head(IPlayerStyleVerbs verbs, bool open, int shown, bool bleeds)
+    internal static Element Head(IPlayerStyleVerbs verbs, bool open, int shown, bool bleeds, string? name = null, Action? done = null)
     {
         Element body = open
             ? new BoxEl
@@ -74,7 +74,7 @@ internal static class WinUiNowPlayingHero
                 [
                     Heading(Loc.Get(Strings.Player.PlayerStyle)),
                     Button.Subtle(Loc.Get(Strings.Player.Picker.Cancel), verbs.Cancel) with { Key = P.CancelKey, Shrink = 0f },
-                    Button.Accent(Loc.Get(Strings.Player.Picker.Done), verbs.Done) with { Key = P.DoneKey, Shrink = 0f },
+                    Button.Accent(Loc.Get(Strings.Player.Picker.Done), done ?? verbs.Done) with { Key = P.DoneKey, Shrink = 0f },
                 ],
             }
             : bleeds
@@ -86,7 +86,7 @@ internal static class WinUiNowPlayingHero
             : new BoxEl
             {
                 Direction = 0, AlignItems = FlexAlign.Center, Gap = P.HeadGap, Height = P.HeadH,
-                Children = [Heading(Loc.Get(Strings.Player.NowPlaying)), Chip(verbs, shown, frosted: false)],
+                Children = [Heading(Loc.Get(Strings.Player.NowPlaying)), Chip(verbs, shown, frosted: false, name)],
             };
         return new BoxEl
         {
@@ -103,7 +103,7 @@ internal static class WinUiNowPlayingHero
 
     /// <summary>The style chip: the style's name and a chevron in a hairline pill (<paramref name="frosted"/>: over the canvas, the media scope's
     /// shade at 55 % under a hairline of its ink, the label in that ink).</summary>
-    static Element Chip(IPlayerStyleVerbs verbs, int shown, bool frosted)
+    static Element Chip(IPlayerStyleVerbs verbs, int shown, bool frosted, string? name = null)
     {
         var ink = new CanvasInk(frosted);
         ColorF frost = Deck.BleedShade(Tok.FillSolidBase) with { A = P.BleedChipFillA };
@@ -119,7 +119,7 @@ internal static class WinUiNowPlayingHero
             Role = AutomationRole.Button, Focusable = true, Cursor = CursorId.Hand, OnClick = verbs.OpenPicker,
             Children =
             [
-                new TextEl(Loc.Get(Rail.PlayerCatalog.ById(shown).NameKey))
+                new TextEl(name ?? Loc.Get(Rail.PlayerCatalog.ById(shown).NameKey))
                 {
                     Size = P.ChipTextSize, LineHeight = P.ChipTextLine, Color = ink.Primary, MaxLines = 1, Wrap = TextWrap.NoWrap,
                 },
@@ -129,7 +129,7 @@ internal static class WinUiNowPlayingHero
     }
 
     /// <summary>The picker's strip: the arrows and the focused style's name and line, the finish swatches, the dots.</summary>
-    internal static Element Strip(IPlayerStyleVerbs verbs, int focus, Func<string?> artUrl)
+    internal static Element Strip(IPlayerStyleVerbs verbs, int focus, Func<string?> artUrl, string? name = null, Element? choice = null)
     {
         var style = Rail.PlayerCatalog.ById(focus);
         var swatches = new Element[style.Finishes.Length];
@@ -155,12 +155,12 @@ internal static class WinUiNowPlayingHero
                             Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, Gap = P.NameGap, Height = P.NameBlockH, Justify = FlexJustify.Center,
                             Children =
                             [
-                                new TextEl(Loc.Get(style.NameKey))
+                                new TextEl(name ?? Loc.Get(style.NameKey))
                                 {
                                     Size = P.HeroTitleSize, LineHeight = P.HeroTitleLine, Weight = P.HeroTitleWeight, Color = Tok.TextPrimary,
                                     TextAlign = TextAlign.Center, MaxLines = 1, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f,
                                 },
-                                new TextEl(Loc.Get(style.LineKey))
+                                choice ?? new TextEl(Loc.Get(style.LineKey))
                                 {
                                     Size = P.LineSize, LineHeight = P.LineLine, Color = Tok.TextSecondary, TextAlign = TextAlign.Center,
                                     Wrap = TextWrap.Wrap, MaxLines = 2, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f,
