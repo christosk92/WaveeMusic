@@ -252,8 +252,11 @@ internal static class WinUiPanel
     /// <para><paramref name="width"/> is the frame's committed width and answers only until the layers have measured the pane: the canvas and
     /// the layers that end it lay out at the width the host gives the pane, which a seam drag moves every frame (<c>DockWidth.Host</c>, the
     /// live width) while the committed width waits for the release, and which the sheet sets to the window's (veil-wrong.png: the light veil
-    /// and dissolve held the committed 327 DIP over a pane dragged to 388).</para></summary>
-    internal static Element Bleed(NowPlayingHeroProps np, float width)
+    /// and dissolve held the committed 327 DIP over a pane dragged to 388).</para>
+    /// <para><paramref name="foot"/> is where the canvas ends in the sheet, above its transport (`WinUiSheetFit.CanvasFoot`); null: the pane's
+    /// foot. The ground runs to the pane's foot either way, so the canvas fades into what the transport stands on (the acrylic, a step lighter
+    /// and grained, drew a line there).</para></summary>
+    internal static Element Bleed(NowPlayingHeroProps np, float width, Func<float>? foot)
     {
         ColorF ground = Tok.FillSolidBase, shade = Deck.BleedShade(ground);
         return Flow.Show(np.Bleeds, new BoxEl
@@ -266,14 +269,22 @@ internal static class WinUiPanel
             Children =
             [
                 new BoxEl { Grow = 1f, Fill = ground },
-                Ctx.Provide(Deck.BleedFitsPane, true, np.BleedVideo(width)),
-                Ctx.Provide(Deck.BleedFitsPane, true, R.IsLight
-                    ? Deck.LightScope(np, width, B.BleedMetaLift, ground)
-                    : Deck.DarkFade(width, B.BleedFadeShare, B.BleedFadeFull, ground)),
                 new BoxEl
                 {
-                    AlignSelf = FlexAlign.Start, Height = B.BleedHeadScrimH,
-                    Gradient = Ui.GradientDown(new GradientStop(0f, shade with { A = B.BleedHeadScrimA }), new GradientStop(1f, shade with { A = 0f })),
+                    ZStack = true, Grow = foot is null ? 1f : 0f, AlignSelf = FlexAlign.Start, MinHeight = 0f, ClipToBounds = true,
+                    Height = foot is null ? float.NaN : Prop.Of(foot),
+                    Children =
+                    [
+                        Ctx.Provide(Deck.BleedFitsPane, true, np.BleedVideo(width)),
+                        Ctx.Provide(Deck.BleedFitsPane, true, R.IsLight
+                            ? Deck.LightScope(np, width, B.BleedMetaLift, ground)
+                            : Deck.DarkFade(width, B.BleedFadeShare, B.BleedFadeFull, ground)),
+                        new BoxEl
+                        {
+                            AlignSelf = FlexAlign.Start, Height = B.BleedHeadScrimH,
+                            Gradient = Ui.GradientDown(new GradientStop(0f, shade with { A = B.BleedHeadScrimA }), new GradientStop(1f, shade with { A = 0f })),
+                        },
+                    ],
                 },
             ],
         });
@@ -575,13 +586,7 @@ internal sealed class WinUiPanelFrame : Component
                     ],
                 },
                 // The Canvas style at rest: the canvas fills the pane from its very top, under the tabs and the body.
-                // In the sheet the canvas ends where the transport starts (`WinUiSheetFit.CanvasFoot`); docked and floating, the pane's foot.
-                new BoxEl
-                {
-                    Direction = 1, Grow = sheet ? 0f : 1f, AlignSelf = FlexAlign.Start, MinHeight = 0f, ClipToBounds = true, HitTestVisible = false,
-                    Height = sheet ? Prop.Of(_fit.CanvasFoot) : float.NaN,
-                    Children = [body == PanelMode.NowPlaying && view.Pinned != PanelPinned.DockedVideo ? WinUiPanel.Bleed(props.NowPlaying, width) : s_noBleed],
-                },
+                body == PanelMode.NowPlaying && view.Pinned != PanelPinned.DockedVideo ? WinUiPanel.Bleed(props.NowPlaying, width, sheet ? _fit.CanvasFoot : null) : s_noBleed,
                 new BoxEl { Direction = 1, Grow = 1f, MinHeight = 0f, ClipToBounds = true, Children = column.ToArray() },
             ],
         };

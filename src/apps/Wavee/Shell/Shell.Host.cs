@@ -985,7 +985,11 @@ public static partial class Shell
     {
         var normalized = Redirected(route) with { Tab = Tabs.ActiveId };
         RouteKind before = s_nav.Current.Kind;
-        if (!Go(ref s_nav, normalized)) return;
+        if (!Go(ref s_nav, normalized))
+        {
+            LeavePanelSheet();                    // a link to the page already under the sheet
+            return;
+        }
         normalized = s_nav.Current;
 
         ArmForward(normalized);                   // the connected flight (Shell.Connected.cs): the card's cover into the page's hero, before the route
@@ -993,7 +997,7 @@ public static partial class Shell
         Origins.Write(normalized, origin);        // every Go writes; null OVERWRITES — latest arrival wins
         Current.Value = normalized;
         RouteCommitted();
-        LeaveOverlaidPanel();
+        LeavePanelSheet();
         if (normalized.Kind == RouteKind.Settings && before != RouteKind.Settings && normalized.Arg.IsEmpty) OnSettingsEntered?.Invoke();
         CanBack.Value = s_nav.CanBack;
         CanForward.Value = false;
@@ -1015,12 +1019,12 @@ public static partial class Shell
         HintFacts.PageCommitted();   // a page left a moment after its swap (hints #10)
     }
 
-    /// <summary>A navigation the user makes (a link, Back, Forward) while the panel lies OVER the page (a floating pane, the Compact bottom sheet:
-    /// <see cref="Ui.RailFits"/> false) closes it, so the page it went to shows: an artist's name in the Now playing sheet left the sheet up over the
-    /// artist's page. A docked panel stands beside the page and stays. A redirect swap or a tab switch is not such a move and leaves it.</summary>
-    static void LeaveOverlaidPanel()
+    /// <summary>A navigation the user makes (a link, Back, Forward, a tab they pick) while the panel is the Compact bottom SHEET closes it: the sheet
+    /// covers the page, so an artist's name in Now playing left it up over the artist's page. A docked or floating panel leaves the page in view and
+    /// stays (a queue kept open while browsing). A redirect swap or a closed tab is not such a move and leaves it.</summary>
+    static void LeavePanelSheet()
     {
-        if (Ui.RailOpen.Peek() && !Ui.RailFits.Peek()) PanelHost.Shared.Close();
+        if (Ui.RailOpen.Peek() && Ui.PanelPlacement.Peek() == Theming.Contracts.PanelPlacement.Sheet) PanelHost.Shared.Close();
     }
 
     /// <summary>A route that is really ANOTHER page (Spotify's listen-later playlist is the Podcasts library's Your
@@ -1072,7 +1076,7 @@ public static partial class Shell
         Motion.Value = NavTransitionKind.Back;
         Current.Value = s_nav.Current;
         RouteCommitted();
-        LeaveOverlaidPanel();
+        LeavePanelSheet();
         CanBack.Value = s_nav.CanBack;
         CanForward.Value = s_nav.CanForward;
         History.Store.Add(s_nav.Current);
@@ -1089,7 +1093,7 @@ public static partial class Shell
         Motion.Value = NavTransitionKind.Forward;
         Current.Value = s_nav.Current;
         RouteCommitted();
-        LeaveOverlaidPanel();
+        LeavePanelSheet();
         CanBack.Value = s_nav.CanBack;
         CanForward.Value = s_nav.CanForward;
         History.Store.Add(s_nav.Current);
@@ -1149,8 +1153,15 @@ public static partial class Shell
         }
     }
 
-    public static void ActivateTab(int index) => Apply(Tabs.Activate(index));
-    public static void ActivateTabById(int id) => Apply(Tabs.ActivateById(id));
+    /// <summary>A tab the user picks (the strip, the tab list, a drag resting on it, Ctrl+Tab): its page shows, out from under the Compact sheet.</summary>
+    static void Pick(in TabNavResult result)
+    {
+        Apply(result);
+        LeavePanelSheet();
+    }
+
+    public static void ActivateTab(int index) => Pick(Tabs.Activate(index));
+    public static void ActivateTabById(int id) => Pick(Tabs.ActivateById(id));
     public static void OpenTab(in Route route) => Apply(Tabs.Open(route));
 
     /// <summary>Open <paramref name="route"/> in a new tab BEHIND the active one (P6 WK: a structure that hides the strip,
@@ -1162,7 +1173,7 @@ public static partial class Shell
     {
         var result = Tabs.Cycle(delta);
         if (result.Intent == TabNavIntent.None) return false;
-        Apply(result);
+        Pick(result);
         return true;
     }
     public static void CloseTab(int index) => Apply(Tabs.Close(index));
