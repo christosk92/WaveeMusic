@@ -3280,7 +3280,7 @@ public static partial class Lyrics
     ///
     /// <para>Applied at a SINGLE chokepoint (the aggregator's per-source fetch), so every provider — INCLUDING the
     /// document used as the comparison reference — is cleaned by the same rule and both sides of every comparison stay
-    /// consistent.</para></summary>
+    /// consistent. Apostrophes that arrived as <c>&amp;apos;</c> are spelled here too.</para></summary>
     public static class Clean
     {
         /// <summary>Token overlap with the track's own title+artist above which a LEADING line is the provider's title
@@ -3309,6 +3309,8 @@ public static partial class Lyrics
             credits = 0;
             int n = doc.Lines.Count;
             if (n == 0) return doc;
+
+            doc = Apostrophes(doc);
 
             var drop = new bool[n];
 
@@ -3379,6 +3381,72 @@ public static partial class Lyrics
             }
             return doc with { Lines = lines };
         }
+
+        /// <summary>The SAME document when no line changes. A provider (seen on kugou in the lyric cache) leaves
+        /// <c>&amp;apos;</c> in the line; another provider for the same song already spells the apostrophe, and the
+        /// first one to arrive is what gets shown — so the song flipped between the two. Only <c>&amp;apos;</c> and
+        /// the double-escaped <c>&amp;amp;apos;</c> become an apostrophe (semicolon required). Every other entity,
+        /// including a bare <c>&amp;apos</c> without one, stays as written.</summary>
+        static Doc Apostrophes(Doc doc)
+        {
+            int n = doc.Lines.Count;
+            List<Line>? lines = null;
+            for (int i = 0; i < n; i++)
+            {
+                var line = doc.Lines[i];
+                string text = Apostrophe(line.Text);
+                string? translation = line.Translation is null ? null : Apostrophe(line.Translation);
+                string? romanization = line.Romanization is null ? null : Apostrophe(line.Romanization);
+                var syl = line.Syllables;
+                List<Syllable>? copy = null;
+                for (int s = 0; s < syl.Count; s++)
+                {
+                    string t = Apostrophe(syl[s].Text);
+                    if (ReferenceEquals(t, syl[s].Text)) continue;
+                    copy ??= new List<Syllable>(syl);
+                    copy[s] = syl[s] with { Text = t };
+                }
+                if (copy is null && ReferenceEquals(text, line.Text)
+                    && ReferenceEquals(translation, line.Translation)
+                    && ReferenceEquals(romanization, line.Romanization)) continue;
+                lines ??= new List<Line>(doc.Lines);
+                lines[i] = line with { Text = text, Translation = translation, Romanization = romanization, Syllables = copy ?? syl };
+            }
+            return lines is null ? doc : doc with { Lines = lines };
+        }
+
+        /// <summary>The SAME instance when <paramref name="s"/> contains no apostrophe entity.</summary>
+        static string Apostrophe(string s)
+        {
+            if (s.Length == 0 || s.IndexOf('&') < 0) return s;
+            StringBuilder? sb = null;
+            int start = 0;
+            for (int i = 0; i < s.Length; i++)
+            {
+                if (s[i] != '&') continue;
+                int take = ApostropheToken(s, i);
+                if (take == 0) continue;
+                sb ??= new StringBuilder(s.Length);
+                sb.Append(s, start, i - start).Append('\'');
+                i += take - 1;
+                start = i + 1;
+            }
+            return sb is null ? s : sb.Append(s, start, s.Length - start).ToString();
+        }
+
+        /// <summary>The length of an <c>&amp;apos;</c> or <c>&amp;amp;apos;</c> token at <paramref name="i"/>, or 0
+        /// when the semicolon is missing (a bare <c>&amp;apos</c> or a longer word stays as written).</summary>
+        static int ApostropheToken(string s, int i)
+        {
+            const string doubled = "&amp;apos;";
+            if (MatchAt(s, i, doubled)) return doubled.Length;
+            const string named = "&apos;";
+            if (MatchAt(s, i, named)) return named.Length;
+            return 0;
+        }
+
+        static bool MatchAt(string s, int i, string token)
+            => i + token.Length <= s.Length && string.CompareOrdinal(s, i, token, 0, token.Length) == 0;
 
         static int FirstKept(bool[] drop)
         {
