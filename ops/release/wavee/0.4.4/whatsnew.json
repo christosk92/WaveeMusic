@@ -1,0 +1,61 @@
+{
+  "schema": 1,
+  "product": "wavee",
+  "version": "0.4.4",
+  "packageVersion": "",
+  "name": "Drift",
+  "tagline": "Wavee fits a small window in WinUI, and shuffle plays your whole playlist.",
+  "date": "",
+  "channel": "stable",
+  "lang": "en",
+  "minOs": "10.0.19041.0",
+  "arch": [
+    "x64",
+    "arm64"
+  ],
+  "links": {
+    "release": "",
+    "changelog": "",
+    "compare": ""
+  },
+  "highlights": [
+    {
+      "id": "small-window",
+      "title": "Wavee fits a small window",
+      "body": "In the WinUI theme, lyrics, the queue, Now playing and Friends now open beside the page in a narrow window instead of covering it. In a smaller one, Now playing shows the song with its play controls without scrolling, and you can seek on the progress line of the mini player at the bottom.",
+      "kind": "improved",
+      "issues": [],
+      "media": {
+        "kind": "image",
+        "src": "media/small-window.jpg",
+        "srcLight": "media/small-window-light.jpg",
+        "alt": "Two small Wavee windows in the WinUI theme: one shows an album with the lyrics docked beside it, the other shows Now playing with the cover, the progress line and the play controls",
+        "width": 1200,
+        "height": 675
+      }
+    },
+    {
+      "id": "shuffle-whole-playlist",
+      "title": "Shuffle plays your whole playlist",
+      "body": "Shuffling a playlist of more than 500 songs only ever used the first 500. It now draws from every song in it, and starts on a random one when you press Shuffle.",
+      "kind": "improved",
+      "community": [
+        "0dm"
+      ],
+      "issues": [
+        397
+      ],
+      "media": {
+        "kind": "image",
+        "src": "media/shuffle.jpg",
+        "srcLight": "media/shuffle-light.jpg",
+        "alt": "Now playing in full screen in the Zune theme, on Up next: shuffle is on and the coming songs stand in a mixed order",
+        "width": 1200,
+        "height": 675
+      }
+    }
+  ],
+  "sections": [],
+  "notices": [],
+  "media": []
+}
