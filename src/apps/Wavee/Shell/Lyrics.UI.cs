@@ -202,7 +202,9 @@ public static partial class Lyrics
 
     enum FollowArm : byte { Unavailable, AtTarget, Armed }
 
-    enum FollowIntent : byte { Normal, Resync }
+    /// <summary>Why the follow moves: a line hand-off (latch + cascade), the resync glide, or the box's own geometry changing under a
+    /// landed follow (a resize re-wraps the rows): an instant latch with no cascade, in the frame whose layout moved it.</summary>
+    enum FollowIntent : byte { Normal, Resync, Geometry }
 
     /// <summary>The lyrics reading surface.</summary>
     internal sealed partial class ViewCore : Component, ILyricsSceneSink
@@ -369,6 +371,12 @@ public static partial class Lyrics
         NodeHandle[] _glowNodes = [];
         NodeHandle[] _dofNodes = [];
 
+        // ── the geometry re-latch: the list's viewport changed size in a layout (a window resize re-wraps the rows); the active line
+        //    goes back to the band after that layout, in the same frame (see RelatchGeometry) ──
+        InputHooks? _hooks;
+        bool _geometryRelatchQueued;
+        Action? _geometryMoved, _geometryRelatch;
+
         // ── the directional σ model ──────────────────────────────────────────────────────────────────────────────────
         float[] _dofCurrent = [];        // the σ each line is being DRIVEN to (NaN = never driven ⇒ adopt)
         bool[] _dofHidden = [];          // the scene holds σ 0 for this line: no pixel of it can show (DofShownFor)
@@ -458,6 +466,7 @@ public static partial class Lyrics
         {
             // The structure's lines style (T7b): resolved from the ambient registry, so a registry swap re-renders the host.
             BindStyle(UseContext(ViewRegistry.Context));
+            _hooks = UseContext(InputHooks.Current);
             bool open = _visible();
             UseEffect(() => { if (!open) ResetFollowState(Context.Scene); }, DepKey.From(open));
             if (OnStage)   // mount config: the hook never comes and goes
@@ -906,8 +915,28 @@ public static partial class Lyrics
             float estimate = Metrics.Estimate;
             float band = Band;
             if (_layout is null || MathF.Abs(_layout.Band - band) > 0.001f || MathF.Abs(_layout.Estimate - estimate) > 0.5f)
-                _layout = new MeasuredLayout(estimate, band);
+                _layout = new MeasuredLayout(estimate, band) { ViewportMoved = _geometryMoved ??= QueueGeometryRelatch };
             return _layout;
+        }
+
+        /// <summary>The list's layout saw its viewport change size (called inside the layout solve): re-latch once that layout settles.</summary>
+        void QueueGeometryRelatch()
+        {
+            if (_geometryRelatchQueued || _hooks?.QueueAfterLayout is not { } queue) return;
+            _geometryRelatchQueued = true;
+            queue(_geometryRelatch ??= RelatchGeometry);
+        }
+
+        /// <summary>A resize re-wraps the rows (the box's width, the mini player's type that follows it), so the rows above the active line
+        /// change height and the follow's target moves. The step that latches it runs before layout and read the previous step's rows,
+        /// so through a live drag the column lagged a step behind and caught up in jumps. Run after the layout that moved it, from the
+        /// extents it measured, the latch lands in the frame that shows the new size: the active line holds the band 1:1.</summary>
+        void RelatchGeometry()
+        {
+            _geometryRelatchQueued = false;
+            if (Context.Scene is not { } scene || _doc is not { } doc) return;
+            int active = _activeLine.Peek();
+            if ((uint)active < (uint)doc.Lines.Count) ScrollActiveIntoView(scene, active, FollowIntent.Geometry);
         }
 
         /// <summary>The podcast peek (the structure's picture).</summary>
@@ -1419,9 +1448,15 @@ public static partial class Lyrics
                 if (Follow_.Peek() != FollowMode.Following) return FollowArm.Unavailable;
                 if (motion.UserDriven) { OnScrollActivity(true, FrameTime.NowMs); return FollowArm.Unavailable; }
             }
+            // A geometry re-latch moves only a follow that has landed and holds still: a first landing is the step's, a user's scroll or
+            // the resync glide own the viewport while they run.
+            else if (intent == FollowIntent.Geometry
+                && (!_scrollSnapped || Follow_.Peek() != FollowMode.Following || motion.UserDriven
+                    || (motion.Kind == FluentGpu.Scroll.Motion.MotionKind.Programmatic && motion.IsMoving)))
+                return FollowArm.Unavailable;
 
             // This target runs outside layout: feed the newest published viewport first.
-            layout.SetViewport(sc.ViewportH, sc.ViewportW);
+            layout.FeedViewport(sc.ViewportH);
             RectF item = layout.ItemRect(active, sc.ViewportW);
             float target = Follow.Target(item.Y, item.H, ReserveOf(active), sc.ViewportH, sc.ContentH, Band);
 
@@ -1435,13 +1470,14 @@ public static partial class Lyrics
             }
             if (intent == FollowIntent.Resync) _scrollSnapped = true;
 
-            if (intent == FollowIntent.Normal)
+            if (intent != FollowIntent.Resync)
             {
-                // The hand-off: ONE instant latch + the per-line compensating cascade.
+                // The hand-off: ONE instant latch + the per-line compensating cascade. A geometry re-latch is the latch alone: the
+                // rows did not change line, the box changed under them.
                 float delta = target - (float)_scroll.Offset.Peek();
                 if (MathF.Abs(delta) <= Follow.LatchEpsDip) return FollowArm.AtTarget;
                 LatchHandOff(target);
-                ArmCascade(scene, delta, active);
+                if (intent == FollowIntent.Normal) ArmCascade(scene, delta, active);
                 return FollowArm.AtTarget;
             }
 
@@ -1845,7 +1881,9 @@ public static partial class Lyrics
     {
         public readonly float Estimate;
         public readonly float Band;
-        float _viewport;
+        /// <summary>Called from the layout solve when the viewport this layout is arranged in changes size (the follow re-latches after it).</summary>
+        public Action? ViewportMoved;
+        float _viewport, _cross;
         ExtentTable? _table;
 
         public MeasuredLayout(float estimate, float band)
@@ -1865,7 +1903,17 @@ public static partial class Lyrics
         float TopPad => _viewport <= 0f ? 0f : MathF.Max(0f, _viewport * Band - Estimate * 0.5f);
         float BottomPad => _viewport <= 0f ? 0f : MathF.Max(0f, _viewport * (1f - Band) - Estimate * 0.5f);
 
-        public void SetViewport(float mainExtent, float crossSize) => _viewport = MathF.Max(0f, mainExtent);
+        public void SetViewport(float mainExtent, float crossSize)
+        {
+            float main = MathF.Max(0f, mainExtent);
+            if (main == _viewport && crossSize == _cross) return;
+            _viewport = main;
+            _cross = crossSize;
+            ViewportMoved?.Invoke();
+        }
+
+        /// <summary>The follow's own feed of the published viewport height (its target runs outside layout): no re-latch is asked.</summary>
+        public void FeedViewport(float mainExtent) => _viewport = MathF.Max(0f, mainExtent);
 
         public float ContentExtent(int itemCount, float crossSize)
             => itemCount <= 0 ? 0f : TopPad + (float)Ensure(itemCount).Total + BottomPad;

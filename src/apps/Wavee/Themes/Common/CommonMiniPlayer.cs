@@ -58,7 +58,29 @@ internal static partial class CommonMiniPlayer
     {
         public readonly Ref<NodeHandle> Window = new(default);
         public readonly Ref<OverlayHandle?> DeviceMenu = new(null), OptionsMenu = new(null);
+        public readonly FormSwap Swap = new();
     }
+
+    /// <summary>A form change's cross-fade. The form that leaves stays a LIVE layer under the new one while it fades, laid out at the
+    /// window's size like the new one: a drag that crosses a form edge keeps resizing the window through the fade, and an exit layer kept
+    /// the old size, pinned to the window's moving top-left corner (filmed: the old title slid 23 px off the still bottom edge in 8
+    /// frames). Each form's layer node, captured at realization, takes the fades (<see cref="AnimEngine.SeedValue(NodeHandle, AnimChannel, float, in MotionTokenDef, float?, float, float)"/>).</summary>
+    sealed class FormSwap
+    {
+        public string ShownKey = "";
+        public MiniShape ShownShape;
+        public bool ShownFill;
+        /// <summary>The form fading out, or null.</summary>
+        public (MiniShape Shape, bool Fill, string Key)? Out;
+        /// <summary>The new form was the one fading out (a drag back across the edge mid-fade): it fades back in from where it is.</summary>
+        public bool Returned;
+        public int Epoch;
+        public readonly Dictionary<string, NodeHandle> Nodes = new();
+    }
+
+    /// <summary>The swap's fade: the Enter's own dynamics (<see cref="TransitionDynamics.Default"/>), keeping the fade under reduced motion.</summary>
+    static readonly MotionTokenDef s_swapFade = MotionTok.SpringOf(
+        SpringParams.FromResponse(TransitionDynamics.Default.Response, TransitionDynamics.Default.DampingRatio), ReducedMotionPolicy.KeepFade);
 
     public static Element Template(MiniPlayerProps p, in ViewContext ctx)
     {

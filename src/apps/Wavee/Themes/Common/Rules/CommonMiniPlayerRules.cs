@@ -135,6 +135,11 @@ internal static class CommonMiniPlayerRules
     public const float HudMs = 900f, HudPadX = 12f, HudPadY = 6f, HudGap = 8f, HudCorner = 16f, HudGlyph = 16f;
     public static readonly ColorF HudPlate = new(0f, 0f, 0f, 0.72f);
 
+    // ── form swap ──
+    /// <summary>How long the form a swap leaves stays mounted under the new one: its fade (the swap's 0.30 s spring at 0.85, within its
+    /// rest step by about 350 ms) and a margin, after which it is dropped at nothing.</summary>
+    public const float SwapOutMs = 450f;
+
     /// <summary>A hairline (WinUI's thumb ring, the panel's rule).</summary>
     public const float RuleW = 1f;
 }
