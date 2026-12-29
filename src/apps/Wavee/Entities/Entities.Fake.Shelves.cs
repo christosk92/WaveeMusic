@@ -4,8 +4,8 @@
 // shows its loading skeleton or its empty state. The inspector stages one (`state kind=loading|empty page=albums|artists|podcasts|
 // audiobooks|library`, Screens/Diagnostics.Inspect.cs): the account's relations behind that tab are written back to Unknown (nothing
 // answered: the navigator's skeleton, as on a cold start) or to Complete with no rows (the tab's empty state), and the next mount puts the
-// boot's rows back (`RestoreStagedShelves`). The Artists tab is three relations (followed artists, and the artists of the saved albums and
-// the likes), so it stages all three; Podcasts and Audiobooks split one relation (saved shows) and stage it whole.
+// boot's rows back (`RestoreStagedShelves`). The Artists tab reads three relations (the followed artists are its rows, the saved albums
+// and the likes their counts), so it stages all three; Podcasts and Audiobooks split one relation (saved shows) and stage it whole.
 //
 // Inspector-only. Under --fake an Unknown relation the page asks for again stays in flight (the wire refuses, the ask never answers), as the
 // cold playlist does (Entities.Fake.Cold.cs).
