@@ -38,8 +38,13 @@ public sealed record FileDropProps
     /// <summary>The zone under the pointer (-1: none). Bound: the hovered zone lights without a re-render.</summary>
     public IReadSignal<int>? Hot { get; init; }
 
-    /// <summary>The content region's centre relative to the window's: the panel centres on the content, not the window (bound).</summary>
+    /// <summary>The page's centre relative to the window's: the panel centres on the page, not the window (bound). The page is the
+    /// content region less a docked sidebar on its left and an open docked pane (the queue, Now playing) on its right.</summary>
     public IReadSignal<Point2>? CentreOffset { get; init; }
+
+    /// <summary>The page's size, the box <see cref="CentreOffset"/> centres on: the panel fits inside it, so it never covers an
+    /// open docked pane (bound; the window's size while no page is on screen).</summary>
+    public IReadSignal<Size2>? ContentSize { get; init; }
 
     /// <summary>The panel card's drop target: a drop between the zones, and the spotlight's cut-out (the scrim never dims the panel).</summary>
     public DropTargetSpec? PanelTarget { get; init; }

@@ -6,8 +6,9 @@
 // Spotify links: Open · Play), each a glyph plate, the verb and its one-line consequence. The zone under the pointer lights: an accent
 // stroke and tint and an accent plate. The core decides the zones and runs a drop (`DropAnywhere`); this draws them.
 //
-// TIERS: none needed. The card is at most its zones' width and keeps 16 from the window's edges; narrower, the zones shrink together and
-// their words wrap (two lines each), the 226 zone height holding, so the card never changes height inside a drag.
+// TIERS: none needed. The card is at most its zones' width and keeps 16 from the page's edges (a docked sidebar and an open docked pane
+// bound the page). On a narrower page the zones shrink together and their words wrap; where a word would no longer fit they stand two in a
+// row (`CommonDropPanelRules.Fit`). The zone's height is fixed either way, so the card never changes height inside a drag.
 
 using FluentGpu.Animation;
 using FluentGpu.Controls;
@@ -35,23 +36,26 @@ internal static class CommonDropPanel
         var looks = zonesOf.Value;   // subscribe: the zones change once per drag
         var hot = props.Hot;
         var centre = props.CentreOffset;
-        var zones = new Element[looks.Length];
-        for (int i = 0; i < looks.Length; i++) zones[i] = DropZone(looks[i], i, hot, zoneTarget(i));
+        var page = props.ContentSize;
+        int count = looks.Length;
+        Func<CommonDropPanelRules.DropFit> fit = () => CommonDropPanelRules.Fit(page?.Value ?? default, count);
+        var zones = new Element[count];
+        for (int i = 0; i < count; i++) zones[i] = DropZone(looks[i], i, count, fit, hot, zoneTarget(i));
         var card = new BoxEl
         {
-            Key = CommonDropPanelRules.DropPanelKey, Direction = 0, Gap = CommonDropPanelRules.DropZoneGap, Padding = CommonDropPanelRules.DropPanelPadding,
-            Width = CommonDropPanelRules.DropPanelMaxW(looks.Length), Shrink = 1f, MinWidth = 0f,
+            // The zones' widths decide the rows: as many as fill the card's width stand in one, the rest wrap under them.
+            Key = CommonDropPanelRules.DropPanelKey, Direction = 0, Wrap = true, Gap = CommonDropPanelRules.DropZoneGap, Padding = CommonDropPanelRules.DropPanelPadding,
+            Width = Prop.Of(() => fit().CardW), Shrink = 0f,
             Corners = CornerRadius4.All(Radii.Overlay), Fill = Prop.Of(static () => Tok.FillSolidBase),
             BorderColor = Prop.Of(static () => Tok.StrokeSurfaceDefault), BorderWidth = CommonDropPanelRules.DropStroke, Shadow = Elevation.Flyout,
             DropTarget = props.PanelTarget,
             Transform = Prop.Of(() => centre is null ? Affine2D.Identity : Affine2D.Translation(centre.Value.X, centre.Value.Y)),
             Children = zones,
         };
-        // The boundary holds the whole full-bleed layer (a ZStack layer fills the stack), so the card inside is a real flex child that
-        // shrinks with a narrow window; the layer fades in and out and is gone while hidden.
+        // The boundary holds the whole full-bleed layer (a ZStack layer fills the stack), so the card inside is a real flex child; the layer
+        // fades in and out and is gone while hidden.
         return Flow.Show(() => over.Value, new BoxEl
         {
-            // A centred ROW: the card is its main-axis child, so it keeps its zones' width and shrinks only where the window is narrower.
             Grow = 1f, HitTestPassThrough = true, Direction = 0, Justify = FlexJustify.Center, AlignItems = FlexAlign.Center,
             Padding = CommonDropPanelRules.DropLayerPadding, Animate = CommonDropPanelRules.DropPanelMotion,
             Children = [card],
@@ -59,14 +63,14 @@ internal static class CommonDropPanel
     }
 
     /// <summary>One zone: a resting dashed tile and, over it, the lit plate whose opacity follows the hover (no re-render).</summary>
-    static Element DropZone(DropZoneLook look, int index, IReadSignal<int>? hot, DropTargetSpec target)
+    static Element DropZone(DropZoneLook look, int index, int count, Func<CommonDropPanelRules.DropFit> fit, IReadSignal<int>? hot, DropTargetSpec target)
     {
         Func<bool> lit = hot is null ? static () => false : () => hot.Value == index;
         var detail = look.Detail;
         return new BoxEl
         {
-            Key = CommonDropPanelRules.DropZoneKey(index), ZStack = true, Grow = 1f, Shrink = 1f, Basis = 0f, MinWidth = 0f,
-            MaxWidth = CommonDropPanelRules.DropZoneW, MinHeight = CommonDropPanelRules.DropZoneH, DropTarget = target,
+            Key = CommonDropPanelRules.DropZoneKey(index), ZStack = true, Shrink = 0f, DropTarget = target,
+            Width = Prop.Of(() => fit().WidthOf(index, count)), Height = Prop.Of(() => fit().ZoneH),
             Children =
             [
                 new BoxEl
