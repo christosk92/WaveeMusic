@@ -6,7 +6,7 @@
 //
 //   WinUiPanelLayout   the pane's frame: the tab row (48; the tabs Body 14 18 apart, the selected one primary with the 3 x 16 accent pill under
 //                      it), the close (32, 40 at Compact), the overlay's acrylic and the dock <-> overlay crossfade (250 ms), the sheet
-//                      (85 % high, r8 top corners, the 32 x 4 grabber), the open / close slide
+//                      (the body's full height, r8 top corners, the 32 x 4 grabber), the open / close slide
 //   WinUiPanelBodies   the bodies: the 16 inset, the lyrics header, "next up", the lyrics card, friends, the now-playing hero and its style
 //                      flyout
 //   WinUiQueueRules    the queue body: "Playing from", the now-playing card, the section headers, the rows, "show more", Autoplay; the lane's
@@ -31,6 +31,7 @@ public static class WinUiPanelLayout
     /// <summary>The node keys `find` reads: the tab row, a tab (its prefix and the body's name), the close, the grabber, the body, and the pane's
     /// surface (one key in every placement: a pane that turns into the Compact sheet at the 641 crossing keeps its parts).</summary>
     public const string TabsKey = "winui-pane-tabs", TabKeyPrefix = "winui-pane-tab:", CloseKey = "winui-pane-close", GrabberKey = "winui-pane-grabber",
+        GrabberTipKey = "winui-pane-grabber-tip",
         BodyKey = "winui-pane-body", SurfaceKey = "winui-pane-surface";
 
     /// <summary>The tab row: 48 tall (the tab's hit box: it clears the touch floor at every tier), 16 in, the tabs 18 apart (Body 14/20).</summary>
@@ -95,9 +96,13 @@ public static class WinUiPanelLayout
         return true;
     }
 
-    /// <summary>The sheet: 85 % of the body's height (the rest the scrim above it), the r8 top corners, the grabber (32 x 4, r2, 12 above and
+    /// <summary>The sheet: the body's full height under the title bar, the r8 top corners, the grabber (32 x 4, r2, 12 above and
     /// 4 under it: its 40-tall hit row closes the sheet).</summary>
-    public const float SheetShare = 0.85f, GrabberW = 32f, GrabberH = 4f, GrabberRowH = 20f, GrabberTouchH = 40f;
+    public const float GrabberW = 32f, GrabberH = 4f, GrabberRowH = 20f, GrabberTouchH = 40f;
+
+    /// <summary>How far a drag lifts the sheet above its rest before it stops giving (`WinUiSheetDrag.Reach`): the sheet's host spans the window's
+    /// body, so a lift bares that much of its foot.</summary>
+    public const float SheetReach = 8f;
 
     /// <summary>The docked video's resize handle under the card: the sheet grabber's pill (32 x 4, r2, FillControlStrong) at this opacity at rest,
     /// full while the band is hovered or dragged.</summary>
@@ -199,6 +204,11 @@ public static class WinUiPanelBodies
 
     public const ushort HeroTitleWeight = 600;
 
+    /// <summary>In the Compact sheet the stage is as large as the room the sheet leaves once its head, the meta and the transport are on screen
+    /// (`WinUiSheetFit`): the cover never pushes the controls below the fold (the owner, 2026-12-16). It never drops below this side; a window too
+    /// short even for that scrolls.</summary>
+    public const float SheetStageMin = 120f;
+
     /// <summary>The hero cover's decode size.</summary>
     public const int HeroDecodePx = 640;
 
@@ -229,12 +239,13 @@ public static class WinUiPanelBodies
 
     // ── the edge-to-edge canvas (canvas-design/project/BleedWinUI.dc.html) ────────────────────────────────────────
 
-    /// <summary>The canvas is the panel's width x 16/9 from the panel's top, and a 150 band of the media scope's shade (`Deck.BleedShade`: the
+    /// <summary>The canvas is the panel's width x 16/9 from the panel's top, never past the pane's foot (`Deck.BleedHeight`: the Compact sheet crops
+    /// it to its own box), and a 150 band of the media scope's shade (`Deck.BleedShade`: the
     /// pane's ground in the dark kind, the media stage in the light kind; 85 % at the top) keeps the tabs readable over it. In the dark kind its
     /// lower half fades into the pane's ground (fully by 92 %); in the light kind its foot dissolves into the light ground under a veil behind the
     /// copy (`Deck.LightScope`). The meta's top sits 196 above where the copy ends (`Deck.CopyFoot`: the canvas's foot in the dark kind,
     /// `Deck.LightFoot` above it in the light kind, never below the panel's foot), so the meta and the lyrics card show without scrolling.</summary>
-    public const float BleedAspect = 16f / 9f, BleedFadeShare = 0.5f, BleedFadeFull = 0.92f, BleedHeadScrimH = 150f, BleedHeadScrimA = 0.85f,
+    public const float BleedFadeShare = 0.5f, BleedFadeFull = 0.92f, BleedHeadScrimH = 150f, BleedHeadScrimA = 0.85f,
         BleedMetaLift = 196f;
 
     /// <summary>The stage's top below the panel's: the tab row, the hero's top inset, its head row and the gap under it.</summary>

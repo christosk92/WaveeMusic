@@ -11,8 +11,8 @@
 //                where it is; short of it, it springs back to rest carrying the release speed, the scrim with it on the same spring
 //   cancel       (capture lost) springs back
 //
-// A tap on the head moves nothing (the release finds no travel and settles at rest), and nothing here closes on its own: the owner's dismiss
-// does (the panel's close, the sheet overlay's close). Mouse, pen and touch drive the same `OnDrag` capture (the engine routes a touch press on an
+// A tap on the head moves nothing (the release finds no travel and settles at rest) unless the owner gives the tap a meaning (`Tap`: the panel
+// sheet's grabber closes it), and nothing here closes on its own: the owner's dismiss does (the panel's close, the sheet overlay's close). Mouse, pen and touch drive the same `OnDrag` capture (the engine routes a touch press on an
 // `OnDrag` node to it), so the three behave alike.
 //
 // TWO NODES. The drag moves `SheetNode`. An owner that runs its own open/close slide on ANOTHER node (`SlideNode`: the panel's arm, under the host
@@ -74,6 +74,10 @@ internal sealed class WinUiSheetDrag
 
     /// <summary>What a release past the threshold does: the owner closes the sheet, which slides out from where it is.</summary>
     public Action? Dismiss { get; set; }
+
+    /// <summary>What a TAP on the head does (a release that travelled less than <see cref="WinUiSheetRules.FlingMinTravel"/>): the panel sheet's
+    /// grabber closes it, as it did before it was a drag handle; none (the context sheet), and a tap moves nothing.</summary>
+    public Action? Tap { get; set; }
 
     /// <summary>The head's handlers, built once (stable delegates: a re-render rebinds nothing).</summary>
     public Action<NodeHandle> HeadRealized { get; }
@@ -166,7 +170,9 @@ internal sealed class WinUiSheetDrag
         _hooks?.SetCursorOverride?.Invoke(this, null);
         float velocity = Velocity();
         float height = SheetHeight();
-        if (WinUiSheetRules.Dismisses(_offset, velocity, height) && Dismiss is { } dismiss)
+        bool tapped = MathF.Abs(_offset - _offset0) < WinUiSheetRules.FlingMinTravel;
+        Action? close = tapped ? Tap : WinUiSheetRules.Dismisses(_offset, velocity, height) ? Dismiss : null;
+        if (close is { } dismiss)
         {
             if (_anim is { } anim && Live(SlideNode))
             {

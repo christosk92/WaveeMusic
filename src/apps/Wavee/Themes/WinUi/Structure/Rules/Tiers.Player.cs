@@ -22,7 +22,7 @@
 // level's look (`LookOf`). A view never reads a width.
 //
 // THE PANEL (W-Tiers "Side panes: dock or overlay", W-Shell-Compact / Small / Huge, W-Queue). 340 wide, the docked pane resizable 280-480.
-//   Compact   a bottom sheet (85 % high, the grabber, the tabs; it remembers its tab)
+//   Compact   a bottom sheet (the body's full height, the grabber, the tabs; it remembers its tab)
 //   Small     docked when nav + 340 + 480 fits (the 48 rail: from 868), else it overlays from the right as acrylic at the same width
 //   Standard  the same rule (the 280 pane: from 1100); one pane, tabbed (Queue · Lyrics · Now playing · Friends)
 //   Huge      two panes of 340 docked side by side, each its own tab group: Queue + Now playing | Lyrics + Friends (a LINKED arrangement:

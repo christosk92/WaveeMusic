@@ -5,8 +5,9 @@
 // Role: UI (core: the panel frames place it and draw their own scrims and endings over it; the hero holds the room under it through the
 // stage's `bleed` height)
 //
-// THE SIZE is the panel's width × 16/9, never capped: a wider panel shows more of the canvas, taller. A width change eases the height (the
-// stage's Reflow motion), so dragging the panel's edge never jumps the canvas.
+// THE SIZE is the panel's width × 16/9: a wider panel shows more of the canvas, taller. A width change eases the height (the stage's Reflow
+// motion), so dragging the panel's edge never jumps the canvas. Where the theme opts in (`BleedFitsPane`: WinUI) it never runs past the pane's
+// own foot: a wide, short pane (the Compact sheet) crops the canvas to its own box, so the fade and the copy that end it stay on screen.
 //
 // WHO PRESENTS. It is the canvas surface `Bleed`, the lowest priority: the picker's Canvas cell (`Deck`) and the full-screen stage take the
 // one player from it and hand it back when they let go (Canvas.cs's owner hand-off), so opening the picker never mounts two presenters.
@@ -85,6 +86,13 @@ public static partial class Deck
     /// with <c>new CanvasInk(true)</c>.</summary>
     public static readonly Context<bool> OverCanvas = new(false);
 
+    /// <summary>Under this, the canvas and the layers that end it never run past the pane they fill: the canvas is
+    /// <see cref="BleedHeight(float, float)"/> tall, the panel's width x 16/9 or the pane's own height, whichever is less. A wide, short pane (the
+    /// Compact sheet, a docked pane in a short window) otherwise drew a canvas taller than itself: only its top showed, and the fade that ends it,
+    /// the ground the copy sits on, fell below the pane's foot, leaving the copy over the raw picture. A theme opts in where its panel frame
+    /// places the canvas (WinUI); unset, the canvas keeps its width's height.</summary>
+    public static readonly Context<bool> BleedFitsPane = new(false);
+
     /// <summary>The colour the head's scrim over the canvas darkens toward (and the frosted chip's plate): the panel's <paramref name="ground"/>
     /// in the dark kind, the media stage in the light kind (a light ground fading over a dark video reads as a grey haze).</summary>
     public static ColorF BleedShade(ColorF ground) => R.IsLight ? Tok.MediaStage : ground;
@@ -161,7 +169,7 @@ public static partial class Deck
         public override Element Render()
         {
             var p = UseProps<LightScopeProps>();
-            float w = LaidWidth(p.PanelWidth), vh = BleedHeight(w);
+            float w = LaidWidth(p.PanelWidth), vh = CanvasHeight(w);
             float copyFoot = CopyFoot(vh, p.NowPlaying.RailHeight.Value), copyTop = MathF.Max(0f, copyFoot - p.CopyLift);
             float lead = MathF.Min(LightVeilLead, copyTop), veilTop = copyTop - lead;
             // The veil ends AT the canvas's foot, inside the dissolve's opaque reach, never on the dissolve's own end: two layers ending on one
@@ -218,7 +226,7 @@ public static partial class Deck
         public override Element Render()
         {
             var p = UseProps<DarkFadeProps>();
-            float vh = BleedHeight(LaidWidth(p.PanelWidth)), fade = MathF.Round(vh * p.Share), fadeH = fade + FootOverlap;
+            float vh = CanvasHeight(LaidWidth(p.PanelWidth)), fade = MathF.Round(vh * p.Share), fadeH = fade + FootOverlap;
             return Root(Column(Band(vh - fade), Band(fadeH) with
             {
                 Key = BleedFadeKey,
@@ -235,6 +243,14 @@ public static partial class Deck
     /// <summary>The edge-to-edge canvas's height in a panel <paramref name="panelWidth"/> wide.</summary>
     public static float BleedHeight(float panelWidth) => MathF.Round(MathF.Max(0f, panelWidth) * CanvasAspect);
 
+    /// <summary>The edge-to-edge canvas's height in a panel <paramref name="panelWidth"/> wide that is <paramref name="paneHeight"/> tall (0: not
+    /// measured, or the pane does not bound it): <see cref="BleedHeight(float)"/>, never past the pane's foot (<see cref="BleedFitsPane"/>).</summary>
+    public static float BleedHeight(float panelWidth, float paneHeight)
+    {
+        float vh = BleedHeight(panelWidth);
+        return paneHeight > 0f ? MathF.Min(vh, MathF.Round(paneHeight)) : vh;
+    }
+
     /// <summary>The edge-to-edge canvas: a ZStack layer the panel's full width and <see cref="BleedHeight"/> tall at the panel's top, square,
     /// the canvas cropped to fill it (its poster first, then the video). <paramref name="panelWidth"/> answers until the layer has measured
     /// its own width; from then on a width change re-renders it and its height eases (Reflow), like the stage's.</summary>
@@ -249,7 +265,7 @@ public static partial class Deck
             var p = UseProps<BleedProps>();
             float width = LaidWidth(p.PanelWidth);
             // The root fills the panel's stack (it measures the width); a column at its top carries the canvas, whose height eases as a flex child.
-            return Root(Column(Band(BleedHeight(width)) with
+            return Root(Column(Band(CanvasHeight(width)) with
             {
                 Key = BleedKey, ZStack = true, ClipToBounds = true,
                 Children = [CanvasVideo.Layer(CanvasVideo.Surface.Bleed)],
@@ -265,17 +281,26 @@ public static partial class Deck
     /// wires the measurement the root carries).</summary>
     abstract class BleedLayer : Component
     {
-        readonly FloatSignal _width = new(float.NaN);
+        readonly FloatSignal _width = new(float.NaN), _height = new(0f);
         Action<RectF>? _onBounds;
 
         /// <summary>The width the layer is laid out at (tracked: a change re-renders it), or <paramref name="fallback"/> before its first
         /// layout.</summary>
         protected float LaidWidth(float fallback)
         {
-            _onBounds ??= r => { if (!(MathF.Abs(_width.Peek() - r.W) <= 0.25f)) _width.Value = r.W; };
+            _onBounds ??= r =>
+            {
+                if (!(MathF.Abs(_width.Peek() - r.W) <= 0.25f)) _width.Value = r.W;
+                if (!(MathF.Abs(_height.Peek() - r.H) <= 0.25f)) _height.Value = r.H;
+            };
             float w = _width.Value;
             return float.IsFinite(w) && w > 0f ? w : fallback;
         }
+
+        /// <summary>The canvas's height at <paramref name="width"/>: under <see cref="BleedFitsPane"/> never past the pane's foot (the height the
+        /// layer is laid out at, tracked only then), else the width's. Call it once per render, after <see cref="LaidWidth"/>.</summary>
+        protected float CanvasHeight(float width)
+            => BleedHeight(width, UseContext(BleedFitsPane) ? _height.Value : 0f);
 
         /// <summary>A box <paramref name="height"/> tall in a column, its height easing on the canvas's motion (none under reduced motion).</summary>
         protected static BoxEl Band(float height) => new()

@@ -256,6 +256,11 @@ public static class WinUiTransportLayout
     /// <summary>The Mini bar's progress edge (2 px).</summary>
     public const float MiniProgressH = 2f;
 
+    /// <summary>The Mini bar's progress edge seeks: its hit band runs this far down from the bar's top edge (the bar clips it above), over the
+    /// door's and the buttons' top few DIP, and while the pointer is on it the line is the rail's 4 (<see cref="SeekTrack"/>), the strong rail
+    /// behind it, eased in and out.</summary>
+    public const float MiniScrubBand = 12f;
+
     /// <summary>The DVR rail's live-edge mark.</summary>
     public const float LiveEdgeWidth = 2f;
 

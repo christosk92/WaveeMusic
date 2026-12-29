@@ -74,7 +74,7 @@ internal static partial class WinUiDetailFrame
         // per size (probed once per title), the labels' probed widths, and the probe's seam.
         bool _stepped;
         int _fold = -1;
-        bool _foldStacked;
+        bool _foldStacked, _fellBack;
         InputHooks? _hooks;
         Func<float, float, int>? _linesAt;
         readonly TitleBreaks _large = new(), _step = new();
@@ -117,6 +117,14 @@ internal static partial class WinUiDetailFrame
             float availW = parts.ColumnWidth > 0f ? parts.ColumnWidth : VerticalLayout.FallbackW;
             float row = MathF.Max(0f, availW - 2f * inset);
             _hooks = UseContext(InputHooks.Current);   // the probe's seam (the host's fonts and strings)
+            var foldParts = FoldParts(spec, tier);
+            // A short Compact window's hero is the cover beside the words; where the words beside it cannot hold even the tightest action row (a
+            // narrow window: the title cut to a word, Play clipped), it stacks as the tall Compact hero does (the owner, 2026-12-16).
+            if (!form.Stacked && tier.Tall.Stacked)
+            {
+                _fellBack = !WinUiHeroBalance.FitsBeside(in foldParts, MathF.Max(0f, row - form.Cover - form.Gap), _fellBack);
+                if (_fellBack) form = tier.Tall;
+            }
 
             // ── the words' column, row by row (each keyed; a late row fades up, every row FLIPs) ──
             // A LIST's stacked hero (W-Playlist-Compact, W-PlaylistFollowed-Compact) keeps the cover centred and starts its words at the gutter; an album's centres both.
@@ -146,7 +154,7 @@ internal static partial class WinUiDetailFrame
             _stepped = balance.Stepped;
             float measure = form.Stacked ? row : MathF.Max(0f, row - balance.Cover - form.Gap);
             if (_foldStacked != form.Stacked) { _fold = -1; _foldStacked = form.Stacked; }
-            _fold = WinUiHeroBalance.Choose(FoldParts(spec, tier), measure, worded: !form.Stacked, _fold);
+            _fold = WinUiHeroBalance.Choose(in foldParts, measure, worded: !form.Stacked, _fold);
             var fold = WinUiHeroBalance.Forms(!form.Stacked)[_fold];
 
             if (eyebrow.Length > 0)

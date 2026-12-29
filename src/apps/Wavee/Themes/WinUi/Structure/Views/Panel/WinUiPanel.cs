@@ -7,7 +7,7 @@
 //
 //   surface   DOCKED in the content layer beside the page (the frame's reservation paints the layer; the pane adds its 1-px left divider);
 //             as an OVERLAY (below the dock line) the acrylic flyout surface with its stroke and the flyout shadow, at the same width; as a
-//             SHEET (Compact) 85 % of the window body's height from the bottom, the acrylic with r8 top corners and the 32 x 4 grabber.
+//             SHEET (Compact) the window body's full height under the title bar, the acrylic with r8 top corners and the 32 x 4 grabber.
 //   head      the tabs (Body 14, the selected one semibold in the primary ink with the 3-px accent pill under it, the rest secondary), 48
 //             tall, then the close (32; 40 at Compact). The primary pane's tabs are Queue · Lyrics · Now playing · Friends (Friends where the
 //             capabilities offer it; Video while the video body is up) less what a linked pane beside it shows (`PanelView.Beside`); a pane of
@@ -19,7 +19,10 @@
 //   motion    ONE retained translate track on the host node: X docked and as an overlay, Y as a sheet; 250 ms on the decelerate curve; seeded
 //             at rest on mount and on a placement change. A dock <-> overlay change CROSSFADES the pane in over 250 ms (the frame FLIPs the
 //             host; the page's reservation moves once, on the line, never mid-gesture: the dock line holds 24).
-//   keys      Escape closes an overlay or a sheet; the grabber closes the sheet (the scrim above it too).
+//   keys      Escape closes an overlay or a sheet; the scrim above the sheet closes it.
+//   drag      the sheet's grabber is the shared bottom-sheet drag handle (`WinUiSheetDrag`, provided by the frame): the sheet follows the
+//             pointer, the scrim's dim with it; a release past the threshold (or a fling) closes it and the slide-out starts where it was
+//             let go, short of it it springs back; a tap on the grabber closes it, as before.
 //
 // The sheet remembers its tab: the core keeps the mode across a close and a reopen.
 
@@ -46,6 +49,21 @@ internal static class WinUiPanel
 {
     /// <summary>The registered template of <see cref="ViewKeys.ShellPanel"/>.</summary>
     public static Element Template(PanelProps props, in ViewContext ctx) => Embed.Comp(props, static () => new WinUiPanelFrame());
+
+    /// <summary>The frame's one bottom-sheet drag (the primary host's Compact sheet): the pane that is a sheet wires its grabber and its slide to it.</summary>
+    internal static readonly Context<WinUiSheetDrag?> SheetDragSlot = new(null);
+
+    /// <summary>What the pane's head holds above the tab row (DIP): the sheet's grabber row, else none. The hero's room over the edge-to-edge canvas
+    /// counts from the pane's top (<see cref="WinUiPanelBodies.BleedStageTop"/> is the docked pane's tab row and the hero's head), so a sheet's
+    /// meta stood the grabber row lower than the canvas's copy foot it is placed by.</summary>
+    internal static readonly Context<float> HeadAboveTabs = new(0f);
+
+    /// <summary>The Compact sheet's fit (`WinUiSheetFit`), provided to the Now playing tab's hero while the pane is the sheet; none docked or floating.</summary>
+    internal static readonly Context<WinUiSheetFit?> SheetFitSlot = new(null);
+
+    /// <summary>The sheet's transport, which the Now playing hero lays between its meta and the lyrics card (the sheet covers the Mini bar); none
+    /// docked or floating. Provided at both, so the tab's tree keeps its shape across the crossing.</summary>
+    internal static readonly Context<Element?> SheetTransport = new(null);
 
     /// <summary>The tabs in their fixed order (W-Queue: Queue · Lyrics · Now playing · Friends).</summary>
     internal static readonly PanelMode[] TabOrder = [PanelMode.Queue, PanelMode.Lyrics, PanelMode.NowPlaying, PanelMode.Friends];
@@ -209,7 +227,7 @@ internal static class WinUiPanel
     }
 
     /// <summary>The body of <paramref name="body"/>.</summary>
-    internal static Element Body(PanelProps props, PanelView view, PanelMode body, bool sheet, bool swapIn = false) => body switch
+    internal static Element Body(PanelProps props, PanelView view, PanelMode body, bool sheet, bool swapIn = false, WinUiSheetFit? fit = null) => body switch
     {
         PanelMode.Queue => props.QueueBody(),
         PanelMode.Lyrics => new BoxEl
@@ -221,7 +239,7 @@ internal static class WinUiPanel
         PanelMode.Video => Embed.Comp(props, static () => new WinUiPanelVideoArm()),
         // The Mix transition editor heads itself (title, Save, expand, close): the frame draws no tabs over it.
         PanelMode.Transition => props.TransitionBody?.Invoke() ?? new BoxEl { Grow = 1f },
-        _ => NowPlaying(props, view, sheet, swapIn),
+        _ => NowPlaying(props, view, sheet, swapIn, fit),
     };
 
     private static BoxEl GrowSlot(Element body) => new() { Direction = 1, Grow = 1f, MinHeight = 0f, ClipToBounds = true, Children = [body] };
@@ -234,8 +252,11 @@ internal static class WinUiPanel
     /// <para><paramref name="width"/> is the frame's committed width and answers only until the layers have measured the pane: the canvas and
     /// the layers that end it lay out at the width the host gives the pane, which a seam drag moves every frame (<c>DockWidth.Host</c>, the
     /// live width) while the committed width waits for the release, and which the sheet sets to the window's (veil-wrong.png: the light veil
-    /// and dissolve held the committed 327 DIP over a pane dragged to 388).</para></summary>
-    internal static Element Bleed(NowPlayingHeroProps np, float width)
+    /// and dissolve held the committed 327 DIP over a pane dragged to 388).</para>
+    /// <para><paramref name="foot"/> is where the canvas ends in the sheet, above its transport (`WinUiSheetFit.CanvasFoot`); null: the pane's
+    /// foot. The ground runs to the pane's foot either way, so the canvas fades into what the transport stands on (the acrylic, a step lighter
+    /// and grained, drew a line there).</para></summary>
+    internal static Element Bleed(NowPlayingHeroProps np, float width, Func<float>? foot)
     {
         ColorF ground = Tok.FillSolidBase, shade = Deck.BleedShade(ground);
         return Flow.Show(np.Bleeds, new BoxEl
@@ -243,17 +264,27 @@ internal static class WinUiPanel
             // Shrink, no minimum and a clip: a canvas taller than the pane must not grow the pane's ZStack (it is cut at the pane's foot).
             ZStack = true, Grow = 1f, Shrink = 1f, Basis = 0f, MinWidth = 0f, MinHeight = 0f, ClipToBounds = true, HitTestVisible = false,
             Enter = BleedFade, Exit = BleedFade, Transition = MotionTok.StandardEnter,
+            // The canvas and the layers that end it fit the pane (Deck.BleedFitsPane): the Compact sheet is wider than it is tall, and a canvas
+            // its width x 16/9 tall ran past its foot, its fade and the copy's ground with it.
             Children =
             [
                 new BoxEl { Grow = 1f, Fill = ground },
-                np.BleedVideo(width),
-                R.IsLight
-                    ? Deck.LightScope(np, width, B.BleedMetaLift, ground)
-                    : Deck.DarkFade(width, B.BleedFadeShare, B.BleedFadeFull, ground),
                 new BoxEl
                 {
-                    AlignSelf = FlexAlign.Start, Height = B.BleedHeadScrimH,
-                    Gradient = Ui.GradientDown(new GradientStop(0f, shade with { A = B.BleedHeadScrimA }), new GradientStop(1f, shade with { A = 0f })),
+                    ZStack = true, Grow = foot is null ? 1f : 0f, AlignSelf = FlexAlign.Start, MinHeight = 0f, ClipToBounds = true,
+                    Height = foot is null ? float.NaN : Prop.Of(foot),
+                    Children =
+                    [
+                        Ctx.Provide(Deck.BleedFitsPane, true, np.BleedVideo(width)),
+                        Ctx.Provide(Deck.BleedFitsPane, true, R.IsLight
+                            ? Deck.LightScope(np, width, B.BleedMetaLift, ground)
+                            : Deck.DarkFade(width, B.BleedFadeShare, B.BleedFadeFull, ground)),
+                        new BoxEl
+                        {
+                            AlignSelf = FlexAlign.Start, Height = B.BleedHeadScrimH,
+                            Gradient = Ui.GradientDown(new GradientStop(0f, shade with { A = B.BleedHeadScrimA }), new GradientStop(1f, shade with { A = 0f })),
+                        },
+                    ],
                 },
             ],
         });
@@ -263,7 +294,7 @@ internal static class WinUiPanel
     /// <para>A change of the slot's occupant while the tab stands (<paramref name="swapIn"/>: the docked video leaving for the mini player once its
     /// picture has landed there, or docking back) cross-fades the two inside the slot, whose height eases between theirs, so "Next up" rides it
     /// instead of stepping; a tab that arrives with its occupant shows it with the tab's own motion.</para></summary>
-    private static Element NowPlaying(PanelProps props, PanelView view, bool sheet, bool swapIn)
+    private static Element NowPlaying(PanelProps props, PanelView view, bool sheet, bool swapIn, WinUiSheetFit? fit)
     {
         bool card = view.Pinned == PanelPinned.DockedVideo;
         // The docked video holds the hero's place at the video's own aspect; the track's title and line stay under it (the Video tab's
@@ -289,10 +320,17 @@ internal static class WinUiPanel
                 },
             ],
         };
-        var kids = new List<Element>(3) { pinned };
-        if (sheet && props.Transport is { } transport) kids.Add(Embed.Comp(transport, static () => new WinUiSheetTransport()));
-        kids.Add(Embed.Comp(props.NowPlaying, static () => new WinUiNowPlayingArm()));
-        return ScrollView(new BoxEl { Direction = 1, Children = kids.ToArray() }) with { Grow = 1f, MinHeight = 0f, AutoEdgeFade = true };
+        // The sheet's transport goes into the hero, between the meta and the lyrics card (the hero sizes its stage to what the transport leaves):
+        // the controls on screen with the track, the lyrics after them (the owner, 2026-12-16), and the card never leaves its place at the crossing.
+        Element? sheetTransport = sheet && props.Transport is { } transport ? Embed.Comp(transport, static () => new WinUiSheetTransport()) : null;
+        Element content = Ctx.Provide(SheetTransport, sheetTransport,
+            new BoxEl { Direction = 1, Children = [pinned, Embed.Comp(props.NowPlaying, static () => new WinUiNowPlayingArm())] });
+        // The viewport's box (measured in the sheet: the height the stage fits into), the same box docked, so the tab keeps its parts at the crossing.
+        return new BoxEl
+        {
+            Direction = 1, Grow = 1f, MinHeight = 0f, OnBoundsChanged = fit?.ViewportBounds,
+            Children = [ScrollView(new BoxEl { Direction = 1, Children = [content] }) with { Grow = 1f, MinHeight = 0f, AutoEdgeFade = true }],
+        };
     }
 
     /// <summary>The docked video card over its resize handle: the card binds the height cell the handle writes (a stable bind) and the column hugs
@@ -388,6 +426,7 @@ internal sealed class WinUiPaneHead : Component
 /// rendered root and keeps its seeded-once flag across renders.</summary>
 internal sealed class WinUiPanelFrame : Component
 {
+    readonly WinUiSheetFit _fit = new();
     bool _motionSeeded;
     bool _shownOpen;
     PanelMode? _shownBody;
@@ -397,6 +436,9 @@ internal sealed class WinUiPanelFrame : Component
     Action<KeyEventArgs>? _onKey;
     Action? _close;
     bool _escapes;
+    NodeHandle _surface;
+    Action<NodeHandle>? _surfaceRealized;
+    Func<float>? _sheetHeight;
     static readonly Action s_absorb = static () => { };
     static readonly Element s_noBleed = new BoxEl { Width = 0f, Height = 0f, HitTestVisible = false };
 
@@ -423,6 +465,18 @@ internal sealed class WinUiPanelFrame : Component
 
         _close = props.Close;
         _escapes = open && floating;
+        // The shared bottom-sheet drag (the frame provides one for the primary host): it moves the host, this pane runs the open/close slide,
+        // and a release past the threshold (or a tap on the grabber) closes the panel.
+        var hooks = UseContext(InputHooks.Current);
+        var drag = UseContext(WinUiPanel.SheetDragSlot);
+        if (!sheet) drag = null;
+        drag?.Bind(Context, hooks);
+        if (drag is not null)
+        {
+            drag.Dismiss = drag.Tap = _close;
+            drag.Height = _sheetHeight ??= () => Context.Scene is { } s && !_surface.IsNull && s.IsLive(_surface) ? s.Bounds(_surface).H : 0f;
+        }
+        UseLayoutEffect(() => { if (drag is not null) drag.SlideNode = Context.HostNode; });
         _onKey ??= e =>
         {
             if (e.Handled || e.KeyCode != Keys.Escape || e.Mods != KeyModifiers.None || !_escapes) return;
@@ -458,7 +512,9 @@ internal sealed class WinUiPanelFrame : Component
             // Docked or floating, the pane slides by the width it is laid out at (the frame's host: the live width, held at the width a drag
             // closed it at), so its edge and the page's eased reservation travel the same distance on the same curve.
             if (!sheet && Context.Scene is { } laid && laid.AbsoluteRect(Context.HostNode).W is var w && w > 0.5f) target = open ? 0f : w;
-            float from = Context.Scene is { } scene
+            // A sheet reads its track first: a drag that closed it handed its pose to this node on the same frame, before it painted.
+            float from = sheet && anim.TryGetTrackValue(Context.HostNode, channel, out float track) ? track
+                : Context.Scene is { } scene
                 ? (sheet ? scene.Paint(Context.HostNode).LocalTransform.Dy : scene.Paint(Context.HostNode).LocalTransform.Dx)
                 : (open ? offCanvas : 0f);
             // Opening from rest: from the edge at the width it opens at (a pane a drag closed at 270 reopens at 360 from 360 out, not 270).
@@ -468,15 +524,21 @@ internal sealed class WinUiPanelFrame : Component
             anim.Animate(Context.HostNode, channel, from, target, Design.Reduced ? 1f : F.SlideMs, F.SlideEasing);
         }, DepKey.From(open ? 1 : 0, (int)MathF.Round(offCanvas) * 4 + (int)placement));
 
-        _onBounds ??= r => props.BodyHeightChanged(r.H);
+        _onBounds ??= r => { props.BodyHeightChanged(r.H); _fit.Pane.SetIfChanged(MathF.Round(r.H)); };
 
         Element bodySlot = new BoxEl
         {
             Key = F.BodyKey, Direction = 1, Grow = 1f, MinHeight = 0f, ClipToBounds = true,
-            Children = [bodyLive ? WinUiPanel.Body(props, view, body, sheet, swapIn) : new BoxEl { Grow = 1f, HitTestVisible = false }],
+            Children =
+            [
+                bodyLive
+                    ? Ctx.Provide(WinUiPanel.HeadAboveTabs, sheet ? (compact ? F.GrabberTouchH : F.GrabberRowH) : 0f,
+                        Ctx.Provide(WinUiPanel.SheetFitSlot, sheet ? _fit : null, WinUiPanel.Body(props, view, body, sheet, swapIn, sheet ? _fit : null)))
+                    : new BoxEl { Grow = 1f, HitTestVisible = false },
+            ],
         };
         var column = new List<Element>(4);
-        if (sheet) column.Add(Grabber(props.Close, compact));
+        if (sheet) column.Add(Grabber(drag, props.Close, compact));
         // The docked card mounts unconditionally outside the Now playing tab (its own gate hides it); that tab pins it in place of the hero.
         if (body != PanelMode.NowPlaying) column.Add(WinUiPanel.DockedCapSlot(props, view.DockedHere, width, swapIn));
         if (body != PanelMode.Transition) column.Add(WinUiPanel.Head(props, view, body, friends, compact, sheet ? vp.Value.Width : width));
@@ -487,10 +549,10 @@ internal sealed class WinUiPanelFrame : Component
             : default;
         var surface = new BoxEl
         {
-            Key = F.SurfaceKey,
+            Key = F.SurfaceKey, OnRealized = _surfaceRealized ??= h => _surface = h,
             // Shrink (and the wrapper's below): the edge-to-edge canvas under the column is taller than the pane at a wide width, and must not
             // stretch the pane, its body and its scroll past the host's clip.
-            Direction = 1, Grow = sheet ? F.SheetShare : 1f, Shrink = 1f, Basis = sheet ? 0f : float.NaN, MinHeight = 0f, ClipToBounds = true, ZStack = true,
+            Direction = 1, Grow = 1f, Shrink = 1f, Basis = sheet ? 0f : float.NaN, MinHeight = 0f, ClipToBounds = true, ZStack = true,
             Corners = corners, HitTestVisible = open,                       // a closed pane is laid out off-canvas and unhittable
             // A docked pane beside the primary that is closed (its tier docks none, or it slid out and let its body go) leaves the tree: its head
             // was a second tab strip laid out under the primary's, clipped by its host, that `find` listed as shown.
@@ -524,34 +586,36 @@ internal sealed class WinUiPanelFrame : Component
                     ],
                 },
                 // The Canvas style at rest: the canvas fills the pane from its very top, under the tabs and the body.
-                body == PanelMode.NowPlaying && view.Pinned != PanelPinned.DockedVideo ? WinUiPanel.Bleed(props.NowPlaying, width) : s_noBleed,
+                body == PanelMode.NowPlaying && view.Pinned != PanelPinned.DockedVideo ? WinUiPanel.Bleed(props.NowPlaying, width, sheet ? _fit.CanvasFoot : null) : s_noBleed,
                 new BoxEl { Direction = 1, Grow = 1f, MinHeight = 0f, ClipToBounds = true, Children = column.ToArray() },
             ],
         };
         // One wrapper in every placement, so a pane that turns into the Compact sheet at the 641 crossing keeps its parts (the surface was the
-        // root docked and a child of the sheet's wrapper, so every part under it mounted again). The sheet: 85 % of the body's height from the
-        // bottom, the room above it letting taps through to the frame's scrim; docked or floating, no room.
+        // root docked and a child of the sheet's wrapper, so every part under it mounted again). The sheet fills the window's body under the
+        // title bar: a small window's Now playing is the whole screen, never a card halfway up it.
         return new BoxEl
         {
             Direction = 1, Grow = 1f, Shrink = 1f, MinHeight = 0f, HitTestPassThrough = true,
-            Children = [new BoxEl { Grow = 1f - F.SheetShare, Basis = 0f, HitTestVisible = false, Visible = sheet }, surface],
+            Children = [surface],
         };
     }
 
-    /// <summary>The sheet's grabber (32 x 4): its row closes the sheet (40 tall at Compact, the touch floor).</summary>
-    static Element Grabber(Action close, bool compact) => new BoxEl
+    /// <summary>The sheet's grabber (32 x 4) in its row (40 tall at Compact, the touch floor), under its tooltip ("Drag down to close"): the sheet's
+    /// drag handle, the whole row wide (a tap closes the sheet), or, with no drag, a button that closes it. The tooltip wraps the row, never a part
+    /// inside it: the engine hands a press to the nearest interactive node, and a tooltip's own press handler inside the row took the press
+    /// before the row's drag could start.</summary>
+    static Element Grabber(WinUiSheetDrag? drag, Action close, bool compact)
     {
-        Key = F.GrabberKey, Height = compact ? F.GrabberTouchH : F.GrabberRowH, Shrink = 0f, Direction = 0, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center,
-        Role = AutomationRole.Button, Cursor = CursorId.Hand, OnClick = close,
-        Children =
-        [
-            ToolTip.Wrap(new BoxEl
-            {
-                Width = F.GrabberTouchH, Height = compact ? F.GrabberTouchH : F.GrabberRowH, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center,
-                Children = [new BoxEl { Width = F.GrabberW, Height = F.GrabberH, Corners = CornerRadius4.All(F.GrabberH / 2f), Fill = Tok.FillControlStrong }],
-            }, Loc.Get(Strings.Theme.Winui.Player.Grabber)),
-        ],
-    };
+        var row = new BoxEl
+        {
+            Key = F.GrabberKey, Height = compact ? F.GrabberTouchH : F.GrabberRowH, Grow = 1f, Shrink = 0f, Direction = 0,
+            AlignItems = FlexAlign.Center, Justify = FlexJustify.Center,
+            Role = AutomationRole.Button, Cursor = CursorId.Hand, OnClick = close,
+            Children = [new BoxEl { Width = F.GrabberW, Height = F.GrabberH, Corners = CornerRadius4.All(F.GrabberH / 2f), Fill = Tok.FillControlStrong, HitTestVisible = false }],
+        };
+        // Keyed: the row leaves the column at the 641 crossing, and an unkeyed wrapper shifted the head into its place, remounting the tabs.
+        return ToolTip.Wrap(drag is null ? row : drag.Head(row), Loc.Get(Strings.Theme.Winui.Player.Grabber)) with { Key = F.GrabberTipKey };
+    }
 }
 
 /// <summary>The head's "⋯" (W-Queue-Small): the tabs the pane's width leaves out, as a menu under it; picking one shows it (the head then lays
@@ -600,6 +664,35 @@ internal sealed class WinUiNowPlayingArm : Component
             Direction = 1, Gap = B.HeroMetaGap, Padding = B.Inset,
             Children = WinUiPanel.UpNext(props.HasNextUp(), props.NextUp),
         };
+    }
+}
+
+/// <summary>The Compact sheet's fit: what the Now playing tab measures so its hero sizes the stage to the room left (the owner, 2026-12-16: "now i have
+/// to scroll to see useful controls"). <see cref="Viewport"/> is the tab's visible height (the frame's), <see cref="Pane"/> the pane's (the frame's),
+/// <see cref="Below"/> the transport's height (the hero's, which lays the transport under its meta and measures the rest itself). <see cref="CanvasFoot"/>:
+/// the Canvas style's canvas ends where the transport starts once the tab fits (the pane less the fade band and the transport), so the controls stand on the
+/// pane's ground and the copy sits over the canvas's foot just above them. Each write lands only on a change, so a steady sheet writes nothing.</summary>
+internal sealed class WinUiSheetFit
+{
+    public readonly FloatSignal Viewport = new(0f), Below = new(0f), Pane = new(0f);
+    public readonly Action<RectF> ViewportBounds;
+    public readonly Func<float> CanvasFoot;
+
+    public WinUiSheetFit()
+    {
+        ViewportBounds = r => Viewport.SetIfChanged(MathF.Round(r.H));
+        CanvasFoot = () => Pane.Value > 0f && Below.Value > 0f
+            ? MathF.Max(0f, Pane.Value - Below.Value - ScrollEdgeCueResolver.DefaultBandDip) : float.NaN;
+    }
+
+    /// <summary>The height the stage may take, given the hero's height down to the transport's foot less its stage (<paramref name="rest"/>, the
+    /// transport included: <see cref="Below"/> is only its own height); +inf until the parts have measured.
+    /// The tab's scroll fades its foot while the lyrics card waits below (`AutoEdgeFade`): the controls end above that band, the card's top
+    /// showing in it.</summary>
+    public float StageRoom(float rest)
+    {
+        float viewport = Viewport.Value, below = Below.Value;
+        return viewport > 0f && below > 0f && rest > below ? viewport - ScrollEdgeCueResolver.DefaultBandDip - rest : float.PositiveInfinity;
     }
 }
 

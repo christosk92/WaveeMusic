@@ -546,6 +546,9 @@ public readonly partial struct Track
         /// the form drops it), read TRACKED: a component that draws by it re-renders when a crossing flips the form (audit B9).</summary>
         internal bool HeroFormLive => _args.Value is { Vertical: not null, Embedded: false } a && a.Form != global::Wavee.Theming.Contracts.DetailForm.Columns;
 
+        /// <summary>The structure's page inset the hero list stands inside (<see cref="Theming.ListPolicy.InsetHeroList"/>, or a trailing band's); 0: none.</summary>
+        float ListPageInset(TableArgs a) => ConfigOf(a).HasTrailing || ShellPolicy.Tracked.Lists.InsetHeroList ? PageInsetNow() : 0f;
+
         /// <summary>The list column's insets in the hero list, TRACKED (the args, the tiers, and whatever the structure reads), so a bound spacer follows a
         /// crossing on the frame it commits: the structure's page inset (<see cref="Theming.ListPolicy.InsetHeroList"/>, or a trailing band's, which pads
         /// the rows and the band alike), and the width its hero's side columns take in the columns form (<c>DetailHeroStyle.ListInsets</c>, audit B9).</summary>
@@ -553,7 +556,7 @@ public readonly partial struct Track
         {
             var a = _args.Value!;
             if (a.Vertical is null || a.Embedded) return default;
-            float page = ConfigOf(a).HasTrailing || ShellPolicy.Tracked.Lists.InsetHeroList ? PageInsetNow() : 0f;
+            float page = ListPageInset(a);
             var side = _heroStyle?.ListInsets is { } insets
                 ? insets(new global::Wavee.Theming.Contracts.DetailInsetQuery(a.Form, TiersNow(), a.Columns, _tableW.Value))
                 : default;

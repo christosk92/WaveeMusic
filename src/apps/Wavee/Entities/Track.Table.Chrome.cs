@@ -150,8 +150,11 @@ public readonly partial struct Track
             bool toolbar = !vertical && _latest.ShowToolbar;
             // The header pays its OWN horizontal padding (the structure's header template insets its rule to the row plates' left
             // edge, tuned Classic D9 / V10); the toolbar sits at the plates' edge less the bar's own 6-DIP inset and keeps the
-            // rows' right inset (the list bar's 6 / 14, board C-Album); the chips and the lens keep the rows' gutter.
+            // rows' right inset (the list bar's 6 / 14, board C-Album); the chips and the lens keep the rows' gutter (the chips: the page's, where it insets the list).
             Element Gutter(Element e) => new BoxEl { Direction = 1, MinWidth = 0f, Padding = new Edges4(padX, 0f, padX, 0f), Children = [e] };
+            // A hero list the page already insets (the structure's page gutter, WinUI) has its rows' plates on that gutter, and the chips are plates
+            // too: they stand on it, not a row gutter further in (WinUI's chips led at 35 under a band and rows on 16).
+            float chipPad = vertical && _args.Value is { Embedded: false } args && ListPageInset(args) > 0f ? 0f : padX;
             // The loading band derives its shimmer from this chrome: each opaque part names its resting shape (audit B7 r2: the header, the
             // unavailable bar and the lens each shimmered as a default 10-DIP bar, so the band's chrome was 30 where the loaded hero form's is a
             // 1-DIP rule, and 34 where the columns form's header is 37 + 4: the rows moved by the difference on load). The header shimmers its own
@@ -186,7 +189,7 @@ public readonly partial struct Track
                 stack.Add(new BoxEl
                 {
                     Key = "chrome:chips-slot", Direction = 1, MinWidth = 0f, ClipToBounds = true, Layout = ChromeResize,
-                    Children = pageBar ? [] : [Gutter(chips.Value) with { Key = "chrome:chips" }],
+                    Children = pageBar ? [] : [new BoxEl { Key = "chrome:chips", Direction = 1, MinWidth = 0f, Padding = new Edges4(chipPad, 0f, chipPad, 0f), Children = [chips.Value] }],
                 });
             if (lens is not null) stack.Add(Gutter(lens.Value) with { Key = "chrome:lens" });
             stack.Add(header);
