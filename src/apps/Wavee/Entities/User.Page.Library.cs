@@ -83,22 +83,18 @@
 // is Unknown, the rows' identity from an auto-tracked effect; the panes demand their whole model on mount. No page reads
 // Platform.Args.Fake. Search is the cache-only matcher (`User.SearchLibrary`) over the resident tables, debounced 180 ms.
 //
-// THE ARTISTS TAB IS NOT THE FOLLOWED RELATION (the 2026-09-18 correction, User.cs §11). Its source is
-// `LibraryArtistsOf` — followed ∪ the billed artists of your saved albums ∪ the credited artists of your liked songs —
-// so `DemandArtistRows` asks for the identity of every saved ALBUM and every liked TRACK as well as of the artists
-// themselves: those two asks are what fill the unpersisted AlbumArtists / TrackArtists edges the §11 helpers read, and
-// without them a cold start shows a followed-only list whose every count is 0. The page demands its WHOLE model and the
-// query layer batches it (300 per POST) — there are no page-side fetch windows here.
+// THE ARTISTS TAB IS THE FOLLOWED RELATION, nothing more (2026-11-22, the owner's call; the 2026-09-18 correction had
+// widened it to every artist billed on a saved album or credited on a liked song, and that read as noise). Each row's
+// second line still COUNTS what your library holds of the artist (User.cs §11: saved albums ∪ the albums your liked songs
+// sit on), so `DemandArtistRows` asks for the identity of every saved ALBUM and every liked TRACK as well as of the
+// followed artists: those two asks fill the unpersisted AlbumArtists / TrackArtists edges the §11 counts read, and
+// without them a cold start shows every count as 0. The page demands its WHOLE model and the query layer batches it
+// (300 per POST) — there are no page-side fetch windows here.
 //
-// WHERE A NON-FOLLOWED ARTIST LANDS UNDER EACH WORD. The artists rail is three words (`LibraryWordRail`) and none of
-// them is "added", so no artist ever needs a FollowedArtists `AddedAt` and a row without one is never a hole:
-//   · recents — played newest-first off `Shell.PlayLog` (a uri read: following has nothing to do with it), then the
-//     never-played block in SOURCE order, which is `LibraryArtistsOf`'s: followed first, then the saved-album artists,
-//     then the liked-song ones. Followed rows therefore stay at the top of that block, which is the point of the
-//     helper's ordering.
-//   · a–z — the title, and nothing else: a letter band that skipped your non-followed artists would be a lie.
-//   · albums — the library RELEASE count, descending, then title; an artist with one liked feature ranks below one with
-//     six saved records, whether either is followed.
+// THE ARTISTS RAIL'S THREE WORDS (`LibraryWordRail`):
+//   · recents — played newest-first off `Shell.PlayLog` (a uri read), then the never-played block in followed-edge order.
+//   · a–z — the title, and nothing else.
+//   · albums — the library RELEASE count, descending, then title.
 //
 // RETIRED SETTINGS: `library.<kind>.album.desc` / `.album.view` / `.album.size` are no longer read or written (the
 // discography grid they steered is deleted); a user's store.json may still carry them, so the strings are never reused
@@ -308,11 +304,6 @@ public readonly partial struct User
         /// <summary>The Podcasts/Audiobooks split's own scratch buffer (A2 plan §3.6) — reused across computes,
         /// never sized beyond what the last <c>SavedShows</c> edge read needed.</summary>
         int[] _showKindSrc = new int[64];
-        /// <summary>The ARTISTS navigator's source (C1): followed ∪ the billed artists of your saved albums ∪ the
-        /// credited artists of your liked songs (<see cref="User.LibraryArtistsOf"/>) — NOT the followed relation, which
-        /// is only the first of the three groups. Two pooled buffers because the memo and the demand effect each read the
-        /// set independently and neither may see the other's half-written buffer.</summary>
-        int[] _artistSrc = new int[64], _artistDemand = new int[64];
         int _sortedCount;
         readonly LibraryNavSorter<LibraryRows> _sorter = new();
         readonly LibraryHits _hits = new();
@@ -682,10 +673,10 @@ public readonly partial struct User
             string groupKey = GroupingOn ? EffectiveGroup() : "";   // the structure's ask AND a split page (tracked: a crossing re-filters)
             if (IsArtists)
             {
-                // The Artists SET and both of its counts are reads over five relations plus the albums' track counts, so
-                // every one of them is subscribed here whatever the rail's word is — the set itself grows as they land
-                // (a cold start sees followed-only until SavedAlbums / Liked answer), and the row's second line is a
-                // fact about all five. `Tracks` is deliberately absent: `Tracks.Album` lands in the same batch as the
+                // The set is the followed relation (read above), but both of a row's counts are reads over four more
+                // relations plus the albums' track counts, so every one of them is subscribed here whatever the rail's
+                // word is: the "albums" word sorts on those counts, and the row's second line is a fact about all of
+                // them. `Tracks` is deliberately absent: `Tracks.Album` lands in the same batch as the
                 // TrackArtists edge (TrackFields.Identity), and subscribing the whole track table would recompute this
                 // navigator on every playlist page in the app.
                 var ed = scope.Edges;
@@ -702,9 +693,7 @@ public readonly partial struct User
             // inside NavList — gone now that the mount identity IS part of the published value).
             int view = View.Value, size = Size.Value;
 
-            var source = scope.MeSlot <= Table.None ? default
-                       : IsArtists ? ArtistsInto(ref _artistSrc)
-                       : relation.Targets(scope.MeSlot);
+            var source = scope.MeSlot <= Table.None ? default : relation.Targets(scope.MeSlot);
             bool answered = scope.MeSlot > Table.None && relation.State(scope.MeSlot) != EdgeState.Unknown;
             // Audiobooks/Podcasts split the SAME SavedShows edge client-side (A2 plan §3.6): Podcasts applies the
             // inverse of Audiobooks' own predicate, so a show can never appear on neither or both lists.
@@ -779,19 +768,6 @@ public readonly partial struct User
             return _showKindSrc.AsSpan(0, n);
         }
 
-        /// <summary>The Artists navigator's source, into a pooled buffer. <see cref="User.LibraryArtistsOf"/> returns the
-        /// TOTAL and writes only what fits, so a buffer that was too small is grown and the set is READ AGAIN — the
-        /// helper's documented contract, and the reason the two call sites do not share one buffer.</summary>
-        static ReadOnlySpan<int> ArtistsInto(ref int[] buffer)
-        {
-            int n = LibraryArtistsOf(buffer);
-            if (n > buffer.Length)
-            {
-                buffer = new int[Math.Max(n, buffer.Length * 2)];
-                n = LibraryArtistsOf(buffer);
-            }
-            return buffer.AsSpan(0, Math.Min(n, buffer.Length));
-        }
 
         /// <summary>THE row-refresh rule. Each row's version is folded from every table its cells read, and the FNV over
         /// them is the shape's <c>RowsKey</c>: the shape moves ⇒ every mounted slot re-resolves its item ⇒ the
@@ -916,9 +892,9 @@ public readonly partial struct User
 
         // ── demand ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-        /// <summary>The page's own relation, once per scope. The ARTISTS tab asks for three, because its set is three
-        /// groups (§11): a user who opens Artists first on a cold start must not see a followed-only list because
-        /// nothing else on screen happened to want the saved albums or the likes.</summary>
+        /// <summary>The page's own relation, once per scope. The ARTISTS tab asks for three: its rows are the followed
+        /// relation, but each row COUNTS the saved albums and the liked songs (§11), and a user who opens Artists first on
+        /// a cold start must not see every count as 0 because nothing else on screen happened to want those two.</summary>
         void DemandEdge()
         {
             int me = Entities.Current.MeSlot;
@@ -946,23 +922,22 @@ public readonly partial struct User
         }
 
         /// <summary>The Artists navigator demands its WHOLE model, which is three asks and not one (C1): the identity of
-        /// every saved ALBUM and every liked TRACK — because that is what fills the unpersisted <c>AlbumArtists</c> /
-        /// <c>TrackArtists</c> edges the §11 helpers read, and without them the list is followed-only and every count is
-        /// 0 on a cold start — and then the identity of the artists those edges produced. No windows: the page asks for
-        /// its model and the query layer batches it (300 per POST), which is the whole reason a page may.
+        /// every followed ARTIST (the rows), and of every saved ALBUM and every liked TRACK — because that is what fills
+        /// the unpersisted <c>AlbumArtists</c> / <c>TrackArtists</c> edges the §11 counts read, and without them every
+        /// count is 0 on a cold start. No windows: the page asks for its model and the query layer batches it (300 per
+        /// POST), which is the whole reason a page may.
         /// <para>It is auto-tracked, so the two library relations' <c>Changed</c> re-arm it: a track liked now is
         /// demanded now. An ask a row already knows is dropped by the planner's own seal, so the re-run is a walk.</para></summary>
         void DemandArtistRows(int me)
         {
             var e = Entities.Current.Edges;
             _ = e.SavedAlbums.Changed.Value; _ = e.Liked.Changed.Value;
-            _ = e.AlbumArtists.Changed.Value; _ = e.TrackArtists.Changed.Value;
 
             var saved = e.SavedAlbums.Targets(me);
             if (saved.Length > 0) Entities.Ensure(MemoryMarshal.Cast<int, Album>(saved), AlbumFields.Identity);
             var liked = e.Liked.Targets(me);
             if (liked.Length > 0) Entities.Ensure(MemoryMarshal.Cast<int, Track>(liked), TrackFields.Identity);
-            var artists = ArtistsInto(ref _artistDemand);
+            var artists = e.FollowedArtists.Targets(me);
             if (artists.Length > 0) Entities.Ensure(MemoryMarshal.Cast<int, Artist>(artists), ArtistFields.Identity);
         }
 
