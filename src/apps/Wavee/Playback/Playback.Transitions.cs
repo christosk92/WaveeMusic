@@ -793,15 +793,21 @@ public static partial class Playback
         /// booked (a packed 16-hex uid, a locally minted id, 0). No allocation: the booked string itself (G-240's window).</summary>
         public string? TextOf(ulong itemId) => itemId != 0 && _text.TryGetValue(itemId, out string? text) ? text : null;
 
-        /// <summary>Forget every booked uid no live (or held) row carries any more.</summary>
+        /// <summary>Forget every booked uid no live (or held) row carries any more. The held rows are a whole context (Liked
+        /// Songs: thousands), each booked once: they are looked up, never scanned per booked uid.</summary>
         public void Retain(ReadOnlySpan<QueueEdge> live, ReadOnlySpan<ulong> extra = default)
         {
+            HashSet<ulong>? held = null;
+            if (extra.Length > 0 && _text.Count > 0)
+            {
+                held = new HashSet<ulong>(extra.Length);
+                foreach (ulong id in extra) held.Add(id);
+            }
             // Removal while enumerating is defined for Dictionary (it never invalidates the enumerator).
             foreach (KeyValuePair<ulong, string> entry in _text)
             {
-                bool present = false;
+                bool present = held is not null && held.Contains(entry.Key);
                 for (int i = 0; i < live.Length && !present; i++) present = live[i].ItemId == entry.Key;
-                for (int i = 0; i < extra.Length && !present; i++) present = extra[i] == entry.Key;
                 if (present) continue;
                 _text.Remove(entry.Key);
                 ulong hash = Hash(entry.Value);
