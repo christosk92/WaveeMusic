@@ -20,7 +20,8 @@
 //     and `AutoSuggestion` all go through it, so the first frame, the loop and the Zoom row's "Auto (N%)" agree.
 //   · A SETTLED size (maximize, restore, Snap, a drag release, a DPI or monitor change) is classified by `AutoLoop.Arrive` and
 //     applied by the frame in the same layout phase, so there is no 500 ms of the old zoom; only a STREAM of sizes (a second
-//     size inside `DebounceMs` of the previous one) waits for the debounce. Nothing is rescaled inside the modal size-move loop.
+//     size inside `DebounceMs` of the previous one) waits for the debounce. A size that goes straight back to the one before it
+//     (F11 twice, maximize then restore) is no stream: it steps at once too. Nothing is rescaled inside the modal size-move loop.
 //   · Manual zoom is bounded below by the Compact floor (`ZoomTierReference.CompactFloor`, 300 DIP): a step whose layout
 //     width would fall under it is refused (`ManualStep`, `ClampManual`, `FloorManual`).
 
@@ -267,6 +268,7 @@ public static partial class ZoomService
         float _lastAuto;
         bool _seeded;
         float _arrivedWidth, _arrivedHeight;
+        float _beforeWidth, _beforeHeight;   // the size _arrived replaced (0 = none): what a toggle goes back to
         long _arrivedAtMs;
         bool _hasArrived;
         bool _heldInModal;
@@ -285,7 +287,8 @@ public static partial class ZoomService
         /// millisecond clock), and remember it. The answer says WHEN <see cref="Step"/> may run:
         /// <list type="bullet">
         /// <item><see cref="SizeArrival.Settled"/>: step now, in this layout phase (an isolated size: a first read, a maximize,
-        /// a restore, a Snap, a DPI or monitor change, or the first size after the modal size-move loop ended).</item>
+        /// a restore, a Snap, a DPI or monitor change, or the first size after the modal size-move loop ended), or a size that goes
+        /// straight back to the one before it (F11 twice, maximize then restore), however soon.</item>
         /// <item><see cref="SizeArrival.Stream"/>: another size inside <see cref="DebounceMs"/> of the previous one: leave it to
         /// the trailing debounce, which waits for the stream to end.</item>
         /// <item><see cref="SizeArrival.Held"/>: inside the OS modal size-move loop: nothing is rescaled there; the loop's end
@@ -315,9 +318,12 @@ public static partial class ZoomService
                 _settleNextChange = true;
                 return SizeArrival.Settled;
             }
-            bool stream = !exitedModal && !_settleNextChange && _hasArrived && nowMs - _arrivedAtMs < (long)DebounceMs;
+            bool back = MathF.Abs(baseWidth - _beforeWidth) <= SizeEpsilon && MathF.Abs(baseHeight - _beforeHeight) <= SizeEpsilon;
+            bool stream = !exitedModal && !_settleNextChange && !back && _hasArrived && nowMs - _arrivedAtMs < (long)DebounceMs;
             _settleNextChange = false;
             _hasArrived = true;
+            _beforeWidth = _arrivedWidth;
+            _beforeHeight = _arrivedHeight;
             _arrivedWidth = baseWidth;
             _arrivedHeight = baseHeight;
             _arrivedAtMs = nowMs;
