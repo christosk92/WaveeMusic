@@ -20,8 +20,9 @@ namespace Wavee.Themes.WinUi;
 
 internal static class WinUiArtistPivot
 {
-    /// <summary>The sticky bar. A box around the component (a sticky with no scope clamps to its immediate parent, the page column: a component's own root never pins).</summary>
-    public static Element Bar(ArtistPageProps p, float inset)
+    /// <summary>The sticky bar. A box around the component (a sticky with no scope clamps to its immediate parent, the page column: a component's own root never pins).
+    /// The box inside it is the part that settles in with the page (<see cref="WinUiArtistMotion"/>): the sticky box's own pose is the scroll's.</summary>
+    public static Element Bar(ArtistPageProps p, float inset, WinUiArtistLatch latch)
     {
         var labels = new string[p.Pivot.Count + 1];
         labels[0] = Loc.Get(Strings.Theme.Winui.Detail.Overview);
@@ -45,7 +46,15 @@ internal static class WinUiArtistPivot
         return new BoxEl
         {
             Key = "artist-pivot-sticky", Direction = 1, MinWidth = 0f,
-            Children = [Embed.Comp(new PivotProps(labels, clicks, p.Active, inset), static () => new PivotHost()) with { Key = "artist-pivot" }],
+            Children =
+            [
+                new BoxEl
+                {
+                    Key = "artist-pivot-part", Direction = 1, MinWidth = 0f, OnRealized = latch.OnPart[WinUiArtistLatch.Tabs],
+                    Layout = latch.Landing ? WinUiArtistMotion.OpenTabs : null,
+                    Children = [Embed.Comp(new PivotProps(labels, clicks, p.Active, inset), static () => new PivotHost()) with { Key = "artist-pivot" }],
+                },
+            ],
         }.Sticky(WinUiDetailRules.BandHeight);
     }
 

@@ -7,9 +7,11 @@
 
 using System.Globalization;
 using FluentGpu;
+using FluentGpu.Animation;
 using FluentGpu.Controls;
 using FluentGpu.Dsl;
 using FluentGpu.Foundation;
+using FluentGpu.Hooks;
 using FluentGpu.Localization;
 using FluentGpu.Signals;
 using Wavee.Theming.Contracts;
@@ -32,7 +34,59 @@ internal sealed class WinUiArtistLatch
     /// <summary>The card's realize hook (<see cref="HeroLive"/>), allocated once.</summary>
     public readonly Action<NodeHandle> MarkHeroLive;
 
-    public WinUiArtistLatch() => MarkHeroLive = _ => HeroLive = true;
+    /// <summary>Whether the page of the latest render has its body.</summary>
+    public bool BodyReady;
+
+    /// <summary>The loading page was on screen, and the body of this render takes over from it: its parts play the opening (<see cref="WinUiArtistMotion"/>).
+    /// A body that is there on the page's first frame has no loading page to take over from, and enters with the page.</summary>
+    public bool Landing;
+
+    /// <summary>Runs once a frame that changed <see cref="BodyReady"/> has been presented (an effect), so a loading page replaced before it was ever painted (the
+    /// body follows the first measure inside one frame) does not count.</summary>
+    public readonly Action NoteShown;
+
+    /// <summary>The parts that rise together on a page opened again: the card's words, the Compact page's actions, the pivot, and the blocks of the magazine
+    /// under it (the overview, then the sections).</summary>
+    public const int Words = 0, CompactActions = 1, Tabs = 2, Magazine = 3;
+
+    readonly NodeHandle[] _parts = new NodeHandle[4];
+
+    /// <summary>The parts' realize hooks, by number, allocated once.</summary>
+    public readonly Action<NodeHandle>[] OnPart = new Action<NodeHandle>[4];
+
+    public WinUiArtistLatch()
+    {
+        MarkHeroLive = _ => HeroLive = true;
+        NoteShown = () => Landing = !BodyReady;
+        for (int i = 0; i < OnPart.Length; i++)
+        {
+            int part = i;
+            OnPart[i] = node => _parts[part] = node;
+        }
+    }
+
+    /// <summary>Lift the parts to their places (<see cref="WinUiArtistMotion.RiseAgain"/>), under the page's own fade. Of the magazine only the blocks the window
+    /// shows: a page the shell kept has every section built, and a part that moves is walked whole on every frame, with all that stands below the window.</summary>
+    public void RiseAgain(RenderContext hooks, float windowHeight)
+    {
+        if (Design.Reduced || hooks.Anim is not { } anim || hooks.Scene is not { } scene) return;
+        Lift(_parts[Words]);
+        Lift(_parts[CompactActions]);
+        Lift(_parts[Tabs]);
+        var magazine = _parts[Magazine];
+        if (magazine.IsNull || !scene.IsLive(magazine)) return;
+        var overview = scene.FirstChild(magazine);
+        Lift(overview);
+        if (overview.IsNull) return;
+        // A section's own box eases its height, a transition that owns the box's pose: what it holds is lifted.
+        for (var section = scene.NextSibling(overview); !section.IsNull && scene.AbsoluteRect(section).Y < windowHeight; section = scene.NextSibling(section))
+            Lift(scene.FirstChild(section));
+
+        void Lift(NodeHandle part)
+        {
+            if (!part.IsNull && scene.IsLive(part)) anim.Keyframes(part, AnimChannel.TranslateY, WinUiArtistMotion.RiseAgain, WinUiArtistMotion.OpenMs);
+        }
+    }
 
     Artist _menuArtist;
     Func<ContextMenuModel?>? _menu;
@@ -57,7 +111,7 @@ internal static class WinUiArtistSections
     /// <summary>A section: its title in Subtitle (20/28) over its body, 12 apart; <paramref name="trailing"/> stands on the title's line (a link).</summary>
     public static Element SectionBlock(string title, Element body, Element? trailing = null) => new BoxEl
     {
-        Direction = 1, Gap = WinUiArtistRules.BlockGap, MinWidth = 0f, EntranceGroup = true,   // the header, then the body (WinUiPageMotion)
+        Direction = 1, Gap = WinUiArtistRules.BlockGap, MinWidth = 0f, EntranceGroup = true,   // a far tab's fade takes in the header and the body (ArtistPage's FadeSection)
         Children =
         [
             new BoxEl

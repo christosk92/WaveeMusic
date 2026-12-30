@@ -159,6 +159,8 @@ public readonly partial struct Artist
 
         // ── readiness ──
         bool _ready, _failed, _bodyReady, _heroGateOpened;
+        /// <summary>How many times this page was opened (<see cref="ArtistPageProps.Opening"/>).</summary>
+        int _opening;
         int _heroDecodeW, _heroDecodeH;
         (string? Url, int Width, int Height) _prefetchedHero;
         IOverlayService? _overlay;
@@ -268,6 +270,8 @@ public readonly partial struct Artist
                 _visitScrollKey = next.RouteKey + "/" + next.Visit.ToString(CultureInfo.InvariantCulture);
                 _spyHold = -1;
                 _active.SetIfChanged(Detail.BandLayout.NoSection);
+                // Back shows the page as it was left: that opens nothing.
+                if (Shell.Motion.Peek() != Shell.NavTransitionKind.Back) _opening++;
             }
             _latest = next;
             if (!_accentSeeded)
@@ -320,6 +324,7 @@ public readonly partial struct Artist
             // cut-off), so an unrelated artist's shelf landing elsewhere recomputes this cheaply without re-rendering
             // the whole page. See Stamp()'s doc for the exact dependency table.
             // The REVEAL GATE is its own tracked derivation (ReadGate), so the fold covers only what the page paints.
+            _facts = Theming.TierContext.DrawnIn(UseContext(Theming.ThemeFactsContext.Signal));   // before the gate, which asks the tiers how many rows the chart opens with
             _ = UseComputed(_stampFn).Value;
             Gate gate = UseComputed(_gateFn).Value;
             UseEffect(_demand, DepKey.From(a.Slot, (int)scopeEpoch));   // once per artist per scope
@@ -332,7 +337,6 @@ public readonly partial struct Artist
             // region the frame resolved the window tiers on (synchronous), so the first frame is already in its final sub-tier; the metrics are the
             // structure's record for that sub-tier in the window tier on screen (tracked: a window or height crossing re-renders the page).
             _viewportSize = UseContextSignal(Viewport.Size);
-            _facts = Theming.TierContext.DrawnIn(UseContext(Theming.ThemeFactsContext.Signal));
             _heroWidth = Context.UseStructureWidth(StructureQuantum);
             _heroTier = UseTier(Theming.ArtistLadders.Of(ShellPolicy.Now.Tiers, Theming.ArtistLadders.Hero), TierSource.Measured(_heroWidth, _heroSeed));
             var tierFacts = _facts.Value.Tiers;
@@ -431,6 +435,8 @@ public readonly partial struct Artist
                 Failed = _failedFn,
                 Retry = a.IsValid ? _retry : null,
                 BodyReady = _bodyReady,
+                OnlyMeasuring = !_bodyReady && !_measured && _ready && chartSettled,
+                Opening = _opening,
                 Width = _width,
                 Metrics = _metrics,
                 Measure = _measure,
@@ -730,7 +736,8 @@ public readonly partial struct Artist
             _ = _props.Value;
             var a = _artist;
             if (!a.IsValid) return new Gate(GroupState.Failed, ArtistReadiness.ChartVerdict.Pending, ArtistReadiness.ChartGateReason.ChartPending);
-            var chart = ArtistReadiness.Explain(a);
+            var tiers = _facts!.Value.Tiers;
+            var chart = ArtistReadiness.Explain(a, ArtistReadiness.ChartRowsAwaited(ShellPolicy.Tracked.ArtistTiers, in tiers));
             return new Gate(ArtistReadiness.OverviewState(a), chart.Verdict, chart.Reason);
         }
 

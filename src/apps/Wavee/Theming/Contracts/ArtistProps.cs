@@ -64,6 +64,14 @@ public sealed record ArtistPageProps
     /// <summary>True once the page body may be composed (the host composes it only then, exactly as the page always did).</summary>
     public required bool BodyReady { get; init; }
 
+    /// <summary>Everything the body waits for is known and only the page's own width is not: the body follows inside the same frame, before anything is painted.
+    /// A view whose skeleton leaves with an exit of its own draws none here, or that exit would show a loading page nobody saw.</summary>
+    public bool OnlyMeasuring { get; init; }
+
+    /// <summary>How many times this page has been opened while it stands: it rises on every navigation that opens the artist, never on the way back to it (0: only
+    /// Back has shown it). A view that plays an entrance on a page the shell kept replays it when the number rises.</summary>
+    public int Opening { get; init; }
+
     // ── geometry ──
 
     /// <summary>The measured page width (the default Wide width until the first measure).</summary>

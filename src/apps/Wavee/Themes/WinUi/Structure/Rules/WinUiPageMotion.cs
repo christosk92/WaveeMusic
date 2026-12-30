@@ -31,6 +31,10 @@
 //
 // Reduced motion ("Animation effects" off): a quick cross-fade (ControlFaster each way), no slide, no scale, no stagger.
 //
+// AN ARTIST PAGE (ArtistEntrance, ArtistExit) opens where it stands: no slide, no zoom. The page it covers fades out while it fades in, both from the click,
+// and its contents carry the rest (`WinUiArtistMotion`, "the opening"). It used to take the same-kind swap, which drops the old page on the click: from a page of
+// another kind that read as a cut (the owner's recording, 2026-12-30). An artist opened from an artist keeps that swap: two photographs never stand on each other.
+//
 // THE ARTIST PAGE'S TABS scroll (SectionJump): a section within one viewport glides there; a farther one cuts to a lead short of it on the side the
 // user comes from and decelerates in, while what the page shows fades in from 40 % over 100 ms (the same-kind swap's numbers). The pinned pivot
 // neither moves nor fades. Reduced motion jumps and keeps the fade. (They used to jump and slide the section in sideways: the owner, 2026-11-15:
@@ -136,8 +140,10 @@ public static class WinUiPageMotion
     static readonly EntranceCascade s_fromLeftUnits = Units(new EnterExit(Dx: -SlideInDx, Opacity: 0f), InDelayMs) with { KeepInRoot = true };
     static readonly EntranceCascade s_drillUnits = Units(new EnterExit(Dy: DrillUnitDy, Opacity: 0f), DrillUnitDelayMs);
     static readonly EntranceCascade s_drillBackUnits = Units(new EnterExit(Opacity: 0f), DrillUnitDelayMs);
-    // Artist pages fade in at their destination. Only their content units take a small rise.
-    static readonly EntranceCascade s_artistUnits = Units(new EnterExit(Dy: Expressive.DistBase), 0f);
+    // Artist pages fade in at their destination over the page they cover, which fades out under them: no cascade, their parts carry the rest (WinUiArtistMotion).
+    static readonly LayoutTransition s_artist = new(TransitionChannels.Opacity, Tween(Design.Nav.HandOverEnterMs, Design.Nav.ContinuousEnterEasing),
+        Enter: new EnterExit(Opacity: 0f, Active: true), Exit: new EnterExit(Opacity: 0f, Active: true),
+        ExitDynamics: Tween(Design.Nav.ExitDurationMs, Design.Nav.ContinuousExitEasing), DelayMs: 0f, ExitDelayMs: 0f);
 
     /// <summary>The page root's recipe for a kind; null (Neutral) keeps the core's fade.</summary>
     public static LayoutTransition? RecipeFor(PageSwap kind) => kind switch
@@ -148,7 +154,7 @@ public static class WinUiPageMotion
         PageSwap.DrillBack => s_drillBack,
         PageSwap.SlideFromRight => s_slideFromRight,
         PageSwap.SlideFromLeft => s_slideFromLeft,
-        PageSwap.ArtistEntrance or PageSwap.ArtistExit => Design.Nav.SameKindSwap,
+        PageSwap.ArtistEntrance or PageSwap.ArtistExit => s_artist,
         _ => null,
     };
 
@@ -161,7 +167,6 @@ public static class WinUiPageMotion
         PageSwap.DrillBack => s_drillBackUnits,
         PageSwap.SlideFromRight => s_fromRightUnits,
         PageSwap.SlideFromLeft => s_fromLeftUnits,
-        PageSwap.ArtistEntrance => s_artistUnits,
         _ => null,
     };
 

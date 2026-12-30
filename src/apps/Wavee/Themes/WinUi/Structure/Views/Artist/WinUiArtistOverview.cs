@@ -186,7 +186,7 @@ internal static class WinUiArtistOverview
         Key = "ov:grid", Direction = direction, Gap = gap, MinWidth = 0f, AlignItems = direction == 0 ? FlexAlign.Start : FlexAlign.Stretch,
         Padding = new Edges4(0f, WinUiArtistRules.PopularHitRoom, WinUiArtistRules.PopularHitRoom, 0f),
         Margin = new Edges4(0f, -WinUiArtistRules.PopularHitRoom, -WinUiArtistRules.PopularHitRoom, 0f),
-        Layout = WinUiArtistMotion.OverviewHeight, Children = columns, EntranceGroup = true,   // its columns' blocks stagger in (WinUiPageMotion)
+        Layout = WinUiArtistMotion.OverviewHeight, Children = columns, EntranceGroup = true,   // a far tab's fade takes in its columns' blocks (ArtistPage's FadeSection)
     };
 
     /// <summary>A column: in a row it grows by its weight from a zero basis; stacked (<paramref name="grow"/> 0) it takes its content's height.
