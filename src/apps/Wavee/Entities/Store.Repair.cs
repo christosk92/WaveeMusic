@@ -206,10 +206,13 @@ public readonly record struct RepairResult(bool Ran, int Scanned, int Deleted, s
 // no page ever asked again: the list drew "—" for good. The writes are fixed (`StoreColumn.Guard`, the stated-only numbers,
 // `Table.Takes`); this pass repairs what is on disk. Each rule names a group and what its columns hold when nobody stated it,
 // and the pass takes that group's bit away: the rest of the row stays, and the next page that needs the fact asks for it. An
-// answer that really says 0 is asked once more and kept, because the file is marked by then.
+// answer that really says 0 is asked once more and kept, because the file is marked by then. Only a CATALOGUE row is judged: a
+// playlist's `spotify:local:` file and a module's station say themselves that they have no album or no length, and nobody
+// else would ever answer for them.
 
 /// <summary>One rule of <see cref="Store"/>'s <c>RepairUnstatedFacts</c>: rows of <paramref name="Table"/> that claim any of
-/// <paramref name="Groups"/> while <paramref name="Missing"/> (a sql condition over the row) holds do not have the fact.</summary>
+/// <paramref name="Groups"/> while <paramref name="Missing"/> (a sql condition over the row) holds do not have the fact. The table's
+/// name is also the kind in its catalogue uris (<c>spotify:track:…</c>).</summary>
 public readonly record struct UnstatedFact(string Table, uint Groups, string Missing);
 
 public static partial class Store
@@ -329,7 +332,7 @@ public static partial class Store
         foreach (UnstatedFact f in UnstatedFacts)
         {
             if (!Array.Exists(s_shapes, s => s is not null && s.Shape.Table == f.Table)) continue;
-            int rows = Exec(c, tx, $"UPDATE {f.Table} SET known=known&~{f.Groups} WHERE known&{f.Groups}<>0 AND {f.Missing};");
+            int rows = Exec(c, tx, $"UPDATE {f.Table} SET known=known&~{f.Groups} WHERE known&{f.Groups}<>0 AND uri LIKE 'spotify:{f.Table}:%' AND {f.Missing};");
             if (rows == 0) continue;
             cleared += rows;
             if (perRule.Length > 0) perRule.Append(',');
