@@ -800,8 +800,12 @@ HEADER away (title, description and owner unknown, Identity not known; the cover
 pending head; `cold-rows` or `cold-warm` lands the header with the membership (one answer). **Any detail page's header**: `state kind=head
 uri=<album|playlist|show|episode uri>` takes that page's title and every field it knows away and opens it (a cold open's head: no title, publisher,
 rating or cover; its rows stay), and `state kind=head-land` puts them back on the same page, so `state kind=head-land trace=40 prefix=...` traces the head landing
-in place (`Entities.Fake.Cold.cs`; the next `mount` puts it back too). An **artist** uri (`ar3`) stages the late chart instead: everything is
-known but the charted rows' fields, asked and in flight (the page on its skeleton); `head-land` lands them as an answer does, and nothing else moves.
+in place (`Entities.Fake.Cold.cs`; the next `mount` puts it back too). `rows=true` takes an **album**'s songs away as well, so nothing knows how long it
+is: `state kind=head uri=spotify:album:al0 rows=true answer=hold`, then `head-land part=rows` lands the songs and `head-land part=head` the header with its
+track count and release facts (live, the songs come first and the header some 30 to 60 ms later; film the other order too, and without `part` both at once).
+Without `answer=hold` a slow machine can run the ask into the page's error.
+An **artist** uri (`ar3`) stages the late chart instead: everything is known but the charted rows' fields, asked and in flight (the page on its
+skeleton); `head-land` lands them as an answer does, and nothing else moves.
 **A real request, settled by hand** (`Entities.Fake.Answer.cs`): `state kind=head uri=<album|playlist|show|episode|artist> answer=hold` (an artist: its overview
 and chart bit instead of the late chart; `keep=card` keeps what a card's thin row stages, the title and the cover, as live Home and search cards leave
 them; `go=false` stages it without opening the page, so a card click opens it and its cover flies: `state kind=head uri=spotify:show:sh9 answer=hold
