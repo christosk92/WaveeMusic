@@ -120,6 +120,7 @@ public sealed class StagedEdgeList : StagedList
 
     public ReadOnlySpan<StagedEdge> Span => _edges.AsSpan(0, Count);
     public ReadOnlySpan<StagedRun> Runs => _runs.AsSpan(0, RunCount);
+    internal void DropRun(int index) => _runs[index].Parent = default;
 
     /// <summary>Close a whole-list rewrite over the edges appended since <paramref name="start"/>.</summary>
     public void Run(Relation relation, in StagedId parent, int start, int length,

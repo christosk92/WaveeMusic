@@ -1953,6 +1953,7 @@ public static partial class Store
                 // The row's own relations (credits, chips) are one batched read per relation, AFTER the rows, so the
                 // staging the commit gets is the same rows + runs a wire answer would have staged (Store.RowEdges.cs).
                 if (reader.HasPendingRuns) ReadRuns(db, sql.Shape, reader, staging);
+                rows += ReadRefs(db, sql.Shape, staging);
                 // A hit is a USE: the LRU clock the sweep ranks by moves forward for the rows a page just read off the
                 // disk (Store.RowEdges.cs's TouchRead — until 2026-12-16 only a provider's answer ever moved it).
                 if (reader.HasStaleTouches) TouchRead(db, sql.Shape.Table, reader);
@@ -1984,6 +1985,7 @@ public static partial class Store
                     int slot = slots[i];
                     if (table.FetchedAt[slot] == 0) table.FetchedAt[slot] = now;
                 }
+                PruneAnsweredRefs(scope, table.Kind, staging);
                 Entities.Commit(staging);
             }
             finally
