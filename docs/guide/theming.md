@@ -963,13 +963,13 @@ The artist page is the structure's picture over a core host. The scroll column, 
 | `Pages.Artist` | `ArtistPageProps` (the route and scope keys, the artist handle, the pending / failed verdicts and Retry, the measured width and the ONE resolved `ArtistHeroMetrics`, the accent as a value, a live read, an untracked read and a signal, the palette and hero urls, the washes flag, the tint claim leaf, the band's engaged edge, the pivot tabs and the spy's answer, the section slots with their anchor callbacks, the fans pool, the verbs; the chart's skeleton reads the row-style and hide-art options itself) | `Artist.PageHost` (`[CoreHost]`, `Entities\Artist.Page.cs`): the demand effects, `DemandRows`, `Stamp`, readiness and the failure verdict, the hero-photo latch and its decode warm-up, the watched accent, `PlanSections` (the plan and the pivot's membership), the anchor registry and the spy | `ClassicArtistPage`: the keyed column and scroller over the `SkelRegionEl` (Reveal.Soft, Group null), the hero, the sentinel, the clipped magazine and wash, the band's artist arm and the derived shimmer; `ClassicArtistHero`, `ClassicArtistSections`, `ClassicArtistBanners`, `ClassicArtistPick` |
 
 **There is no hero key.** The hero's pinned, collapsing root has to stay a direct child of the page column (a slot would put a component boundary between the sticky node and its scroll content) and the derived skeleton cannot run a view slot, so the page view builds the hero for the live page and for the shimmer with the same builder
-(`ClassicArtistHero.Build`; the skeleton passes the placeholder facts and null verbs). Since TC6 the hero's sub-tiers, heights, arms, photo bands and copy measures are Classic's tier records (`Rules\Tiers.Artist.cs`, below); the core keeps the collapse arithmetic (`ArtistHeroLayout`) and latches the metrics through the structure's policy, so the host still decodes the photo at the size they name; the Classic numbers the
+(`ClassicArtistHero.Build`; the skeleton passes the placeholder facts and null verbs). Since TC6 the hero's sub-tiers, heights, arms, photo bands and copy measures are Classic's tier records (`Rules\Tiers.Artist.cs`, below); the core keeps the photograph's and the wash's arithmetic (`ArtistHeroLayout`) and latches the metrics through the structure's policy, so the host still decodes the photo at the size they name; the Classic numbers the
 pictures own (the pick card's pieces, the magazine's dock reserve, the biography band and city bars, the banners) are `Rules\ClassicArtistRules.cs`.
 
 **What the view may call.** The WVTH002 fence applies. What a card opens, plays or puts in its menu, an interned string and an external link are the static `ArtistVerbs` (`Entities\Artist.Verbs.cs`: `Text`, `OpenRoute`, `OpenEntity`, `OpenPlaylist`, `OpenConcert`, `OpenSchedule`, `PlayOrToggle`, `Play`, `PickMenu`, `OpenLink`); the handles' own commands (`Track.GoToAlbum`, `Menus.Container`, `Drag.Source`) and the shared builders
-(`Controls.*`, `ClassicDetailBand.Band` / `Pivot`, `ClassicArtistSections.SectionBlock`, the chart and the discography facets as core hosts) are called directly. The chart is `StyleKeys.ArtistChart` and the facets `Artist.FacetSection` (drawn by `StyleKeys.Discography` since T10b2); the Top band mounts the chart as a component, and the page's skeleton draws the chart's skeleton at `ArtistChartSkeletonArgs.For(0, ..)`. The gallery lightbox opens through the host (`OpenGallery`) and is `Artist.Lightbox` since T10b2.
+(`Controls.*`, `ClassicDetailBand.Pivot`, `ClassicArtistSections.SectionBlock`, the chart and the discography facets as core hosts) are called directly. The chart is `StyleKeys.ArtistChart` and the facets `Artist.FacetSection` (drawn by `StyleKeys.Discography` since T10b2); the Top band mounts the chart as a component, and the page's skeleton draws the chart's skeleton at `ArtistChartSkeletonArgs.For(0, ..)`. The gallery lightbox opens through the host (`OpenGallery`) and is `Artist.Lightbox` since T10b2.
 
-**Motion is the page's, unchanged.** The hero photo's zoom-in and fade on its own ready edge, the parallax and stretch, the collapse into the band (the Leading collapse with no `ClipToBounds`), the band's reveal over the last 44 DIP, the magazine's `WhileStuck` feather, the pick photo's grow-open, the soft reveal over the shimmer and the reduced-motion arms
+**Motion is the page's.** The hero travels into the band as the page scrolls (`ClassicArtistHead`; [the travelling heads](#the-travelling-heads-winui-and-classic)). The hero photo's zoom-in and fade on its own ready edge, its stretch past the top, the magazine's `WhileStuck` feather, the pick photo's grow-open, the soft reveal over the shimmer and the reduced-motion arms
 are the same elements with the same keys. The view keeps the page's latches (the Top band's wide arm, the biography band's mode, the resolved styles) in one hook cell of its slot; the host keeps the tier latch.
 
 **Washes.** The shell-tint claim is the host's (`Palette.ShellTint`, handed over as `Tint`); the blend wash is drawn by the view through `Palette.ArtistBlendWash` and whether it draws at all is Classic's Surfaces option (M6), read by the leaf itself: the host passes no flag.
@@ -1075,7 +1075,7 @@ The Recents page is the structure's picture over a core host. The masthead, the 
 
 ### The profile page (T10c2)
 
-The profile page (your own profile and another person's, route `user`) is the structure's picture over a core host. The scroll column and its page-level skeleton region, the round-avatar hero and its collapse into the context band, the sentinel, the blend wash, the clipped magazine, the band (title, pivot, Follow as a word), one region per section and the cards are one registered Classic view (`Themes\Classic\Structure\Views\Pages\ClassicProfile*.cs`); the demands, the load faces, the reveal latch, the section plan and each section's body verdict and cards, the hero metrics' hysteresis, the accent, the scroll spy, the tint claim and every verb stay core.
+The profile page (your own profile and another person's, route `user`) is the structure's picture over a core host. The scroll column and its page-level skeleton region, the round-avatar hero and the band it travels into (`ClassicProfileHead`: title, pivot, Follow as a word), the blend wash, the clipped magazine, one region per section and the cards are one registered Classic view (`Themes\Classic\Structure\Views\Pages\ClassicProfile*.cs`); the demands, the load faces, the reveal latch, the section plan and each section's body verdict and cards, the hero metrics' hysteresis, the accent, the scroll spy, the tint claim and every verb stay core.
 
 | Key | Props | Core host | Classic template |
 |---|---|---|---|
@@ -1085,7 +1085,7 @@ The profile page (your own profile and another person's, route `user`) is the st
 
 **Per-section regions keep their delegates.** Every section is its OWN `SkelRegionEl` (FadeOnly, Group null: a late list shimmers in place and never holds the hero). The old page latched each section's verdict and element in host fields read by cached region delegates; a fresh delegate would re-arm a skeleton region, so the view keeps the same latch in ONE hook cell of its slot (`ClassicProfileLatch`) with the delegates built once.
 
-**There is no hero key**, for the artist page's reason: the pinned, collapsing hero root has to stay a direct child of the page column and the derived skeleton cannot run a view slot, so the page view builds the hero for the live page and for the shimmer with `ClassicProfileHero.Build` (the shimmer passes the placeholder facts and null verbs). The hero's sub-tier is the artist hero's (the structure's hero ladder); what each sub-tier lays out per window tier is Classic's tier records (`Rules\Tiers.Profile.cs`, TC6); the stat plan and the collapse arithmetic (`ProfileStats`, `ProfileHeroLayout`) stay core in `Entities\Profile.Rules.cs`.
+**There is no hero key**, for the artist page's reason: the pinned, collapsing hero root has to stay a direct child of the page column and the derived skeleton cannot run a view slot, so the page view builds the hero for the live page and for the shimmer with `ClassicProfileHero.Build` (the shimmer passes the placeholder facts and null verbs). The hero's sub-tier is the artist hero's (the structure's hero ladder); what each sub-tier lays out per window tier is Classic's tier records (`Rules\Tiers.Profile.cs`, TC6); the stat plan and the wash's arithmetic (`ProfileStats`, `ProfileHeroLayout`) stay core in `Entities\Profile.Rules.cs`.
 
 **Own versus another person.** Your own page has the "Open account" button (`ProfileVerbs.OpenAccount`) and the top-artists section and no Follow; another person's has the Follow toggle in the hero and the Follow word in the band. The decision is `ProfilePageProps.Own` (the host's `_own`); the lists a person shows (`ProfileSections.ShowsPeople`) are the plan's.
 
@@ -1119,7 +1119,7 @@ episode) own the per-kind slot builders and their sub-contract keys; the frame p
 | `Detail.Rail` | `DetailRailProps` (spec, trampolined verbs, the rail width, the title cap and description clamp the window rung picked, the accent thunk, play-all, the pending flag) | the frame host | `ClassicDetailFrame.RailTemplate`: the layer fill and scroller around one skeleton boundary; the column and its loading twin walk the same row model |
 | `Detail.CompactRail` | `DetailCompactRailProps` | the frame host | `CompactRailTemplate`: the 96-DIP strip (cover, two-line title, expand chevron) |
 | `Detail.ShowHeader` | `DetailShowHeaderProps` | the frame host (a non-track page's vertical arm) | `ShowHeaderTemplate`: cover 140, the info column, the CTA cluster |
-| `Detail.Hero` | `DetailHeroProps` (the `VerticalSpec` and the table's `HeroParts`, compared by data) | `Detail.Hero` (`Detail.UI.Hero.cs`) is a plain box the TABLE pins and collapses, around the slot | `HeroTemplate`: the expanded hero and the pinned 56-DIP context band, scroll-bound |
+| `Detail.Hero` | `DetailHeroProps` (the `VerticalSpec` and the table's `HeroParts`, compared by data) | `Detail.Hero` (`Detail.UI.Hero.cs`) is a plain box the TABLE pins and collapses, around the slot | `HeroTemplate`: the expanded hero and the pinned 56-DIP context band it travels into (the travelling heads, below) |
 | `StyleKeys.DetailHero` | `DetailHeroStyle` (`Skeleton`) | the table reads it through the registry, like `TrackListStyle` | `ClassicDetailFrame.HeroStyle`: the loading band is a PURE builder because the skeleton deriver cannot run a view slot |
 | `Detail.Insights` | `DetailInsightsProps` (the page, the toggle, the latched facts builder, the page width, the route key, the close edge) | the frame host: the toggle, the facts latch, the focus return | `ClassicInsights.SheetTemplate`: the engine `SplitView` (Overlay x Right) with the scrim, the cast, the frosted pane |
 | `Detail.InsightsToggle` | `DetailInsightsToggleProps` (the toggle and its `Form`) | the hero's toolbar row, and `Detail.InsightsBandAction` for the table's pinned band | `ToggleTemplate`: the glyph button, or the band's plateless word (its own component) |
@@ -1138,15 +1138,15 @@ spec can carry newer page builders; a view that skipped on an "equal" record wou
 to another instance (the view re-runs exactly when the host re-rendered, which is when the tree used to be rebuilt). `DetailHeroProps` is the one
 that compares by data and by the reference of the table's pieces: the table owns that gate.
 
-**What the pages keep calling.** The page-facing builders that used to stay in `Detail` as the seam are all Classic's since T10c2: the band (`Band` / `BandTitle` / `BandByline` / `BandHairline` / `Pivot`) is `ClassicDetailBand` (`Views\Detail\ClassicDetailBand.cs`); `Satellite`, `Fab`, `MoreButton`, `ArtistLine`, `CommandCircle` (was `Album.CommandCircle`) and the `SaveTargetOf` / `ShareActionFor` targets are `ClassicDetailKit` (`ClassicDetailKit.Helpers.cs`); the A-Z overlay, plate and strip (was `User.StickyLetter` / `LetterPlate` / `JumpStrip` / `LetterText`) are `ClassicLetterKit`; the artist section shell (was `Artist.SectionBlock`) is `ClassicArtistSections.SectionBlock`. `Detail.BandLayout` (the band's numbers and the scroll-spy arithmetic) stays core: the artist and profile hosts read it. The library album pane's props carry the billed `Artists` (the view builds the line). The ones the album and the playlist, and the frame's own views, used moved in T9b (below): the keyed rail rows, the eyebrow run and
+**What the pages keep calling.** The page-facing builders that used to stay in `Detail` as the seam are all Classic's since T10c2: the band's pieces (`BandTitle` / `BandByline` / `BandHairline` / `Pivot`) are `ClassicDetailBand` (`Views\Detail\ClassicDetailBand.cs`), its row is `ClassicShyBar`; `Satellite`, `Fab`, `MoreButton`, `ArtistLine`, `CommandCircle` (was `Album.CommandCircle`) and the `SaveTargetOf` / `ShareActionFor` targets are `ClassicDetailKit` (`ClassicDetailKit.Helpers.cs`); the A-Z overlay, plate and strip (was `User.StickyLetter` / `LetterPlate` / `JumpStrip` / `LetterText`) are `ClassicLetterKit`; the artist section shell (was `Artist.SectionBlock`) is `ClassicArtistSections.SectionBlock`. `Detail.BandLayout` (the band's numbers and the scroll-spy arithmetic) stays core: the artist and profile hosts read it. The library album pane's props carry the billed `Artists` (the view builds the line). The ones the album and the playlist, and the frame's own views, used moved in T9b (below): the keyed rail rows, the eyebrow run and
 the billed-artist line box are the shared Classic kit (`ClassicDetailKit.cs`), and `NoticeBar` is a mount of the `Detail.Notice` view. T9c dropped
 `Detail.PlayButton` (the rail satellites it moved out went with the library's old show pane, contract 1.118). A view may not name `Shell`, `Playback`, `Entities` or `Store`
 (WVTH002): what a detail view must do that touches them is `DetailVerbs` (`NavigateKey`, `OpenOwner`, `PlayContext`, `ChartCaptionText`).
 
 **Motion and keys are the host's old tree.** The content column keeps its key across a rail collapse so the table reconciles in place; the grip lives in
 the seam layer in both arms (a drag collapses and re-opens mid-gesture); the track page's vertical arm is always wrapped in the sheet's overlay so the
-facts arriving never remount the list; the sheet's slide (350 ms open, 120 ms close, reduced motion snaps), its focus trap and return, the hero's
-parallax and band reveal, and the rail's row FLIP and fade-up are unchanged.
+facts arriving never remount the list; the sheet's slide (350 ms open, 120 ms close, reduced motion snaps), its focus trap and return,
+and the rail's row FLIP and fade-up are unchanged.
 
 **At every tier (P3t, TC5).** The frame's three width and height ladders are no longer core numbers: the page MODE ladder (the vertical hero arm
 below 560, held 20 both ways, then 660 and 820 re-admitted 24 past the edge), the track table's TIER ladder (300 … 860, re-admitted 24 past each
@@ -1192,6 +1192,36 @@ rows drop the duration. Small (C-Album-Small, C-Playlist-Small, C-Liked-Small): 
 `ClassicDetailRail` (padding 16 / 12, rows 10 apart, the 224 rail keeping its 200 cover, and the Play row breaking after Play: a keyed zero-height break
 the width of the column follows the split in `ClassicDetailKit.ActionRow`, loaded and shimmering alike, so the actions shove into their own line on a
 crossing). Standard and Huge keep the tuned rail (`ClassicDetailRail.Standard`: `ClassicTiers.RailPadding`, the row model's 14).
+
+### The travelling heads (WinUI and Classic)
+
+The pinned heads of the album, playlist, artist, profile, show, episode and audiobook pages are one mechanism in both themes (0.4.5; Zune's masthead keeps its own collapse). The open
+head's OWN pieces go into the pinned bar as the page scrolls: the cover shrinks into the bar's cover, the title and the facts become its two lines, and the page's real buttons slide
+to its end. The rest leaves. Before, the open head slid away and a second picture of the page, the bar, faded in over it.
+
+| File (`Themes\Common\` unless named) | What it holds |
+|---|---|
+| `CommonShyHead.cs` | `ShyStage`: one per head, driven first in every render; it plans the ways, hands the input over from the head's pieces to the bar's, and has the boxes a page wraps both in. `ShyHeadHost`: the pinned component around it. `CommonShyHead.Pin`: its box in the page's column |
+| `CommonShyTravel.cs` | `ShyTravel.Plan`: what the head has (`ShyHead`) and the bar it goes into (`ShyBar`), answered with each piece's way |
+| `CommonShyHeader.cs` | the parts: `ShyLedger` (where the pieces are laid out), `ShyPath` (one way), `ShyShrink` (the size a run docks at, matched by width), `BackToTop` (the bar's cover as the way up) |
+| `Rules\CommonShyHeaderRules.cs` | when each piece leaves, travels and lands: shares of the collapse, never durations |
+| `Themes\WinUi\Structure\Views\Detail\WinUiShyBar.cs`, `Themes\Classic\Structure\Views\Detail\ClassicShyBar.cs` | each theme's bar: 48 with the page's own buttons at its end; 56 with Play and Follow as words, which the head's buttons turn into on the way |
+
+**A page writes** the head as it always was, each piece in the stage's box for what becomes of it (`Cover`, `Title`, `Facts`, `Play`, `Others`; `Lead`, `Words`, `Beside` and `Leaves` for what
+goes), its bar, and what the head brings to that bar (`Brings`). The album's and the playlist's heads sit in the core's list, which pins and collapses them itself, so their `HeroHost` drives
+a stage of its own. A bar that is on show from the start (Classic's artist page at Huge) says so with `ShyBar.Stands`: it is a row of the page and rides up with the head's foot.
+
+**What breaks it.**
+- Every way is an engine `ScrollEffect` baked from the laid-out places: it stops where the scroll stops and runs back the way it came. Nothing here may run on a clock.
+- A scroll effect and a FLIP write the same transform. The stage's boxes stand INSIDE the head's `Layout` rows, never on them.
+- A run is rasterised at the size it is laid out at, so the bar has its own runs at their real size, on the same way as the head's, and they take over just before the pieces dock.
+- A piece on its way is a composited layer of its own while it can be seen, and one frame has 16 of them (`SliceRecorder.EffectSliceCap`). Past that the page under the head is recorded again
+  on every frame of a scroll: wrap a group in one box, not each of its parts.
+- What has faded takes no clicks, and a Tab onto it opens the head again. The bar's own pieces are no Tab stops until they can be seen (`BoxEl.TabSkip`).
+- With reduced motion, and until the page is read, there is no plan: the head slides away whole and the bar fades in over it. Render both.
+- A field opened in the head (`Playlist.OpenEditors`) holds it still, and opens it first when the page stands part of the way down.
+- The page's clip, its scroll spy and a pivot click meet at the bar's foot: `ArtistTierPolicy.BandClearance`, and `ProfileBandClearance` where a structure's profile pins another bar than its
+  artist page (WinUI: 56 against the artist page's bar and pivot).
 
 ### The Liked Songs page (T9c)
 
@@ -1589,8 +1619,9 @@ stands on the same edge as Top tracks (`ClassicArtistRules.HeroCopyWidth` / `Her
 | Short (330-679 tall) | a hero caps at 288 (60 % of the 480 page) with its copy at the bottom; under 480 tall the 126 strip (the name, Play · Follow) | | a 96-avatar row; under 480 tall the 64-avatar strip | |
 
 A hero crossing commits on the first frame that is not resized: the hero's arm is keyed (`artist-hero:<arm>`) and cross-fades, the pinned root's height tweens
-(`ClassicArtistTiers.HeroMotion`, the detail hero's reflow recipe) and the magazine under it glides (`FollowMotion`). The Huge section row (`artist-section-row`) is
-always mounted: its height tweens between 55 and 0 and its row fades, and the magazine glides under it. A discography facet's arm is keyed by what it is
+(`ClassicArtistTiers.HeroMotion`, the detail hero's reflow recipe) and the magazine under it glides (`FollowMotion`). The Huge section row is
+the band itself, on show from the start (`ShyBar.Stands`); its room under the hero (`artist-section-row`) is always mounted, 56 tall or 0, the row fades, and the
+magazine glides under it. A discography facet's arm is keyed by what it is
 (`disco-arm:grid` / `disco-arm:strip`, never the tier) and cross-fades, and every section's holder glides (`FollowMotion`) when a section above it changes height. The
 4K concert card under the pick fades in and out while the pick's column tweens; the pick keeps its node. A shelf, the discography grid and the chart keep ONE key at
 every tier: their fit is a live prop (PagedShelf's band, `LazyGridFit`), so a crossing re-fits the same nodes (their page, the chart's selection, the open album
