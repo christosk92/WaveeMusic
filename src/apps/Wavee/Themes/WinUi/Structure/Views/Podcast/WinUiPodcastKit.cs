@@ -736,7 +736,7 @@ internal static class WinUiPodcastKit
     public static Element SectionHeader(string title, string? caption = null, string? link = null, Action? onLink = null, bool strong = false)
     {
         var kids = new List<Element>(3) { strong ? BodyStrong(title) : Subtitle(title) };
-        if (caption is { Length: > 0 }) kids.Add(Caption(caption) with { Color = Tok.TextTertiary, Shrink = 1f, MinWidth = 0f, MaxLines = 1 });
+        if (caption is { Length: > 0 }) kids.Add(Caption(caption) with { Color = Tok.TextTertiary, Shrink = 1f, MinWidth = 0f, MaxLines = 1, Trim = TextTrim.CharacterEllipsis });
         kids.Add(new BoxEl { Grow = 1f });
         if (link is { Length: > 0 } && onLink is not null) kids.Add(HyperlinkButton.Create(link, onLink));
         return new BoxEl { Direction = 0, Gap = K.SectionGap, AlignItems = FlexAlign.Center, MinWidth = 0f, Children = kids.ToArray() };
