@@ -1,6 +1,6 @@
 // ── Themes/Classic/Structure/Views/Pages/ClassicProfilePage.cs — Classic's `Pages.User` (themes plan 6.1, T10c2) ───────────────────
 //
-// From `Entities\Profile.Page.cs` (`PageHost.Render`, `Compose`, `Magazine`, `BandBar`, `PageShimmer`, `Latch`): the render half of the profile page, a sibling of
+// From `Entities\Profile.Page.cs` (`PageHost.Render`, `Compose`, `Magazine`, `PageShimmer`, `Latch`): the render half of the profile page, a sibling of
 // `ClassicArtistPage` (the profile page was copied from it).
 //
 //   Pages.User
@@ -12,7 +12,7 @@
 //               └─ SkelRegionEl (Reveal.Soft, Group null)
 //                  ├─ Content  the "isn't available" vacancy, or
 //                  │           ZStack [ the blend wash (NOT cut at the band: a profile hero has no photo),
-//                  │                    Column [ hero (pinned, collapsing into the band) · sentinel · magazine clipped at the band ] ]
+//                  │                    Column [ the head (`ClassicProfileHead`: pinned, its hero travels into the band) · magazine clipped at the band ] ]
 //                  │           the magazine's sections are each their OWN region (a late list shimmers in place, never holding the hero)
 //                  └─ Shimmer  the SAME hero over a placeholder, the divider, two seed shelves at the magazine's real width
 //
@@ -30,6 +30,7 @@ using FluentGpu.Signals;
 using FluentGpu.Theming;
 using Wavee.Theming;
 using Wavee.Theming.Contracts;
+using Wavee.Themes.Common;
 using static FluentGpu.Dsl.Ui;
 
 namespace Wavee.Themes.Classic;
@@ -44,6 +45,9 @@ internal sealed class ClassicProfileLatch
     /// <summary>The window tier's page record and the hero's form for the latest render's metrics (TC6, `Rules\Tiers.Profile.cs`).</summary>
     public ClassicProfileLayout Layout = ClassicProfileTiers.Standard;
     public ClassicProfileHeroForm Form = ClassicProfileTiers.StandardForm(ArtistHeroTier.Wide);
+
+    /// <summary>The sizes the hero stands in.</summary>
+    public ProfileHeroMetrics Metrics;
 
     /// <summary>The page body of this render (null while it is not composed).</summary>
     public Element? Body;
@@ -81,7 +85,6 @@ internal static class ClassicProfilePage
 {
     static readonly string[] s_secKeys = SectionKeys("sec:");
     static readonly string[] s_anchorKeys = SectionKeys("anchor:");
-    static readonly Func<Element> s_emptyShape = static () => new BoxEl();
 
     static string[] SectionKeys(string prefix)
     {
@@ -101,6 +104,7 @@ internal static class ClassicProfilePage
         latch.P = p;
         latch.Layout = ClassicProfileTiers.Of(in facts);
         latch.Form = ClassicProfileTiers.HeroForm(p.Metrics.Tier, in facts, p.Width);
+        latch.Metrics = p.Metrics;
 
         latch.Body = p.Unavailable ? ClassicProfileSections.Unavailable()
                    : p.BodyReady ? Compose(p, latch)
@@ -134,14 +138,12 @@ internal static class ClassicProfilePage
 
     // ── the loaded page ──────────────────────────────────────────────────────────────────────────────────────────────
 
-    /// <summary>[wash] under [hero · sentinel · magazine clipped at the band] — `ClassicArtistPage`'s Compose, verbatim in shape. Plan, anchors and pivot were built
+    /// <summary>[wash] under [head · magazine clipped at the band] — `ClassicArtistPage`'s Compose, verbatim in shape. Plan, anchors and pivot were built
     /// by the host in ONE pass so they cannot disagree.</summary>
     static Element Compose(ProfilePageProps p, ClassicProfileLatch latch)
     {
-        var m = p.Metrics;
-        float width = p.Width;
+        var m = latch.Metrics;
         ColorF accent = p.Accent;
-        string uri = p.Uri;
 
         var plan = p.Sections;
         int n = plan.Count;
@@ -175,20 +177,13 @@ internal static class ClassicProfilePage
             pivotItems[i] = (ClassicProfileSections.PivotLabel(s), slot.Click);
         }
 
-        float collapse = ProfileHeroLayout.CollapseDistance(in m);
-        bool compact = p.Compact;
-        Element band = BandBar(p, collapse, compact, pivotItems, latch.Layout.PageMaxWidth, latch);
-        Element hero = ClassicProfileHero.Build(p.Hero, uri, width, in m, latch.Form, latch.Layout.PageMaxWidth, compact, p.HeroActs, band);
-        Element sentinel = new BoxEl { Height = 0f, HitTestVisible = false }
-            .Sticky(ArtistHeroLayout.CompactIdentityHeight, engaged: p.CompactEdge());
         Element wash = Palette.ArtistBlendWash(p.PaletteUrl, ProfileHeroLayout.WashHeight(in m),
-            ProfileHeroLayout.WashBoundary(in m), key: "profile-wash:" + uri,
+            ProfileHeroLayout.WashBoundary(in m), key: "profile-wash:" + p.Uri,
             payloadAccent: p.PayloadAccent);
         // THE MAGAZINE'S CLIP IS THE CONTRACT: the band paints nothing, so no CONTENT may render into its 56 DIP — the
         // magazine is cut at the line, its cut feathered exactly while the clip is engaged. The WASH is deliberately
-        // NOT cut (unlike the artist page, whose full-bleed photo covers the band's 56 at rest): a profile hero has no
-        // photo, so a cut wash left a bare strip of shell colour above the name. Uncut, the colour fills the hero to
-        // its top and simply scrolls away under the transparent band.
+        // NOT cut (nor is the artist page's): a cut wash left a bare strip of shell colour above the name. Uncut, the
+        // colour fills the hero to its top and simply scrolls away under the transparent band.
         Element magazine = new BoxEl
         {
             Key = "profile-under-band", Direction = 1, Animate = ClassicArtistTiers.FollowMotion,
@@ -206,7 +201,7 @@ internal static class ClassicProfilePage
             Children =
             [
                 new BoxEl { Key = "profile-wash", Direction = 1, HitTestVisible = false, Children = [wash] },
-                new BoxEl { Direction = 1, Children = [hero, sentinel, magazine] },
+                new BoxEl { Direction = 1, Children = [ClassicProfileHead.Of(p, latch, pivotItems), magazine] },
             ],
         };
     }
@@ -224,61 +219,6 @@ internal static class ClassicProfilePage
     /// <summary>The magazine's measure: the page's width capped at the tier's column, minus the hero's gutter on both sides.</summary>
     internal static float MagazineInnerWidth(ProfilePageProps p, float pageMax) => MathF.Max(1f, MathF.Min(p.Width, pageMax) - 2f * p.Metrics.Gutter);
 
-    // ── the context band (`ClassicArtistPage.BandBar`, the profile arm: title · pivot · Follow as a word) ───────────────────
-
-    static Element BandBar(ProfilePageProps p, float collapse, bool canHit, (string Label, Action OnClick)[] pivotItems, float pageMax, ClassicProfileLatch latch)
-    {
-        float width = p.Width;
-        float gutter = p.Metrics.Gutter;
-        string uri = p.Uri;
-        string name = p.Name;
-        float actionH = Detail.BandLayout.Height - 2f * Spacing.M;
-        // No "Overview" pivot tab: the title itself is the way back to the top of the page.
-        Element title = new BoxEl
-        {
-            Direction = 1, MinWidth = 0f, Shrink = 1f, MaxWidth = Detail.BandLayout.TitleCap,
-            Cursor = CursorId.Hand, OnClick = p.ScrollToTop,
-            Children = [ClassicDetailBand.BandTitle(name)],
-        };
-        // The pivot is the ONLY elastic lane; the title and the actions never drop.
-        Element pivot = new BoxEl
-        {
-            Direction = 0, Grow = 1f, Basis = 0f, MinWidth = 0f, Height = Detail.BandLayout.Height, AlignItems = FlexAlign.Center,
-            // The words are the record's target tall: 40 at Compact (C-Profile-Compact's 48 row), the band's 32 elsewhere.
-            Children = [ClassicDetailBand.Pivot(pivotItems, p.Active, p.AccentFn, latch.Layout.Target)],
-        };
-        Element actions = p.Own
-            ? new BoxEl { Width = 0f, Height = 0f }
-            : new BoxEl
-            {
-                Direction = 0, Shrink = 0f, AlignItems = FlexAlign.Center,
-                Children =
-                [
-                    Embed.Comp(() => new Controls.FollowTextAction
-                        { Uri = uri, Name = name, Height = actionH, PadX = Detail.BandLayout.ActionPadX })
-                        with { Key = "profile-band-follow:" + uri, SkeletonProxy = s_emptyShape },
-                ],
-            };
-        // The content sits at the page's measure (the magazine's); the band's extent stays full-bleed.
-        Element row = ClassicDetailBand.Band(MathF.Min(width, pageMax), gutter, [title, pivot, actions]);
-        float revealStart = ArtistHeroLayout.CompactRevealStart(collapse);
-        return new BoxEl
-        {
-            Width = width, Height = Detail.BandLayout.Height, ZStack = true,
-            HitTestVisible = canHit, HitTestPassThrough = true,
-            Children =
-            [
-                new BoxEl { Direction = 0, Width = width, Height = Detail.BandLayout.Height, Justify = FlexJustify.Center, Children = [row] },
-                // The ONE hairline, overlaid INSIDE the 56 so the collapse arithmetic stays exact.
-                new BoxEl
-                {
-                    Width = width, Height = Detail.BandLayout.Height, Direction = 1, Justify = FlexJustify.End,
-                    HitTestVisible = false, Children = [ClassicDetailBand.BandHairline()],
-                },
-            ],
-        }.Reveal(revealStart, collapse - revealStart, Design.Reduced ? 0f : Spacing.XS).Skeletonized(false);
-    }
-
     // ── the skeleton ─────────────────────────────────────────────────────────────────────────────────────────────────
 
     /// <summary>A ShimmerSource, never mounted: the SAME hero composition over a placeholder (no band, the action row a Skeletonized(false) spacer), the divider, and two
@@ -286,7 +226,7 @@ internal static class ClassicProfilePage
     internal static Element Shimmer(ClassicProfileLatch latch)
     {
         var p = latch.P;
-        var m = p.Metrics;
+        var m = latch.Metrics;
         float inner = MagazineInnerWidth(p, latch.Layout.PageMaxWidth);
         var first = p.Own ? ProfileSection.TopArtists : ProfileSection.Playlists;
         var second = p.Own ? ProfileSection.Playlists : ProfileSection.RecentArtists;
@@ -296,7 +236,7 @@ internal static class ClassicProfilePage
             Direction = 1,
             Children =
             [
-                ClassicProfileHero.Build(ProfileHeroText.PlaceholderFor(p.Own), "", p.Width, in m, latch.Form, latch.Layout.PageMaxWidth, false, null, null),
+                ClassicProfileHero.Build(ProfileHeroText.PlaceholderFor(p.Own), "", in m, latch.Form, latch.Layout.PageMaxWidth, null, ShyStage.AtRest),
                 new BoxEl { Height = 1f, Fill = Tok.StrokeDividerDefault },
                 new BoxEl
                 {

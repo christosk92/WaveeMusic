@@ -4,17 +4,21 @@
 // presentation and the 56-DIP context band with its scroll binds and input handoff (`HeroHost`), the hero's actions and attribution, and
 // `HeroIdentitySkeleton`, the identity's own loading state (the hero shimmers in place; the list has no loading band, audit B7 r2).
 //
+// THE TRAVEL (`ShyStage`, Themes/Common). The hero form's own pieces go into the band as the page scrolls: the cover shrinks into the band's cover, the title becomes its
+// first line, an album's meta its second, and Play comes along and turns into the band's word. The rest leaves; Find, Filter and Insights come in over the last DIPs.
+//
 // WHO CALLS WHAT. The TABLE (`Track.Table.cs`) owns the vertical list: it calls `Detail.Hero(spec, parts)` for item 0 (a plain box that the table
 // pins with `Sticky(0)` and collapses with `Collapse`, around the `Detail.Hero` slot this file's `HeroTemplate` draws) and reads the hero's style
-// from `StyleKeys.DetailHero` (`HeroStyle`: the list insets beside the rail and their motion; no loading band, the identity shimmers in place). This file never scrolls anything: the expanded presentation binds TransY/Opacity to the NEAREST scroller, the band reveals over the
-// last 44 DIP of the collapse, and the chrome's engaged edge the table publishes (`CompactInteractive`) moves hit-testing between the two.
+// from `StyleKeys.DetailHero` (`HeroStyle`: the list insets beside the rail and their motion; no loading band, the identity shimmers in place). This file never scrolls anything: the pieces follow the NEAREST scroller. Where
+// nothing travels (reduced motion, a header not read yet, an open search) the expanded presentation slides away whole, the band reveals over the last 44 DIP of the collapse,
+// and the chrome's engaged edge the table publishes (`CompactInteractive`) moves hit-testing between the two.
 //
 // THE THREE NUMBERS THAT MUST AGREE (D49). The skeleton's reserved band, the pre-measure collapse height and the loaded hero are all derived from
 // ONE bucketed width (`BucketW`, once, at the top), ONE presence-flag set (`Detail.FlagsOf`) and ONE title plan (`VerticalLayout.TitleTypeFor` over
 // the identity's title — pure, so all three agree whenever the title is known): the rules and the arithmetic stay core, this picture draws them.
 //
-// The band helpers (`Band` / `BandTitle` / `BandByline` / `BandHairline` / `Pivot`) are `ClassicDetailBand` (T10c2): the artist, profile and episode pages
-// build the same band.
+// The band's own pieces (`BandTitle` / `BandByline` / `BandHairline` / `Pivot`) are `ClassicDetailBand`, its row is `ClassicShyBar`: the artist, profile and podcast
+// pages have the same band.
 //
 // NAME NOTE: `Text`, `Skeleton` and `Config` are nested `Detail` classes; the aliases keep their short names here.
 
@@ -30,6 +34,7 @@ using FluentGpu.Scroll.Runtime;
 using FluentGpu.Signals;
 using FluentGpu.Theming;
 using Wavee.Theming.Contracts;
+using Wavee.Themes.Common;
 using static FluentGpu.Dsl.Ui;
 using BandLayout = Wavee.Detail.BandLayout;
 using Config = Wavee.Detail.Config;
@@ -118,6 +123,8 @@ internal static partial class ClassicDetailFrame
         // none: its plan is a pure function of (bucketed width, flow, title), so it cannot disagree with its own lines.
         bool _rowFlow, _flowInit, _boundsSeen;
         float _lastMeasuredH;
+        // The travel into the band: the pieces' boxes and their ways. The table pins and collapses the hero itself.
+        readonly ShyStage _stage = new();
 
         public HeroHost()
         {
@@ -137,6 +144,7 @@ internal static partial class ClassicDetailFrame
             if (r.H <= 1f) return;
             _boundsSeen = true;
             if (_latest?.Parts.Form == DetailForm.Columns) return;
+            _stage.Grows(r.H);
             Report(r.H);
         }
 
@@ -183,16 +191,28 @@ internal static partial class ClassicDetailFrame
             _rowFlow = VerticalLayout.RowFlow(availW, _rowFlow, _flowInit);
             if (parts.ColumnWidth > 0f) _flowInit = true;
 
+            // ── THE TRAVEL: the pieces' ways into the band from where they are laid out now. The columns form has no band to go to, so nothing travels there and nothing
+            //    of it ever counts as gone (the rail keeps its input however far the rows have scrolled) ──
+            float heroH = parts.HeroHeight > 1f ? parts.HeroHeight : Detail.HeroBandHeight(spec, availW);
+            float cd = VerticalLayout.CollapseDistance(heroH);
+            string? byline = Text.Byline(id.OwnerName, id.Meta, id.Eyebrow);
+            bool searching = !columns && parts.SearchField is not null && parts.SearchExpanded.Value;
+            bool selecting = !columns && parts.SelectionBar is not null && parts.SelectionVisible.Value;
+            ShyBar bar = ClassicShyBar.Geometry(availW, parts.CompactLeft, BandHoldsCover(parts, spec, availW), pivot: false);
+            _stage.Drive(this, UseContext(ScrollCtx.Nearest), null, in bar, columns ? float.MaxValue : cd,
+                columns || searching || id.HeaderPending ? null : stage => Brings(stage, spec, byline, VerticalLayout.BucketW(availW), selecting));
+            bool travels = _stage.Travel is not null;
+
             // ── the body: [the identity slot | the list head], a row at the columns form (the rail hangs beside the bar), stacked otherwise ──
             float gutter = ClassicTiers.PageOf(tiers).Gutter;
-            Element identity = Identity(p, tiers, columns, asideDocked, swapIn, _rowFlow, _boundsSeen, gutter);
+            Element identity = Identity(p, tiers, columns, asideDocked, swapIn, _rowFlow, _boundsSeen, gutter, _stage);
             Element listHead = new BoxEl
             {
                 // Laid out at its final place and size from the commit (the slot beside it lands at once), so the list bar inside fits once; its picture
                 // slides and reveals there.
                 Key = "hero:list-head", Direction = 1, Grow = railForm ? 1f : 0f, Shrink = 0f, Basis = railForm ? 0f : float.NaN, MinWidth = 0f,
                 Layout = ClassicTierMotion.Reflow, OnBoundsChanged = _measureHead,
-                Children = [ToolbarBlock(parts, columns, railForm, head, gutter)],
+                Children = [_stage.Leaves("hero:toolbar:way", ToolbarBlock(parts, columns, railForm, head, gutter))],
             };
             // Its height eases through real layout (the list head moves beside the rail or under the identity; a late row, a re-flow): the rows under the
             // hero ride it instead of jumping. Clipped while it eases in the hero form (the identity is revealed as it grows); the columns form's rail
@@ -204,46 +224,25 @@ internal static partial class ClassicDetailFrame
                 Children = [identity, listHead],
             };
 
-            // ── the STUCK BAND (the hero form's): typography only, NO fill (the offset model — the rows are clipped under it) ──
-            float heroH = parts.HeroHeight > 1f ? parts.HeroHeight : Detail.HeroBandHeight(spec, availW);
-            float cd = VerticalLayout.CollapseDistance(heroH);
-
-            string? byline = Text.Byline(id.OwnerName, id.Meta, id.Eyebrow);
-            Element identityBlock = new BoxEl
-            {
-                Direction = 1, MinWidth = 0f, Shrink = 1f, Gap = 0f,
-                Children = byline is { Length: > 0 } ? [ClassicDetailBand.BandTitle(id.Title), ClassicDetailBand.BandByline(byline)] : [ClassicDetailBand.BandTitle(id.Title)],
-            };
-            // The expanded search field takes the TITLE's place, never the actions' — one zero-gap slot, so the hidden
-            // arm cannot leave a cluster gap behind.
-            Element lead = identityBlock;
-            if (parts.SearchField is { } searchField)
-            {
-                var searchExpanded = parts.SearchExpanded;
-                lead = new BoxEl
-                {
-                    Direction = 0, MinWidth = 0f, Shrink = 1f, Gap = 0f, AlignItems = FlexAlign.Center,
-                    Children =
-                    [
-                        Flow.Show(() => !searchExpanded.Value, identityBlock),
-                        Flow.Show(() => searchExpanded.Value, new BoxEl { Shrink = 0f, Children = [searchField] }),
-                    ],
-                };
-            }
-            Element normalBand = ClassicDetailBand.Band(availW, parts.CompactLeft, lead, parts.BandActions);
+            // ── the STUCK BAND (the hero form's): typography and the small cover, NO fill (the offset model — the rows are clipped under it), and no hairline of its
+            //    own: the list's chrome under it draws the one line ──
+            float barFrom = VerticalLayout.CompactRevealStart(cd), barRise = Design.Reduced ? 0f : Spacing.XS;
+            Element normalBand = ClassicShyBar.Row(_stage, in bar, BandOf(parts, spec, byline, _stage));
 
             // The selection arm swaps the band's CONTENT at the same 56 — the same band in another mode, not a plate.
             Element bandContent = normalBand;
             if (parts.SelectionBar is { } selectionBar)
             {
                 var selectionVisible = parts.SelectionVisible;
-                Element selectionBand = new BoxEl
+                BoxEl selectionBand = new()
                 {
                     Direction = 1, Width = availW, Height = BandLayout.Height,
                     Padding = new Edges4(parts.CompactLeft, 4f, parts.CompactLeft, 4f),
-                    Justify = FlexJustify.Center, HitTestVisible = true,
+                    Justify = FlexJustify.Center, HitTestVisible = compactCanHit,
                     Children = [selectionBar],
                 };
+                // Over a head that travels the band's own pieces come one by one; the selection's commands come in whole.
+                if (travels) selectionBand = selectionBand.Reveal(barFrom, cd - barFrom, barRise);
                 bandContent = new BoxEl
                 {
                     ZStack = true, Width = availW, Height = BandLayout.Height,
@@ -255,29 +254,72 @@ internal static partial class ClassicDetailFrame
                 };
             }
 
-            // Input ownership crosses WITH the band: it takes hits only once stuck (and passes the rest through).
-            // ── INSIGHTS SHEET (additive) ── this gate is what makes the sheet's TWO entry points one control rather
-            //    than two. `parts.BandActions` now carries the sheet's toggle beside Find · Filter · Play, and it is
-            //    live exactly when `compactCanHit` is true, while the hero's own toolbar toggle (inside `expanded`,
-            //    under `presentation` below) is live exactly when it is false. Never both, never neither.
+            // Input ownership crosses WITH the band: it takes hits only once stuck, or piece by piece as the hero's own pieces hand over to it (ShyStage), and passes the
+            // rest through. It lies UNDER the hero: what has come down to it is the hero's until the band's own takes over.
+            // ── INSIGHTS SHEET (additive) ── the sheet has TWO entry points, the hero's own toolbar toggle and the band's word (`parts.BandVerbs`), and they are never both
+            //    live: the toolbar has left, with its input, before the band's words come in.
             // The band exists in both forms (one tree) and is drawn only by the hero form's collapse: hidden, inert and unbound at the columns form.
             BoxEl compact = new()
             {
                 Key = "hero:stuck-band", ZStack = true, Width = availW, Height = BandLayout.Height,
-                HitTestVisible = compactCanHit, HitTestPassThrough = true, Visible = !columns,
+                HitTestVisible = travels || compactCanHit, HitTestPassThrough = true, Visible = !columns,
                 Children = [bandContent],
             };
-            // …and the scrolled-away hero stops eating clicks at the same edge.
-            // It rides the scroll back out of the pinned hero (0 → −cd over the collapse) and fades over the tail of it.
-            BoxEl presentation = ZStack(expanded) with { Direction = 1, HitTestVisible = !compactCanHit };
-            if (!columns)
+            BoxEl presentation = ZStack(expanded) with { Key = "hero:page", Direction = 1, HitTestVisible = travels || !compactCanHit };
+            if (!columns && !travels)
             {
-                compact = compact.Reveal(VerticalLayout.CompactRevealStart(cd), cd - VerticalLayout.CompactRevealStart(cd), Design.Reduced ? 0f : Spacing.XS);
+                // The hero slides away whole: it rides the scroll back out of the pinned hero (0 → −cd over the collapse), fades over the tail of it and stops eating
+                // clicks at the band's edge.
+                compact = compact.Reveal(barFrom, cd - barFrom, barRise);
                 presentation = presentation.Parallax(0.0, cd, 0f, -cd).Fade(VerticalLayout.ExpandedFadeStart(cd), cd, 1f, 0f);
             }
             // The band hangs from a 0-tall slot: it never floors the item's height (the columns form's head is the 52 list bar; a crossing to the hero form
             // eases the item from there instead of stepping to the band's 56 first).
-            return ZStack(presentation, new BoxEl { Key = "hero:band-slot", Direction = 1, Height = 0f, MinWidth = 0f, Children = [compact] }) with { Direction = 1 };
+            return ZStack(new BoxEl { Key = "hero:band-slot", Direction = 1, Height = 0f, MinWidth = 0f, Children = [compact] }, presentation)
+                with { Direction = 1, OnRealized = _stage.At!.Head };
+        }
+
+        /// <summary>What the hero form brings to the band: its cover and title, its meta line where that is all the band's byline says (an album; a list's says its owner
+        /// first, so its lines leave and the byline comes in under the title), and Play, which turns into the band's word.</summary>
+        ShyHead Brings(ShyStage stage, VerticalSpec spec, string? byline, float bw, bool selecting)
+        {
+            var id = spec.Identity;
+            var plan = TitlePlan(spec, bw, _rowFlow);
+            bool docks = byline is not null && string.Equals(byline, id.Meta, StringComparison.Ordinal) && !id.MetaLoading && !id.MetaSettling && spec.Slots.Status is null;
+            return new ShyHead(stage.WeighTitle(id.Title, TitleRun(id.Title, plan.Size), ClassicDetailBand.BandTitle(id.Title)), plan.LineHeight,
+                byline is null ? default : !docks ? ShyRun.BarOnly
+                    // The band's line is quieter, and a narrowed list's line counts what is found: the two are not one picture.
+                    : stage.WeighFacts(byline, R.Type.TrackMeta(byline), ClassicDetailBand.BandByline(byline)) with { OtherFace = true })
+            {
+                HasFacts = docks, HasExtra = true, OwnButtons = true, ButtonsRide = true, Selecting = selecting, CoverFirst = !_rowFlow,
+            };
+        }
+
+        /// <summary>Has the band room for the cover? Beside it the title keeps <see cref="ClassicShyBarRules.TitleRoom"/>. The words at its end are measured where they are
+        /// laid out (they are the reader's language's), and estimated before that.</summary>
+        bool BandHoldsCover(HeroParts parts, VerticalSpec spec, float width)
+        {
+            float ends = _stage.RestOf(ShyPiece.Extra) is { } verbs && _stage.RestOf(ShyPiece.BarPlay) is { } play ? play.Right - verbs.X
+                : Detail.BandActionsClaim(Loc.Get(Strings.Detail.Filter.Find), Loc.Get(Strings.Detail.Filter.Short), Loc.Get(Strings.Detail.Play), spec.Insights is not null);
+            return width - 2f * parts.CompactLeft - ends - BandLayout.ClusterGap - ClassicShyBarRules.Cover - ClassicShyBarRules.CoverGap >= ClassicShyBarRules.TitleRoom;
+        }
+
+        /// <summary>What the page puts in Classic's band (<see cref="ClassicShyBar"/>): the small cover, the title over the byline (the open search field in their place),
+        /// Find, Filter and Insights, and Play as a word.</summary>
+        static ClassicShyBar.Content BandOf(HeroParts parts, VerticalSpec spec, string? byline, ShyStage stage)
+        {
+            var id = spec.Identity;
+            const float Edge = ClassicShyBarRules.Cover, Radius = ClassicShyBarRules.CoverRadius;
+            return new ClassicShyBar.Content(id.Title, stage.ToTop)
+            {
+                Byline = byline, Radius = Radius,
+                // The page's own small cover first: a generated one (Liked Songs' heart, a list's mosaic) has no image url.
+                Cover = stage.Bar.Cover > 0f
+                    ? spec.Slots.CompactCover?.Invoke(Edge) ?? Controls.ArtworkHandOver(id.CoverUrl, Edge, Edge, Radius, decodePx: ClassicShyBarRules.CoverDecode)
+                    : null,
+                Verbs = parts.BandVerbs, Search = parts.SearchField, Searching = parts.SearchExpanded,
+                Play = ClassicShyBar.PlayWord(id.Subject, PlayOf(spec, parts)),
+            };
         }
 
         /// <summary>The list bar's block: the hero form's (the rows' gutter either side, 8 over and 4 under the bar), the rail form's (8 over the bar, the
@@ -331,9 +373,10 @@ internal static partial class ClassicDetailFrame
     /// by exactly that, <see cref="ListInsets"/>), in a box as tall as the list's viewport with its own scroller, or the collapsed strip in its place; on a
     /// page with no rail the head (the title and the meta line). ONE tree: the cover, the eyebrow, the title, the meta, the actions and the description are
     /// the same keyed nodes in every form, re-arranged (the cover's bounds tween, every row glides); what one form draws and the other does not (the rule
-    /// and the hero's artist run; the rail's owner, artists, courtesy rows and release) enters and leaves on the declared swap fade.</summary>
+    /// and the hero's artist run; the rail's owner, artists, courtesy rows and release) enters and leaves on the declared swap fade. Each piece stands in its box of
+    /// the <paramref name="stage"/> in both forms (<see cref="ShyStage"/>): they move at the hero form alone.</summary>
     static Element Identity(DetailHeroProps p, global::Wavee.Theming.TierFacts tiers, bool columns, bool asideDocked, EnterExit? swapIn, bool rowFlow,
-        bool boundsSeen, float gutter)
+        bool boundsSeen, float gutter, ShyStage stage)
     {
         var spec = p.Spec;
         var parts = p.Parts;
@@ -358,10 +401,10 @@ internal static partial class ClassicDetailFrame
         float gap = VerticalLayout.HeroGapFor(bw, rowFlow);
         float art = VerticalLayout.ArtworkFor(bw, rowFlow);
         float contentW = VerticalLayout.ContentWidthFor(bw, rowFlow);
-        var plan = VerticalLayout.TitleTypeFor(bw, rowFlow, id.Title,
-            eyebrow: f.Eyebrow, attribution: f.Attribution, meta: f.Meta, pulse: f.Pulse, chart: f.Chart);
+        var plan = TitlePlan(spec, bw, rowFlow);
         float identityGap = VerticalLayout.IdentityGapFor(bw, rowFlow, plan,
             f.Eyebrow, f.Attribution, f.Meta, pulse: f.Pulse, chart: f.Chart);
+        LayoutTransition? glide = stage.Pinned ? null : HeroReflowMotion;
 
         // ── the rail's (the columns form): its live width, its cover (the column less the tier's side padding), the rung's title cap and clamp ──
         float railW = tc?.RailWidth ?? 0f;
@@ -379,51 +422,42 @@ internal static partial class ClassicDetailFrame
 
         // ── the lead: the eyebrow (the rail shows it for TypeYear only, W27; the hero wherever the page has one) ──
         if (railForm ? rr.Eyebrow : !head && f.Eyebrow)
-            rows.Add(Late("hero-eyebrow", ClassicDetailKit.EyebrowRun(id.Eyebrow) with { Width = railForm ? railCover : float.NaN }, swapIn));
+            rows.Add(Late("hero-eyebrow", stage.Lead("hero-eyebrow:way", ClassicDetailKit.EyebrowRun(id.Eyebrow) with { Width = railForm ? railCover : float.NaN }), swapIn, stage));
         // The rail's owner row, before the title. A page's own attribution builder is the hero's attribution too: one node that moves (after the rule at
         // the hero form); the default owner block is the rail's alone (the hero's default is the owner run).
         bool pageAttribution = slots.Attribution is not null && id.Kind != DetailKind.Album;
         if (railForm && rr.Owner)
         {
-            if (pageAttribution) rows.Add(Late("hero-attribution", slots.Attribution!(railCover), swapIn));
-            else rows.Add(Late("rail:owner", OwnerBlock(id, railCover), swapIn));
+            if (pageAttribution) rows.Add(Late("hero-attribution", stage.Words("hero-attribution:way", slots.Attribution!(railCover)), swapIn, stage));
+            else rows.Add(Late("rail:owner", OwnerBlock(id, railCover), swapIn, stage));
         }
 
         // ── the title: ONE node. The hero's plan (one size per bucketed width), the rail's (the rung is its cap), or the head's display face in its fixed
         //    52 line box; drawn exactly, wrapping freely, ellipsised only past the pathological cap ──
         Element title;
-        if (head)
-            title = R.Type.SurfaceDisplay(id.Title) with { MaxLines = 1, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f };
+        TextEl titleRun;
+        if (head) title = titleRun = R.Type.SurfaceDisplay(id.Title) with { MaxLines = 1, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f };
         else
         {
             var titlePlan = railForm ? VerticalLayout.RailTitleTypeFor(railCover, titleCap, id.Title) : plan;
             float titleW = railForm ? railCover : plan.WrapWidth;
-            title = slots.Title?.Invoke(titlePlan.Size, float.NaN)
-                ?? R.Type.DetailHero(id.Title) with
-                {
-                    Size = titlePlan.Size, Weight = 600,
-                    // CLEARED: the natural line box of the size drawn (the plan's LineHeight is that same number).
-                    LineHeight = float.NaN,
-                    Width = titleW, MaxWidth = titleW,
-                    // WRAPS freely: the cap is the pathological-length guard, never the plan's line count.
-                    Wrap = TextWrap.WrapWholeWords, MaxLines = VerticalLayout.TitleLineCap,
-                    Trim = TextTrim.CharacterEllipsis, Color = Tok.TextPrimary,
-                };
+            titleRun = TitleRun(id.Title, titlePlan.Size);
+            title = slots.Title is { } edit ? stage.Edits(edit(titlePlan.Size, float.NaN)) : titleRun with { Width = titleW, MaxWidth = titleW };
         }
-        rows.Add(Block("hero-title", new BoxEl
+        rows.Add(Block("hero-title", stage.Title("hero-title:way", titleRun, new BoxEl
         {
             Direction = 1, MinWidth = 0f, Height = head ? ClassicDetailLayout.HeadTitleLine : float.NaN, Children = [title],
-        }));
+        }), stage));
 
         // ── the hero form's rule and artist run (the rail's artists are its own line, after the title) ──
         if (!columns)
         {
-            rows.Add(Swap("hero-rule", Controls.AccentRule(accent), swapIn));
-            if (f.Attribution) rows.Add(Late("hero-attribution", HeroAttribution(id, slots, contentW, accent), swapIn));
+            rows.Add(Swap("hero-rule", stage.Words("hero-rule:way", Controls.AccentRule(accent)), swapIn, stage));
+            if (f.Attribution) rows.Add(Late("hero-attribution", stage.Words("hero-attribution:way", HeroAttribution(id, slots, contentW, accent)), swapIn, stage));
         }
         if (railForm && rr.Artists)
             rows.Add(Late("rail:artists", slots.Attribution?.Invoke(railCover)
-                ?? (id.Artists is { Count: > 0 } billed ? BilledArtists(billed, railCover) : new BoxEl()), swapIn));
+                ?? (id.Artists is { Count: > 0 } billed ? BilledArtists(billed, railCover) : new BoxEl()), swapIn, stage));
 
         // ── the meta: ONE node in every form. While a find or a filter narrows the list it reads "3 of 48 songs · 11 min (filtered)" (tuned Classic D4) —
         //    its own component, so a keystroke re-renders one line ──
@@ -433,7 +467,7 @@ internal static partial class ClassicDetailFrame
             float metaMax = railForm || head ? float.NaN : contentW;
             int metaLines = head ? 1 : 2;
             var shown = rail?.Shown ?? parts.Columns?.Head?.Shown;
-            rows.Add(Late("hero-meta", new BoxEl
+            rows.Add(Late("hero-meta", stage.Facts("hero-meta:way", new BoxEl
             {
                 Direction = 1, MinWidth = 0f, Height = head ? ClassicDetailLayout.HeadMetaLine : float.NaN,
                 Children =
@@ -445,30 +479,31 @@ internal static partial class ClassicDetailFrame
                     // never comes and goes with it (a gap cannot ease).
                     .. !head && slots.Status is { } status ? new[] { StatusRow("hero-status", status(railForm ? railCover : contentW, false)) } : [],
                 ],
-            }, swapIn));
+            }, passed: true), swapIn, stage));
         }
 
         // ── the status rows: the daylist's pulse, the chart's news (one node each in both forms) ──
-        if ((railForm ? id.DaylistExpiresAtMs > 0 : !head && f.Pulse) && slots.Pulse is { } pulse) rows.Add(Late("hero-pulse", pulse(), swapIn));
-        if (railForm ? id.ChartNewEntries > 0 : !head && f.Chart) rows.Add(Late("hero-chart", ChartCaption(id, slots), swapIn));
+        if ((railForm ? id.DaylistExpiresAtMs > 0 : !head && f.Pulse) && slots.Pulse is { } pulse)
+            rows.Add(Late("hero-pulse", stage.Words("hero-pulse:way", pulse(), passed: true), swapIn, stage));
+        if (railForm ? id.ChartNewEntries > 0 : !head && f.Chart) rows.Add(Late("hero-chart", stage.Words("hero-chart:way", ChartCaption(id, slots), passed: true), swapIn, stage));
 
         // ── the actions: ONE row in both forms (the Play split, then Shuffle · the heart · Share · More in one wrap, the window tier's targets); the rail
         //    breaks after the split where its tier says (C-Album-Small) ──
         if (!head)
         {
             float target = detailTier.Target;
-            Action play = spec.PlayAll ?? rail?.Play ?? DetailVerbs.PlayContext(id.Subject);
-            Element primary = ClassicDetailKit.PlaySplit(id.Subject, spec.Accent, play, target);
+            Element primary = stage.Play("vhero-play:way", ClassicDetailKit.PlaySplit(id.Subject, spec.Accent, PlayOf(spec, parts), target));
             float topMargin = railForm ? RailLayout.CtaTopMargin : Spacing.XS;
-            rows.Add(Block("hero-actions", ClassicDetailKit.ActionRow("vhero-actions", primary,
+            BoxEl actions = ClassicDetailKit.ActionRow("vhero-actions", primary,
                 ClassicDetailKit.FixedActions("vhero-", id, heart, acts, spec.Accent, MathF.Max(RailLayout.FabSize, target)),
-                topMargin, railForm && railRec.BreakAfterPrimary ? railCover : 0f)));
+                topMargin, railForm && railRec.BreakAfterPrimary ? railCover : 0f, group => stage.Other("vhero-actions:way", group));
+            rows.Add(Block("hero-actions", stage.Holds(stage.Pinned ? actions with { Layout = null } : actions), stage));
         }
 
         // ── the rail's courtesy rows: the countdown, About this release (the band under the rows holds them at the hero form) ──
         if (railForm)
         {
-            if (id.UpcomingAtUnixSeconds > 0 && slots.PreRelease is { } pre) rows.Add(Late("rail:prerelease", pre(), swapIn));
+            if (id.UpcomingAtUnixSeconds > 0 && slots.PreRelease is { } pre) rows.Add(Late("rail:prerelease", pre(), swapIn, stage));
             // Release facts arrive after the frame: the late panel keeps out of the rows' shove (ClassicDetailKit.ReleaseRow).
             if (!asideDocked && cfg.Badges == BadgeStyle.TypeYear && slots.ReleasePanel is { } release)
                 rows.Add(ClassicDetailKit.ReleaseRow("rail:release", release(false)) with
@@ -485,7 +520,7 @@ internal static partial class ClassicDetailFrame
             int descLines = railForm ? railDescLines : VerticalLayout.DescriptionMaxLines(rowFlow);
             float descSize = railForm ? RailDescriptionSize : HeroDescriptionSize;
             if (id.EditableMetadata && slots.Description is { } editDescription)
-                description = editDescription(descW);
+                description = stage.Edits(editDescription(descW));
             else if (id.DescriptionHtml is { Length: > 0 } html)
                 // Clamped with the inline "… More" the engine shows only when the body overflows, and the whole text on hover while collapsed (fullTextTip).
                 description = Controls.ExpandableRichText(html, descSize, Tok.TextSecondary, accent, descW, descLines,
@@ -498,52 +533,59 @@ internal static partial class ClassicDetailFrame
         int decodePx = railForm ? RailCoverDecodePx : VerticalLayout.ArtworkDecodePx(art, boundsSeen);
         var rowKids = new List<Element>(2);
         if (!head)
-            rowKids.Add(ClickableCover(new BoxEl
+            // Its place glides and fades with the form; the cover in it eases its own size, and goes its way into the band (three boxes: one motion each).
+            rowKids.Add(stage.Holds(new BoxEl
             {
-                Key = "hero:cover",
-                Width = coverEdge, Height = coverEdge, Shrink = 0f,
-                Corners = CornerRadius4.All(Radii.Card), Shadow = Elevation.Card, ClipToBounds = true,
-                Animate = HeroGeometryMotion, TransformOriginX = 0f, TransformOriginY = 0f,
-                Enter = swapIn, Exit = ClassicTierMotion.SwapFade,
-                Draggable = acts.CoverDrag is { } drag ? Drag.Source(drag) : null,
-                Children = [slots.Cover?.Invoke(coverEdge)
-                    ?? Controls.Artwork(id.CoverUrl, coverEdge, coverEdge, Radii.Card, decodePx: decodePx, saturation: 1.18f)],
-            }, acts.CoverClick));
+                Key = "hero:cover-place", Shrink = 0f, Layout = glide, Enter = swapIn, Exit = ClassicTierMotion.SwapFade,
+                Children =
+                [
+                    stage.Cover("hero:cover:way", ClickableCover(new BoxEl
+                    {
+                        Key = "hero:cover",
+                        Width = coverEdge, Height = coverEdge, Shrink = 0f,
+                        Corners = CornerRadius4.All(Radii.Card), Shadow = Elevation.Card, ClipToBounds = true,
+                        Animate = HeroGeometryMotion, TransformOriginX = 0f, TransformOriginY = 0f,
+                        Draggable = acts.CoverDrag is { } drag ? Drag.Source(drag) : null,
+                        Children = [slots.Cover?.Invoke(coverEdge)
+                            ?? Controls.Artwork(id.CoverUrl, coverEdge, coverEdge, Radii.Card, decodePx: decodePx, saturation: 1.18f)],
+                    }, acts.CoverClick)),
+                ],
+            }));
         bool besideCover = !columns && rowFlow;
         // AlignItems Stretch (+ a definite width when stacked) is load-bearing: the action row WRAPS, and a wrap needs a definite width to wrap against.
-        rowKids.Add(new BoxEl
+        rowKids.Add(stage.Holds(new BoxEl
         {
             Key = "hero:rows", Direction = 1, AlignItems = FlexAlign.Stretch, MinWidth = 0f,
             Gap = railForm ? railRec.Gap : head ? ClassicTiers.HeadMetaGap : identityGap,
             Width = railForm ? railCover : head || besideCover ? float.NaN : contentW,
             Grow = besideCover ? 1f : 0f, Basis = besideCover ? 0f : float.NaN,
             MinHeight = columns ? 0f : VerticalLayout.IdentityMinHeightFor(bw, rowFlow),
-            Layout = HeroReflowMotion,
+            Layout = glide,
             Children = rows.ToArray(),
-        });
+        }));
         // Stacked ↔ row ↔ the rail's column is the SAME children in the same order: the re-arrangement animates as one gesture.
-        Element artRow = new BoxEl
+        Element artRow = stage.Holds(new BoxEl
         {
             Key = "hero:art-row", Direction = (byte)(besideCover ? 0 : 1), Gap = railForm ? railRec.Gap : head ? 0f : gap,
             AlignItems = head ? FlexAlign.Stretch : FlexAlign.Start, MinWidth = 0f,
-            Animate = HeroReflowMotion,
+            Animate = glide,
             Children = rowKids.ToArray(),
-        };
+        });
 
-        Element column = new BoxEl
+        Element column = stage.Holds(new BoxEl
         {
             Key = "hero:column", Direction = 1, MinWidth = 0f, Width = railForm ? railW : float.NaN, Shrink = railForm ? 0f : 1f,
             Padding = railForm ? railRec.Padding
                 : head ? new Edges4(gutter, ClassicTiers.HeadTop, gutter, ClassicDetailLayout.HeadPadBottom)
                 : new Edges4(pad, pad, pad, VerticalLayout.HeroBottomPad),
-            Animate = HeroReflowMotion,
+            Animate = glide,
             Children = description is null
                 ? [artRow]
-                : [artRow, Late("hero-description", description.Value, swapIn) with
+                : [artRow, Late("hero-description", stage.Words("hero-description:way", description.Value, passed: true), swapIn, stage) with
                     {
                         Margin = new Edges4(0f, railForm ? railRec.Gap : VerticalLayout.DescriptionGapFor(rowFlow), 0f, 0f),
                     }],
-        };
+        });
         // The identity's loading state: the header shimmers it whole until it has answered, cross-dissolving once (the rail's rows at the columns form, the
         // hero's at the hero form). The hero list mounts at once (no loading band, audit B7 r2), so this is the head's one loading state, and the swap EASES
         // its height (SmoothResize): rows the data brings (a second title line, the description) open with the chrome and the rows riding them, never a
@@ -558,8 +600,8 @@ internal static partial class ClassicDetailFrame
             OnFailed: null, Reveal: SkelReveal.FadeOnly, Style: Design.Skeleton, Group: null, SmoothResize: true);
 
         // The rail's own scroller (the last resort once its text has given): as tall as the list's viewport at the columns form, so what the rail holds past
-        // the fold stays reachable; at the hero form it sizes to the column (never scrolls: the list carries the hero). The collapsed strip stands in its
-        // place while the rail is collapsed (its fill is the frame's ground, as the rail's is).
+        // the fold stays reachable; at the hero form it is a plain column on the same nodes (Scrolls: the list carries the hero, its scroll moves the pieces, and nothing
+        // clips one on its way). The collapsed strip stands in its place while the rail is collapsed (its fill is the frame's ground, as the rail's is).
         Element body;
         if (collapsed)
         {
@@ -575,7 +617,7 @@ internal static partial class ClassicDetailFrame
         else
             body = Ui.ScrollView(region) with
             {
-                Key = "hero:identity-scroll", ContentSized = true, Shrink = 1f, MinHeight = 0f, Grow = railForm ? 1f : 0f,
+                Key = "hero:identity-scroll", ContentSized = true, Shrink = 1f, MinHeight = 0f, Grow = railForm ? 1f : 0f, Scrolls = railForm,
                 ScrollKey = "hero:identity:" + id.Subject.Text,
             };
         var viewportH = parts.ViewportHeight;
@@ -590,12 +632,13 @@ internal static partial class ClassicDetailFrame
             [
                 new BoxEl
                 {
-                    // CLIPS at the columns form (bug B): the cover takes an explicit square of the rail's edge; while a split settles a width that has not caught
-                    // up must not paint over the list's lanes. The resist cue fades it (paint-bound: the cue never re-renders the rail).
+                    // CLIPS (bug B): the cover takes an explicit square of the rail's edge; while a split settles a width that has not caught up must not paint over
+                    // the list's lanes, and at the hero form a rail's row on its way out must not paint over the rows (what travels goes up, inside the hero). The
+                    // resist cue fades it (paint-bound: the cue never re-renders the rail).
                     Key = "hero:rail-frame", Direction = 1, MinWidth = 0f, MinHeight = 0f,
                     Width = railForm ? (collapsed ? tc!.CompactWidth : railW) : float.NaN,
                     Grow = railForm ? 0f : 1f, Shrink = railForm ? 0f : 1f, Basis = railForm ? float.NaN : 0f,
-                    Height = frameH, ClipToBounds = railForm,
+                    Height = frameH, ClipToBounds = true,
                     Opacity = railForm ? tc!.RailOpacity : 1f,
                     Children = [body],
                 },
@@ -610,7 +653,28 @@ internal static partial class ClassicDetailFrame
 
     static readonly Action s_noop = static () => { };
 
-    /// <summary>A keyed identity row present in both forms: the row shove, its height eased where the form re-measures it.</summary>
+    /// <summary>The hero form's title at one bucketed width: the size it is drawn at, its line box, its lines.</summary>
+    static VerticalLayout.TitleTypePlan TitlePlan(VerticalSpec spec, float bw, bool rowFlow)
+    {
+        var f = Detail.FlagsOf(spec);
+        return VerticalLayout.TitleTypeFor(bw, rowFlow, spec.Identity.Title, eyebrow: f.Eyebrow, attribution: f.Attribution, meta: f.Meta, pulse: f.Pulse, chart: f.Chart);
+    }
+
+    /// <summary>The title's run at <paramref name="size"/>: what the hero and the rail draw (at their measure), and what the travel weighs against the band's.</summary>
+    static TextEl TitleRun(string title, float size) => R.Type.DetailHero(title) with
+    {
+        Size = size, Weight = 600,
+        // CLEARED: the natural line box of the size drawn (the plan's LineHeight is that same number).
+        LineHeight = float.NaN,
+        // WRAPS freely: the cap is the pathological-length guard, never the plan's line count.
+        Wrap = TextWrap.WrapWholeWords, MaxLines = VerticalLayout.TitleLineCap,
+        Trim = TextTrim.CharacterEllipsis, Color = Tok.TextPrimary,
+    };
+
+    /// <summary>The page's Play: the head's split and the band's word are one control.</summary>
+    static Action PlayOf(VerticalSpec spec, HeroParts parts)
+        => spec.PlayAll ?? parts.Columns?.TwoColumn?.Rail?.Play ?? DetailVerbs.PlayContext(spec.Identity.Subject);
+
     /// <summary>The page's status row (Local Files' first scan, #240 S4), the last part of the meta's row (its air above is a padding inside it: the column's
     /// gap never comes and goes with it). It fades up and leaves on the swap fade; the meta's row eases its height and the rows under it glide (GrowShove).</summary>
     static BoxEl StatusRow(string key, Element child) => new()
@@ -619,21 +683,23 @@ internal static partial class ClassicDetailFrame
         Enter = ClassicDetailKit.FadeUp, Exit = ClassicTierMotion.SwapFade, Children = [child],
     };
 
-    static BoxEl Block(string key, Element child) => new()
+    /// <summary>A keyed identity row present in both forms: the row shove, its height eased where the form re-measures it (not while the head's pieces stand in the
+    /// band: a glide of the row they are laid out in would carry them out of it).</summary>
+    static BoxEl Block(string key, Element child, ShyStage stage) => stage.Holds(new BoxEl
     {
-        Key = key, Direction = 1, MinWidth = 0f, Layout = ClassicDetailKit.GrowShove, Children = [child],
-    };
+        Key = key, Direction = 1, MinWidth = 0f, Layout = stage.Pinned ? null : ClassicDetailKit.GrowShove, Children = [child],
+    });
 
     /// <summary>A keyed identity row that can arrive late (it fades up), and that one form may not draw (it leaves on the swap fade; a re-arrangement brings
     /// it in on the same fade).</summary>
-    static BoxEl Late(string key, Element child, EnterExit? swapIn) => Block(key, child) with
+    static BoxEl Late(string key, Element child, EnterExit? swapIn, ShyStage stage) => Block(key, child, stage) with
     {
         Enter = swapIn ?? ClassicDetailKit.FadeUp, Exit = ClassicTierMotion.SwapFade,
     };
 
     /// <summary>A keyed row of one form only that arrives with its page (the hero's rule): it enters and leaves on the declared swap fade, with no entrance
     /// of its own when the page first draws it.</summary>
-    static BoxEl Swap(string key, Element child, EnterExit? swapIn) => Block(key, child) with { Enter = swapIn, Exit = ClassicTierMotion.SwapFade };
+    static BoxEl Swap(string key, Element child, EnterExit? swapIn, ShyStage stage) => Block(key, child, stage) with { Enter = swapIn, Exit = ClassicTierMotion.SwapFade };
 
     /// <summary>The hero attribution — THREE arms in precedence order after the page's own slot: the collaborator pile
     /// (width-keyed), the owner run, the billed-artist accent spans (NoWrap, one line, ", " joined).</summary>

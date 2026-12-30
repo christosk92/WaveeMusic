@@ -18,10 +18,12 @@ using FluentGpu.Dsl;
 using FluentGpu.Foundation;
 using FluentGpu.Hooks;
 using FluentGpu.Localization;
+using FluentGpu.Scroll.Runtime;
 using FluentGpu.Signals;
 using FluentGpu.Theming;
 using Wavee.Theming;
 using Wavee.Theming.Contracts;
+using Wavee.Themes.Common;
 using static FluentGpu.Dsl.Ui;
 using P = Wavee.Themes.Classic.ClassicPodcastRules;
 
@@ -38,6 +40,8 @@ internal static class ClassicPodcastAudiobook
 
     sealed class PageHost : Component
     {
+        readonly ScrollHandle _scroll = new();
+
         public override Element Render()
         {
             var p = UseProps<AudiobookPageProps>();
@@ -51,61 +55,83 @@ internal static class ClassicPodcastAudiobook
             ColorF accent = ClassicPodcastKit.Accent(tone);
             var a = new Args(p, v, lay, accent, playing, UseContext(PodcastPagePlace.OpenFull));
             var seed = a with { V = AudiobookView.Placeholder };
-            Element column = new SkelRegionEl(
+            // A part of the cover column behind its skeleton boundary; `says`: it says that the page failed (another part of the same column stays empty then).
+            Element Loads(Func<Args, bool, Element> part, bool says = true) => new SkelRegionEl(
                 Pending: () => p.View.Value.Load == PodcastLoad.Pending, Failed: () => p.View.Value.Load == PodcastLoad.Failed,
-                Content: () => Column(a), ShimmerSource: () => Column(seed),
-                OnFailed: () => Controls.Vacancy(Controls.VacancyVoice.Error), Reveal: SkelReveal.Soft,
+                Content: () => part(a, true), ShimmerSource: () => part(seed, false),
+                OnFailed: says ? static () => Controls.Vacancy(Controls.VacancyVoice.Error) : static () => new BoxEl(), Reveal: SkelReveal.Soft,
                 Style: SkeletonStyle.Default with { DeriveComponents = true }, Group: null, SmoothResize: true);
+            Element? column = lay.Stacked ? null : Loads(static (a, _) => Column(a));
+            Element? rest = lay.Stacked ? Loads(static (a, _) => ClassicPodcastKit.Column([ClassicPodcastKit.Up("cpa-under", Under(a)), .. After(a)]), says: false) : null;
+            Element head = ClassicPodcastHead.Of(lay, _scroll, stage => Loads((a, live) => OpenHead(a, live ? stage : ShyStage.AtRest)), () => HeadSays(a));
             Element main = new SkelRegionEl(
                 Pending: () => p.View.Value.Load == PodcastLoad.Pending, Failed: static () => false,
                 Content: () => MainColumn(a), ShimmerSource: () => MainColumn(seed), OnFailed: null, Reveal: SkelReveal.Soft,
                 Style: SkeletonStyle.Default with { DeriveComponents = true }, Group: null, SmoothResize: true);
-            return ClassicPodcastKit.Page(p.RouteKey, lay, tone, column, main);
+            return ClassicPodcastKit.Page(p.RouteKey, lay, tone, column, head, rest, main, _scroll);
         }
     }
 
     // ══ THE COLUMN ══════════════════════════════════════════════════════════════════════════════════════════════════════════
 
-    static Element Column(Args a)
+    /// <summary>The whole column, beside the contents.</summary>
+    static Element Column(Args a) => ClassicPodcastKit.Column([.. Identity(a, ShyStage.AtRest), ClassicPodcastKit.Up("cpa-up", [Primary(a), .. Under(a)]), .. After(a)]);
+
+    /// <summary>The open head of the column that stands over the contents (Compact): down to the primary, in the stage's boxes.</summary>
+    static Element OpenHead(Args a, ShyStage stage) => ClassicPodcastHead.Column(stage, true, [.. Identity(a, stage), stage.Play("cp-head:play", Primary(a))]);
+
+    /// <summary>What the head's band says: the book over its facts, and the primary's word.</summary>
+    static ClassicPodcastHead.Says HeadSays(Args a)
+    {
+        var v = a.V;
+        string facts = v.Rating.Length > 0 ? v.Rating + Stars(v) + (v.Meta.Length > 0 ? P.Dot : "") + string.Join(P.Dot, v.Meta) : string.Join(P.Dot, v.Meta);
+        return new ClassicPodcastHead.Says(v.Title, ClassicPodcastKit.Title(v.Title), facts, ClassicPodcastKit.PlainLine(facts))
+        {
+            ArtUrl = v.ArtUrl, FactsStyled = v.Rating.Length > 0, Play = (PrimaryWord(a), a.P.Play),
+        };
+    }
+
+    static string Stars(AudiobookView v) => " ★" + (v.RatingCount.Length > 0 ? " " + v.RatingCount : "");
+
+    /// <summary>The column's first parts, in <paramref name="stage"/>'s boxes: the cover and the book's words.</summary>
+    static List<Element> Identity(Args a, ShyStage stage)
     {
         var v = a.V;
         var p = a.P;
         var lay = a.Lay;
-        var kids = new List<Element>(10)
-        {
-            new BoxEl
-            {
-                Key = "cpa-cover", Shrink = 0f, AlignSelf = FlexAlign.Start, Layout = ClassicTierMotion.Reflow, Draggable = p.CoverDrag,
-                Children = [Controls.Artwork(v.ArtUrl, lay.Cover, lay.Cover, P.CoverRadius, decodePx: P.CoverDecode)],
-            },
-        };
         var tags = v.Included && v.IncludedTag.Length > 0 ? new[] { ClassicPodcastKit.Tag(v.IncludedTag, null, Design.Palette.ReadableInk(a.Accent)) } : [];
         string? route = v.KindRoute;
         var words = new List<Element>(6)
         {
-            ClassicPodcastKit.Kind(v.Kind, route is { Length: > 0 } ? () => p.OpenRoute(route) : null, tags),
-            ClassicPodcastKit.Title(v.Title),
+            stage.Lead("cp-head:kind", ClassicPodcastKit.Kind(v.Kind, route is { Length: > 0 } ? () => p.OpenRoute(route) : null, tags)),
+            stage.Title("cp-head:title", ClassicPodcastKit.Title(v.Title)),
         };
-        if (v.Subtitle.Length > 0) words.Add(ClassicPodcastKit.Sub(v.Subtitle));
+        if (v.Subtitle.Length > 0) words.Add(stage.Words("cp-head:subtitle", ClassicPodcastKit.Sub(v.Subtitle)));
         var credits = new List<TextSpan>(8);
         Credit(credits, v.ByLabel, v.Authors, p.OpenUri);
         if (v.Authors.Length > 0 && v.Narrators.Length > 0) credits.Add(new TextSpan("\n"));
         Credit(credits, v.NarratedByLabel, v.Narrators, p.OpenUri);
-        if (credits.Count > 0) words.Add(ClassicPodcastKit.Line([.. credits]) with { Key = "cpa-credits" });
+        if (credits.Count > 0) words.Add(stage.Words("cp-head:credits", ClassicPodcastKit.Line([.. credits]) with { Key = "cpa-credits" }));
         var meta = new List<TextSpan>(4);
         if (v.Rating.Length > 0)
         {
             meta.Add(ClassicPodcastKit.Strong(v.Rating));
-            meta.Add(new TextSpan(" ★" + (v.RatingCount.Length > 0 ? " " + v.RatingCount : "")));
+            meta.Add(new TextSpan(Stars(v)));
         }
         if (v.Meta.Length > 0) meta.Add(new TextSpan((meta.Count > 0 ? P.Dot : "") + string.Join(P.Dot, v.Meta)));
-        if (meta.Count > 0) words.Add(ClassicPodcastKit.Line([.. meta]));
-        kids.Add(new BoxEl { Key = "cpa-id", Direction = 1, Gap = P.FactsRowGap, MinWidth = 0f, Children = words.ToArray() });
-        kids.Add(Up(a));
-        if (Notice(a) is { } notice) kids.Add(notice);
-        kids.Add(Commands(a));
-        return new BoxEl { Direction = 1, Gap = P.ColumnGap, MinWidth = 0f, Children = kids.ToArray() };
+        if (meta.Count > 0) words.Add(stage.Facts("cp-head:facts", ClassicPodcastKit.Line([.. meta])));
+        return
+        [
+            ClassicPodcastHead.Cover("cpa-cover", stage, new BoxEl
+            {
+                Draggable = p.CoverDrag, Children = [Controls.Artwork(v.ArtUrl, lay.Cover, lay.Cover, P.CoverRadius, decodePx: P.CoverDecode)],
+            }),
+            stage.Holds(new BoxEl { Key = "cpa-id", Direction = 1, Gap = P.FactsRowGap, MinWidth = 0f, Children = words.ToArray() }),
+        ];
     }
+
+    /// <summary>The column's last parts: the hours notice or the price, and the commands.</summary>
+    static Element[] After(Args a) => Notice(a) is { } notice ? [notice, Commands(a)] : [Commands(a)];
 
     static void Credit(List<TextSpan> spans, string label, ImmutableArray<AudiobookPersonVm> people, Action<string> open)
     {
@@ -119,14 +145,20 @@ internal static class ClassicPodcastAudiobook
         }
     }
 
-    static Element Up(Args a)
+    static string PrimaryWord(Args a) => a.Playing ? Loc.Get(Strings.Podcast.Pages.Pause) : a.V.PrimaryLabel;
+
+    static Element Primary(Args a)
+    {
+        string glyph = a.Playing ? Icons.Pause : a.V.State == AudiobookState.Finished ? Icons.Refresh : Icons.Play;
+        return ClassicPodcastKit.Primary("cpa-primary", PrimaryWord(a), glyph, a.Accent, a.V.PrimaryAccent, a.P.Play, [], a.Lay.Target);
+    }
+
+    /// <summary>What stands right under the primary: where you are (or what it plays), and the player's tools for a book.</summary>
+    static Element[] Under(Args a)
     {
         var v = a.V;
         var p = a.P;
         var lay = a.Lay;
-        string glyph = a.Playing ? Icons.Pause : v.State == AudiobookState.Finished ? Icons.Refresh : Icons.Play;
-        string label = a.Playing ? Loc.Get(Strings.Podcast.Pages.Pause) : v.PrimaryLabel;
-        var kids = new List<Element>(4) { ClassicPodcastKit.Primary("cpa-primary", label, glyph, a.Accent, v.PrimaryAccent, p.Play, [], lay.Target) };
         // Where you are: "Chapter 9 of 19 · name" over the whole book's bar and its words (live), or what Start listening plays.
         Element where;
         if (v.State == AudiobookState.InProgress)
@@ -159,14 +191,13 @@ internal static class ClassicPodcastAudiobook
             where = ClassicPodcastKit.UpLabel("", v.UpTitle, v.UpSub, -1f, a.Accent);
         // The label changes form when the listener's place lands after the page (a length over the chapter count, then a chapter's name over the
         // book's bar): its slot eases to the new height and what stands under it rides the difference, instead of stepping down a line.
-        kids.Add(new BoxEl { Key = "cpa-where", Direction = 1, MinWidth = 0f, Layout = ClassicTierMotion.Resize, Children = [where] });
+        where = new BoxEl { Key = "cpa-where", Direction = 1, MinWidth = 0f, Layout = ClassicTierMotion.Resize, Children = [where] };
         var tools = new List<Element>(3);
         if (v.State == AudiobookState.NotStarted && v.SampleId is not null)
             tools.Add(Button.Create(v.SampleButton, p.PlaySample, glyph: Icons.Play) with { Key = "cpa-sample", Height = lay.Target, Shrink = 0f, MinWidth = 0f });
         tools.Add(Embed.Comp(p, static () => new SpeedHost()) with { Key = "cpa-speed" });
         tools.Add(Embed.Comp(p, static () => new SleepHost()) with { Key = "cpa-sleep" });
-        kids.Add(new BoxEl { Key = "cpa-tools", Direction = 0, Wrap = true, Gap = P.CommandGap, AlignItems = FlexAlign.Center, MinWidth = 0f, Children = tools.ToArray() });
-        return new BoxEl { Key = "cpa-up", Direction = 1, Gap = P.UpGap, MinWidth = 0f, Children = kids.ToArray() };
+        return [where, new BoxEl { Key = "cpa-tools", Direction = 0, Wrap = true, Gap = P.CommandGap, AlignItems = FlexAlign.Center, MinWidth = 0f, Children = tools.ToArray() }];
     }
 
     sealed class SpeedHost : Component

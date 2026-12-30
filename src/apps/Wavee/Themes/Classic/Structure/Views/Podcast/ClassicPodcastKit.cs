@@ -3,8 +3,8 @@
 // Concept `winui-podcast-v2.html` (theme=classic) "Classic: the cover column": every page is an album page.
 //
 //   Page(...)        the cover-tone ground under the page; from Small up a row of [the cover column (the rail's layer fill, its own scroller, as Classic's
-//                    detail rail) | the list column (the page's scroller)]; at Compact one scroller, the column stacked over the list. The two forms are a
-//                    declared swap (`ClassicTierMotion.SwapFade`).
+//                    detail rail) | the list column (the page's scroller)]; at Compact one scroller, the column stacked over the list, its first parts the
+//                    page's pinned head (`ClassicPodcastHead`). The two forms are a declared swap (`ClassicTierMotion.SwapFade`).
 //   Kind / Title / Sub / Line   the column's words: the kind line (a link where it has a hub) with its tags, the 28/36 title (22/28 for an episode),
 //                    the 14/20 secondary sub, the 12/18 lines.
 //   Ledger(...)      the listened bar: played, in progress, to go, new, each a segment drawn to its count, and its words under it.
@@ -31,6 +31,7 @@ using FluentGpu.Signals;
 using FluentGpu.Theming;
 using Wavee.Theming;
 using Wavee.Theming.Contracts;
+using Wavee.Themes.Common;
 using static FluentGpu.Dsl.Ui;
 using P = Wavee.Themes.Classic.ClassicPodcastRules;
 
@@ -67,34 +68,26 @@ internal static class ClassicPodcastKit
             : ColorScience.DarkFromPayload(tone) with { A = P.GroundDark };
     }
 
-    /// <summary>The page (see the file header). <paramref name="column"/> is the cover column's content (no padding), <paramref name="main"/> the list
-    /// column's (no padding). <paramref name="scroll"/> is the list scroller's handle (at Compact: the one scroller's). ONE row at every tier: the list
-    /// scroller keeps its place (and its scroll) across a crossing; at Compact the column frame is empty and hidden and the column stands at the top of
-    /// the list scroller instead (a declared swap).</summary>
-    public static Element Page(string key, ClassicPodcastLayout lay, uint tone, Element column, Element main, ScrollHandle? scroll = null,
-        Action<NodeHandle>? viewport = null)
+    /// <summary>The page itself as a scope of its pinned rows: a row that names it pins for as long as the page scrolls, however deep it stands in the
+    /// scroller's content.</summary>
+    public const string PageScope = "cp-page";
+
+    /// <summary>The episode's and the book's page (see the file header). Beside the list the cover column is <paramref name="column"/> (no padding). Over it
+    /// (Compact) that is null, <paramref name="head"/> (<see cref="ClassicPodcastHead.Of"/>) is pinned to the top of the one scroller, and what follows it of the
+    /// column (<paramref name="rest"/>) scrolls under its band with the list column's content, <paramref name="main"/> (no padding).
+    /// <paramref name="scroll"/> is the list scroller's handle (at Compact: the one scroller's). ONE tree at every tier: the list scroller, the pinned box and
+    /// the list keep their places (and the scroll) across a crossing, and the column's parts are a declared swap.</summary>
+    public static Element Page(string key, ClassicPodcastLayout lay, uint tone, Element? column, Element head, Element? rest, Element main, ScrollHandle scroll)
     {
-        Element mainBox = new BoxEl
+        BoxEl mainBox = new()
         {
             Key = "cp-main", Direction = 1, MinWidth = 0f,
             Padding = new Edges4(lay.MainPad, 0f, lay.MainPad, P.MainFoot + R.Space.DockReserve), Children = [main],
         };
-        Element body = lay.Stacked
-            ? new BoxEl
-            {
-                Direction = 1, MinWidth = 0f,
-                Children =
-                [
-                    new BoxEl
-                    {
-                        Key = "cp-column-stacked", Direction = 1, Gap = P.ColumnGap, MinWidth = 0f, Fill = Tok.FillLayerDefault, Padding = Edges4.All(P.ColumnPadStacked),
-                        Enter = ClassicTierMotion.SwapFade, Exit = ClassicTierMotion.SwapFade, Children = [column],
-                    },
-                    mainBox,
-                ],
-            }
-            : new BoxEl { Direction = 1, MinWidth = 0f, Children = [mainBox] };
-        return ListPage(key, lay, tone, lay.Stacked ? null : new BoxEl
+        if (lay.Stacked) mainBox = mainBox.StickyClip(lay.BandH);
+        Element place = CommonShyHead.Pin("cp-head-place", head);
+        Element body = new BoxEl { Direction = 1, MinWidth = 0f, Children = rest is null ? [place, mainBox] : [place, Rest(rest, lay.BandH), mainBox] };
+        return ListPage(key, lay, tone, column is null ? null : new BoxEl
             {
                 Key = "cp-column-wide", Direction = 1, Gap = P.ColumnGap, MinWidth = 0f, Enter = ClassicTierMotion.SwapFade, Exit = ClassicTierMotion.SwapFade,
                 Children = [column],
@@ -102,17 +95,39 @@ internal static class ClassicPodcastKit
             ScrollView(body) with
             {
                 Key = "cp-scroll:" + key, ScrollKey = "cp-scroll:" + key, Grow = 1f, Basis = 0f, MinWidth = 0f, MinHeight = 0f, Handle = scroll,
-                EdgeCues = ScrollEdgeCues.None, OnRealized = viewport,
+                EdgeCues = ScrollEdgeCues.None,
             });
     }
 
+    /// <summary>What follows the pinned head of a column that stands over the list: cut at the foot of its <paramref name="band"/>, on the column's layer fill, which goes on
+    /// from the head's own (<see cref="ShyHeadHost.Layer"/>) and shows through the band.</summary>
+    public static BoxEl Rest(Element rest, float band) => new()
+    {
+        Key = "cp-column-rest", Direction = 1, MinWidth = 0f, Fill = Tok.FillLayerDefault,
+        Enter = ClassicTierMotion.SwapFade, Exit = ClassicTierMotion.SwapFade,
+        Children =
+        [
+            new BoxEl
+            {
+                Direction = 1, MinWidth = 0f, Padding = new Edges4(P.ColumnPadStacked, 0f, P.ColumnPadStacked, P.ColumnPadStacked), Children = [rest],
+            }.StickyClip(band),
+        ],
+    };
+
+    /// <summary>The parts of a cover column under one another: beside the list all of them, over it what follows the head.</summary>
+    public static Element Column(params Element[] parts) => new BoxEl { Direction = 1, Gap = P.ColumnGap, MinWidth = 0f, Children = parts };
+
+    /// <summary>The primary over what stands right under it (what it plays, how far), in a column beside the list.</summary>
+    public static Element Up(string key, params Element[] parts) => new BoxEl { Key = key, Direction = 1, Gap = P.UpGap, MinWidth = 0f, Children = parts };
+
     /// <summary>The show page's form of <see cref="Page"/>: the list column is ONE virtualised list (the page's scroller at every tier). From Small up the
-    /// cover column stands beside it in its frame; at Compact the frame is empty and hidden and the list's first item carries the column. One row at
+    /// cover column stands beside it in its frame; at Compact the frame is empty and hidden and the list's first items carry the column. One row at
     /// every tier, so a crossing never re-parents the list (its scroll and its mounted rows survive).</summary>
     public static Element ListPage(string key, ClassicPodcastLayout lay, uint tone, Element? column, Element list)
         => new BoxEl
         {
             Key = "cp-page:" + key, Direction = 0, Grow = 1f, MinWidth = 0f, MinHeight = 0f, ClipToBounds = true, Fill = Ground(tone), AlignItems = FlexAlign.Stretch,
+            ScrollScope = PageScope,
             Children =
             [
                 new BoxEl
@@ -189,6 +204,12 @@ internal static class ClassicPodcastKit
 
     /// <summary>A 12/18 line of runs (the rating, the counts, the credits).</summary>
     public static SpanTextEl Line(params TextSpan[] spans) => new(spans)
+    {
+        Size = P.LineSize, LineHeight = P.LineHeight, Color = Tok.TextSecondary, Wrap = TextWrap.Wrap, MinWidth = 0f,
+    };
+
+    /// <summary>A <see cref="Line"/> of one run.</summary>
+    public static TextEl PlainLine(string text) => new(text)
     {
         Size = P.LineSize, LineHeight = P.LineHeight, Color = Tok.TextSecondary, Wrap = TextWrap.Wrap, MinWidth = 0f,
     };

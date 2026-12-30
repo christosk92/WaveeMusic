@@ -1,13 +1,13 @@
 // ── Themes/Classic/Structure/Views/Pages/ClassicArtistHero.cs — Classic's artist hero (themes plan 6.1, T10b1) ─────────────────
 //
-// From `Entities\Artist.UI.cs` §4.1 (`HeroBanner`, `HeroIdentity`, `HeroMeta`, `HeroActions`, `HeroArt`): the full-bleed hero and its collapse into the 56-DIP
-// band (ArtistPage.Hero.cs:22-198). Horizontal tiers are a ZStack (photo · veil · copy centred); stacked tiers are a column (photo band · identity justified
-// End) — two compositions, never one with a flag (ch 08 §9 #1). A null `play` is the skeleton arm: no veil leaf, no band, the actions as their shapes.
+// From `Entities\Artist.UI.cs` §4.1 (`HeroBanner`, `HeroIdentity`, `HeroMeta`, `HeroActions`, `HeroArt`): the full-bleed hero, in two layers of the page's pinned head
+// (`ClassicArtistHead`): the photograph under its veil (`Photograph`), which lies behind the band, and the copy with the actions (`Copy`). On the horizontal tiers the copy
+// stands on the photograph; on the stacked tiers the photograph is a band of its own over it. Every piece of the copy stands in the box that says what becomes of it as the
+// page scrolls (`ShyStage`).
 //
-// The hero is built by the page view for the live page AND for the derived shimmer (the skeleton deriver cannot run a view slot), and its pinned,
-// collapsing root has to stay a direct child of the page column, which is why it is a builder and not a key of its own. The sub-tiers, the heights, the arms
-// and the copy measures are Classic's tier records (`Rules\Tiers.Artist.cs`, TC6: the core latches the metrics through them); the collapse arithmetic is
-// `ArtistHeroLayout` (core); what the hero SAYS is `Artist.HeroText` (core facts).
+// The hero is built for the live page AND for the derived shimmer (the skeleton deriver cannot run a component), which has no Play: no veil, the actions as their shapes,
+// everything standing still (`AtRest`). The sub-tiers, the heights, the arms and the copy measures are Classic's tier records (`Rules\Tiers.Artist.cs`, TC6: the core
+// latches the metrics through them); the photograph's arithmetic is `ArtistHeroLayout` (core); what the hero SAYS is `Artist.HeroText` (core facts).
 
 using System.Globalization;
 using FluentGpu;
@@ -19,7 +19,7 @@ using FluentGpu.Hooks;
 using FluentGpu.Localization;
 using FluentGpu.Scene;
 using FluentGpu.Scroll.Effects;
-using FluentGpu.Signals;
+using Wavee.Themes.Common;
 using static FluentGpu.Dsl.Ui;
 
 namespace Wavee.Themes.Classic;
@@ -27,29 +27,47 @@ namespace Wavee.Themes.Classic;
 /// <summary>Wavee Classic's artist hero.</summary>
 internal static class ClassicArtistHero
 {
-    /// <summary>The full-bleed hero and its collapse into the 56-DIP band (ArtistPage.Hero.cs:22-198), in its tier's <paramref name="form"/>
-    /// (`Rules\Tiers.Artist.cs`): the photo arms (copy centred or at the bottom over a horizontal veil), the field arm (the photograph over the identity
-    /// column) or the overlay arm (the copy on the photograph over a vertical veil, the actions a row under it). The arm is keyed, so a tier crossing that
-    /// swaps it cross-fades the two, and the pinned root's height tweens (TC6). <paramref name="inset"/> is the page column's inset
-    /// (<see cref="ClassicArtistLayout.ColumnInset"/>, the one alignment source: the copy lines up with the magazine's capped column; NaN reads the gutter);
-    /// <paramref name="menu"/> is the More button's menu where the form shows one.</summary>
-    public static Element Build(in Artist.HeroText text, string uri, string? photoUrl, string? paletteUrl, float width,
-                                in ArtistHeroMetrics m, ClassicArtistHeroForm form, ColorF accent, bool compactCanHit,
-                                Action? play, Action? shuffle, Action? radio, Element? band,
-                                uint headerAccent = 0, float inset = float.NaN, Func<ContextMenuModel?>? menu = null,
-                                IReadSignal<float>? live = null, float columnMax = float.NaN)
+    /// <summary>What the hero is built from: the artist's facts and art, the page's STRUCTURE width (the width it lands at while a docking panel's slide resizes it: it picks
+    /// the form, the photograph's decode and the veil), the metrics the core latched with the tier's <paramref name="Form"/> for them, and the page column's widest
+    /// (<paramref name="ColumnMax"/>).</summary>
+    internal readonly record struct Page(Artist.HeroText Text, string Uri, string? PhotoUrl, string? PaletteUrl, uint HeaderAccent, float Width, ArtistHeroMetrics Metrics,
+        ClassicArtistHeroForm Form, ColorF Accent, float ColumnMax, Acts Acts)
     {
-        // `width` is the page's STRUCTURE width (the width it lands at while a docking panel's slide resizes it): it picks the form and the arm.
-        // Nothing here is sized from it: every part stretches with the page, the copy column is centred at the page's cap by layout (Column), and
-        // the two continuous rules, the copy's measure and the Display name's step, follow `live` (the page's laid-out width) through a bound
-        // width and a leaf of their own, so a slide re-renders none of this.
-        float w = MathF.Max(1f, width);
-        float edge = float.IsNaN(inset) ? m.Gutter : inset;
-        var col = new HeroColumn(m.Gutter, columnMax, live);
-        float height = m.MinHeight;
-        float collapse = ArtistHeroLayout.CollapseDistance(height);
-        float photoH = ArtistHeroLayout.PhotoHeightFor(m);
+        /// <summary>The loading shimmer's hero.</summary>
+        public bool Shimmer => Acts.Play is null;
 
+        /// <summary>The page column's inset at a <paramref name="width"/>-wide page: the gutter plus half of what the page's measure leaves
+        /// (<see cref="ClassicArtistLayout.ColumnInset"/>), so the copy lines up with the magazine.</summary>
+        public float InsetAt(float width) => Metrics.Gutter + MathF.Max(0f, (width - ColumnMax) * 0.5f);
+    }
+
+    /// <summary>The hero's verbs: Play, Shuffle, Radio and the More button's menu (none on the skeleton arm).</summary>
+    internal readonly record struct Acts(Action? Play, Action? Shuffle, Action? Radio, Func<ContextMenuModel?>? Menu);
+
+    /// <summary>The whole hero, standing still: the loading shimmer's.</summary>
+    public static Element AtRest(in Page p) => new BoxEl
+    {
+        Height = p.Metrics.MinHeight, ZStack = true, Children = [Photograph(in p, ShyStage.AtRest), Copy(in p, ShyStage.AtRest)],
+    };
+
+    static readonly string[] s_armKeys = ["artist-hero:photo", "artist-hero:photo", "artist-hero:field", "artist-hero:overlay"];
+
+    /// <summary>One arm on screen under its COMPOSITION's key: the centred and the bottom arms are one tree (the photo arm, its copy centred or at the foot), so a
+    /// crossing between them (1008, 1920, the Short cap at 680) keeps every part and moves the copy; a crossing to the field or the overlay, genuinely different trees,
+    /// cross-fades the two in the layer's z-stack under the declared tier swap.</summary>
+    static BoxEl Arm(ClassicArtistHeroForm form, Element composition) => new()
+    {
+        Key = s_armKeys[(int)form.Arm], Direction = 1, MinWidth = 0f,
+        Enter = ClassicArtistTiers.ArmFade, Exit = ClassicArtistTiers.ArmFade, Transition = ClassicArtistTiers.ArmFadeMotion, Children = [composition],
+    };
+
+    // ── the photograph ───────────────────────────────────────────────────────────────────────
+
+    /// <summary>The photograph and the veil its form lays over it, from the hero's top: it goes up with the page and fades.</summary>
+    public static Element Photograph(in Page p, ShyStage stage)
+    {
+        ArtistHeroMetrics m = p.Metrics;
+        float photoH = ArtistHeroLayout.PhotoHeightFor(m);
         // W4b: no url ⇒ HeroArt is NOT mounted; the flat theme neutral stands in (never a cover tint — ch 08 §4 row 6b).
         // KEYED ON THE ARTIST, NOT THE URL (ch 08 BUG E #2): the caller already latches which art identity is showing
         // (Detail.CoverLatch.PreferVisible), so the url itself still changes CDN size/rendition across a render — a
@@ -61,9 +79,9 @@ internal static class ClassicArtistHero
         // cover tint" rule above still holds — Design.WatchedPlaceholder(null) resolves to the same flat neutral), but
         // it is now a live-bound Prop like every other art slot's placeholder instead of a value baked in at this
         // render, so a future caller of this arm with a real (still-ungrading) url repaints instead of staying grey.
-        Element art = photoUrl is { Length: > 0 } src
-            ? Embed.Comp(new HeroArtProps(src, w, photoH), static () => new HeroArt()) with { Key = "heroart:" + uri }
-            : new BoxEl { Height = photoH, Fill = Design.WatchedPlaceholder(photoUrl) };
+        Element art = p.PhotoUrl is { Length: > 0 } src
+            ? Embed.Comp(new HeroArtProps(src, MathF.Max(1f, p.Width), photoH), static () => new HeroArt()) with { Key = "heroart:" + p.Uri }
+            : new BoxEl { Height = photoH, Fill = Design.WatchedPlaceholder(p.PhotoUrl) };
         // The photograph's band eases its height through real layout when a crossing changes it (the Short cap at 680, the 1920 edge): it crops the
         // photograph (laid out at the height it was first decoded for) down or up with the hero's own reveal, so no void opens under a photo that
         // already stood at its new height while the hero and the magazine under it still eased.
@@ -74,214 +92,149 @@ internal static class ClassicArtistHero
             EdgeFade = new EdgeFadeSpec(EdgeMask.Bottom, ArtistHeroLayout.PhotoFadeBandFor(photoH)),
             Children = [art],
         }.StretchFromTop().ParallaxY(ArtistHeroLayout.PhotoParallaxFraction, photoH);
-
-        // Shared by every arm: the expanded presentation slides up and fades as the band takes over.
-        ScrollEffectSpec[] collapseEffects =
-        [
-            new(ScrollEffect.Parallax(0.0, collapse, 0f, -collapse)),
-            new(ScrollEffect.Fade(ArtistHeroLayout.ExpandedFadeStart(collapse), collapse, 1f, 0f)),
-        ];
-
-        var acts = new HeroActs(play, shuffle, radio, menu);
-        Element expanded = form.Arm switch
+        Element? veil = p.Shimmer ? null : p.Form.Arm switch
         {
-            ClassicArtistHeroArm.Field => FieldArm(in text, uri, w, height, edge, in m, form, media, accent, compactCanHit, collapseEffects, acts, col),
-            ClassicArtistHeroArm.Overlay => OverlayArm(in text, uri, paletteUrl, w, height, photoH, edge, in m, form, media, accent, compactCanHit, collapseEffects,
-                acts, headerAccent, col),
-            _ => PhotoArm(in text, uri, photoUrl, paletteUrl, w, height, edge, in m, form, media, accent, compactCanHit, collapseEffects, acts, headerAccent, col),
+            ClassicArtistHeroArm.Field => null,   // no type sits on the photograph (ch 08 §0 #2)
+            ClassicArtistHeroArm.Overlay => BandVeil(in p, photoH),
+            _ => SideVeil(in p),
         };
-        // One arm on screen under its COMPOSITION's key: the centred and the bottom arms are one tree (the photo arm, its copy centred or at the foot), so a
-        // crossing between them (1008, 1920, the Short cap at 680) keeps every part and moves the copy; a crossing to the field or the overlay, genuinely
-        // different trees, cross-fades the two in the pinned z-stack under the declared tier swap.
-        Element arm = new BoxEl
-        {
-            Key = s_armKeys[(int)form.Arm], Direction = 1, Height = height,
-            Enter = ClassicArtistTiers.ArmFade, Exit = ClassicArtistTiers.ArmFade, Transition = ClassicArtistTiers.ArmFadeMotion,
-            Children = [expanded],
-        };
-
-        // Pinned at the viewport top and COLLAPSING into the compact band: over the collapse distance the presented height
-        // shrinks from the banner height to the band, and the Leading collapse cuts the expanded presentation (paint and
-        // input) at that edge by itself — the presentation carries its own slide-away (collapseEffects). No ClipToBounds:
-        // a box clip here would also cut the photo's overscroll stretch above the root's top (a dark band over the photo).
-        // A tier crossing eases the hero's height on the detail hero's tween (280 ms SmoothOut) THROUGH REAL LAYOUT, so the collapse edge, which
-        // cuts the presentation at the laid-out height, the photograph's band and the magazine under it all move with it. A revealed height (the
-        // presented extent easing over a layout already at its new height) left the collapse cut at the new height at once: a 152 DIP void opened
-        // between the photograph and the magazine still gliding up to it (the Short cap at 680).
         return new BoxEl
         {
-            Direction = 1, Height = height, ZStack = true, Animate = ClassicTierMotion.HeightReflow,
-            Children = band is null ? [arm] : [arm, band.Value],
-        }.Sticky(0f).Collapse(collapse, ArtistHeroLayout.CompactIdentityHeight, CollapseAnchor.Leading);
-    }
-
-    static readonly string[] s_armKeys = ["artist-hero:photo", "artist-hero:photo", "artist-hero:field", "artist-hero:overlay"];
-
-    /// <summary>The hero's verbs: Play, Shuffle, Radio and the More button's menu (all null on the skeleton arm).</summary>
-    readonly record struct HeroActs(Action? Play, Action? Shuffle, Action? Radio, Func<ContextMenuModel?>? Menu);
-
-    /// <summary>The page column the copy stands in, by layout: the page's gutter inside a column capped at the page's measure and centred
-    /// (<see cref="ClassicArtistLayout.ColumnInset"/>'s rule, gutter plus half of what the cap leaves, as flex), and the page's laid-out width the
-    /// continuous rules follow (null on a caller without one: they read the structure width).</summary>
-    readonly record struct HeroColumn(float Gutter, float Max, IReadSignal<float>? Live)
-    {
-        /// <summary>The column inset at a <paramref name="width"/>-wide page (<see cref="ClassicArtistLayout.ColumnInset"/>).</summary>
-        public float InsetAt(float width) => Gutter + (float.IsNaN(Max) ? 0f : MathF.Max(0f, (width - Max) * 0.5f));
-
-        /// <summary><paramref name="body"/> in the page column: a full-width row that centres it, grown to the page's width up to the cap, the
-        /// gutter either side as its padding (with <paramref name="top"/> and <paramref name="bottom"/>). Its own flex settings ride the body.</summary>
-        public BoxEl Wrap(BoxEl body, float top, float bottom) => new BoxEl
-        {
-            Direction = 0, Justify = FlexJustify.Center, MinWidth = 0f,
-            Children = [body with { Grow = 1f, Basis = 0f, MinWidth = 0f, MaxWidth = float.IsNaN(Max) ? float.PositiveInfinity : Max, Padding = new Edges4(Gutter, top, Gutter, bottom) }],
+            ZStack = true, MinWidth = 0f,
+            Children = [Arm(p.Form, stage.Photo("artist-hero:art", new BoxEl { ZStack = true, MinWidth = 0f, Children = veil is null ? [media] : [media, veil] }))],
         };
     }
 
-    /// <summary>The copy column's width: <see cref="ClassicArtistRules.HeroCopyWidth"/> at the page's laid-out width (a bound width: a slide relays
-    /// the column, it re-renders nothing), at <paramref name="w"/> without a live width.</summary>
-    static Prop<float> CopyWidth(float w, ArtistHeroMetrics m, ClassicArtistHeroForm form, HeroColumn col)
+    /// <summary>The photo arms' veil: horizontal, solved for this photograph, falling off over the copy (<see cref="SolvedVeil"/>).</summary>
+    static Element SideVeil(in Page p)
     {
-        if (col.Live is not { } live) return ClassicArtistRules.HeroCopyWidth(w, in m, form, col.InsetAt(w));
-        return Prop.Of(() =>
+        ArtistHeroMetrics m = p.Metrics;
+        ClassicArtistHeroForm form = p.Form;
+        float w = MathF.Max(1f, p.Width), height = m.MinHeight, edge = p.InsetAt(w);
+        // A cover-keyed leaf: a late grading swaps the gradient without rebuilding the banner (ch 08 §4 row 3).
+        // HeaderAccent (row.HeaderAccent) is the raw payload rung the page passes through from the artist row.
+        // The veil stretches WITH the photo on a top overpan (the same top-anchored StretchFromTop): a fixed veil
+        // over a growing photo left an unveiled band above the hero's top edge.
+        return new BoxEl
         {
-            float lw = live.Value > 1f ? live.Value : w;
-            return ClassicArtistRules.HeroCopyWidth(lw, in m, form, col.InsetAt(lw));
+            // Eases its height with the photograph's band on a crossing, the veil stretched over it (its stretch arm), so no strip of the
+            // photograph shows unveiled while the hero's height eases.
+            // The top of the hero carries no copy: the veil fades in over the form's share of it, so the photograph shows there. Linear, so the
+            // veil starts rising at the very edge: a smoothstep left a bare strip that read as a veil cut short.
+            Height = height, ZStack = true, HitTestVisible = false, Animate = ClassicTierMotion.HeightReflow,
+            TransformOriginX = 0.5f, TransformOriginY = 0f,
+            EdgeFade = form.VeilFadeTop > 0f ? new EdgeFadeSpec(EdgeMask.Top, 0f, form.VeilFadeTop * height, 0f, 0f, FadeFalloff.Linear) : null,
+            // The copy may stand anywhere in its padded box (centred, or at the foot): the solve reads the photograph under all of it, below
+            // the veil's top fade.
+            Children =
+            [
+                Embed.Comp(new SolvedVeilProps(p.PhotoUrl, p.PaletteUrl, p.Uri, p.HeaderAccent, w, height, edge,
+                                               edge + ClassicArtistRules.HeroCopyWidth(w, in m, form, edge),
+                                               MathF.Max(form.VeilFadeTop * height, Spacing.XXL), height - (form.Arm == ClassicArtistHeroArm.Bottom ? form.CopyBottom : Spacing.XXL),
+                                               ClassicArtistRules.HeroVeilHold(w, in m, form, edge)),
+                           static () => new SolvedVeil()) with { Key = "artist-veil:" + p.Uri },
+            ],
+        }.StretchFromTop();
+    }
+
+    /// <summary>The overlay arm's veil (C-Artist-Compact): vertical, over the photograph's band.</summary>
+    static Element BandVeil(in Page p, float photoH) => new BoxEl
+    {
+        Height = photoH, ZStack = true, HitTestVisible = false,
+        // Held from the copy's top down: on a bright photograph the Verified line sat on the veil's thin ramp (2.3 : 1). The stretch arm:
+        // it takes the band's box, whatever width the page has.
+        Children = [Palette.ArtistHeroVeil(p.PaletteUrl, vertical: true, float.NaN, float.NaN, key: "artist-veil:" + p.Uri, payloadAccent: p.HeaderAccent,
+                                           hold: ClassicArtistRules.OverlayVeilHold)],
+    };
+
+    // ── the copy ───────────────────────────────────────────────────────────────────────────
+
+    /// <summary>The copy and the actions in their form: on the photograph, centred or at the bottom-left (the photo arms); under it (the field arm); or on its band's foot
+    /// with the actions a row of their own under it, at the Compact targets (the overlay arm, C-Artist-Compact).</summary>
+    public static Element Copy(in Page p, ShyStage stage)
+    {
+        ArtistHeroMetrics m = p.Metrics;
+        ClassicArtistHeroForm form = p.Form;
+        float height = m.MinHeight, photoH = ArtistHeroLayout.PhotoHeightFor(m), width = MathF.Max(1f, stage.Bar.Width > 0f ? stage.Bar.Width : p.Width);
+        Element copy;
+        if (form.Arm == ClassicArtistHeroArm.Field)
+            copy = new BoxEl
+            {
+                Height = height, Direction = 1, MinWidth = 0f,
+                Children =
+                [
+                    // The photograph's place: it eases with the photograph.
+                    stage.Holds(new BoxEl { Height = photoH, Shrink = 0f, Animate = ClassicTierMotion.HeightReflow }).Skeletonized(false),
+                    Column(in p, stage, new BoxEl
+                    {
+                        Direction = 1, Justify = FlexJustify.End, AlignItems = FlexAlign.Start, Children = [Identity(in p, width, stage, actions: true)],
+                    }, Spacing.M, Spacing.XL) with { Grow = 1f, MinHeight = 0f },
+                ],
+            };
+        else if (form.Arm == ClassicArtistHeroArm.Overlay)
+            copy = new BoxEl
+            {
+                Height = height, Direction = 1, MinWidth = 0f, Gap = ClassicArtistTiers.OverlayActionsGap,
+                Children =
+                [
+                    Column(in p, stage, new BoxEl
+                    {
+                        Height = photoH, Direction = 1, Justify = FlexJustify.End, AlignItems = FlexAlign.Start, Children = [Identity(in p, width, stage, actions: false)],
+                    }, Spacing.M, form.CopyBottom),
+                    Column(in p, stage, new BoxEl { Direction = 0, Children = [Actions(in p, stage)] }, 0f, 0f),
+                ],
+            };
+        else
+        {
+            bool bottom = form.Arm == ClassicArtistHeroArm.Bottom;
+            copy = Column(in p, stage, new BoxEl
+            {
+                Height = height, Direction = 1, Justify = bottom ? FlexJustify.End : FlexJustify.Center, AlignItems = FlexAlign.Start,
+                Children = [Identity(in p, width, stage, actions: true)],
+            }, Spacing.XXL, bottom ? form.CopyBottom : Spacing.XXL);
+        }
+        // A tier crossing eases the hero's height on the detail hero's tween (280 ms SmoothOut) THROUGH REAL LAYOUT, so the collapse edge, which
+        // cuts the head at the laid-out height, the photograph's band and the magazine under it all move with it. A revealed height (the
+        // presented extent easing over a layout already at its new height) left the collapse cut at the new height at once: a 152 DIP void opened
+        // between the photograph and the magazine still gliding up to it (the Short cap at 680).
+        return stage.Holds(new BoxEl
+        {
+            Direction = 1, Height = height, ZStack = true, Animate = ClassicTierMotion.HeightReflow, Children = [stage.Holds(Arm(form, copy) with { Height = height })],
         });
     }
 
-    /// <summary>The photo arms: the photograph fills the hero, a horizontal veil solved for this photograph falls off over the copy (<see cref="SolvedVeil"/>),
-    /// the copy (with its actions) centred or at the bottom-left, inset by the page column's <paramref name="edge"/>.</summary>
-    static Element PhotoArm(in Artist.HeroText text, string uri, string? photoUrl, string? paletteUrl, float w, float height, float edge, in ArtistHeroMetrics m,
-                            ClassicArtistHeroForm form, Element media, ColorF accent, bool compactCanHit, ScrollEffectSpec[] collapseEffects,
-                            HeroActs acts, uint headerAccent, HeroColumn col)
+    /// <summary><paramref name="body"/> in the page column, by layout: a full-width row that centres it, grown to the page's width up to the page's measure, the gutter
+    /// either side as its padding (with <paramref name="top"/> and <paramref name="bottom"/>). Its own flex settings ride the body.</summary>
+    static BoxEl Column(in Page p, ShyStage stage, BoxEl body, float top, float bottom) => stage.Holds(new BoxEl
     {
-        bool bottom = form.Arm == ClassicArtistHeroArm.Bottom;
-        Element copy = col.Wrap(new BoxEl
-        {
-            Height = height, Direction = 1,
-            Justify = bottom ? FlexJustify.End : FlexJustify.Center, AlignItems = FlexAlign.Start,
-            Children = [Identity(in text, uri, w, edge, in m, form, accent, acts, actions: true, col)],
-        }, Spacing.XXL, bottom ? form.CopyBottom : Spacing.XXL);
-        // A cover-keyed leaf: a late grading swaps the gradient without rebuilding the banner (ch 08 §4 row 3).
-        // headerAccent (row.HeaderAccent) is the raw payload rung the page passes through from the artist row.
-        // The veil stretches WITH the photo on a top overpan (the same top-anchored StretchFromTop): a fixed veil
-        // over a growing photo left an unveiled band above the hero's top edge.
-        Element veil = acts.Play is null
-            ? new BoxEl()
-            : new BoxEl
-            {
-                // Eases its height with the photograph's band on a crossing, the veil stretched over it (its stretch arm), so no strip of the
-                // photograph shows unveiled while the hero's height eases.
-                // The top of the hero carries no copy: the veil fades in over the form's share of it, so the photograph shows there. Linear, so the
-                // veil starts rising at the very edge: a smoothstep left a bare strip that read as a veil cut short.
-                Height = height, ZStack = true, HitTestVisible = false, Animate = ClassicTierMotion.HeightReflow,
-                TransformOriginX = 0.5f, TransformOriginY = 0f,
-                EdgeFade = form.VeilFadeTop > 0f ? new EdgeFadeSpec(EdgeMask.Top, 0f, form.VeilFadeTop * height, 0f, 0f, FadeFalloff.Linear) : null,
-                // The copy may stand anywhere in its padded box (centred, or at the foot): the solve reads the photograph under all of it, below
-                // the veil's top fade.
-                Children =
-                [
-                    Embed.Comp(new SolvedVeilProps(photoUrl, paletteUrl, uri, headerAccent, w, height, edge,
-                                                   edge + ClassicArtistRules.HeroCopyWidth(w, in m, form, edge),
-                                                   MathF.Max(form.VeilFadeTop * height, Spacing.XXL), height - (bottom ? form.CopyBottom : Spacing.XXL),
-                                                   ClassicArtistRules.HeroVeilHold(w, in m, form, edge)),
-                               static () => new SolvedVeil()) with { Key = "artist-veil:" + uri },
-                ],
-            }.StretchFromTop();
-        return new BoxEl
-        {
-            Height = height, ZStack = true,
-            HitTestVisible = !compactCanHit, ScrollEffects = collapseEffects,
-            Children = [media, veil, copy],
-        };
-    }
+        Direction = 0, Justify = FlexJustify.Center, MinWidth = 0f,
+        Children = [stage.Holds(body with { Grow = 1f, Basis = 0f, MinWidth = 0f, MaxWidth = p.ColumnMax, Padding = new Edges4(p.Metrics.Gutter, top, p.Metrics.Gutter, bottom) })],
+    });
 
-    /// <summary>The field arm: the photograph is a field at the top and the identity column (with its actions) sits below it. No veil: no type sits on the
-    /// photograph (ch 08 §0 #2).</summary>
-    static Element FieldArm(in Artist.HeroText text, string uri, float w, float height, float edge, in ArtistHeroMetrics m, ClassicArtistHeroForm form,
-                            Element media, ColorF accent, bool compactCanHit, ScrollEffectSpec[] collapseEffects, HeroActs acts, HeroColumn col)
-        => new BoxEl
-        {
-            Height = height, Direction = 1,
-            HitTestVisible = !compactCanHit, ScrollEffects = collapseEffects,
-            Children =
-            [
-                media,
-                col.Wrap(new BoxEl
-                {
-                    Direction = 1, Justify = FlexJustify.End, AlignItems = FlexAlign.Start,
-                    Children = [Identity(in text, uri, w, edge, in m, form, accent, acts, actions: true, col)],
-                }, Spacing.M, Spacing.XL) with { Grow = 1f, MinHeight = 0f },
-            ],
-        };
-
-    /// <summary>The overlay arm (C-Artist-Compact): the photograph is a band of its own with the copy at its bottom over a vertical veil, and the actions are
-    /// a row of their own under it, at the Compact targets.</summary>
-    static Element OverlayArm(in Artist.HeroText text, string uri, string? paletteUrl, float w, float height, float photoH, float edge,
-                              in ArtistHeroMetrics m, ClassicArtistHeroForm form, Element media, ColorF accent, bool compactCanHit,
-                              ScrollEffectSpec[] collapseEffects, HeroActs acts, uint headerAccent, HeroColumn col)
+    /// <summary>Verified · name · first sentence · meta, then (on every arm but the overlay) the action row (Hero.cs:34-95), on a <paramref name="width"/>-wide page as it is
+    /// laid out now: the copy's measure and the Display name's step follow it while a docking panel slides or the window is dragged.</summary>
+    static Element Identity(in Page p, float width, ShyStage stage, bool actions)
     {
-        Element veil = acts.Play is null
-            ? new BoxEl()
-            : new BoxEl
-            {
-                Height = photoH, ZStack = true, HitTestVisible = false,
-                // Held from the copy's top down: on a bright photograph the Verified line sat on the veil's thin ramp (2.3 : 1). The stretch arm:
-                // it takes the band's box, whatever width the page has.
-                Children = [Palette.ArtistHeroVeil(paletteUrl, vertical: true, float.NaN, float.NaN, key: "artist-veil:" + uri, payloadAccent: headerAccent,
-                                                   hold: ClassicArtistRules.OverlayVeilHold)],
-            };
-        Element copy = col.Wrap(new BoxEl
-        {
-            Height = photoH, Direction = 1, Justify = FlexJustify.End, AlignItems = FlexAlign.Start,
-            Children = [Identity(in text, uri, w, edge, in m, form, accent, acts, actions: false, col)],
-        }, Spacing.M, form.CopyBottom);
-        return new BoxEl
-        {
-            Height = height, Direction = 1, Gap = ClassicArtistTiers.OverlayActionsGap,
-            HitTestVisible = !compactCanHit, ScrollEffects = collapseEffects,
-            Children =
-            [
-                new BoxEl { Height = photoH, ZStack = true, Children = [media, veil, copy] },
-                col.Wrap(new BoxEl { Direction = 0, Children = [Actions(text.Name, uri, accent, acts, form)] }, 0f, 0f),
-            ],
-        };
-    }
-
-    /// <summary>Verified · name · first sentence · meta, then (on every arm but the overlay) the action row (Hero.cs:34-95).</summary>
-    static Element Identity(in Artist.HeroText text, string uri, float w, float edge, in ArtistHeroMetrics m, ClassicArtistHeroForm form, ColorF accent,
-                            HeroActs acts, bool actions, HeroColumn col)
-    {
+        Artist.HeroText text = p.Text;
+        ArtistHeroMetrics m = p.Metrics;
+        ClassicArtistHeroForm form = p.Form;
         // The skeleton arm (no play) states every text run as its LINES: the deriver turns a text leaf into a bar 0.72 of its size tall, so the
         // copy came out ~70 DIP short of the loaded one at Wide (an 84/96 name became a 60 bar, each 14/20 line a 10 one) and, centred on the
         // photo, every bar and the action row stood off the words (tuned Classic X2).
-        bool shimmer = acts.Play is null;
+        bool shimmer = p.Shimmer;
         Element verified = text.Verified && form.Details
             ? new BoxEl
             {
                 Direction = 0, AlignItems = FlexAlign.Center, Gap = Spacing.S,
                 Children =
                 [
-                    InfoBadge.Icon(Icons.Accept, color: accent),
+                    InfoBadge.Icon(Icons.Accept, color: p.Accent),
                     // Primary on the overlay arm (no action row: the copy sits on the photograph's veil, where secondary read 3.7 : 1).
                     Lines(Caption(Loc.Get(Strings.Artist.Verified)) with { Color = actions ? Tok.TextSecondary : Tok.TextPrimary }, 1, shimmer),
                 ],
             }
             : new BoxEl();
-
-        // The photo arms' name is set one line first (it shrinks toward its floor before it wraps), and the Display name eases toward the Title step
-        // with the page's width: a resize or the queue pane's drag never snaps it a size at the Wide edge, nor flips it between one big line and two.
-        TextEl name = form.Name switch
-        {
-            ClassicArtistName.Display => FluidName(text.Name, w) with { FitMode = TextFitMode.OneLineFirst },
-            ClassicArtistName.Title => R.Type.ArtistTitle(text.Name) with { FitMode = TextFitMode.OneLineFirst },
-            _ => R.Type.ArtistCompactTitle(text.Name),
-        };
-        name = name with { Color = Tok.TextPrimary, Wrap = TextWrap.Wrap, MaxLines = 2, MinWidth = 0f };
-        // The Display name's step follows the page's laid-out width: a leaf of its own re-renders on it (the type has no bound size), the page does not.
-        Element nameLine = form.Name == ClassicArtistName.Display && !shimmer && col.Live is { } liveW
-            ? Embed.Comp(new FluidNameProps(text.Name, liveW, w), static () => new FluidNameLine())
-            : Lines(name, 1, shimmer);
+        TextEl name = NameRun(text.Name, form, width);
 
         // The lead is a COMMIT-computed column (ch 08 GAP 3): the hero never strips HTML on a render.
         Element bio = text.Lead.Length == 0 || form.BioLines <= 0
@@ -298,42 +251,42 @@ internal static class ClassicArtistHero
                    wrap: form.Arm == ClassicArtistHeroArm.Overlay, shimmer)
             : new BoxEl();
 
-        return new BoxEl
+        BoxEl words = stage.Holds(new BoxEl
+        {
+            Direction = 1, Gap = form.CopyGap, MinWidth = 0f,
+            Children =
+            [
+                stage.Lead("artist-hero:verified", verified),
+                stage.Title("artist-hero:name", name, Lines(name, 1, shimmer)),
+                stage.Words("artist-hero:bio", bio, passed: !form.Details),
+                stage.Words("artist-hero:meta", meta, passed: true),
+            ],
+        });
+        return stage.Holds(new BoxEl
         {
             // Moves (centred or at the foot) and changes its measure with the form inside the one photo arm: it reflows into its new box.
-            Key = "artist-hero-copy", Direction = 1, Animate = shimmer ? null : ClassicTierMotion.Reflow,
+            Key = "artist-hero-copy", Direction = 1, Animate = shimmer || stage.Pinned ? null : ClassicTierMotion.Reflow,
             // D18: on the centred photo arm the copy ends near 56 % of the hero; the veil is solved over this column (SolvedVeil).
-            Width = CopyWidth(w, m, form, col),
+            Width = ClassicArtistRules.HeroCopyWidth(width, in m, form, p.InsetAt(width)),
             MaxWidth = m.CopyMaxWidth, MinWidth = 0f, Gap = Spacing.S,
             // The page-level SkelRegion owns the single reveal. A second hero-copy entrance here made the
             // already-revealed page flash and move for another frame when the overview landed.
-            Children = actions
-                ?
-                [
-                    new BoxEl { Direction = 1, Gap = form.CopyGap, MinWidth = 0f, Children = [verified, nameLine, bio, meta] },
-                    Actions(text.Name, uri, accent, acts, form),
-                ]
-                : [new BoxEl { Direction = 1, Gap = form.CopyGap, MinWidth = 0f, Children = [verified, nameLine, bio, meta] }],
-        };
+            Children = actions ? [words, Actions(in p, stage)] : [words],
+        });
     }
 
-    sealed record FluidNameProps(string Name, IReadSignal<float> Live, float Seed);
-
-    /// <summary>The Display name's line at the page's laid-out width (<see cref="FluidName"/>): the one part of the hero that re-renders while the
-    /// page's width moves, as a leaf.</summary>
-    sealed class FluidNameLine : Component
+    /// <summary>The name as the form sets it on a <paramref name="width"/>-wide page. The photo arms' name is set one line first (it shrinks toward its floor before it
+    /// wraps), and the Display name eases toward the Title step with the page's width (<see cref="FluidName"/>): a resize or the queue pane's drag never snaps it a size at the
+    /// Wide edge, nor flips it between one big line and two.</summary>
+    internal static TextEl NameRun(string name, ClassicArtistHeroForm form, float width) => (form.Name switch
     {
-        public override Element Render()
-        {
-            var p = UseProps<FluidNameProps>();
-            float lw = p.Live.Value;
-            TextEl name = FluidName(p.Name, lw > 1f ? lw : p.Seed) with
-            {
-                FitMode = TextFitMode.OneLineFirst, Color = Tok.TextPrimary, Wrap = TextWrap.Wrap, MaxLines = 2, MinWidth = 0f,
-            };
-            return Lines(name, 1, shimmer: false);
-        }
-    }
+        ClassicArtistName.Display => FluidName(name, width) with { FitMode = TextFitMode.OneLineFirst },
+        ClassicArtistName.Title => R.Type.ArtistTitle(name) with { FitMode = TextFitMode.OneLineFirst },
+        _ => R.Type.ArtistCompactTitle(name),
+    }) with
+    {
+        Color = Tok.TextPrimary, Wrap = TextWrap.Wrap, MaxLines = 2, MinWidth = 0f,
+    };
 
     /// <summary>The Display name on a <paramref name="w"/>-wide page: every metric of <c>ArtistDisplay</c> eased toward <c>ArtistTitle</c>'s by
     /// <see cref="ClassicArtistTiers.HeroNameBlend"/> (the Display step on a Wide page, the Title step at the Medium edge), the auto-fit floor too.</summary>
@@ -391,51 +344,40 @@ internal static class ClassicArtistHero
     /// <para>Workstream B grammar: [<see cref="Controls.PlayButton(ColorF,Action,string?,string?)"/>][Shuffle, a stock
     /// Standard <c>Button.Create</c>][<see cref="Controls.FollowToggle"/>][radio, <see cref="Controls.IconAction"/>], then (where the form shows it,
     /// C-Artist-Huge) the More button: the artist's menu, a same-size blank on the skeleton arm.</para></summary>
-    static Element Actions(string name, string uri, ColorF accent, HeroActs acts, ClassicArtistHeroForm form)
+    static Element Actions(in Page p, ShyStage stage)
     {
-        Action? play = acts.Play, shuffle = acts.Shuffle, radio = acts.Radio;
+        ClassicArtistHeroForm form = p.Form;
+        string name = p.Text.Name, uri = p.Uri;
+        Action? shuffle = p.Acts.Shuffle, radio = p.Acts.Radio;
         bool large = form.Target >= ClassicArtistTiers.CompactTarget;
         var size = large ? ControlSize.Large : ControlSize.Medium;
-        Element playButton = Controls.PlayButton(accent, play ?? s_noop, size, Loc.Get(Strings.Artist.Play));
+        Element play = stage.Play("artist-hero:play", Controls.PlayButton(p.Accent, p.Acts.Play ?? s_noop, size, Loc.Get(Strings.Artist.Play)));
         // Keyed on the uri: FollowToggle carries its uri as a mount-frozen field.
-        Element follow = uri.Length == 0
+        Element follow = stage.Follow("artist-hero:follow", uri.Length == 0
             ? Controls.FollowToggle.SkeletonShape()
             : Embed.Comp(() => new Controls.FollowToggle { Uri = uri, Name = name, Size = size })
-                with { Key = "artist-follow:" + uri, SkeletonProxy = s_followShape };
+                with { Key = "artist-follow:" + uri, SkeletonProxy = s_followShape });
+        if (form.Actions == ClassicHeroActions.Primary) return (Row(stage, play, follow) with { Key = "artist-hero-actions" }).Skeletonized(false);
 
-        if (form.Actions == ClassicHeroActions.Primary)
-            return new BoxEl
-            {
-                Key = "artist-hero-actions", Direction = 0, Gap = Spacing.S, AlignItems = FlexAlign.Center,
-                Children = [playButton, follow],
-            }.Skeletonized(false);
-
-        Element shuffleButton = large
+        Element shuffleButton = stage.Other("artist-hero:shuffle", large
             ? Controls.Named(Controls.IconAction(Icons.Shuffle, shuffle, size: form.Target), Loc.Get(Strings.Detail.Shuffle))
-            : Button.Create(Loc.Get(Strings.Detail.Shuffle), shuffle ?? s_noop, ButtonAppearance.Standard, glyph: Icons.Shuffle);
-        Element radioButton = Controls.Named(
-            Controls.IconAction(Icons.RadioTower, radio, size: form.Target), Loc.Get(Strings.Artist.ArtistRadio));
-
+            : Button.Create(Loc.Get(Strings.Detail.Shuffle), shuffle ?? s_noop, ButtonAppearance.Standard, glyph: Icons.Shuffle));
+        Element radioButton = stage.Other("artist-hero:radio", Controls.Named(
+            Controls.IconAction(Icons.RadioTower, radio, size: form.Target), Loc.Get(Strings.Artist.ArtistRadio)));
         if (form.Actions == ClassicHeroActions.TwoRows)
-            return new BoxEl
+            return stage.Holds(new BoxEl
             {
-                Key = "artist-hero-actions", Direction = 1, Gap = ClassicArtistTiers.ActionRowGap,
-                Children =
-                [
-                    new BoxEl { Direction = 0, Gap = Spacing.S, AlignItems = FlexAlign.Center, Children = [playButton, follow] },
-                    new BoxEl { Direction = 0, Gap = Spacing.S, AlignItems = FlexAlign.Center, Children = [shuffleButton, radioButton] },
-                ],
-            }.Skeletonized(false);
+                Key = "artist-hero-actions", Direction = 1, Gap = ClassicArtistTiers.ActionRowGap, Children = [Row(stage, play, follow), Row(stage, shuffleButton, radioButton)],
+            }).Skeletonized(false);
 
-        Element[] row = form.More
-            ? [playButton, shuffleButton, follow, radioButton, MoreButton(acts.Menu, form.Target, uri)]
-            : [playButton, shuffleButton, follow, radioButton];
-        return new BoxEl
-        {
-            Key = "artist-hero-actions", Direction = 0, Gap = Spacing.S, AlignItems = FlexAlign.Center,
-            Children = row,
-        }.Skeletonized(false);
+        BoxEl row = form.More
+            ? Row(stage, play, shuffleButton, follow, radioButton, stage.Other("artist-hero:more", MoreButton(p.Acts.Menu, form.Target, uri)))
+            : Row(stage, play, shuffleButton, follow, radioButton);
+        return (row with { Key = "artist-hero-actions" }).Skeletonized(false);
     }
+
+    static BoxEl Row(ShyStage stage, params Element[] buttons)
+        => stage.Holds(new BoxEl { Direction = 0, Gap = Spacing.S, AlignItems = FlexAlign.Center, Children = buttons });
 
     /// <summary>The hero's More button (C-Artist-Huge): the artist's menu at the form's edge, keyed on the uri so the tier tests find it; a same-size blank
     /// where there is no menu (the skeleton arm).</summary>
