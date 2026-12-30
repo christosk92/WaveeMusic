@@ -3527,6 +3527,11 @@ public readonly partial struct Track
             // one block, owner video 2026-11-15): its content owns the entrance and the row's skeleton dissolves under it. A row whose own data lands
             // later (scrolled to before its page) keeps the plain cross-dissolve.
             var gated = TableHost.RowsTogether() && host.RowGateClosed() ? host.GatedEntrance(display) : null;
+            // The entrance and the reveal fade belong to a box of the table's own, never to the structure's grid root: that root binds the row's
+            // dim (Track.Dimmed: withheld, or not playable offline), and a fade on it lands at 1 over the bind (the engine's entrance rests a bound
+            // opacity at identity), so a row that turned real from its skeleton offline read "Needs a connection" undimmed. One shape for both
+            // cases, so the gate opening never morphs the gated box into the grid root (its live fade then carried onto the dimmed node).
+            var content = new BoxEl { Direction = 1, Grow = 1f, Shrink = 1f, MinWidth = 0f, Animate = gated, Children = [grid] };
             Element body = !TableHost.RowsTogether()
                 ? Flow.Show(() => { var t = row.Presentation.Value.Track; return TableRules.RowHasData(t.IsValid, t.Knows(TrackFields.Face)); }, grid,
                     _host.PlaceholderRow(in set, shape.Tracks, shape.RowH, RowMetrics.PadXFor(set.Tier)))
@@ -3539,8 +3544,8 @@ public readonly partial struct Track
                     return !TableRules.RowHasData(t.IsValid, paints) || host.RowGateClosed();
                 },
                 Failed: static () => false,
-                Content: gated is null ? () => grid : () => new BoxEl { Direction = 1, Grow = 1f, Shrink = 1f, MinWidth = 0f, Animate = gated, Children = [grid] },
-                // A box root: the derived skeleton takes its exit (the cross-dissolve) only on a BoxEl root, and the row grid is a GridEl, so
+                Content: () => content,
+                // A box root: the derived skeleton takes its exit (the cross-dissolve) only on a BoxEl root, and the row grid may be a GridEl, so
                 // the row's bones used to vanish on the frame its content landed.
                 ShimmerSource: () => new BoxEl { Direction = 1, Grow = 1f, Shrink = 1f, MinWidth = 0f, Children = [host.ShimmerRow(in geometry)] },
                 OnFailed: null, Reveal: gated is null ? SkelReveal.FadeOnly : SkelReveal.None, Style: Design.Skeleton, Group: null, SmoothResize: false);
