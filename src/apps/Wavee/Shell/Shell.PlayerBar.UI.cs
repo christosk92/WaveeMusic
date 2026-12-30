@@ -319,7 +319,7 @@ public static partial class Shell
         if (Playback.Dj.IsNarrationRow(r))
             return t.CreditLine is { Length: > 0 } dj ? new PlayerCredits { Artists = [CreditLink(dj, Route.None, "dj:" + r.Slot)] } : PlayerCredits.None;
         // A local row credits a NAME (its tag, its uri's, else "Unknown artist"): one inert entry, no artist page behind it. It has no
-        // artist edge to wait for (a spotify:local: item never knows Artists), so it is answered before the partial-list gate.
+        // artist edge to wait for, so it is answered before the partial-list gate.
         if (t.IsLocalRow && t.ArtistSlots.Length == 0)
             return new PlayerCredits { Artists = [CreditLink(t.LocalCredit, Route.None, "local:" + r.Slot)] };
         return BarTrackCredits(t);

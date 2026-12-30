@@ -91,6 +91,7 @@
 // `wavee:search:…`, `wavee:browse`) are owned by no provider, so the planner used to abandon every one of them. A row's
 // SUBJECT is decided here, off the table it lives in (`FetchSubject`), and a synthetic subject nobody owns is routed to
 // the SCOPE's own catalogue provider: Home in a Spotify scope is Spotify's, in `--fake` it is the seed's.
+// The reverse case is a `spotify:local:` item: spelled as Spotify's, answered by nobody (`ProviderFor`), so it is never sent.
 //
 // IDENTITY, SINCE 2026-09-12 (docs/plans/wavee/wavee-0.3-entity-identity-memory.md, option 2). A row is named by a
 // packed 24-byte `EntityId`: routing reads `Id[slot].Provider` (one field) and a bucket holds `(slot, EntityId)` pairs,
@@ -809,7 +810,8 @@ public static partial class Fetch
     /// Spotify track all live in the same <c>TrackTable</c> and cannot ride the same POST, and two rows of one page
     /// that need different groups cannot either.
     /// <para>The provider is a FIELD on the row's identity (<see cref="EntityId.Provider"/>), except for a synthetic
-    /// subject nobody owns, which is the scope's catalogue's (<see cref="ProviderFor"/>, G-041).</para>
+    /// subject nobody owns, which is the scope's catalogue's, and a <c>spotify:local:</c> item, which is nobody's
+    /// (<see cref="ProviderFor"/>, G-041).</para>
     /// <para>Returns how many bucket entries it added — 0 when every row was unowned or premature, which is what lets a
     /// door skip owing a drain that would send nothing.</para></summary>
     static int Queue(Scope scope, Table table, ReadOnlySpan<int> slots, ReadOnlySpan<uint> needs, FetchPriority priority)
@@ -887,9 +889,12 @@ public static partial class Fetch
 
     /// <summary>Who answers for a row: its own provider, or — for a synthetic subject whose uri no provider owns
     /// (<c>wavee:home</c>, <c>wavee:search:…</c>, <c>wavee:browse</c>) — the SCOPE's catalogue (G-041). An entity row
-    /// nobody owns stays unowned: a guess would address a transport that 404s on it.</summary>
+    /// nobody owns stays unowned: a guess would address a transport that 404s on it. A <c>spotify:local:</c> item is unowned
+    /// too, whatever its uri spells: it is a file on somebody's own computer, no answer about it exists, and an ask held while
+    /// the session connects kept the whole list on its placeholders. Its row states every group itself (<see cref="LocalTrackUri"/>).</summary>
     public static EntityProvider ProviderFor(Scope scope, FetchSubject subject, in EntityId id)
     {
+        if (LocalTrackUri.Is(id)) return EntityProvider.None;
         if (id.Provider != EntityProvider.None || subject is FetchSubject.Entity or FetchSubject.Edge) return id.Provider;
         return CatalogProvider(scope.Key);
     }
