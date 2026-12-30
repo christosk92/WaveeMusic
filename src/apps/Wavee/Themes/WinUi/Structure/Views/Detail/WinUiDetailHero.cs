@@ -279,7 +279,7 @@ internal static partial class WinUiDetailFrame
                     ? WinUiHeroBalance.BreaksOf(one, w => TextProbe.TryMeasure(_hooks, run, title, w, out int n, out _) ? n : 1)
                     : default;
             }
-            // A renamable title (the owner's list: the page's title slot) wraps narrower than the column by its plate's bleed and its pencil's slot.
+            // A renamable title (the owner's list: the page's title slot) wraps narrower than the column by its pencil's slot.
             float wrapAt = _latest!.Spec.Slots.Title is not null ? measure - EditableLabel.WrapInset(size) : measure;
             return slot.Measured ? WinUiHeroBalance.LinesOf(in slot.Breaks, wrapAt) : -1;
         }
