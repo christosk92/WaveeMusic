@@ -49,12 +49,18 @@ internal static partial class WinUiDetailKit
         => Embed.Comp(new PlaySplitProps(subject, play, height, enabled), static () => new PlaySplitHost())
             with { Key = "ctxplay:" + subject.Text };
 
+    /// <summary>The split's first half alone, a button of its own: the narrow sticky bar's Play, the picture the split's half made on its way there.</summary>
+    public static Element PlayAlone(EntityUri subject, Action play, float height, bool enabled)
+        => Embed.Comp(new PlaySplitProps(subject, play, height, enabled, Menu: false), static () => new PlaySplitHost())
+            with { Key = "barplay:" + subject.Text };
+
     /// <summary>The split's inputs: <see cref="Enabled"/> false (a list known to hold nothing) greys both halves, never hides them. Equality is the
     /// values a render reads (the verb is the page's latest).</summary>
-    sealed record PlaySplitProps(EntityUri Subject, Action Play, float Height, bool Enabled)
+    sealed record PlaySplitProps(EntityUri Subject, Action Play, float Height, bool Enabled, bool Menu = true)
     {
-        public bool Equals(PlaySplitProps? o) => o is not null && Subject.Equals(o.Subject) && Height == o.Height && Enabled == o.Enabled;
-        public override int GetHashCode() => HashCode.Combine(Subject, Height, Enabled);
+        public bool Equals(PlaySplitProps? o)
+            => o is not null && Subject.Equals(o.Subject) && Height == o.Height && Enabled == o.Enabled && Menu == o.Menu;
+        public override int GetHashCode() => HashCode.Combine(Subject, Height, Enabled, Menu);
     }
 
     sealed class PlaySplitHost : Component
@@ -92,7 +98,7 @@ internal static partial class WinUiDetailKit
                 pause ? WinUiDetailRules.PauseSolid : WinUiDetailRules.PlaySolid, isEnabled: enabled) with
             {
                 Key = "split:play", MinWidth = 0f, Height = h, Shrink = 0f, Padding = new Edges4(pad, 0f, pad, 0f), Gap = WinUiDetailRules.PlayGap,
-                Corners = new CornerRadius4(r, 0f, 0f, r),
+                Corners = _p.Menu ? new CornerRadius4(r, 0f, 0f, r) : Radii.ControlAll,
                 BorderWidth = 0f, BorderBrush = null, HoverBorderBrush = null, PressedBorderBrush = null,
             };
 
@@ -113,8 +119,8 @@ internal static partial class WinUiDetailKit
             // The divider sits ON the accent: a full-height strip of the fill with the hairline centred in it.
             Element divider = new BoxEl
             {
-                Width = 1f, Height = h, Shrink = 0f, Fill = fill, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center,
-                Children = [new BoxEl { Width = 1f, Height = h, Fill = ink with { A = WinUiDetailRules.SplitDividerInk } }],
+                Width = WinUiDetailRules.SplitDivider, Height = h, Shrink = 0f, Fill = fill, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center,
+                Children = [new BoxEl { Width = WinUiDetailRules.SplitDivider, Height = h, Fill = ink with { A = WinUiDetailRules.SplitDividerInk } }],
             };
 
             return new BoxEl
@@ -129,7 +135,7 @@ internal static partial class WinUiDetailKit
                     {
                         Key = "split:halves", Direction = 0, AlignItems = FlexAlign.Center, Height = h,
                         Corners = Radii.ControlAll, ClipToBounds = true,
-                        Children = [playHalf, divider, ToolTip.Wrap(menuHalf, Loc.Get(Strings.Detail.MoreWaysToPlay))],
+                        Children = _p.Menu ? [playHalf, divider, ToolTip.Wrap(menuHalf, Loc.Get(Strings.Detail.MoreWaysToPlay))] : [playHalf],
                     },
                     new BoxEl
                     {
@@ -142,7 +148,7 @@ internal static partial class WinUiDetailKit
 
         void OnKey(KeyEventArgs e)
         {
-            if (e.KeyCode is not (Keys.Down or Keys.F4)) return;
+            if (!_p.Menu || e.KeyCode is not (Keys.Down or Keys.F4)) return;
             ToggleMenu();
             e.Handled = true;
         }
@@ -211,15 +217,16 @@ internal static partial class WinUiDetailKit
         => (acts.Shuffle is not null ? 1 : 0) + (heart ? 1 : 0) + (invite ? 1 : 0) + (tune ? 1 : 0) + (ShareActionFor(id) is not null ? 1 : 0)
          + (acts.More is not null ? 1 : 0);
 
-    /// <summary>The primary and the actions in ONE wrap, 8 apart; <paramref name="center"/> centres the row (the stacked hero).</summary>
-    public static BoxEl ActionRow(string key, Element primary, IReadOnlyList<Element> actions, float topMargin, bool center)
+    /// <summary>The primary and the actions in ONE wrap, 8 apart; <paramref name="center"/> centres the row (the stacked hero). <paramref name="still"/>: it does not
+    /// glide to a new place (its buttons stand in the sticky bar); <paramref name="moved"/> hears where it is laid out (ShyLedger).</summary>
+    public static BoxEl ActionRow(string key, Element primary, IReadOnlyList<Element> actions, float topMargin, bool center, bool still = false)
     {
         var kids = new Element[1 + actions.Count];
         kids[0] = primary;
         for (int i = 0; i < actions.Count; i++) kids[i + 1] = actions[i];
         return new BoxEl
         {
-            Key = key, Layout = Shove,
+            Key = key, Layout = still ? null : Shove,
             Direction = 0, Wrap = true, Gap = WinUiDetailRules.ActionGap, AlignItems = FlexAlign.Center,
             Justify = center ? FlexJustify.Center : FlexJustify.Start,
             Margin = new Edges4(0f, topMargin, 0f, 0f),

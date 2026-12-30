@@ -8,8 +8,8 @@
 //   · Hero              the card's metrics (above).
 //   · ChartMaxColumns   one column; two at Small, where the chart spans the page (W-Artist-Small: rows 1-3 | 4-5).
 //   · ChartRows         five; ten at Huge (the board lists ten, one column).
-//   · BandClearance     the sticky pivot's 41 (the bar and its hairline): a pivot click parks a section's top exactly under it, and the scroll spy's band edge
-//                       is the same line.
+//   · BandClearance     the head's 48 bar and the sticky pivot's 41 under it: a pivot click parks a section's top exactly under them, and the scroll spy's band
+//                       edge is the same line. The profile page, which WinUI draws with the shared template, keeps that template's own 56 band.
 //   · SplitDetailTabs   "Appears on" and "About" are tabs of their own (Overview · Albums · Singles & EPs · Compilations · Appears on · About).
 //
 // Public, so `Wavee.Tests` pins the records.
@@ -124,6 +124,9 @@ public sealed class WinUiArtistTierPolicy : ArtistTierPolicy
 
     /// <inheritdoc/>
     public override float BandClearance(in TierFacts facts) => WinUiArtistRules.PivotClearance;
+
+    /// <inheritdoc/>
+    public override float ProfileBandClearance(in TierFacts facts) => Detail.BandLayout.Height;
 
     /// <inheritdoc/>
     public override bool SplitDetailTabs(in TierFacts facts) => true;

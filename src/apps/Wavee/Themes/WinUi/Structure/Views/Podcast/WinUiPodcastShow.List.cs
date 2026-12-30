@@ -6,15 +6,14 @@
 //
 //   ZStack (WinUiPodcastKit.ListPage)
 //   ├─ ItemsView (the page's scroller)   items = 3 prefix + Items
-//   │  ├─ [0] the hero (the wash behind it; cut under the 48 bar while the bar shows)       persistent prefix
+//   │  ├─ [0] the pinned head: the hero over the wash, and the 48 bar it travels into (RAW, as the toolbar)   persistent prefix
 //   │  ├─ [1] About the show as an Expander (641-1007, ≤640; nothing at ≥1008)              persistent prefix
 //   │  ├─ [2] the toolbar: a RAW sticky band under the bar (a sticky root from a component never pins)   persistent prefix
 //   │  └─ [3..] Items: a group header · an episode row · the "Load more" foot · the empty line
 //   ├─ the pinned group header: an overlay under the toolbar showing the group the list is in at that line (the list's own measured layout says which
 //   │  item sits there), backed only while it shows (the ItemsView's items are wrapped, so a header item cannot pin itself)
-//   ├─ the details pane (≥1008): an overlay over the list's right column, placed by a bound transform from the scroll offset: under the toolbar at
-//   │  rest, pinned under the bar, and on a short window riding the scroll both ways (no relayout per frame)
-//   └─ the 48 bar
+//   └─ the details pane (≥1008): an overlay over the list's right column, placed by a bound transform from the scroll offset: under the toolbar at
+//      rest, pinned under the bar, and on a short window riding the scroll both ways (no relayout per frame)
 //
 // Every slot reads the tier record from `_lay` and the gutter from `_inset` (signals the page writes on render), so a crossing re-pads the slots in place.
 //
@@ -33,6 +32,7 @@ using FluentGpu.Scroll.Runtime;
 using FluentGpu.Signals;
 using Wavee.Theming;
 using Wavee.Theming.Contracts;
+using Wavee.Themes.Common;
 using static FluentGpu.Dsl.Ui;
 using K = Wavee.Themes.WinUi.WinUiPodcastKitRules;
 using S = Wavee.Themes.WinUi.WinUiPodcastShowRules;
@@ -126,7 +126,9 @@ internal static partial class WinUiPodcastShow
                 var list = this;
                 switch (i)
                 {
-                    case 0: return Embed.Comp(Slot, static () => new HeroSlot());
+                    case 0:
+                        // RAW, as the toolbar: the live hero is the page's pinned head. The shimmer's stands still.
+                        return Live ? CommonShyHead.Pin("show-head", Embed.Comp(Slot, static () => new ShowHead())) : Embed.Comp(Slot, static () => new HeroSlot());
                     case 1: return Embed.Comp(Slot, static () => new AboutSlot());
                     case 2:
                         // RAW: the sticky root must be the slot itself (a sticky root returned from a component never pins).
@@ -170,10 +172,7 @@ internal static partial class WinUiPodcastShow
         ShowList? _live, _shim;
         Func<int>? _pinnedOf;
         Memo<int>? _pinned;
-        Func<bool>? _barOnOf;
-        Memo<bool>? _barOnList;
         Func<Affine2D>? _paneRideOf, _paneRestOf;
-        uint _tone;
 
         /// <summary>Writes what every slot reads beside its view: the tier record, the gutter, the list column's width.</summary>
         void PublishLayout(WinUiPodcastShowLayout lay, float inset, float listW)
@@ -183,10 +182,9 @@ internal static partial class WinUiPodcastShow
             _listW.SetIfChanged(listW);
         }
 
-        /// <summary>The live page: the list, the pinned group header and the pane over it, the bar.</summary>
-        Element LivePage(WinUiPodcastShowLayout lay, float inset, Element bar, uint tone)
+        /// <summary>The live page: the list (its head is the list's first part), the pinned group header and the pane over it.</summary>
+        Element LivePage(WinUiPodcastShowLayout lay, float inset)
         {
-            _tone = tone;
             _measurePage ??= r => { if (r.H > 1f && MathF.Abs(r.H - _pageH.Peek()) > 0.5f) _pageH.Value = r.H; };
             var live = _live!;
             _paneRideOf ??= PaneRide;
@@ -201,7 +199,7 @@ internal static partial class WinUiPodcastShow
                 },
             };
             if (lay.Pane) layers.Add(PaneLayer(live, inset, _paneRideOf));
-            return WinUiPodcastKit.ListPage(_p.RouteKey, live.Create(), bar, BarOn, layers.ToArray());
+            return WinUiPodcastKit.ListPage(_p.RouteKey, live.Create(), layers.ToArray());
         }
 
         /// <summary>The loading page: the same list and pane over the placeholder view, derived flat by the region (no bar and no pinned header: neither
@@ -209,7 +207,7 @@ internal static partial class WinUiPodcastShow
         Element ShimmerPage(WinUiPodcastShowLayout lay, float inset)
         {
             var shim = _shim!;
-            _paneRestOf ??= () => Affine2D.Translation(0f, MathF.Max(_shim!.HeroH.Value, S.PaneTop));
+            _paneRestOf ??= () => PaneAt(MathF.Max(_shim!.HeroH.Value, S.PaneTop));
             Element list = shim.Create();
             return new BoxEl
             {
@@ -218,27 +216,35 @@ internal static partial class WinUiPodcastShow
             };
         }
 
-        /// <summary>The details pane's layer over the list's right column (>=1008), placed by <paramref name="place"/>.</summary>
+        /// <summary>The details pane's layer over the list's right column (>=1008), placed by <paramref name="place"/>. The bar paints no band: a pane taller than
+        /// the page rides up to its lower edge and is cut there, as the list is.</summary>
         Element PaneLayer(ShowList list, float inset, Func<Affine2D> place) => new BoxEl
         {
-            Key = "show-pane-layer", Direction = 1, AlignItems = FlexAlign.End, HitTestPassThrough = true, MinWidth = 0f, IsolateLayout = true,
+            Key = "show-pane-layer", Direction = 1, HitTestPassThrough = true, MinWidth = 0f, IsolateLayout = true,
             OnBoundsChanged = list.Live ? _measurePage : null,
-            Padding = new Edges4(0f, 0f, inset, 0f),
-            // The pane hangs from a 0-tall holder: the layer (and the page) keep the list's height however tall the pane is.
             Children =
             [
-                new BoxEl { Key = "show-pane-holder", Direction = 1, Width = S.PaneW, Height = 0f, Shrink = 0f, Children = [
                 new BoxEl
                 {
-                    Key = "show-pane-ride", Enter = WinUiDiscoveryMotion.SwapFade, Exit = WinUiDiscoveryMotion.SwapFade, Direction = 1, Width = S.PaneW,
-                    Shrink = 0f, MinWidth = 0f, Transform = Prop.Of(place),
-                    Children = [Embed.Comp(new PaneProps(list), static () => new PaneHost()) with { Key = "show-pane-host" }],
-                }] },
+                    Key = "show-pane-cut", Direction = 1, AlignItems = FlexAlign.End, Grow = 1f, Basis = 0f, MinHeight = 0f, MinWidth = 0f, ClipToBounds = true,
+                    HitTestPassThrough = true, Margin = new Edges4(0f, K.BarH, 0f, 0f), Padding = new Edges4(0f, 0f, inset, 0f),
+                    // The pane hangs from a 0-tall holder: the layer (and the page) keep the list's height however tall the pane is.
+                    Children =
+                    [
+                        new BoxEl { Key = "show-pane-holder", Direction = 1, Width = S.PaneW, Height = 0f, Shrink = 0f, Children = [
+                        new BoxEl
+                        {
+                            Key = "show-pane-ride", Enter = WinUiDiscoveryMotion.SwapFade, Exit = WinUiDiscoveryMotion.SwapFade, Direction = 1, Width = S.PaneW,
+                            Shrink = 0f, MinWidth = 0f, Transform = Prop.Of(place),
+                            Children = [Embed.Comp(new PaneProps(list), static () => new PaneHost()) with { Key = "show-pane-host" }],
+                        }] },
+                    ],
+                },
             ],
         };
 
-        /// <summary>The bar shows once the hero has gone under it (a memo over the offset: it flips, it does not re-run the page).</summary>
-        IReadSignal<bool> BarOn => _barOnList!;
+        /// <summary>The pane <paramref name="y"/> under the page's top, in its layer (which begins at the bar's lower edge).</summary>
+        static Affine2D PaneAt(float y) => Affine2D.Translation(0f, y - K.BarH);
 
         static ShowSlot SlotAt(PodcastShowView v, int i)
         {
@@ -266,7 +272,7 @@ internal static partial class WinUiPodcastShow
             _paneLastOffset = o;
             if (pinned) _paneShift = Math.Clamp(_paneShift + (float)d, 0f, overhang);
             else _paneShift = 0f;
-            return Affine2D.Translation(0f, MathF.Max(natural, S.PaneTop) - _paneShift);
+            return PaneAt(MathF.Max(natural, S.PaneTop) - _paneShift);
         }
 
         /// <summary>A list item between its gutters: spacers that EASE their width across a crossing (a padding cannot ease): the page inset, and on the
@@ -366,34 +372,74 @@ internal static partial class WinUiPodcastShow
             }
         }
 
-        /// <summary>[0] the hero over the wash, cut under the bar while the bar shows.</summary>
+        /// <summary>[0] of the shimmer: the hero, standing still.</summary>
         sealed class HeroSlot : Component
         {
             public override Element Render()
             {
                 var list = UseProps<SlotProps>().List;
                 var host = list.Host;
-                var v = list.View.Value;
-                var lay = host._lay.Value;
-                float inset = host._inset.Value;
-                bool on = list.Live && host.BarOn.Value;
-                var body = new BoxEl
+                return host.HeroBody(list, list.View.Value, host._lay.Value, host._inset.Value, ShyStage.AtRest) with { Grow = 1f, Basis = 0f };
+            }
+        }
+
+        /// <summary>[0] of the live list: the page's head, pinned to its top. The hero's cover, title and smart button travel into WinUI's bar (<see cref="WinUiShyBar"/>),
+        /// where the title stands over the episode the button plays.</summary>
+        sealed class ShowHead : ShyHeadHost
+        {
+            ShowList _list = null!;
+            PodcastShowView _v = null!;
+            WinUiPodcastShowLayout _lay = null!;
+            float _inset;
+
+            protected override ShyPlace Place()
+            {
+                _list = UseProps<SlotProps>().List;
+                var host = _list.Host;
+                (_v, _lay, _inset) = (ViewOf(host._headView!.Value), host._lay.Value, host._inset.Value);
+                return new ShyPlace("show-head", host._scroll);
+            }
+
+            protected override ShyBar BarAt(float width) => WinUiShyBar.Geometry(width, _inset);
+
+            protected override ShyHead Brings(ShyStage stage)
+            {
+                string title = _v.Head.Title;
+                TextEl run = TitleOf(title, _lay);
+                // At Compact the button is as wide as the page: the bar has its own.
+                return new ShyHead(stage.WeighTitle(title, run, WinUiShyBar.TitleRun(title)), run.LineHeight, BarCaption(_v, _lay).Length > 0 ? ShyRun.BarOnly : default)
+                {
+                    PlayTail = WinUiPodcastKit.SplitTail(_lay.Target), OwnButtons = _lay.Stacked,
+                };
+            }
+
+            protected override Element Open(ShyStage stage) => _list.Host.HeroBody(_list, _v, _lay, _inset, stage);
+
+            protected override Element Bar(ShyStage stage)
+            {
+                var (host, v) = (_list.Host, _v);
+                return WinUiShyBar.Of(stage, WinUiPodcastKit.BarContent(stage.Bar, v.Head.ArtUrl, v.Head.Title, BarCaption(v, _lay), () => host.BarButton(v)));
+            }
+        }
+
+        /// <summary>The hero over the wash.</summary>
+        BoxEl HeroBody(ShowList list, PodcastShowView v, WinUiPodcastShowLayout lay, float inset, ShyStage stage) => stage.Holds(new BoxEl
+        {
+            // A crossing steps the hero's height (the cover, the title's size): it eases through real layout, so the list's items after it ride it.
+            Direction = 1, MinWidth = 0f, Layout = WinUiDiscoveryMotion.HeightReflow,
+            Children =
+            [
+                new BoxEl
                 {
                     Key = "show-hero-body", ZStack = true, Direction = 1, MinWidth = 0f, OnBoundsChanged = list.MeasureHero,
                     Children =
                     [
-                        new BoxEl { Key = "podcast-wash", Height = K.WashH, AlignSelf = FlexAlign.Start, Gradient = K.Wash(list.Live ? host._tone : 0u), HitTestVisible = false },
-                        new BoxEl { Direction = 1, MinWidth = 0f, Padding = new Edges4(inset, 0f, inset, 0f), Children = [host.Hero(v, lay, list.Live)] },
+                        stage.Photo("show-hero:wash", WinUiPodcastKit.Wash(list.Live ? v.Head.Tone : 0u)),
+                        stage.Holds(new BoxEl { Direction = 1, MinWidth = 0f, Padding = new Edges4(inset, 0f, inset, 0f), Children = [Hero(v, lay, list.Live, stage)] }),
                     ],
-                };
-                // A crossing steps the hero's height (the cover, the title's size): it eases through real layout, so the list's items after it ride it.
-                return new BoxEl
-                {
-                    Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, Layout = WinUiDiscoveryMotion.HeightReflow,
-                    Children = [on ? body.StickyClip(K.BarH) : body],
-                };
-            }
-        }
+                },
+            ],
+        });
 
         /// <summary>[1] About the show as an Expander where the pane is not (641-1007, ≤640); nothing at ≥1008.</summary>
         sealed class AboutSlot : Component
@@ -409,7 +455,8 @@ internal static partial class WinUiPodcastShow
                 return new BoxEl
                 {
                     Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, Layout = WinUiDiscoveryMotion.HeightReflow,
-                    Children = [host.Guttered("about", lay with { Pane = false }, inset, host.AboutExpander(ViewOf(HeadOf(v))))],
+                    // It scrolls between the hero and the toolbar: cut at the pinned bar's lower edge.
+                    Children = [new BoxEl { Direction = 0, MinWidth = 0f, Children = [host.Guttered("about", lay with { Pane = false }, inset, host.AboutExpander(ViewOf(HeadOf(v))))] }.StickyClip(K.BarH)],
                 };
             }
         }

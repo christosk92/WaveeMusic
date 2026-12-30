@@ -4,12 +4,10 @@
 // only.
 //
 //   Page(...)          the page scaffold: ONE scroller (keyed per route) whose content is the cover-tone wash (232, fading out before the list) under the
-//                      page column, and the 48 collapsed header bar OVER the scroller, shown once the page's BarSentinel (placed after the hero) pins
-//                      under it: it fades and drops 8 in over 167 ms on reserved space (it never moves the layout).
-//   BarSentinel(on)    a zero-height marker: put it right after the hero; `on` turns true when the hero has scrolled under the bar.
-//   Bar(...)           the bar itself (WinUI's pinned detail bar, WinUiDetailHero.Bar): a 32 cover, the title (Body Strong) over a caption, the primary
-//                      button at the end, on the card layer with a hairline at its foot. While it shows, the page's content cuts itself at its lower edge
-//                      (a StickyClip engaged with the bar), so nothing scrolls visibly under it and no opaque band is needed.
+//                      page's Column.
+//   Column(...)        the page's column: its pinned head first (`CommonShyHead`: the hero, whose cover, title and button travel into WinUI's 48 bar), then
+//                      the rest between the gutters, cut at the bar's lower edge, so nothing scrolls visibly under it and no opaque band is needed.
+//   BarContent(...)    what a podcast page puts in that bar: its picture, the title over what it is at, its one button.
 //   PinnedBand(...)    a row that pins (a toolbar): it paints NOTHING of its own; `stuck` is Sticky's engaged edge. What scrolls under it must cut
 //                      itself at the band's lower edge (`.StickyClip(line)` on that content), as WinUI's Home facet row and artist pivot do.
 //   PinnedLine(...)    the hairline a pinned row shows at its foot while `stuck` (the row places it, so it can end where its column ends).
@@ -28,6 +26,7 @@
 // No numbers here: `WinUiPodcastKitRules` (Rules/WinUiPodcastRules.cs). No Entities / Playback: every verb comes in as a delegate.
 
 using System.Collections.Immutable;
+using FluentGpu.Animation;
 using FluentGpu.Controls;
 using FluentGpu.Dsl;
 using FluentGpu.Foundation;
@@ -38,6 +37,7 @@ using FluentGpu.Scroll.Runtime;
 using FluentGpu.Signals;
 using FluentGpu.Theming;
 using Wavee.Theming.Contracts;
+using Wavee.Themes.Common;
 using static FluentGpu.Dsl.Ui;
 using K = Wavee.Themes.WinUi.WinUiPodcastKitRules;
 
@@ -63,86 +63,43 @@ internal static class WinUiPodcastKit
 {
     // ══ 1. THE PAGE SCAFFOLD ════════════════════════════════════════════════════════════════════════════════════════════════
 
-    /// <summary>The page: the scroller (key <c>podcast-scroll:</c> + <paramref name="routeKey"/>) over the wash and <paramref name="content"/> (a column
-    /// that already carries the gutters), and <paramref name="bar"/> over it while <paramref name="barOn"/> holds. <paramref name="scroll"/> is the page's
-    /// handle (the caller keeps it, e.g. to jump to a year); <paramref name="viewport"/> receives the scroller's node (for <c>scene.BringIntoView</c>).</summary>
-    public static Element Page(string routeKey, uint tone, IReadSignal<bool> barOn, Element content, Element bar, ScrollHandle? scroll = null,
-        Action<NodeHandle>? viewport = null)
+    /// <summary>The page: the scroller (key <c>podcast-scroll:</c> + <paramref name="routeKey"/>) over the wash and <paramref name="content"/> (its
+    /// <see cref="Column"/>). <paramref name="scroll"/> is the page's handle (the caller keeps it, e.g. to jump to a year); <paramref name="viewport"/>
+    /// receives the scroller's node (for <c>scene.BringIntoView</c>).</summary>
+    public static Element Page(string routeKey, uint tone, Element content, ScrollHandle? scroll = null, Action<NodeHandle>? viewport = null)
     {
-        var wash = K.Wash(tone);
-        Element body = Embed.Comp(new ClipProps(barOn, wash, content), static () => new ClipHost());
-        Element scroller = ScrollView(new BoxEl { Direction = 1, MinWidth = 0f, Children = [body] }) with
+        Element scroller = ScrollView(new BoxEl { Key = "podcast-body", ZStack = true, Direction = 1, MinWidth = 0f, Children = [Wash(tone) with { AlignSelf = FlexAlign.Start }, content] }) with
         {
             Key = "podcast-scroll:" + routeKey, Grow = 1f, ScrollKey = "podcast-scroll:" + routeKey, Handle = scroll,
             EdgeCues = ScrollEdgeCues.None, OnRealized = viewport,
         };
-        Element barLayer = new BoxEl
-        {
-            Direction = 1, Height = K.BarH, AlignSelf = FlexAlign.Start, HitTestPassThrough = true,
-            Children = [Flow.Show(() => barOn.Value, new BoxEl { Key = "podcast-bar", Direction = 1, Enter = K.BarFade, Exit = K.BarFade, Children = [bar] })],
-        };
-        return new BoxEl { Key = "podcast-page:" + routeKey, ZStack = true, Direction = 1, Grow = 1f, MinWidth = 0f, Children = [scroller, barLayer] };
+        return new BoxEl { Key = "podcast-page:" + routeKey, Direction = 1, Grow = 1f, MinWidth = 0f, Children = [scroller] };
     }
 
-    /// <summary>The page body under the bar: the wash and the content, cut at the bar's lower edge only while the bar shows (an engaged StickyClip from the
-    /// first frame would cut the hero's top at rest).</summary>
-    sealed record ClipProps(IReadSignal<bool> BarOn, GradientSpec? Wash, Element Content);
+    /// <summary>The cover's tone behind the top of the page.</summary>
+    public static BoxEl Wash(uint tone) => new() { Key = "podcast-wash", Height = K.WashH, Gradient = K.Wash(tone), HitTestVisible = false };
 
-    sealed class ClipHost : Component
+    /// <summary>The page's column: <paramref name="head"/> (pinned; it carries its own gutters), then <paramref name="rest"/> between the gutters over
+    /// <paramref name="foot"/>, cut at the pinned bar's lower edge. A crossing that steps the head's height glides the rest (<paramref name="ride"/>).</summary>
+    public static Element Column(Element head, float inset, float foot, LayoutTransition ride, params Element[] rest) => new BoxEl
     {
-        public override Element Render()
-        {
-            var p = UseProps<ClipProps>();
-            bool on = p.BarOn.Value;
-            var body = new BoxEl
+        Direction = 1, MinWidth = 0f,
+        Children =
+        [
+            head,
+            new BoxEl
             {
-                Key = "podcast-body", ZStack = true, Direction = 1, MinWidth = 0f,
-                Children =
-                [
-                    new BoxEl { Key = "podcast-wash", Height = K.WashH, AlignSelf = FlexAlign.Start, Gradient = p.Wash, HitTestVisible = false },
-                    p.Content,
-                ],
-            };
-            return new BoxEl { Direction = 1, MinWidth = 0f, Children = [on ? body.StickyClip(K.BarH) : body] };
-        }
-    }
+                Key = "podcast-rest", Direction = 1, MinWidth = 0f, Layout = ride,
+                Children = [new BoxEl { Direction = 1, MinWidth = 0f, Padding = new Edges4(inset, 0f, inset, foot), Children = rest }.StickyClip(K.BarH)],
+            },
+        ],
+    };
 
-    /// <summary>The bar's trigger: a zero-height box pinned under the bar; <paramref name="on"/> is true while it is held there (the hero has gone).</summary>
-    public static Element BarSentinel(Signal<bool> on)
-        => new BoxEl { Key = "podcast-bar-sentinel", Height = 0f, HitTestVisible = false }.Sticky(K.BarH, engaged: on);
-
-    /// <summary>The collapsed header bar: the cover, <paramref name="title"/> over <paramref name="caption"/>, then <paramref name="primary"/>.</summary>
-    public static Element Bar(string? artUrl, string title, string caption, Element primary, float inset, bool captionShown = true)
-    {
-        var words = new List<Element>(2)
-        {
-            BodyStrong(title) with { MaxLines = 1, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f },
-        };
-        if (captionShown && caption.Length > 0)
-            words.Add(Caption(caption) with { MaxLines = 1, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f });
-        return new BoxEl
-        {
-            ZStack = true, Height = K.BarH, HitTestVisible = true, Fill = Prop.Of(static () => Tok.FillCardDefault),
-            Children =
-            [
-                new BoxEl
-                {
-                    Direction = 0, Height = K.BarH, Padding = new Edges4(inset, 0f, inset, 0f), Gap = K.BarGap, AlignItems = FlexAlign.Center,
-                    Children =
-                    [
-                        Controls.Artwork(artUrl, K.BarCover, K.BarCover, K.BarCoverRadius, decodePx: K.BarCoverDecode),
-                        new BoxEl { Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, Justify = FlexJustify.Center, Children = words.ToArray() },
-                        new BoxEl { Shrink = 0f, Children = [primary] },
-                    ],
-                },
-                new BoxEl
-                {
-                    Height = K.BarH, Direction = 1, Justify = FlexJustify.End, HitTestVisible = false,
-                    Children = [new BoxEl { Height = 1f, Fill = Prop.Of(static () => Tok.StrokeDividerDefault) }],
-                },
-            ],
-        };
-    }
+    /// <summary>What a podcast page puts in WinUI's pinned bar (<see cref="WinUiShyBar"/>): its picture (at the bar's cover size), <paramref name="title"/> over
+    /// <paramref name="caption"/> (empty: the title alone), and <paramref name="play"/> where the head's own does not come.</summary>
+    public static WinUiShyBar.Content BarContent(in ShyBar bar, string? artUrl, string title, string caption, Func<Element> play) => new(
+        title, caption.Length > 0 ? caption : null,
+        Controls.Artwork(artUrl, bar.CoverWidth, bar.Cover, K.BarCoverRadius, decodePx: (int)(bar.CoverWidth * K.BarCoverDecode)), K.BarCoverRadius, play) { OwnPlay = play };
 
     /// <summary>A band that pins <paramref name="top"/> below the viewport's edge (a toolbar), <paramref name="height"/> tall. It paints nothing of its own;
     /// <paramref name="stuck"/> is Sticky's engaged edge (its content shows <see cref="PinnedLine"/> from it). <paramref name="scope"/>: the ancestor it
@@ -159,23 +116,10 @@ internal static class WinUiPodcastKit
             Fill = Tok.StrokeDividerDefault, Opacity = Prop.Of(() => stuck.Value ? 1f : 0f),
         }.Skeletonized(false);
 
-    /// <summary>A page whose scroller is a virtualised list (<paramref name="list"/>, an ItemsView carrying its own scroll handle), with
-    /// <paramref name="layers"/> over it (an overlay pane) and the 48 bar over everything while <paramref name="barOn"/> holds.</summary>
-    public static Element ListPage(string routeKey, Element list, Element bar, IReadSignal<bool> barOn, params Element[] layers)
-    {
-        Element barLayer = new BoxEl
-        {
-            Direction = 1, Height = K.BarH, AlignSelf = FlexAlign.Start, HitTestPassThrough = true,
-            // The bar coming and going relayouts this layer alone (a boundary: the page owns its size), never the page around the list.
-            IsolateLayout = true,
-            Children = [Flow.Show(() => barOn.Value, new BoxEl { Key = "podcast-bar", Direction = 1, Enter = K.BarFade, Exit = K.BarFade, Children = [bar] })],
-        };
-        var kids = new Element[layers.Length + 2];
-        kids[0] = list;
-        layers.CopyTo(kids, 1);
-        kids[^1] = barLayer;
-        return new BoxEl { Key = "podcast-page:" + routeKey, ZStack = true, Direction = 1, Grow = 1f, MinWidth = 0f, Children = kids };
-    }
+    /// <summary>A page whose scroller is a virtualised list (<paramref name="list"/>, an ItemsView carrying its own scroll handle and the page's head), with
+    /// <paramref name="layers"/> over it (an overlay pane).</summary>
+    public static Element ListPage(string routeKey, Element list, params Element[] layers)
+        => new BoxEl { Key = "podcast-page:" + routeKey, ZStack = true, Direction = 1, Grow = 1f, MinWidth = 0f, Children = [list, .. layers] };
 
     /// <summary>A description: HTML (paragraphs, lists, bold, links routed in-app or opened through the link policy) or plain text, through the house
     /// renderer, never a tag or an entity on screen. <paramref name="maxLines"/> 0 = all.</summary>
@@ -196,6 +140,9 @@ internal static class WinUiPodcastKit
     public static Element SmartSplit(string key, string label, bool accent, bool pausing, Action play, ImmutableArray<PodcastMenuItem> menu, float height,
         bool fill = false)
         => Embed.Comp(new SplitProps(label, accent, pausing, play, menu, height, fill), static () => new SplitHost()) with { Key = key };
+
+    /// <summary>How much of a <paramref name="height"/>-tall smart split is its menu half, with the divider before it (the pinned bar's own Play does without).</summary>
+    public static float SplitTail(float height) => height + K.SplitGap;
 
     sealed record SplitProps(string Label, bool Accent, bool Pausing, Action Play, ImmutableArray<PodcastMenuItem> Menu, float Height, bool Fill)
     {
@@ -252,7 +199,7 @@ internal static class WinUiPodcastKit
             _ = open;
             return new BoxEl
             {
-                Direction = 0, Height = h, Gap = 1f, AlignItems = FlexAlign.Center, Shrink = p.Fill ? 1f : 0f, Grow = p.Fill ? 1f : 0f,
+                Direction = 0, Height = h, Gap = K.SplitGap, AlignItems = FlexAlign.Center, Shrink = p.Fill ? 1f : 0f, Grow = p.Fill ? 1f : 0f,
                 MinWidth = 0f, OnRealized = _capture,
                 Children = [main, ToolTip.Wrap(chevron, Loc.Get(Strings.Podcast.Pages.OtherWays))],
             };

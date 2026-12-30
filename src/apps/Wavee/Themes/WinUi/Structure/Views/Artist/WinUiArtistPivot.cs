@@ -1,9 +1,9 @@
 // ── Themes/WinUi/Structure/Views/Artist/WinUiArtistPivot.cs — WinUI's artist pivot (themes plan 6.2; P6 W6a) ─────────────────────────────────────────
 //
-// A SelectorBar (Overview · Albums · Singles & EPs · Compilations · Appears on · About; 14/20 words, 40 tall items, the accent pill under the lit one), sticky under the hero card on the
-// content layer with a hairline at its foot, on the tier's inset. The tabs after Overview are the core's pivot destinations (`ArtistPageProps.Pivot`, in the plan's order); Overview
-// scrolls home. The lit tab is the scroll spy's answer (`ArtistPageProps.Active`, -2 above the first section = Overview). The bar's own height (the 40 items and the 1-px hairline, 41)
-// is what `ArtistTierPolicy.BandClearance` answers, so a click parks the section exactly under it and the spy measures from the same edge.
+// A SelectorBar (Overview · Albums · Singles & EPs · Compilations · Appears on · About; 14/20 words, 40 tall items, the accent pill under the lit one), sticky under the head's 48 bar on
+// the content layer with a hairline at its foot, on the tier's inset. The tabs after Overview are the core's pivot destinations (`ArtistPageProps.Pivot`, in the plan's order); Overview
+// scrolls home. The lit tab is the scroll spy's answer (`ArtistPageProps.Active`, -2 above the first section = Overview). Its own height (the 40 items and the 1-px hairline, 41) under the
+// bar's is what `ArtistTierPolicy.BandClearance` answers, so a click parks the section exactly under it and the spy measures from the same edge.
 //
 // Each tab is a keyed child of its own component; the bar re-renders only when the lit tab or the tab set changes (it reads `Active` alone), never per scroll step.
 
@@ -46,7 +46,7 @@ internal static class WinUiArtistPivot
         {
             Key = "artist-pivot-sticky", Direction = 1, MinWidth = 0f,
             Children = [Embed.Comp(new PivotProps(labels, clicks, p.Active, inset), static () => new PivotHost()) with { Key = "artist-pivot" }],
-        }.Sticky(0f);
+        }.Sticky(WinUiDetailRules.BandHeight);
     }
 
     sealed record PivotProps(string[] Labels, Action[] Clicks, IReadSignal<int> Active, float Inset)

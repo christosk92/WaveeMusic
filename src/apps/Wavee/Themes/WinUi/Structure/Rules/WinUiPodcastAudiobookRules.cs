@@ -15,7 +15,7 @@ namespace Wavee.Themes.WinUi;
 internal static class WinUiPodcastAudiobookRules
 {
     // ── keys ──
-    public const string PageKey = "ab-page:", ScrollKey = "ab-scroll:", HeroKey = "ab-hero", BarKey = "ab-bar", BodyKey = "ab-body",
+    public const string PageKey = "ab-page:", ScrollKey = "ab-scroll:", HeroKey = "ab-hero", BodyKey = "ab-body",
         LineKey = "ab-line", ContentsKey = "ab-contents", AboutKey = "ab-about", MoreKey = "ab-more", PremiumKey = "ab-premium",
         RowKey = "ab-row:", SegKey = "ab-seg:", PrimaryKey = "ab-primary", SampleKey = "ab-sample", SpeedKey = "ab-speed", SleepKey = "ab-sleep",
         LibraryKey = "ab-library", KindKey = "ab-kind", CmdsKey = "ab-cmds", UpKey = "ab-up", ColumnsKey = "ab-columns", ChaptersKey = "ab-chapters";
