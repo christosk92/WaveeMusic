@@ -8,6 +8,87 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 Releases are cut from the `wavee-v*` tag prefix — see `docs/guide/releasing-wavee.md`. (The FluentGpu engine/gallery
 versions separately under `v*` and is not tracked in this file.)
 
+## [0.4.4] - unreleased
+
+### Added
+
+- **The small window's mini player can seek (WinUI).** Point at its progress line and it grows; press or drag along it
+  to move through the song, with the time shown above the line. The rest of the bar still opens Now playing.
+
+### Changed
+
+- **Library's Artists tab lists the artists you follow, and only them.** It used to add every artist on an album you
+  saved or a song you liked, so the list filled up with names you never followed. Each artist still shows how many of
+  their albums and songs are in your library, and searching your library looks through your followed artists.
+- **The account menu is a short card in WinUI.** Your name opens your profile, App mode is one System · Light · Dark
+  switch, Private session has its own toggle, and Notifications and Friends no longer repeat buttons the title bar
+  already shows (Friends stays in the menu in a narrow window, where the title bar has no room for it). The menu no
+  longer scrolls in a small window. Your plan reads the way each theme writes it: a plain caption in WinUI, Classic's
+  premium green, and Zune's accent label, with no star.
+
+### Fixed
+
+- **Lyrics spell apostrophes.** A line that arrived as `&apos;` shows the apostrophe, including lyrics already saved on
+  this PC. The same song used to flip between the entity and an apostrophe, because one provider leaves `&apos;` through
+  and another spells it, and whichever lyric arrives first is the one on screen. A community contribution from @0dm,
+  thank you. (#389)
+- **Shuffling a large playlist now draws from the whole list.** Playlists with more than 500 tracks uniformly sample
+  across every track instead of slicing the first 500, start on a random track when clicking Shuffle, page in the
+  remaining tracks as the queue drains, and reshuffle appended context pages into the upcoming window. A community
+  contribution from @0dm, thank you. (#397)
+- **WinUI: the title bar is back when you leave full screen.** After half a second or more in full screen it could stay
+  missing, with an empty strip at the top and no way to move, minimise or close the window. In every theme, F11 works
+  again the moment you leave full screen: for about half a second it did nothing. (#400)
+- **Pressing F11 twice quickly leaves the window as it was.** With the zoom on Auto, everything could stay as large as
+  in full screen until you resized the window. It now steps back as the window shrinks, not half a second later, and
+  Classic keeps the buttons in its title bar (notifications, friends, pin, full screen). (#400)
+- **A small window's Now playing sheet shows the song and its play controls without scrolling (WinUI).** The sheet
+  stopped partway up the window and the cover took the room, so the controls were below the edge. It now covers the
+  window up to the tabs and sizes the cover, or the canvas, to the space that is left. It also follows your pointer when
+  you drag its grabber down, and closes when you let go far enough down or flick it; a tap still closes it.
+- **The drop panel no longer covers the open queue.** Dragging files over Wavee with the queue, Now playing or friends
+  pane open centred the panel as if the pane were part of the page, so its last choices lay over the pane. It now fits
+  inside the page beside it.
+- **The drop panel's choices stay readable in a narrow window (WinUI and Classic).** Four choices in one row left no
+  room for their words, which were cut off ("Add i..."). Where the page is narrower than about 570 pixels they now stand
+  two in a row.
+- **The filters above Liked Songs and playlists line up with the songs (WinUI).** They started further in than the
+  header and the list, and touched the header once it stuck to the top while you scrolled. In a small window they are
+  the normal size again, with the same area to tap.
+- **Menus, flyouts and panels are frosted over a playing video too.** A popup that opens over a video, like the
+  Notifications panel from the bell over the Now playing Canvas, no longer turns nearly see-through where it crosses the
+  video, with the sharp picture showing under its text: it is frosted across its whole width. In every theme.
+- **Korean: the texts for your own video files say "attach" again.** The word was misspelled in 16 texts, in the song
+  menu, the messages and Settings.
+- **Library keeps showing the album or artist you just removed.** The next one in the list opened in its place as soon
+  as Spotify confirmed, so pressing the same button again to undo removed that one too. The page now stays where it is
+  until you pick another, and the same button brings back what you removed.
+- **The line being sung stays in place while you resize.** In the lyrics pane, a small window's sheet, full screen and
+  the mini player, every line that wrapped pushed the sung line further down. It jumped back at the next line, or stayed
+  off while the song was paused. It now keeps its place all the way through, and so do podcast transcripts.
+- **Lyrics open on the line you are at.** Opened for the first time on a paused song, they could show the dimmed start
+  of the song until you pressed play. In a long text, such as a podcast transcript, opening it or seeking far ahead put
+  the current line too low in the pane until the next one started.
+- **The notification panel shows its filters (WinUI).** All, Updates, Spotify, New and Activity left an empty gap under
+  the panel's header.
+- **Reopening a playlist or album after a restart no longer downloads all of its tracks' details again.** Wavee now
+  keeps each track's artists and descriptor chips, and each album's artists, in its local cache. Before, every track in
+  a playlist re-asked Spotify for its full details on every launch, which was slow on a slow connection. Tracks the
+  cache already holds catch up the first time they are shown after this update. The cache also counts it as a use when a
+  page reads something from it, so things you open often are no longer the first to be cleared out.
+- **In a small window, the page you open is no longer hidden behind Now playing.** Following a link in the sheet (an
+  artist, an album), going Back or Forward, or picking another tab changed the page under the sheet and left it covered.
+  The sheet now closes, so the page shows. In a wider window the open pane stays, as before.
+- **An album's or playlist's buttons stay on one row in a short, narrow window (WinUI).** Beside the cover there was no
+  room for them, so the last ones dropped to a second line. The cover now sits above the title and the buttons there, as
+  it does in a taller window.
+- **WinUI: the side panel docks beside the page in a small window instead of floating over it.** Lyrics, the queue, Now
+  playing and Friends open as a docked pane at every width from 641 up, so they no longer cover the page you are looking
+  at. In a narrow window the pane gives up width to keep the page usable, and the navigation pane folds to its rail
+  while the side panel needs the room (the menu button still opens it). An album, playlist or Liked Songs shown beside
+  the pane lays out like it does in a narrow window, with the cover above the title and the compact track list, instead
+  of a squeezed wide layout with cut-off titles, and its cover glides to its new place as the pane opens or closes.
+
 ## [0.4.3] - 2026-12-05
 
 ### Fixed
