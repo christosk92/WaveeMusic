@@ -1985,6 +1985,7 @@ public static partial class Store
                     int slot = slots[i];
                     if (table.FetchedAt[slot] == 0) table.FetchedAt[slot] = now;
                 }
+                PruneAnsweredRefs(scope, table.Kind, staging);
                 Entities.Commit(staging);
             }
             finally

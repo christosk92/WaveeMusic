@@ -421,6 +421,40 @@ public static partial class Store
                     row.Known &= ~(uint)AlbumFields.Artists;
     }
 
+    /// <summary>UI thread: drop referenced album/artist rows (and their <c>AlbumArtists</c> runs) already answered in
+    /// this session so a stale disk read cannot overwrite newer provider data.</summary>
+    static void PruneAnsweredRefs(Scope scope, EntityKind kind, Staging staging)
+    {
+        if (kind is not (EntityKind.Track or EntityKind.Album)) return;
+        if (kind == EntityKind.Track && staging.AlbumsOrNull is { Count: > 0 } albums)
+            foreach (ref var row in albums.Span)
+                if (TryFind(scope.Albums, staging, in row.Id, out int slot)
+                    && scope.Albums.FetchedAt[slot] != 0 && !scope.Albums.Title[slot].IsEmpty)
+                    row.Id = default;
+        if (staging.ArtistsOrNull is { Count: > 0 } artists)
+            foreach (ref var row in artists.Span)
+                if (TryFind(scope.Artists, staging, in row.Id, out int slot)
+                    && scope.Artists.FetchedAt[slot] != 0 && !scope.Artists.Name[slot].IsEmpty)
+                    row.Id = default;
+        if (kind == EntityKind.Track && staging.EdgesOrNull is { RunCount: > 0 } edges)
+        {
+            var runs = edges.Runs;
+            for (int i = 0; i < runs.Length; i++)
+                if (runs[i].Relation == Relation.AlbumArtists
+                    && TryFind(scope.Albums, staging, in runs[i].Parent, out int slot)
+                    && scope.Albums.FetchedAt[slot] != 0)
+                    edges.DropRun(i);
+        }
+    }
+
+    static bool TryFind(Table table, Staging s, in StagedId id, out int slot)
+    {
+        if (!id.Text.IsEmpty) return table.TryGetSlot(s.Utf8(id.Text), out slot);
+        if (!id.Packed.IsEmpty) return table.TryGetSlot(id.Packed, out slot);
+        slot = Table.None;
+        return false;
+    }
+
     /// <summary>Move <c>touched</c> to now for the rows a read found more than a day stale. One transaction per read, on
     /// the write connection; a failure only leaves the clock where it was.</summary>
     static void TouchRead(Db db, string table, RowReader reader)
