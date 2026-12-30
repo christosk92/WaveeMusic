@@ -563,8 +563,9 @@ public static partial class Controls
     /// without adding chrome to a row that is already dense. <paramref name="scrollKey"/> scopes the horizontal offset
     /// so each list remembers its own position and a navigation does not inherit the previous one.</para>
     /// <para>Selection is EXCLUSIVE (All + at most one chip): these are a LENS, not accumulating constraints — two
-    /// genres ANDed almost always yields nothing, and users read a second tap as "switch", not "narrow".</para></summary>
-    public static Element ChipRail(IReadOnlyList<Element> chips, string scrollKey)
+    /// genres ANDed almost always yields nothing, and users read a second tap as "switch", not "narrow".</para>
+    /// <para><paramref name="air"/> re-splits the rail's 8 of air (all under it by default) where a look centres the line; the extent is unchanged.</para></summary>
+    public static Element ChipRail(IReadOnlyList<Element> chips, string scrollKey, Edges4? air = null)
         => ScrollView(new BoxEl
         {
             Direction = 0, Gap = Spacing.S, AlignItems = FlexAlign.Center, MinWidth = 0f,
@@ -574,7 +575,7 @@ public static partial class Controls
         }, horizontal: true) with
         {
             Grow = 0f, Height = ChipRailHeight, AutoEdgeFade = true, SuppressScrollBar = true,
-            Margin = new Edges4(0f, 0f, 0f, Spacing.S),
+            Margin = air ?? new Edges4(0f, 0f, 0f, Spacing.S),
             ScrollKey = scrollKey,
         };
 

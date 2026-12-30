@@ -64,6 +64,45 @@ public sealed record ProfileMenuProps
 
     /// <summary>Close the menu.</summary>
     public required Action Close { get; init; }
+
+    /// <summary>The same rows as named parts, for a template that places each one itself (null: draw <see cref="Items"/>). Every action
+    /// closes the menu first, then acts, exactly as its row in <see cref="Items"/> does.</summary>
+    public ProfileMenuParts? Parts { get; init; }
+}
+
+/// <summary>The account menu's actions by name (<see cref="ProfileMenuProps.Parts"/>).</summary>
+public sealed record ProfileMenuParts
+{
+    /// <summary>Open the own profile, or null when the account has no user row.</summary>
+    public Action? Profile { get; init; }
+    /// <summary>Open Settings.</summary>
+    public required Action Settings { get; init; }
+    /// <summary>The Play submenu row, or null when the build can play nothing of its own.</summary>
+    public MenuFlyoutItem? Play { get; init; }
+    /// <summary>Toggle the friends pane.</summary>
+    public required Action Friends { get; init; }
+    /// <summary>The App mode dial's title, choices and current index; <see cref="SetAppMode"/> writes it.</summary>
+    public required string AppModeTitle { get; init; }
+    /// <summary>The App mode choices (System, Light, Dark).</summary>
+    public required IReadOnlyList<string> AppModeChoices { get; init; }
+    /// <summary>The current App mode choice.</summary>
+    public required int AppMode { get; init; }
+    /// <summary>Write an App mode choice.</summary>
+    public required Action<int> SetAppMode { get; init; }
+    /// <summary>Private session's label.</summary>
+    public required string PrivateSessionLabel { get; init; }
+    /// <summary>Private session is on.</summary>
+    public required bool PrivateSession { get; init; }
+    /// <summary>Write Private session.</summary>
+    public required Action<bool> SetPrivateSession { get; init; }
+    /// <summary>The rate-or-star door's label.</summary>
+    public required string SupportLabel { get; init; }
+    /// <summary>The rate-or-star door.</summary>
+    public required Action Support { get; init; }
+    /// <summary>Log out's label.</summary>
+    public required string LogOutLabel { get; init; }
+    /// <summary>Log out (through the confirm).</summary>
+    public required Action LogOut { get; init; }
 }
 
 /// <summary>The props of <see cref="ViewKeys.OverlayRuntimeBanner"/>.</summary>

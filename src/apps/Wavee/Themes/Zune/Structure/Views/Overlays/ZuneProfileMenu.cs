@@ -1,7 +1,7 @@
 // ── Themes/Zune/Structure/Views/Overlays/ZuneProfileMenu.cs — Zune's `Overlay.ProfileMenu` (themes plan 6.3, P5 Z8a) ─────────────────────────────────
 //
 // Board Z-Overlays ("account menu · 304 wide · theme lives here, not in the title bar"): a round 40 avatar beside the name in the display voice at the light weight (20/28/300)
-// and a tier line under it ("premium" in the accent, "free" in the secondary ink), then the engine's menu rows. The rows (which exist, their labels and what each does: every
+// and a tier line under it ("spotify premium" in the accent, "spotify free" in the secondary ink, no star: the board's), then the engine's menu rows. The rows (which exist, their labels and what each does: every
 // row closes the menu FIRST, then acts) are the core's; the light theme row is the core's App-mode row. An unknown identity keeps the header's height with quiet bars; an unknown
 // tier prints no tier line. The popup around it (the plate, the shadow, the light dismiss) is the core's and the control table's.
 
@@ -74,18 +74,8 @@ internal static class ZuneProfileMenu
         };
     }
 
-    /// <summary>"premium" with a star in the accent, or "free" in the secondary ink behind a spacer of the star's width (so both badges share one baseline).</summary>
+    /// <summary>The plan as a cased label: Premium in the accent, Free in the secondary ink.</summary>
     static Element TierLine(bool premium)
-    {
-        ColorF ink = premium ? Tok.AccentTextPrimary : Tok.TextSecondary;
-        return new BoxEl
-        {
-            Direction = 0, Gap = ZuneOverlayRules.TierGap, AlignItems = FlexAlign.Center,
-            Children =
-            [
-                premium ? Ui.Icon(Icons.FavoriteStar, ZuneOverlayRules.TierStar, ink) : new BoxEl { Width = ZuneOverlayRules.TierStar, Shrink = 0f },
-                ZuneText.Cased(R.Type.DenseMeta(Loc.Get(premium ? Strings.Auth.PremiumBadge : Strings.Auth.FreeBadge)), LabelKind.Label) with { Color = ink },
-            ],
-        };
-    }
+        => ZuneText.Cased(R.Type.DenseMeta(Loc.Get(premium ? Strings.Auth.PremiumBadge : Strings.Auth.FreeBadge)), LabelKind.Label)
+            with { Color = premium ? Tok.AccentTextPrimary : Tok.TextSecondary };
 }

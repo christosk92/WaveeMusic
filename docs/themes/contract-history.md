@@ -10,6 +10,19 @@ version by hand.
 The history before 2026-11-20 was written by hand in `ContractVersion.cs`. It is kept below as it was written, oldest
 first: a version that names a branch (`pinned-home 1.117`) was numbered on that branch before it merged.
 
+## 2.13 (Wavee 0.4.4)
+
+- Deck.BleedFitsPane (a context, unset by default): under it a panel's edge-to-edge canvas and the layers that end it
+  never run past the pane's foot
+- FileDropProps gains an optional ContentSize (the page's size): the drop panel fits inside it, and CentreOffset is the
+  page's centre between a docked sidebar and an open docked pane
+- SeekRailProps.Scrubs (a hairline that seeks) and ISeekRailHost.PointerOn (the pointer hovers or scrubs the rail)
+- ProfileMenuProps.Parts (optional): the account menu's actions by name (ProfileMenuParts), for a theme that places them
+  itself
+- PanelTierRule.DockYields, NavYieldRoom, CeilingFor and NavYieldsAt (optional, defaulted: a docked pane that narrows to
+  keep the page its floor, the nav pane that yields to it); DetailTierPolicy.CompactColumn (optional, false: a Compact
+  content column reads the Compact detail layout)
+
 ## 2.12 (Wavee 0.4.2)
 
 - PlayerBarProps gains optional RemainingClock and MixStatus builders.

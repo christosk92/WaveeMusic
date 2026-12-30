@@ -40,6 +40,7 @@ internal static class ZuneFrameBits
         var looks = zonesOf.Value;   // subscribe: the zones change once per drag
         var hot = props.Hot;
         var centre = props.CentreOffset;
+        var page = props.ContentSize;
         var zones = new Element[looks.Length];
         for (int i = 0; i < looks.Length; i++) zones[i] = DropZone(looks[i], i, hot, zoneTarget(i), looks.Length);
         var band = new BoxEl
@@ -50,17 +51,25 @@ internal static class ZuneFrameBits
             Grow = 1f, MaxWidth = ZuneFrameRules.DropBandMaxW, Shrink = 1f, MinWidth = 0f,
             Corners = R.Shape.All(ShapeRole.Overlay), Fill = Prop.Of(static () => R.Layer.FloatingChrome), Shadow = Elevation.Flyout,
             DropTarget = props.PanelTarget,
-            Transform = Prop.Of(() => centre is null ? Affine2D.Identity : Affine2D.Translation(centre.Value.X, centre.Value.Y)),
             Children = zones,
         };
-        // The boundary holds the whole full-bleed layer (a ZStack layer fills the stack), so the card inside is a real flex child that
+        // The page's span: as wide as the page less the layer's margins, moved onto the page's centre. The band grows inside it, so an
+        // open docked pane narrows the band (its verbs wrap onto a second row) instead of lying over the pane.
+        var span = new BoxEl
+        {
+            Direction = 0, Justify = FlexJustify.Center, AlignItems = FlexAlign.Center, Shrink = 1f, MinWidth = 0f, HitTestPassThrough = true,
+            Width = Prop.Of(() => ZuneFrameRules.DropSpanWidth(page?.Value.Width ?? 0f)),
+            Transform = Prop.Of(() => centre is null ? Affine2D.Identity : Affine2D.Translation(centre.Value.X, centre.Value.Y)),
+            Children = [band],
+        };
+        // The boundary holds the whole full-bleed layer (a ZStack layer fills the stack), so the band inside is a real flex child that
         // shrinks with a narrow window; the layer fades in and out and is gone while hidden.
         return Flow.Show(() => over.Value, new BoxEl
         {
-            // A centred ROW: the band is its main-axis child, as wide as the content allows up to its widest.
+            // A centred ROW: the span is its main-axis child, the band as wide as the page allows up to its widest.
             Grow = 1f, HitTestPassThrough = true, Direction = 0, Justify = FlexJustify.Center, AlignItems = FlexAlign.Center,
             Padding = ZuneFrameRules.DropLayerPadding, Animate = ZuneFrameRules.DropBandMotion,
-            Children = [band],
+            Children = [span],
         });
     }
 

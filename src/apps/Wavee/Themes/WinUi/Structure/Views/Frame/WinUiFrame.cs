@@ -26,9 +26,9 @@
 //   toolbar row stays glued to the page and the page follows the slot frame by frame (`WinUiFrameRules.TitleSlotAnim`).
 //
 //   THE PANELS (W-Shell-Small, W-Shell-Huge; W4a owns the panel's picture). The panel layer lies over the content region AND the play bar
-//   (the Compact sheet covers the mini bar) and places the primary host by bound spacers from its placement: DOCKED flush right beside the
+//   (the Compact sheet covers the mini bar, and rises over the toolbar row to the caption row: `PanelOverlay`) and places the primary host by bound spacers from its placement: DOCKED flush right beside the
 //   card above the play bar, its width the committed width and the row reserving it; FLOATING 340 wide over the card's right edge (acrylic,
-//   the page keeps its width); a SHEET the body's whole box. The second docked pane (Classic's arrangement) or the docked panes of the core's
+//   the page keeps its width); a SHEET the window under its caption row. The second docked pane (Classic's arrangement) or the docked panes of the core's
 //   arrangement (`DockedPanes`, Huge's two panes) each get their own host and reservation.
 //
 //   THE CHROME COLLAPSES under full-screen video and the fullscreen stage (bound Visible, still mounted), as every theme's does.
@@ -55,6 +55,9 @@ internal static class WinUiFrame
         var facts = TierContext.DrawnIn(ctx.Hooks.UseContext(ThemeFactsContext.Signal));
         bool reduced = ctx.Reduced;
         var dock = new DockWidth(props);
+        // ONE bottom-sheet drag for the primary host's Compact sheet (WinUiSheetDrag): it moves the host, the scrim's dim with it.
+        var dragCell = ctx.Hooks.UseRef<WinUiSheetDrag?>(null);
+        var drag = dragCell.Value ??= new WinUiSheetDrag { Reach = WinUiPanelLayout.SheetReach };
         var column = new BoxEl
         {
             // Window-tall, bound: the body yields instead of shoving the play bar off the bottom.
@@ -65,10 +68,9 @@ internal static class WinUiFrame
             Children =
             [
                 .. props.Chords,
-                TitleBarSlot(props, in ctx, tiers, facts, reduced),
                 new BoxEl
                 {
-                    // The body: the content region over the play bar, the panel layer over both. The ONE region that yields.
+                    // The title bar over the body, the panel layer over both (the Compact sheet rises over the toolbar row).
                     ZStack = true, Grow = 1f, Shrink = 1f, MinHeight = 0f, ClipToBounds = true,
                     Children =
                     [
@@ -77,17 +79,33 @@ internal static class WinUiFrame
                             Direction = 1, Grow = 1f, Shrink = 1f, MinHeight = 0f,
                             Children =
                             [
-                                ContentRegion(props, in ctx, tiers, dock),
+                                TitleBarSlot(props, in ctx, tiers, facts, reduced),
                                 new BoxEl
                                 {
-                                    // The bar's slot is the box the page above yields to. It hugs the bar: the bar's own root eases its 64 <-> 72 change at the
-                                    // 641 crossing through real layout, and the view's anchor follows that live height, so the page above yields frame by frame.
-                                    Key = WinUiFrameLayout.PlayerBarKey, Direction = 1, Shrink = 0f, Visible = Prop.Of(props.ChromeMounted),
-                                    Children = [ctx.View(ViewKeys.PlayerBar, props.PlayerBar)],
+                                    // The body: the content region over the play bar. The ONE region that yields.
+                                    ZStack = true, Grow = 1f, Shrink = 1f, MinHeight = 0f, ClipToBounds = true,
+                                    Children =
+                                    [
+                                        new BoxEl
+                                        {
+                                            Direction = 1, Grow = 1f, Shrink = 1f, MinHeight = 0f,
+                                            Children =
+                                            [
+                                                ContentRegion(props, in ctx, tiers, dock),
+                                                new BoxEl
+                                                {
+                                                    // The bar's slot is the box the page above yields to. It hugs the bar: the bar's own root eases its 64 <-> 72 change at the
+                                                    // 641 crossing through real layout, and the view's anchor follows that live height, so the page above yields frame by frame.
+                                                    Key = WinUiFrameLayout.PlayerBarKey, Direction = 1, Shrink = 0f, Visible = Prop.Of(props.ChromeMounted),
+                                                    Children = [ctx.View(ViewKeys.PlayerBar, props.PlayerBar)],
+                                                },
+                                            ],
+                                        },
+                                    ],
                                 },
                             ],
                         },
-                        PanelLayer(props, in ctx, tiers, reduced, dock),
+                        PanelOverlay(props, in ctx, tiers, facts, reduced, dock, drag),
                     ],
                 },
             ],
@@ -262,25 +280,53 @@ internal static class WinUiFrame
 
     private static readonly Func<PanelPlacement> s_dock = static () => PanelPlacement.Dock;
 
+    /// <summary>The panel layer under its top spacer: docked or floating, the title bar's height (the spacer eases with the slot, so the panes stay
+    /// on the body's top); the Compact SHEET rises over the toolbar row to the window's caption row (the tab strip, or with tabs off the one bar
+    /// that carries the caption buttons): a small window's Now playing is the whole window, its caption buttons still in reach.</summary>
+    private static Element PanelOverlay(ShellFrameProps props, in ViewContext ctx, Func<TierFacts> tiers, IReadSignal<ThemeFacts> facts, bool reduced,
+        DockWidth dock, WinUiSheetDrag drag)
+    {
+        Func<PanelPlacement> placement = props.PanelPlacement ?? s_dock;
+        float Top()
+        {
+            var frame = WinUiTiers.FrameOf(tiers());
+            bool tabs = facts.Value.Capabilities.ShowsTabStrip;
+            return placement() == PanelPlacement.Sheet ? (tabs ? frame.TabStripH : frame.ToolbarH) : frame.TitleBarH(tabs);
+        }
+        return new BoxEl
+        {
+            Direction = 1, Grow = 1f, Shrink = 1f, MinHeight = 0f, HitTestPassThrough = true,
+            Children =
+            [
+                new BoxEl { Shrink = 0f, HitTestVisible = false, Height = Prop.Of(Top), Animate = reduced ? null : WinUiFrameRules.TitleSlotAnim },
+                // The layer takes the room left and never asks for more: a pane's content sized from the pane's own height (the sheet's
+                // canvas ends at its transport) would otherwise hold the pane at its old height when the window shrinks.
+                PanelLayer(props, in ctx, tiers, reduced, dock, drag),
+            ],
+        };
+    }
+
     /// <summary>The panels over the content region and the play bar: the sheet's scrim, the primary host, the second pane, the docked panes.</summary>
-    private static Element PanelLayer(ShellFrameProps props, in ViewContext ctx, Func<TierFacts> tiers, bool reduced, DockWidth dock)
+    private static Element PanelLayer(ShellFrameProps props, in ViewContext ctx, Func<TierFacts> tiers, bool reduced, DockWidth dock,
+        WinUiSheetDrag drag)
     {
         Func<PanelPlacement> placement = props.PanelPlacement ?? s_dock;
         var panes = props.DockedPanes ?? s_noPanes;
         var kids = new List<Element>(3 + panes.Count)
         {
             Embed.Comp(props.Panel, static () => new WinUiPanelScrim()),
-            PrimaryHost(props, in ctx, tiers, placement, panes, reduced, dock),
+            PrimaryHost(props, in ctx, tiers, placement, panes, reduced, dock, drag),
         };
         if (props.DockedPanes is null && props.SecondPanel is { } second) kids.Add(SecondHost(props, second, in ctx, tiers));
         foreach (var pane in panes) kids.Add(PaneHost(props, pane, panes, in ctx, tiers, reduced, dock));
         kids.Add(PanelSeamLayer(props, tiers));
-        return new BoxEl
+        // The sheet's drag reaches the scrim (its dim) and the primary pane (its grabber, its slide) through the panel layer.
+        return Ctx.Provide(WinUiPanel.SheetDragSlot, drag, new BoxEl
         {
-            Grow = 1f, ZStack = true, HitTestPassThrough = true,
+            Grow = 1f, Shrink = 1f, MinHeight = 0f, ZStack = true, HitTestPassThrough = true,
             Visible = Prop.Of(props.ChromeMounted),
             Children = kids.ToArray(),
-        };
+        });
     }
 
     /// <summary>The panel seam (the docked pane resizes 280-480), the panel layer's top layer, beside the content region above the play bar. Its strip
@@ -327,10 +373,10 @@ internal static class WinUiFrame
     }
 
     /// <summary>The primary panel's host, placed by bound spacers: docked flush right beside the card above the play bar (its committed width);
-    /// floating 340 wide over the card's right edge from the toolbar's foot to the play bar (W-Shell-Small); a sheet the body's whole box
-    /// (over the mini bar). It FLIPs when a crossing docks, floats or sheets it. The panel's own template runs the open/close slide.</summary>
+    /// floating 340 wide over the card's right edge from the toolbar's foot to the play bar (W-Shell-Small); a sheet the window under its
+    /// caption row (over the toolbar row and the mini bar: `PanelOverlay`). It FLIPs when a crossing docks, floats or sheets it. The panel's own template runs the open/close slide.</summary>
     private static Element PrimaryHost(ShellFrameProps props, in ViewContext ctx, Func<TierFacts> tiers, Func<PanelPlacement> placement,
-        IReadOnlyList<DockedPaneProps> panes, bool reduced, DockWidth dock)
+        IReadOnlyList<DockedPaneProps> panes, bool reduced, DockWidth dock, WinUiSheetDrag drag)
     {
         float Top() => placement() == PanelPlacement.Float ? WinUiFrameRules.PanelFloatInset : 0f;
         float Bottom() => placement() switch
@@ -370,8 +416,12 @@ internal static class WinUiFrame
                     [
                         new BoxEl
                         {
+                            // MinHeight 0: the host takes the row's height, never its content's (the sheet's canvas is sized from the pane's own
+                            // height, and would hold the pane at its old height when the window shrinks).
                             Key = WinUiFrameRules.PanelHostKey,
-                            Direction = 1, Shrink = 0f, ClipToBounds = true, ZStack = true, HitTestPassThrough = true,
+                            Direction = 1, Shrink = 0f, MinHeight = 0f, ClipToBounds = true, ZStack = true, HitTestPassThrough = true,
+                            // The sheet's drag moves the host (its clip with it); the pane under it runs the open/close slide.
+                            OnRealized = h => drag.SheetNode = h,
                             Width = Prop.Of(WidthNow), Corners = Prop.Of(CornersNow),
                             Animate = reduced ? null : WinUiFrameRules.PanelHostAnim,
                             Children =
@@ -476,10 +526,12 @@ internal sealed class DockWidth(ShellFrameProps props)
     }
 }
 
-/// <summary>The Compact bottom sheet's scrim: it fades in while a sheet is open and closes the panel on a tap (W-Shell-Compact 3).</summary>
+/// <summary>The Compact bottom sheet's scrim: it fades in while a sheet is open and closes the panel on a tap (W-Shell-Compact 3). Its dim
+/// follows the sheet's drag (the share of the sheet still on screen) on an inner layer, so the open/close fade and the drag multiply.</summary>
 internal sealed class WinUiPanelScrim : Component
 {
     bool _mounted;
+    Action<NodeHandle>? _dimRealized;
 
     public override Element Render()
     {
@@ -490,11 +542,15 @@ internal sealed class WinUiPanelScrim : Component
         float target = show ? 1f : 0f;
         UseTransition(AnimChannel.Opacity, _mounted ? 1f - target : target, target, ms, Easing.Linear, DepKey.From(show));
         _mounted = true;
+        var drag = UseContext(WinUiPanel.SheetDragSlot);
+        // The dim a drag faded is put back at full strength as the sheet opens, while the layer above is still clear.
+        UseLayoutEffect(() => { if (show) drag?.ResetDim(); }, DepKey.From(show));
+        if (drag is not null) _dimRealized ??= h => drag.DimNode = h;
         return new BoxEl
         {
             Grow = 1f, Opacity = target, HitTestVisible = show, OnClick = show ? props.Close : null, TabStop = false,
             BlocksBackgroundScroll = show,
-            Children = [new BoxEl { Grow = 1f, Fill = WinUiFrameRules.SheetScrim, HitTestVisible = false }],
+            Children = [new BoxEl { Grow = 1f, Fill = WinUiFrameRules.SheetScrim, HitTestVisible = false, OnRealized = _dimRealized }],
         };
     }
 }

@@ -43,7 +43,9 @@ internal static class WinUiTransport
         bool enabled = props.Enabled;
         // How it LOOKS: enabled, or refused only while the row loads (a skip): the fills and the thumb hold, only the input waits.
         bool drawn = enabled || props.Pending;
-        // The mini bar's hairline (TC2, board C-PlayerBar mini): the played fraction as a 2-DIP line, the strong rail behind it, nothing to grab.
+        // The mini bar's hairline (TC2, board C-PlayerBar mini): the played fraction as a 2-DIP line. Where it seeks (the bar's edge), a band under it
+        // takes the pointer (ScrubHairline); elsewhere nothing to grab.
+        if (props.Hairline && props.Scrubs) return ScrubHairline(host, enabled, drawn);
         if (props.Hairline)
             return new BoxEl
             {
@@ -143,6 +145,54 @@ internal static class WinUiTransport
             OnHoverMove = props.HoverTip && enabled ? host.HoverMove : null,
             OnPointerExit = props.HoverTip ? host.PointerExit : null,
             Children = [stack],
+        };
+    }
+
+    /// <summary>The Mini bar's progress edge that seeks (<see cref="SeekRailProps.Scrubs"/>): a <see cref="WinUiTransportLayout.MiniScrubBand"/>-tall
+    /// band from the bar's top edge is the rail's hit box (press, drag, commit, cancel, as the full rail). At rest it draws the 2-DIP played line
+    /// alone; while the pointer hovers or scrubs it the line is the rail's 4 with the strong rail behind it (eased, bound: no re-render). The
+    /// readout rises from a zero-size anchor at the playhead.</summary>
+    private static Element ScrubHairline(ISeekRailHost host, bool enabled, bool drawn)
+    {
+        var on = host.PointerOn;
+        ColorF ink = drawn ? Tok.AccentDefault : Tok.FillControlStrong, rail = drawn ? Tok.FillControlStrong : Tok.FillControlStrongDisabled;
+        float ease = Design.Reduced ? 0f : Design.Motion.Faster;
+        return new BoxEl
+        {
+            Grow = 1f, Shrink = 1f, MinWidth = 0f, Height = WinUiTransportLayout.MiniScrubBand, Direction = 1,
+            Role = AutomationRole.Slider, IsEnabled = enabled, Cursor = enabled ? CursorId.Hand : null,
+            OnBoundsChanged = host.BoundsChanged,
+            OnPointerDown = enabled ? host.PointerDown : null,
+            OnDrag = enabled ? host.DragMove : null,
+            OnClick = enabled ? host.Commit : null,
+            OnDragCanceled = enabled ? host.Cancel : null,
+            OnHoverMove = enabled ? host.HoverMove : null,
+            OnPointerExit = host.PointerExit,
+            Children =
+            [
+                new BoxEl
+                {
+                    Height = WinUiTransportLayout.SeekTrack, Shrink = 0f, ZStack = true, ClipToBounds = true, HitTestVisible = false,
+                    Children =
+                    [
+                        new BoxEl { Grow = 1f, HitTestVisible = false, BrushTransitionMs = ease, Fill = Prop.Of(() => on() ? rail : rail with { A = 0f }) },
+                        new BoxEl
+                        {
+                            AlignSelf = FlexAlign.Start, Height = WinUiTransportLayout.MiniProgressH, Fill = ink, HitTestVisible = false,
+                            TransformOriginX = 0f, Transform = host.FillTransform,
+                        },
+                        new BoxEl
+                        {
+                            Grow = 1f, HitTestVisible = false, BrushTransitionMs = ease, Fill = Prop.Of(() => on() ? ink : ink with { A = 0f }),
+                            TransformOriginX = 0f, Transform = host.FillTransform,
+                        },
+                    ],
+                },
+                new BoxEl
+                {
+                    Width = 0f, Height = 0f, Shrink = 0f, HitTestVisible = false, Transform = host.ThumbTransform(0f), OnRealized = host.ThumbRealized,
+                },
+            ],
         };
     }
 

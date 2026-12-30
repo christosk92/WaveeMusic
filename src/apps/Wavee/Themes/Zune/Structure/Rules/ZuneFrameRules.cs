@@ -323,6 +323,11 @@ public static class ZuneFrameRules
     public static readonly Edges4 DropBandPadding = new(24f, 24f, 24f, 20f), DropLayerPadding = new(16f, 16f, 16f, 16f);
     public const float DropBandMaxW = 1040f, DropZoneGap = 24f, DropZoneMinW = 200f;
 
+    /// <summary>The span the band fits in: the page's width less the layer's margins (16 each side). NaN (no width: the span hugs the band)
+    /// before the page is laid out.</summary>
+    public static float DropSpanWidth(float pageWidth)
+        => pageWidth > 0f ? Math.Max(0f, pageWidth - DropLayerPadding.Left - DropLayerPadding.Right) : float.NaN;
+
     /// <summary>A zone's widest: its share of the widest band's row, so a verb that wraps onto a row of its own keeps the width the others
     /// have (four song verbs at 1040: 230 each) instead of stretching across the band.</summary>
     public static float DropZoneMaxW(int zones)

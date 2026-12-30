@@ -127,7 +127,8 @@ internal static class WinUiNotifications
     /// <summary>The filter chips on the shared one-line rail (it scrolls with an edge fade if the flyout is too narrow).</summary>
     static Element FilterPills(NotifyFilter current, INotificationsHost host) => new BoxEl
     {
-        Padding = WinUiNotificationRules.FilterPadding,
+        // A column, so the rail stretches across the panel: in a row a horizontal scroll that does not grow measures 0 wide and clips every pill.
+        Direction = 1, Padding = WinUiNotificationRules.FilterPadding,
         Children =
         [
             Controls.ChipRail(

@@ -197,8 +197,19 @@ public sealed record DetailTierPolicy(DetailTierLayout Compact, DetailTierLayout
         => HugeWide is not null && HugeWideRung is { } rung && facts.Policy is { } policy && facts.Window >= WidthTier.Huge
            && policy.IndexOfRung(rung) >= 0 && facts.Rung(rung);
 
-    /// <summary>The layout of the facts' window tier (the wide Huge twin past its rung); Standard's where no frame resolved the tiers (a view mounted alone).</summary>
-    public DetailTierLayout For(in TierFacts facts) => facts.Policy is null ? Standard : IsHugeWide(in facts) ? HugeWide! : For(facts.Window);
+    /// <summary>A page laid out in a Compact CONTENT column reads <see cref="Compact"/> whatever the window (a docked pane beside it in a wider window:
+    /// WinUI's dock and yield leaves it 300-640), instead of the window tier's lanes squeezed into it. False (the default): the window tier's layout at
+    /// every content width, as before. Appended.</summary>
+    public bool CompactColumn { get; init; }
+
+    /// <summary>The layout of the facts' window tier (the wide Huge twin past its rung); Standard's where no frame resolved the tiers (a view mounted alone).
+    /// Under <see cref="CompactColumn"/>, a Compact content column reads <see cref="Compact"/>.</summary>
+    public DetailTierLayout For(in TierFacts facts)
+    {
+        if (facts.Policy is null) return Standard;
+        if (CompactColumn && facts.Content == WidthTier.Compact) return Compact;
+        return IsHugeWide(in facts) ? HugeWide! : For(facts.Window);
+    }
 
     /// <summary>The rail title's cap at height rung <paramref name="rung"/> (<see cref="DetailLadders.Height"/>).</summary>
     public float RailTitleFor(int rung) => rung >= DetailLadders.HeightRungs - 1 ? RailTitleTall : RailTitleShort;

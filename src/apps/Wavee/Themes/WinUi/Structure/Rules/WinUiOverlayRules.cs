@@ -45,14 +45,20 @@ public static class WinUiOverlayRules
     /// <summary>6 + the menu presenter's own (0,2,0,2) = the 8-DIP inset this card has always had.</summary>
     public static readonly Edges4 ProfileMenuPadding = new(0f, 6f, 0f, 6f);
 
-    /// <summary>The divider under the header.</summary>
+    /// <summary>The dividers between the header, the quick rows, the menu rows and the footer.</summary>
     public static readonly Edges4 ProfileMenuDividerMargin = new(8f, 4f, 8f, 4f);
 
-    /// <summary>The header: its gap, padding, avatar and its circle.</summary>
+    /// <summary>The header: the avatar-to-name gap, the avatar and its circle (the unknown identity's placeholder).</summary>
     public const float HeaderGap = 12f, HeaderAvatar = 40f, HeaderAvatarRadius = 20f;
 
-    /// <summary>The header's padding.</summary>
-    public static readonly Edges4 HeaderPadding = new(14f, 10f, 14f, 10f);
+    /// <summary>The header row's padding: a stock row's 4-DIP margin, so the header's hover plate lines up with the rows under it.</summary>
+    public static readonly Edges4 HeaderPadding = new(4f, 4f, 4f, 4f);
+
+    /// <summary>The header's own inset inside that plate: a stock row's 11-DIP padding, so the avatar starts on the rows' glyph column.</summary>
+    public static readonly Edges4 HeaderInset = new(11f, 4f, 11f, 4f);
+
+    /// <summary>The header plate's corner (a stock row's).</summary>
+    public const float HeaderRadius = 4f;
 
     /// <summary>The header's text column gap.</summary>
     public const float HeaderLinesGap = 2f;
@@ -66,12 +72,23 @@ public static class WinUiOverlayRules
     /// <summary>The unknown name's bar margin.</summary>
     public static readonly Edges4 HeaderNameBarMargin = new(0f, 3f, 0f, 3f);
 
-    /// <summary>The tier line: the gap, the star (and the Free spacer of its width, so both badges share one baseline), the badge's size and line.</summary>
-    public const float TierGap = 5f, TierStar = 10f, TierTextSize = 12f, TierTextLine = 16f;
+    /// <summary>The plan caption (W-Profile: "Spotify Premium" at 12/16 in the secondary ink) and the header's chevron to the profile.</summary>
+    public const float PlanTextSize = 12f, PlanTextLine = 16f, HeaderChevron = 12f;
 
-    /// <summary>The premium tier ink, the ONE hand-authored colour in this surface, applied to the star and the badge. A property (never a
-    /// field) so a live theme flip re-resolves it.</summary>
-    public static ColorF PremiumInk => Theme.Dark ? ColorF.FromRgba(0xE6, 0xC2, 0x6C) : ColorF.FromRgba(0x8A, 0x63, 0x12);
+    /// <summary>A Medium menu row's height (the stock 36); Compact's menus take the Large control height (40) instead.</summary>
+    public const float MenuRowHeight = 36f;
+
+    /// <summary>The quick rows (App mode, Private session): a stock row's text inset (4 + 11) left and right, 2 above and below.</summary>
+    public static readonly Edges4 QuickRowPadding = new(15f, 2f, 15f, 2f);
+
+    /// <summary>A quick row's glyph and its gap to the label (a stock row's 16-DIP glyph and 12-DIP gap).</summary>
+    public const float QuickGlyph = 16f, QuickGlyphGap = 12f;
+
+    /// <summary>App mode's segments: their glyph-to-word gap and side padding.</summary>
+    public const float ModeIconGap = 6f, ModeSegmentPad = 8f;
+
+    /// <summary>The footer link's row padding (the link's own padding brings its words onto the text column).</summary>
+    public static readonly Edges4 FooterPadding = new(8f, 2f, 8f, 2f);
 
     // ── the runtime banner ──────────────────────────────────────────────────────────────────────────────────────────
 

@@ -532,18 +532,13 @@ public static partial class Entities
 /// and its kind-138 pairing — both wall-clock/edge gated and cheap to re-ask, and the verdict bit
 /// (<see cref="Album.IsPreRelease"/>) is re-derived from the id's own uri every time regardless of any column).</para>
 ///
-/// <para><b>Also deliberately NOT persisted: <see cref="AlbumFields.Artists"/></b> — the album variant of bug C
-/// (2026-09-15, the same day as the track one). <c>Album.ArtistSlots</c> reads
-/// <c>Edges.AlbumArtists.Targets(slot)</c>, and this shape does not persist ANY edge relation (only the five
-/// <c>LibraryEdge</c> kinds are, per the store's own scope — <c>Store.cs:450</c>'s <c>EdgeRelation.AlbumArtists</c>
-/// exists but nothing here reads or writes it). Restoring the bit WITH <see cref="AlbumFields.Identity"/> would
-/// tell <c>Fetch.NeedOf = wanted &amp; ~Known &amp; ~Asked</c> "never ask again" for a fact this cache genuinely
-/// cannot answer: <c>AlbumV4</c> (ext kind 9) is the sole route registered for <see cref="AlbumFields.Identity"/>,
-/// so a cached album's billed-artist line would go blank forever, exactly as the track credit line did before its
-/// own fix. Masking the bit costs one extra Identity round trip per cached album after a restart, same as Track's
-/// — and note it also means <see cref="AlbumFields.Card"/> and <see cref="AlbumFields.Detail"/> (both composed
-/// from <see cref="AlbumFields.Identity"/>) cannot read as fully Known off a disk load either; that is intended,
-/// not a widening of the persisted set — see <see cref="PersistedIdentity"/>.</para>
+/// <para><b><see cref="AlbumFields.Artists"/> persists as its RUN</b> (Store.RowEdges.cs, 2026-12-16) — the album
+/// variant of bug C's rule, kept: <c>Album.ArtistSlots</c> reads <c>Edges.AlbumArtists.Targets(slot)</c>, so the bit
+/// is written only together with the <c>AlbumArtists</c> run the same answer staged (<see cref="RowWriter.SaveRun"/>, the
+/// row's own transaction) and restored only when that run came back from disk and was staged (<see cref="LandRun"/>).
+/// A row whose run is missing keeps the bit off and asks AlbumV4 again, exactly as every cached album did before this
+/// (one Identity round trip per album per restart, and <see cref="AlbumFields.Card"/>/<see cref="AlbumFields.Detail"/>
+/// never Known off a disk load).</para>
 ///
 /// <para><b>The year rides with the date (ch 05 §7).</b> <c>Year</c> is an <see cref="AlbumFields.Identity"/> bit, but
 /// a date-only answer (extension kind 183) can carry it while knowing NOTHING else of Identity — the live commit
@@ -585,10 +580,12 @@ public sealed class AlbumShape : KindShape
     /// <c>Known</c> bit (Artists) surviving a disk restore without the data its live answer implies; keeping Save
     /// and Load on the same mask is what makes that class of bug structurally harder to reintroduce.</summary>
     const uint PersistedFields = PersistedIdentity | (uint)AlbumFields.Release | (uint)AlbumFields.Publishing;
+    static readonly EdgeRelation[] s_rowRelations = [EdgeRelation.AlbumArtists];
 
     public override EntityKind Kind => EntityKind.Album;
     public override string Table => "album";
     public override ReadOnlySpan<StoreColumn> Columns => Cols;
+    public override ReadOnlySpan<EdgeRelation> RowRelations => s_rowRelations;
 
     public override void Save(Staging s, RowWriter w)
     {
@@ -636,6 +633,11 @@ public sealed class AlbumShape : KindShape
             }
             else { w.Null(8); w.Null(9); w.Null(10); w.Null(11); w.Null(12); w.Null(15); }
 
+            // The billed artists, before the row's own upsert and in its transaction: the bit only with its run.
+            if (identity && (row.Known & (uint)AlbumFields.Artists) != 0
+                && w.SaveRun(w.RunOf(Relation.AlbumArtists, in row.Id), EdgeRelation.AlbumArtists, in row.Id, default, textPayload: false))
+                known |= (uint)AlbumFields.Artists;
+
             w.Emit(row.Id, known, Entities.Now, Entities.Now);
         }
     }
@@ -660,6 +662,20 @@ public sealed class AlbumShape : KindShape
         row.Accent = (uint)r.Int(16);
         row.Known = r.Known & PersistedFields;
         row.Authority = (Authority)Math.Max(r.Int(13), Math.Max(r.Int(14), r.Int(15)));
+        if ((r.Known & (uint)AlbumFields.Artists) != 0) r.WantRun(EdgeRelation.AlbumArtists, into.Albums.Count - 1);
+    }
+
+    /// <summary>Stage the persisted billed artists as the <c>AlbumArtists</c> run <c>AlbumV4</c> stages, then restore the bit.</summary>
+    public override void LandRun(Staging into, int index, EdgeRelation relation, RowRun run)
+    {
+        if (relation != EdgeRelation.AlbumArtists || (uint)index >= (uint)into.Albums.Count) return;
+        StagedId id = into.Albums[index].Id;
+        var artists = into.Run(Relation.AlbumArtists);
+        for (int i = 0; i < run.Count; i++)
+            if (run.Children[i].Length > 0) artists.Add(new StagedId(into.AddText(System.Text.Encoding.UTF8.GetBytes(run.Children[i]))));
+        if (artists.Count == 0) { artists.Discard(); return; }
+        artists.End(in id);
+        into.Albums[index].Known |= (uint)AlbumFields.Artists;
     }
 }
 

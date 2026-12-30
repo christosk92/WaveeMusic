@@ -1385,23 +1385,15 @@ public readonly partial struct User
             return hits;
         }
 
-        // THE LIBRARY, not the catalogue. This used to walk the FOLLOWED artists and their three discography facets —
-        // two wrong sets at once: the navigator lists followed ∪ saved-album ∪ liked-song artists (§11), so an artist
-        // you only have likes from could be on screen and unfindable; and the facets are paged catalogue edges that are
-        // resident only for artists whose reader has been opened (kind 8 no longer seeds them), so even a followed
-        // artist usually searched an empty set. "Search your library" means: every library artist, over what the
-        // library HOLDS of them — the saved albums' tracklists and the liked songs (§11's LibraryReleasesOf).
-        int artistTotal = LibraryArtistsOf(t_searchArtists ??= new int[512]);
-        if (artistTotal > t_searchArtists.Length)
-        {
-            t_searchArtists = new int[Math.Max(artistTotal, t_searchArtists.Length * 2)];
-            artistTotal = LibraryArtistsOf(t_searchArtists);
-        }
-        int[] artists = t_searchArtists;
+        // The Artists navigator's own set — the FOLLOWED artists (2026-11-22: the tab is your follows, nothing more) —
+        // searched over what the library HOLDS of each, the saved albums' tracklists and the liked songs (§11's
+        // LibraryReleasesOf), never their discography facets: those are paged catalogue edges resident only for artists
+        // whose reader has been opened (kind 8 no longer seeds them), so a followed artist usually searched an empty set.
+        var artists = e.FollowedArtists.Targets(me);
         Span<int> releases = stackalloc int[128];
         Span<bool> likedOnly = stackalloc bool[128];
         Span<int> likedRows = stackalloc int[LibraryHits.TracksPerAlbumCap];
-        for (int i = 0; i < artistTotal && i < artists.Length; i++)
+        for (int i = 0; i < artists.Length; i++)
         {
             int artist = artists[i];
             if (artist <= Table.None) continue;
@@ -1430,8 +1422,6 @@ public readonly partial struct User
         if (hits.ArtistCount > LibraryHits.ArtistCap) hits.ArtistCount = LibraryHits.ArtistCap;
         return hits;
     }
-
-    [ThreadStatic] static int[]? t_searchArtists;
 
     static void SearchAlbum(LibraryHits hits, int album, ReadOnlySpan<int> tracks, bool parentMatched, ReadOnlySpan<char> q)
     {
@@ -1490,18 +1480,19 @@ public readonly partial struct User
     }
 }
 
-// ── 11. "in your library" for an artist (the reader's releases, the navigator's rows and its artist set) ────────────
+// ── 11. "in your library" for an artist (the reader's releases and the navigator rows' counts) ──────────────────────
 //
-// WHAT "IN YOUR LIBRARY" MEANS (the 2026-09-18 correction). Until now it was `LibraryAlbumsOf` alone — saved albums
-// billed to the artist — and liked songs counted for NOTHING: an account that hearts tracks and saves no albums had an
-// empty Artists tab, and an artist whose only presence is one liked feature showed "Artist" instead of a release. The
-// rule is now TWO groups, in this order:
+// WHAT "IN YOUR LIBRARY" MEANS (the 2026-09-18 correction). Until then it was `LibraryAlbumsOf` alone — saved albums
+// billed to the artist — and liked songs counted for NOTHING: an artist whose only presence is one liked feature showed
+// "Artist" instead of a release. The rule is TWO groups, in this order:
 //
 //   1. SAVED albums billed to the artist   → the block lists the album's WHOLE tracklist (it is the album you saved)
 //   2. albums holding ≥ 1 LIKED track credited to the artist, minus group 1
 //                                          → the block lists ONLY those liked tracks (you did not save the album)
 //
-// and the Artists navigator itself is followed ∪ (1) ∪ (2)'s artists (`LibraryArtistsOf`).
+// The Artists navigator itself is the FOLLOWED relation and nothing more (2026-11-22, the owner's call: the 2026-09-18
+// correction had also listed every artist billed on a saved album or credited on a liked song, and a tab of artists you
+// never followed read as noise). These groups are what its rows COUNT and what an artist's reader shows.
 //
 // WHO DEMANDS THE RELATIONS. `Edges.SavedAlbums` / `Edges.Liked` are the account's own relations, demanded once per
 // scope by the library page (`User.Page.Library.cs`) and the sidebar. The two IDENTITY relations these reads filter
@@ -1515,13 +1506,13 @@ public readonly partial struct User
 
 public readonly partial struct User
 {
-    /// <summary>The dedup scratch for <see cref="LibraryReleasesOf"/> and <see cref="LibraryArtistsOf"/>: ONE reusable
-    /// set per thread, cleared at acquire. A linear rescan of the output span cannot do the job — both helpers answer a
-    /// TOTAL through an EMPTY span (the count-only call), and the liked relation can carry thousands of tracks, which
-    /// would make the rescan O(n · artists). These run on edges (a library publish, a selection change), not per frame,
-    /// so one warm set that never shrinks is the whole cost. <c>[ThreadStatic]</c> rather than a plain static because
-    /// the test host runs unrelated classes in parallel; the UI only ever has one thread here (C1). Nothing below nests
-    /// two scratch uses — that is the invariant that lets them share one set.</summary>
+    /// <summary>The dedup scratch for <see cref="LibraryReleasesOf"/>: ONE reusable set per thread, cleared at acquire.
+    /// A linear rescan of the output span cannot do the job — the helper answers a TOTAL through an EMPTY span (the
+    /// count-only call), and the liked relation can carry thousands of tracks, which would make the rescan O(n · albums).
+    /// It runs on edges (a library publish, a selection change), not per frame, so one warm set that never shrinks is the
+    /// whole cost. <c>[ThreadStatic]</c> rather than a plain static: the UI only ever has one thread here (C1), and a set
+    /// per thread costs nothing there. Nothing below nests two scratch uses — that is the invariant that lets them share
+    /// one set.</summary>
     [ThreadStatic] static HashSet<int>? t_seen;
 
     static HashSet<int> Scratch()
@@ -1651,50 +1642,6 @@ public readonly partial struct User
             songs++;
         }
         return songs;
-    }
-
-    /// <summary>THE artists navigator's set: the followed artists FIRST, in followed-edge order, then everybody else in
-    /// FIRST-SEEN order — the artists billed on your saved albums (in saved-edge order, then billing order), then the
-    /// artists credited on your liked tracks (in liked-edge order, then credit order). Deduplicated; an invalid slot is
-    /// never a row. Returns the TOTAL, which may exceed <paramref name="into"/> (an empty span counts).
-    /// <para>Followed-first is not cosmetic: following is a deliberate act and those rows must not sink under a hundred
-    /// artists you merely have a track of, whatever the rail's word then does to the order.</para>
-    /// O(followed + saved · billed + liked · credited) through the shared <see cref="Scratch"/> set.</summary>
-    public static int LibraryArtistsOf(Span<int> into)
-    {
-        Scope? scope = Entities.Current;
-        if (scope is null || scope.MeSlot <= Table.None) return 0;
-        var e = scope.Edges;
-        int me = scope.MeSlot, n = 0;
-        var seen = Scratch();
-
-        var followed = e.FollowedArtists.Targets(me);
-        for (int i = 0; i < followed.Length; i++) Take(seen, followed[i], into, ref n);
-
-        var saved = e.SavedAlbums.Targets(me);
-        for (int i = 0; i < saved.Length; i++)
-        {
-            if (saved[i] <= Table.None) continue;
-            var billed = e.AlbumArtists.Targets(saved[i]);
-            for (int j = 0; j < billed.Length; j++) Take(seen, billed[j], into, ref n);
-        }
-
-        var liked = e.Liked.Targets(me);
-        for (int i = 0; i < liked.Length; i++)
-        {
-            if (liked[i] <= Table.None) continue;
-            var credited = e.TrackArtists.Targets(liked[i]);
-            for (int j = 0; j < credited.Length; j++) Take(seen, credited[j], into, ref n);
-        }
-        return n;
-
-        // The total counts every distinct artist; the span only takes what fits (the caller resizes and reads again).
-        static void Take(HashSet<int> set, int artist, Span<int> dst, ref int written)
-        {
-            if (artist <= Table.None || !set.Add(artist)) return;
-            if (written < dst.Length) dst[written] = artist;
-            written++;
-        }
     }
 
     /// <summary>The whole navigator's release counts in ONE walk of the library: <c>O(artists + saved · billed +
