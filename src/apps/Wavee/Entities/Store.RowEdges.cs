@@ -19,6 +19,14 @@
 //          read (`ReadRuns`) fetches the runs that exist, and `KindShape.LandRun` stages each one exactly as the decoder
 //          stages it — then, and only then, sets the bit. A row whose run is missing keeps the bit off and is asked again:
 //          the pre-2026-12-16 behaviour, never a blank line sealed as known.
+//   REFS   a track row's `album_uri` and a `TrackArtists` / `AlbumArtists` run's child artist uris are only pointers:
+//          committing them without the `album` and `artist` rows they name allocates empty stubs (`Title == ""`,
+//          `Name == ""`) while sealing `TrackFields.Artists` / `AlbumFields.Artists` known so `TrackV4` / `AlbumV4` never
+//          fires — leaving every cached playlist track with a `—` album placeholder and blank artist credits until the
+//          album is opened. `ReadRefs` chases those references in the SAME read (`track -> album -> artist`,
+//          `album -> artist`, batched per kind with `TouchRead`), and withholds the `Artists` bit on any track or album
+//          whose referenced album title or artist name is missing or unnamed on disk (eviction / partial cache / fault),
+//          so `Fetch.Continue` heals it through `TrackV4` / `AlbumV4`.
 //   SWEEP  an evicted row takes its runs with it (`DeleteRows`); "Clear metadata" already drops every non-library edge.
 //
 // PAYLOADS. `TrackArtists`: children are the artists' uris; ordinal 0's payload is the row's credit line as the decoder
@@ -300,6 +308,208 @@ public static partial class Store
         }
         catch (Exception ex) { s_faults++; Fault("read.runs", ex); }
         finally { pending.Clear(); }
+    }
+
+    /// <summary>Load the <c>album</c> and <c>artist</c> rows referenced by a track or album read into the SAME staging
+    /// — the exact counterpart of <c>TrackV4</c>/<c>AlbumV4</c> staging <c>ThinAlbum</c> and <c>ThinArtist</c> beside
+    /// the row. A referenced row missing or unnamed on disk (evicted, partial cache, or read fault) clears the parent's
+    /// <c>Artists</c> bit so <see cref="Fetch.Continue"/> heals it from the wire instead of sealing empty stubs as
+    /// known.</summary>
+    static int ReadRefs(Db db, KindShape shape, Staging staging)
+    {
+        if (shape.Kind is not (EntityKind.Track or EntityKind.Album)) return 0;
+        int rows = 0;
+        try
+        {
+            if (shape.Kind == EntityKind.Track
+                && s_shapes[(byte)EntityKind.Album] is { } albumSql
+                && staging.TracksOrNull is { Count: > 0 } tracks)
+            {
+                var albumUris = new List<string>();
+                var albumSeen = new HashSet<string>(StringComparer.Ordinal);
+                var span = tracks.Span;
+                for (int i = 0; i < span.Length; i++)
+                {
+                    ref readonly var row = ref span[i];
+                    if (row.AlbumUri.IsEmpty) continue;
+                    if (KeyText(staging, in row.AlbumUri) is { Length: > 0 } key && albumSeen.Add(key))
+                        albumUris.Add(key);
+                }
+                if (albumUris.Count > 0)
+                {
+                    var albumReader = new RowReader { S = staging };
+                    rows += ReadByUris(db, albumSql, albumUris, albumReader, staging);
+                    // CommitAlbums sets Albums.FetchedAt != 0 for every loaded album, so restore any persisted
+                    // AlbumArtists run in the same pass — keeping FetchedAt honest and avoiding a later disk probe.
+                    if (albumReader.HasPendingRuns) ReadRuns(db, albumSql.Shape, albumReader, staging);
+                    if (albumReader.HasStaleTouches) TouchRead(db, albumSql.Shape.Table, albumReader);
+                }
+            }
+
+            if (s_shapes[(byte)EntityKind.Artist] is { } artistSql
+                && staging.EdgesOrNull is { RunCount: > 0 } edges)
+            {
+                var artistUris = new List<string>();
+                var artistSeen = new HashSet<string>(StringComparer.Ordinal);
+                var runs = edges.Runs;
+                var edgeSpan = edges.Span;
+                for (int i = 0; i < runs.Length; i++)
+                {
+                    ref readonly var run = ref runs[i];
+                    if (run.Relation is not (Relation.TrackArtists or Relation.AlbumArtists)) continue;
+                    int end = Math.Min(run.Start + run.Length, edgeSpan.Length);
+                    for (int j = Math.Max(0, run.Start); j < end; j++)
+                    {
+                        if (KeyText(staging, in edgeSpan[j].Target) is { Length: > 0 } key && artistSeen.Add(key))
+                            artistUris.Add(key);
+                    }
+                }
+                if (artistUris.Count > 0)
+                {
+                    var artistReader = new RowReader { S = staging };
+                    rows += ReadByUris(db, artistSql, artistUris, artistReader, staging);
+                    if (artistReader.HasStaleTouches) TouchRead(db, artistSql.Shape.Table, artistReader);
+                }
+            }
+        }
+        catch (Exception ex) { s_faults++; Fault("read.refs", ex); }
+        finally
+        {
+            VerifyReferencedRows(shape.Kind, staging);
+        }
+        return rows;
+    }
+
+    static int ReadByUris(Db db, ShapeSql sql, List<string> uris, RowReader reader, Staging staging)
+    {
+        int loaded = 0;
+        for (int from = 0; from < uris.Count; from += ReadChunk)
+        {
+            int take = Math.Min(ReadChunk, uris.Count - from);
+            using var cmd = db.Read.CreateCommand();
+            cmd.CommandText = SelectSql(sql, take);
+            cmd.Parameters.Add(new SqliteParameter("$s", s_scopeId));
+            for (int i = 0; i < take; i++)
+                cmd.Parameters.Add(new SqliteParameter("$u" + i, uris[from + i]));
+            using SqliteDataReader r = cmd.ExecuteReader();
+            reader.R = r;
+            while (r.Read())
+            {
+                reader.NoteRead();
+                sql.Shape.Load(reader, staging);
+                loaded++;
+            }
+        }
+        return loaded;
+    }
+
+    /// <summary>Bug C guard for referenced rows: clear <see cref="TrackFields.Artists"/> on any track whose album title
+    /// or any credited artist name failed to come off disk, and clear <see cref="AlbumFields.Artists"/> on any album
+    /// whose billed artist name failed to come off disk. Clearing <c>TrackFields.Artists</c> (not <c>Album</c>) keeps
+    /// <see cref="TrackFields.Face"/> intact offline while routing online rows back to <c>TrackV4</c>.</summary>
+    static void VerifyReferencedRows(EntityKind kind, Staging staging)
+    {
+        HashSet<string>? namedArtists = null;
+        if (staging.ArtistsOrNull is { Count: > 0 } stagedArtists)
+        {
+            namedArtists = new HashSet<string>(stagedArtists.Count, StringComparer.Ordinal);
+            var span = stagedArtists.Span;
+            for (int i = 0; i < span.Length; i++)
+            {
+                ref readonly var a = ref span[i];
+                if ((a.Known & (uint)ArtistFields.Identity) != 0
+                    && !a.Name.IsEmpty
+                    && KeyText(staging, in a.Id) is { Length: > 0 } key)
+                    namedArtists.Add(key);
+            }
+        }
+
+        if (kind == EntityKind.Track && staging.TracksOrNull is { Count: > 0 } stagedTracks)
+        {
+            HashSet<string>? namedAlbums = null;
+            if (staging.AlbumsOrNull is { Count: > 0 } stagedAlbums)
+            {
+                namedAlbums = new HashSet<string>(stagedAlbums.Count, StringComparer.Ordinal);
+                var albumSpan = stagedAlbums.Span;
+                for (int i = 0; i < albumSpan.Length; i++)
+                {
+                    ref readonly var a = ref albumSpan[i];
+                    if ((a.Known & (uint)AlbumFields.Identity) != 0
+                        && !a.Title.IsEmpty
+                        && KeyText(staging, in a.Id) is { Length: > 0 } key)
+                        namedAlbums.Add(key);
+                }
+            }
+
+            var trackSpan = stagedTracks.Span;
+            for (int i = 0; i < trackSpan.Length; i++)
+            {
+                ref var row = ref trackSpan[i];
+                if ((row.Known & (uint)TrackFields.Artists) == 0 || row.AlbumUri.IsEmpty) continue;
+                if (namedAlbums is null
+                    || KeyText(staging, in row.AlbumUri) is not { Length: > 0 } albumKey
+                    || !namedAlbums.Contains(albumKey))
+                    row.Known &= ~(uint)TrackFields.Artists;
+            }
+        }
+
+        if (staging.EdgesOrNull is not { RunCount: > 0 } edges) return;
+
+        Dictionary<string, int>? tracksByKey = null;
+        Dictionary<string, int>? albumsByKey = null;
+        var runs = edges.Runs;
+        var edgeSpan = edges.Span;
+        for (int i = 0; i < runs.Length; i++)
+        {
+            ref readonly var run = ref runs[i];
+            if (run.Relation is not (Relation.TrackArtists or Relation.AlbumArtists)) continue;
+            int start = Math.Max(0, run.Start);
+            int end = Math.Min(run.Start + run.Length, edgeSpan.Length);
+            bool missing = false;
+            for (int j = start; j < end; j++)
+            {
+                if (namedArtists is null
+                    || KeyText(staging, in edgeSpan[j].Target) is not { Length: > 0 } key
+                    || !namedArtists.Contains(key))
+                {
+                    missing = true;
+                    break;
+                }
+            }
+            if (!missing) continue;
+            if (KeyText(staging, in run.Parent) is not { Length: > 0 } parentKey) continue;
+
+            if (run.Relation == Relation.TrackArtists && staging.TracksOrNull is { Count: > 0 } tracks)
+            {
+                tracksByKey ??= IndexTracks(staging, tracks);
+                if (tracksByKey.TryGetValue(parentKey, out int idx))
+                    tracks[idx].Known &= ~(uint)TrackFields.Artists;
+            }
+            else if (run.Relation == Relation.AlbumArtists && staging.AlbumsOrNull is { Count: > 0 } albums)
+            {
+                albumsByKey ??= IndexAlbums(staging, albums);
+                if (albumsByKey.TryGetValue(parentKey, out int idx))
+                    albums[idx].Known &= ~(uint)AlbumFields.Artists;
+            }
+        }
+    }
+
+    static Dictionary<string, int> IndexTracks(Staging staging, StagedList<StagedTrack> tracks)
+    {
+        var map = new Dictionary<string, int>(tracks.Count, StringComparer.Ordinal);
+        var span = tracks.Span;
+        for (int i = 0; i < span.Length; i++)
+            if (KeyText(staging, in span[i].Id) is { Length: > 0 } key) map[key] = i;
+        return map;
+    }
+
+    static Dictionary<string, int> IndexAlbums(Staging staging, StagedList<StagedAlbum> albums)
+    {
+        var map = new Dictionary<string, int>(albums.Count, StringComparer.Ordinal);
+        var span = albums.Span;
+        for (int i = 0; i < span.Length; i++)
+            if (KeyText(staging, in span[i].Id) is { Length: > 0 } key) map[key] = i;
+        return map;
     }
 
     /// <summary>Move <c>touched</c> to now for the rows a read found more than a day stale. One transaction per read, on

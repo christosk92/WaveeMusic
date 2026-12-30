@@ -1953,6 +1953,10 @@ public static partial class Store
                 // The row's own relations (credits, chips) are one batched read per relation, AFTER the rows, so the
                 // staging the commit gets is the same rows + runs a wire answer would have staged (Store.RowEdges.cs).
                 if (reader.HasPendingRuns) ReadRuns(db, sql.Shape, reader, staging);
+                // Referenced album/artist rows for tracks and albums ride the SAME staging, just as TrackV4/AlbumV4
+                // stage ThinAlbum and ThinArtist beside the row; otherwise Commit allocates empty stubs while the
+                // restored Artists bit keeps the planner from asking the wire (Store.RowEdges.cs).
+                rows += ReadRefs(db, sql.Shape, staging);
                 // A hit is a USE: the LRU clock the sweep ranks by moves forward for the rows a page just read off the
                 // disk (Store.RowEdges.cs's TouchRead — until 2026-12-16 only a provider's answer ever moved it).
                 if (reader.HasStaleTouches) TouchRead(db, sql.Shape.Table, reader);
