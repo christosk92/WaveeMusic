@@ -954,8 +954,15 @@ function Get-PreflightItems {
         $r = Invoke-RunnerNative 'op' @('whoami', '--account', $cfg.OpAccount) -AllowFailure -Quiet
         if ($r.ExitCode -eq 127) { return New-PreflightItem '' 'action' 'the 1Password CLI (op) is not installed; the pack steps read the crash ingest key with it' 'winget install -e --id AgileBits.1Password.CLI' }
         if ($r.ExitCode -eq 0) { return "signed in to $($cfg.OpAccount)" }
-        $r = Invoke-RunnerNative 'op' @('vault', 'list', '--account', $cfg.OpAccount, '--format', 'json') -AllowFailure -Quiet
-        if ($r.ExitCode -ne 0) { return New-PreflightItem '' 'action' "the 1Password CLI cannot read $($cfg.OpAccount) (neither a CLI session nor the desktop app's); the pack steps read the crash ingest key with op read" "op signin --account $($cfg.OpAccount), or unlock the 1Password app with CLI integration on" }
+        # Right after whoami the app is not ready for another call: Invoke-OpCli asks again until it is.
+        $list = @('vault', 'list', '--account', $cfg.OpAccount, '--format', 'json')
+        Add-RunnerLog "> $(Format-RunnerCommand 'op' $list)"
+        $r = Invoke-OpCli $list
+        if ($r.ExitCode -ne 0) {
+            $why = @($r.Output | Where-Object { "$_" -match '^\[ERROR\]' } | ForEach-Object { "$_" -replace '^\[ERROR\]\s+\S+\s+\S+\s+', '' }) | Select-Object -Last 1
+            if (-not $why) { $why = "op exited $($r.ExitCode)" }
+            return New-PreflightItem '' 'action' "the 1Password CLI cannot read $($cfg.OpAccount) ($why); the pack steps read the crash ingest key with op read" "approve the 1Password prompt within 60 s (it can open on another screen), unlock the 1Password app with CLI integration on, or op signin --account $($cfg.OpAccount)"
+        }
         "readable through the 1Password app ($($cfg.OpAccount))"
     }))
 

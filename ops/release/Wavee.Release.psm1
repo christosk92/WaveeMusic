@@ -485,6 +485,27 @@ function Get-CrashIngestGate {
     }
 }
 
+function Invoke-OpCli {
+    <#
+    .SYNOPSIS
+      The 1Password CLI, asked again while the desktop app is not ready for the next call.
+    .DESCRIPTION
+      The app needs about a second after one call before it accepts another. A call inside that second fails at once
+      with "cannot connect to 1Password app" and shows no approval, so it reads like a locked app. Only that answer is
+      asked again (10 times, 1 s apart); a refused or timed-out approval is the answer.
+    .OUTPUTS
+      Invoke-Native's @{ ExitCode; Output }. The output of a call that worked can be a secret: never print it.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true)][string[]]$ArgumentList)
+
+    for ($try = 1; ; $try++) {
+        $r = Invoke-Native 'op' $ArgumentList -AllowFailure
+        if ($r.ExitCode -eq 0 -or $try -ge 10 -or -not (@($r.Output) -match 'cannot connect to 1Password app')) { return $r }
+        Start-Sleep -Seconds 1
+    }
+}
+
 function Resolve-CrashIngestKey {
     <#
     .SYNOPSIS
@@ -506,7 +527,7 @@ function Resolve-CrashIngestKey {
     $e = "$Explicit".Trim()
     if ($e) { return [pscustomobject]@{ Key = $e; Source = '-CrashIngestKey' } }
 
-    $r = Invoke-Native 'op' @('read', $Reference, '--account', $Account) -AllowFailure
+    $r = Invoke-OpCli @('read', $Reference, '--account', $Account)
     if ($r.ExitCode -eq 127) {
         throw "could not read the crash ingest key: the 1Password CLI (op) is not installed. Install it, or pass -CrashIngestKey"
     }
@@ -1393,6 +1414,7 @@ Export-ModuleMember -Function @(
     'Get-GhReleaseAssetUrl',
     'Test-AssetContentLength',
     'Get-CrashIngestGate',
+    'Invoke-OpCli',
     'Resolve-CrashIngestKey',
     'Get-WranglerPath',
     'Test-WranglerLogin',
