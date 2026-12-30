@@ -2141,7 +2141,8 @@ public readonly partial struct Track
                 Form: _latest.Form,
                 Columns: _latest.Columns,
                 ViewportHeight: Cfg.HasTrailing ? _trailScroll.ViewportSignal : _listScroll.ViewportSignal,
-                NoListBar: P.EmptyBodyIsPage && EmptyLeadHides);
+                NoListBar: P.EmptyBodyIsPage && EmptyLeadHides,
+                BandVerbs: BandVerbs(insights));
         }
 
         // ── THE RULE, STATED ONCE ───────────────────────────────────────────────────────────────────────────────────

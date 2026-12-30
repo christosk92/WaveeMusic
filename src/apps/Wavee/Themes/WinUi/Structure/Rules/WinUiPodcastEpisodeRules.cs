@@ -12,7 +12,7 @@ internal static class WinUiPodcastEpisodeRules
 {
     // ── keys ──
     public const string PageKey = "pe-page", ScrollKeyPrefix = "pe-scroll:", HeroKey = "pe-hero", MapKey = "pe-map", NextUpKey = "pe-nextup",
-        ColsKey = "pe-cols", SectionsKey = "pe-sections", TranscriptKey = "pe-transcript", MoreKey = "pe-more", SimilarKey = "pe-similar", BarKey = "pe-bar";
+        ColsKey = "pe-cols", SectionsKey = "pe-sections", TranscriptKey = "pe-transcript", MoreKey = "pe-more", SimilarKey = "pe-similar";
 
     // ── the hero ──
     /// <summary>The still's aspect (16:9) and its corner clock and Video tag insets.</summary>

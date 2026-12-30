@@ -1,6 +1,6 @@
 // ── Themes/Classic/Structure/Views/Pages/ClassicArtistPage.cs — Classic's `Pages.Artist` (themes plan 6.1, T10b1) ──────────────────
 //
-// From `Entities\Artist.Page.cs` (`PageHost.Render`, `Compose`, `Magazine`, `BandBar`, `PageShimmer`, `MagazineShimmer`): the render half of the artist page.
+// From `Entities\Artist.Page.cs` (`PageHost.Render`, `Compose`, `Magazine`, `PageShimmer`, `MagazineShimmer`): the render half of the artist page.
 //
 //   Pages.Artist
 //   └─ Ctx.Provide(Design.AccentCtx = the page accent) ▸ Ctx.Provide(LazyScroll = the scroll offset)
@@ -9,13 +9,14 @@
 //         └─ ScrollView  Key=artist-scroll:<route>  (EdgeCues None: the band itself is the occlusion cue)
 //            └─ keyed child artist-body:<scope epoch>
 //               └─ SkelRegionEl (Reveal.Soft, Group null: the chart's inner region must not join this one)
-//                  ├─ Content  ZStack [ the blend wash clipped at the band,
-//                  │                    Column [ hero (pinned, collapsing into the band) · sentinel ·
-//                  │                             magazine clipped at the band [ divider · the 56 section row (Huge) · the capped column ] ] ]
+//                  ├─ Content  ZStack [ the blend wash,
+//                  │                    Column [ the head (`ClassicArtistHead`: pinned, its hero travels into the band; at Huge over the 56 section row) ·
+//                  │                             magazine clipped at the band [ divider · the capped column ] ] ]
 //                  └─ Shimmer  the SAME hero over a placeholder, the divider, the magazine's skeleton
 //
-// THE CLIP IS THE CONTRACT: the band paints nothing, so nothing may render into its 56 DIP — the magazine and the wash are both cut at the line, and the
-// magazine's cut is feathered exactly while its clip is engaged (`EdgeFadeSpec.WhileStuck`; nothing is softened at rest).
+// THE CLIP IS THE CONTRACT: the band paints nothing, so no CONTENT may render into its 56 DIP — the magazine is cut at the line, and its cut is feathered exactly while
+// its clip is engaged (`EdgeFadeSpec.WhileStuck`; nothing is softened at rest). The wash is not content: it fills the page from its top, under the photograph too, which
+// fades as it leaves, and scrolls away under the band.
 //
 // What the view does NOT own: the demands, the readiness, the section plan and the pivot's membership, the hero metrics' hysteresis, the accent, the scroll
 // spy and its anchors (the host hands each pivot destination's `OnRealized`), the tint claim, and the Play / Shuffle / Radio decisions. One
@@ -35,6 +36,7 @@ using FluentGpu.Scroll.Runtime;
 using FluentGpu.Theming;
 using Wavee.Theming;
 using Wavee.Theming.Contracts;
+using Wavee.Themes.Common;
 using static FluentGpu.Dsl.Ui;
 
 namespace Wavee.Themes.Classic;
@@ -44,7 +46,6 @@ internal static class ClassicArtistPage
 {
     static readonly string[] s_secKeys = SectionKeys("sec:");
     static readonly string[] s_anchorKeys = SectionKeys("anchor:");
-    static readonly Func<Element> s_emptyShape = static () => new BoxEl();
 
     static string[] SectionKeys(string prefix)
     {
@@ -67,13 +68,10 @@ internal static class ClassicArtistPage
         var registry = ctx.Hooks.UseContext(ViewRegistry.Context);
         var surface = latch.Surface ??= ListStyleLookup.Of(registry, StyleKeys.Surface);
         var chart = latch.Chart ??= ListStyleLookup.Of(registry, StyleKeys.ArtistChart);
-        // The page's LAID-OUT width, never read here: `p.Width` is its structure width (the width it lands at while a docking panel's slide
-        // resizes it), which picks the forms; the hero's two continuous rules follow this signal through a bound width and a leaf (ClassicArtistHero).
-        var live = ctx.Hooks.UseMeasuredWidth();
 
         // ONE visual swap: overview + measured width + chart settled. Snap, not FadeOnly: waiting for the bitmap then fading the whole tree from 0 hid the
         // photo again (stillwrong.mp4).
-        Element? body = p.BodyReady ? Compose(p, latch, surface, layout, form, live) : null;
+        Element? body = p.BodyReady ? Compose(p, latch, surface, layout, form) : null;
 
         // ONE region, and the shimmer is DERIVED — `Shimmer` is a ShimmerSource (a representative tree at the loaded page's geometry), never a tree to mount.
         // Rendering it directly painted its own placeholder copy as if it were data: "Artist name", "A first sentence of the biography stands in this line.",
@@ -118,19 +116,15 @@ internal static class ClassicArtistPage
 
     // ── the loaded page ──────────────────────────────────────────────────────────────────────────────────────────────
 
-    /// <summary>The magazine (ArtistPage.cs:188-352): [wash clipped at the band] under [hero · sentinel · magazine
+    /// <summary>The magazine (ArtistPage.cs:188-352): [wash] under [head · magazine
     /// clipped at the band]. The host built the section plan, the anchors and the pivot in ONE pass, so the pivot and the
     /// sections can never disagree about what the page renders. <see cref="ArtistPageProps.HeroUrl"/> is the page's LATCHED
     /// hero-art identity (ch 08 BUG E) — never re-read from the row here, so the same latch that keeps the derived shimmer's
     /// caller from unmounting the photo also decides what it paints.</summary>
-    static Element Compose(ArtistPageProps p, ClassicArtistLatch latch, SurfaceStyle? surface, ClassicArtistLayout layout, ClassicArtistHeroForm form,
-                           IReadSignal<float> live)
+    static Element Compose(ArtistPageProps p, ClassicArtistLatch latch, SurfaceStyle? surface, ClassicArtistLayout layout, ClassicArtistHeroForm form)
     {
         Artist a = p.Artist;
-        string uri = a.Uri.Text;
-        ColorF accent = p.Accent;
         var m = p.Metrics;
-        float width = p.Width;
 
         // EVERY section keyed: sections appear mid-stream as data lands, and keyless siblings would pair against
         // their neighbours' old subtrees (ArtistPage.cs:213-221).
@@ -160,30 +154,15 @@ internal static class ClassicArtistPage
                     .StickyClip(Detail.BandLayout.ClipInset);
         }
 
-        float collapse = ArtistHeroLayout.CollapseDistance(m.MinHeight);
-        bool compact = p.Compact;
-        float inset = layout.ColumnInset(width, m.Gutter);
-        Element band = BandBar(p, collapse, layout, m.Gutter);
-        Element hero = ClassicArtistHero.Build(Artist.HeroText.For(a), uri, p.HeroUrl, p.PaletteUrl, width, in m, form, accent,
-            compact, p.Play, p.Shuffle, p.Radio, band, headerAccent: a.HeaderAccent, inset: inset, menu: latch.ArtistMenu(a),
-            live: live, columnMax: layout.PageMaxWidth);
-
-        // One edge-only hand-off: the sentinel's sticky(56) ENGAGED edge is the band's input switch (`p.CompactEdge`, written by the engine). The
-        // magazine's feather is NOT switched by it (RCA 2026-09-25 F(ii): a re-render off the engaged edge landed two
-        // presents after the render-posed clip — `[scroll.engaged.present] ticksAfterCross=2`); it is the clip's own
-        // composite-time parameter below (EdgeFadeSpec.WhileStuck).
-        Element sentinel = new BoxEl { Height = 0f, HitTestVisible = false }
-            .Sticky(ArtistHeroLayout.CompactIdentityHeight, engaged: p.CompactEdge());
-
         // The blend wash, from the RESOLVED metrics (ch 08 §9 inconsistency #1); a cover-keyed leaf, so a grading
         // re-renders only the wash. Surfaces Off ⇒ the leaf renders nothing and the veil turns hue-less (it
         // still darkens the photo); the Play colour follows the separate "Accent from artwork" option (CT9).
         Element wash = Palette.ArtistBlendWash(p.PaletteUrl, ArtistHeroLayout.BlendBackdropHeightFor(in m),
-            ArtistHeroLayout.BlendBoundaryFor(in m), key: "artist-wash:" + uri,
+            ArtistHeroLayout.BlendBoundaryFor(in m), key: "artist-wash:" + a.Uri.Text,
             payloadAccent: a.HeaderAccent);
 
-        // THE CLIP IS THE CONTRACT: the band paints nothing, so nothing may render into its 56 DIP — the magazine and
-        // the wash are both cut at the line. The feather of that cut is each section's own (see where the sections are built): the
+        // THE CLIP IS THE CONTRACT: the band paints nothing, so no content may render into its 56 DIP — the magazine is
+        // cut at the line. The feather of that cut is each section's own (see where the sections are built): the
         // facet headers parked on the line are not softened. No gate
         // of its own (ch 08 BUG F, restored to 0.2.10's model): the page-level `region` above already keeps the
         // whole body — this magazine included — unmounted until the overview lands, so a second, nested
@@ -194,8 +173,8 @@ internal static class ClassicArtistPage
             Key = "artist-under-band", Direction = 1, Animate = ClassicArtistTiers.FollowMotion,
             Children =
             [
-                new BoxEl { Height = 1f, Fill = Tok.StrokeDividerDefault, HitTestVisible = false },
-                SectionRow(p, layout, m.Gutter),
+                // The line under the hero. At Huge the section row stands there, with lines of its own (ClassicArtistHead).
+                new BoxEl { Height = layout.SectionRow ? 0f : 1f, Fill = Tok.StrokeDividerDefault, HitTestVisible = false },
                 Magazine(sections, m.Gutter, layout),
             ],
         }.StickyClip(Detail.BandLayout.ClipInset);
@@ -205,16 +184,15 @@ internal static class ClassicArtistPage
             ZStack = true,
             Children =
             [
-                new BoxEl { Key = "artist-wash-clip", Direction = 1, HitTestVisible = false, Children = [wash] }
-                    .StickyClip(Detail.BandLayout.ClipInset),
-                new BoxEl { Direction = 1, Children = [hero, sentinel, magazine] },
+                new BoxEl { Key = "artist-wash", Direction = 1, HitTestVisible = false, Children = [wash] },
+                new BoxEl { Direction = 1, Children = [ClassicArtistHead.Of(p, latch, layout, form), magazine] },
             ],
         };
     }
 
     /// <summary>The magazine column: the page's width, inset either side by the column inset (<see cref="ClassicArtistLayout.ColumnInset"/>: the gutter plus
     /// half of what the tier's measure, 1600 or Huge's 2400, leaves), so it is the capped, centred column the hero's copy and the band align with; a 32 section
-    /// gap, the player dock's reserve under the last section (ArtistPage.cs:271-285). It glides when the section row above it comes or goes on a crossing.</summary>
+    /// gap, the player dock's reserve under the last section (ArtistPage.cs:271-285). It glides when the hero's section row above it comes or goes on a crossing.</summary>
     static Element Magazine(Element[] sections, float gutter, ClassicArtistLayout layout) => Centred(new BoxEl
     {
         Key = "artist-magazine", Direction = 1, Gap = R.Space.SectionGap, MinWidth = 0f, Animate = ClassicArtistTiers.FollowMotion,
@@ -231,105 +209,6 @@ internal static class ClassicArtistPage
         Children = [column with { Grow = 1f, Basis = 0f, MaxWidth = layout.PageMaxWidth }],
     };
 
-    /// <summary>The 56 section row under a Huge hero (C-Artist-Huge, C-Artist-Huge4K): the artist's name, the pivot and Play · Follow as words between two
-    /// hairlines (the divider above it is the top one), on the column inset. ALWAYS mounted: its height is the record's (56 less the divider at Huge, 0
-    /// elsewhere) and tweens on a crossing, its row fades in and out, and the magazine under it glides, so a crossing never jumps.</summary>
-    static Element SectionRow(ArtistPageProps p, ClassicArtistLayout layout, float gutter)
-    {
-        float height = layout.SectionRow ? ClassicArtistTiers.SectionRowHeight - Detail.BandLayout.HairlineHeight : 0f;
-        Element[] kids = layout.SectionRow
-            ?
-            [
-                new BoxEl
-                {
-                    Key = "artist-section-row:body", Direction = 1, MinWidth = 0f, Height = height,
-                    Enter = ClassicArtistTiers.ArmFade, Exit = ClassicArtistTiers.ArmFade, Transition = ClassicArtistTiers.ArmFadeMotion,
-                    Children =
-                    [
-                        // The band's row at the section row's height (56 between the divider above and its own hairline below).
-                        Centred(new BoxEl
-                        {
-                            Direction = 1, MinWidth = 0f,
-                            Children = [ClassicDetailBand.Band(float.NaN, gutter, BandCluster(p, "artist-section-follow:", layout.Target))
-                                with { Height = height - Detail.BandLayout.HairlineHeight }],
-                        }, layout),
-                        ClassicDetailBand.BandHairline(),
-                    ],
-                },
-            ]
-            : [];
-        return new BoxEl
-        {
-            Key = "artist-section-row", Direction = 1, MinWidth = 0f, Height = height, ClipToBounds = true, Animate = ClassicArtistTiers.HeroMotion,
-            Children = kids,
-        };
-    }
-
-    /// <summary>The band's cluster, shared by the collapsed band and the Huge section row: the title (back to the top), the pivot (the ONLY elastic lane;
-    /// the title and the actions never drop, W28) at the record's link height, and Play · Follow as words. <paramref name="followKey"/> keys the Follow
-    /// word per host (FollowTextAction carries its uri as a mount-frozen field).</summary>
-    static Element[] BandCluster(ArtistPageProps p, string followKey, float pivotItem)
-    {
-        Artist a = p.Artist;
-        string uri = a.Uri.Text;
-        string name = a.Name;
-        float actionH = Detail.BandLayout.Height - 2f * Spacing.M;
-        var items = new (string Label, Action OnClick)[p.Pivot.Count];
-        for (int i = 0; i < items.Length; i++) items[i] = (p.Pivot[i].Label, p.Pivot[i].OnClick);
-
-        // No "Overview" pivot tab: the title itself is the way back to the top of the page.
-        Element title = new BoxEl
-        {
-            Direction = 1, MinWidth = 0f, Shrink = 1f, MaxWidth = Detail.BandLayout.TitleCap,
-            Cursor = CursorId.Hand, OnClick = p.ScrollToTop,
-            Children = [ClassicDetailBand.BandTitle(name)],
-        };
-        Element pivot = new BoxEl
-        {
-            Direction = 0, Grow = 1f, Basis = 0f, MinWidth = 0f, Height = Detail.BandLayout.Height, AlignItems = FlexAlign.Center,
-            Children = [ClassicDetailBand.Pivot(items, p.Active, p.AccentFn, pivotItem)],
-        };
-        Element actions = new BoxEl
-        {
-            Direction = 0, Gap = Detail.BandLayout.ActionGap, Shrink = 0f, AlignItems = FlexAlign.Center,
-            Children =
-            [
-                Controls.TextAction(Loc.Get(Strings.Artist.Play), p.Play, primary: true,
-                    height: actionH, padX: Detail.BandLayout.ActionPadX),
-                Embed.Comp(() => new Controls.FollowTextAction { Uri = uri, Name = name, Height = actionH, PadX = Detail.BandLayout.ActionPadX })
-                    with { Key = followKey + uri, SkeletonProxy = s_emptyShape },
-            ],
-        };
-        return [title, pivot, actions];
-    }
-
-    // ── the context band's artist arm (ArtistCompactBar.cs) ──────────────────────────────────────────────────────────
-
-    /// <summary>title · pivot · Play + Follow as WORDS, one hairline, no fill, no avatar, no capsules (ch 08 §0 #4).
-    /// Everything geometric is the shared band's; the content sits on the page's column inset (the magazine's) and is this page's.
-    /// Reveals over the last 44 DIP of the collapse with a 4-DIP settle; takes input only past the sentinel's edge.</summary>
-    static Element BandBar(ArtistPageProps p, float collapse, ClassicArtistLayout layout, float gutter)
-    {
-        // The content sits on the page's column (the magazine's, centred by layout); the band's extent stays full-bleed, stretched with the page.
-        Element row = ClassicDetailBand.Band(float.NaN, gutter, BandCluster(p, "artist-band-follow:", layout.Target));
-        return new BoxEl
-        {
-            Height = Detail.BandLayout.Height, ZStack = true,
-            HitTestVisible = p.Compact, HitTestPassThrough = true,
-            Children =
-            [
-                Centred(new BoxEl { Direction = 1, Height = Detail.BandLayout.Height, MinWidth = 0f, Children = [row] }, layout),
-                // The ONE hairline, overlaid INSIDE the 56 so the collapse arithmetic stays exact.
-                new BoxEl
-                {
-                    Height = Detail.BandLayout.Height, Direction = 1, Justify = FlexJustify.End,
-                    HitTestVisible = false, Children = [ClassicDetailBand.BandHairline()],
-                },
-            ],
-        }.Reveal(ArtistHeroLayout.CompactRevealStart(collapse), collapse - ArtistHeroLayout.CompactRevealStart(collapse),
-            Design.Reduced ? 0f : Spacing.XS).Skeletonized(false);
-    }
-
     // ── the skeleton ─────────────────────────────────────────────────────────────────────────────────────────────────
 
     /// <summary>The derived shimmer's SOURCE (W5): the same hero composition over a representative shape at the
@@ -339,9 +218,8 @@ internal static class ClassicArtistPage
     static Element Shimmer(ArtistPageProps p, ArtistChartStyle? chart, ClassicArtistLayout layout, ClassicArtistHeroForm form)
     {
         var m = p.Metrics;
-        float inset = layout.ColumnInset(p.Width, m.Gutter);
-        Element hero = ClassicArtistHero.Build(Artist.HeroText.Placeholder, "", null, null, p.Width, in m, form, p.AccentPeek(), false,
-            null, null, null, null, inset: inset, columnMax: layout.PageMaxWidth);
+        Element hero = ClassicArtistHero.AtRest(new ClassicArtistHero.Page(Artist.HeroText.Placeholder, "", null, null, 0u, p.Width, m, form, p.AccentPeek(),
+            layout.PageMaxWidth, default));
         return new BoxEl
         {
             Direction = 1,

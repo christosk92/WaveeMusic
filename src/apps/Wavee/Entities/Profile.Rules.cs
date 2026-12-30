@@ -115,7 +115,7 @@ public static class ProfileSections
         => (s == ProfileSection.Following || s == ProfileSection.Followers) && total > shown;
 }
 
-// ══ 3. THE HERO'S METRICS AND ITS COLLAPSE ARITHMETIC ════════════════════════════════════════════════════════════════
+// ══ 3. THE HERO'S METRICS AND ITS WASH ═══════════════════════════════════════════════════════════════════════════════
 
 public readonly record struct ProfileHeroMetrics(
     ArtistHeroTier Tier, float Height, float Gutter, float Avatar, float NameLine, int NameLines, int StatRows,
@@ -124,8 +124,7 @@ public readonly record struct ProfileHeroMetrics(
     public bool Stacked => Tier is ArtistHeroTier.Compact or ArtistHeroTier.Narrow;
 }
 
-/// <summary>The round-avatar hero's tier-free arithmetic: the collapse into the 56-DIP band and the wash under it. The sub-tier is the ARTIST hero's (the
-/// two pages share the band and the collapse arithmetic: <see cref="Wavee.Theming.ArtistLadders.Hero"/>); what each sub-tier lays out (the avatar, the name's
+/// <summary>The round-avatar hero's tier-free arithmetic: the wash under it. The sub-tier is the ARTIST hero's (<see cref="Wavee.Theming.ArtistLadders.Hero"/>); what each sub-tier lays out (the avatar, the name's
 /// line, the stat rows, the pads and the height they budget) is the structure's (<see cref="Wavee.Theming.ArtistTierPolicy.ProfileHero"/>; Classic:
 /// <c>Rules\Tiers.Profile.cs</c>), content bottom-aligned, so the sticky box never resizes.</summary>
 public static class ProfileHeroLayout
@@ -133,7 +132,6 @@ public static class ProfileHeroLayout
     /// <summary>The ab6775700000ee85 avatar rendition is 300 px; decoding larger is wasted.</summary>
     public const int AvatarDecodePx = 300;
 
-    public static float CollapseDistance(in ProfileHeroMetrics m) => ArtistHeroLayout.CollapseDistance(m.Height);
     public static float WashHeight(in ProfileHeroMetrics m) => m.Height + ArtistHeroLayout.ContentBlendTail;
     public static float WashBoundary(in ProfileHeroMetrics m) => m.Height / (m.Height + ArtistHeroLayout.ContentBlendTail);
 }

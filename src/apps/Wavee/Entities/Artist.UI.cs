@@ -63,7 +63,7 @@ public readonly record struct ArtistHeroMetrics(
     public float PhotoHeight { get; init; }
 }
 
-/// <summary>The full-bleed artist hero's tier-free arithmetic: the photograph's extent, its fade and parallax, and the collapse into the 56-DIP band. WHERE
+/// <summary>The full-bleed artist hero's tier-free arithmetic: the photograph's extent, its fade and parallax, and the wash under it. WHERE
 /// the hero's sub-tiers break (the hero ladder, <see cref="Wavee.Theming.ArtistLadders.Hero"/>) and what each one lays out (its height, gutter, veil and copy
 /// measure: <see cref="Wavee.Theming.ArtistTierPolicy.Hero"/>) is the structure's (Classic: <c>Rules\Tiers.Artist.cs</c>).</summary>
 public static class ArtistHeroLayout
@@ -74,12 +74,8 @@ public static class ArtistHeroLayout
 
     public const float PhotoParallaxFraction = 0.15f;
     public static float ContentBlendTail => Spacing.XXXL * 3f;
-    public const float CompactIdentityHeight = Detail.VerticalLayout.CompactIdentityHeight;
 
     public static float PhotoFadeBandFor(float height) => Math.Clamp(height * 0.28f, 120f, 180f);
-    public static float CollapseDistance(float height) => MathF.Max(1f, height - CompactIdentityHeight);
-    public static float ExpandedFadeStart(float collapseDistance) => Detail.VerticalLayout.ExpandedFadeStart(collapseDistance);
-    public static float CompactRevealStart(float collapseDistance) => Detail.VerticalLayout.CompactRevealStart(collapseDistance);
 
     /// <summary>The wash's extent from the RESOLVED (hysteretic) metrics the hero itself is sized from (ch 08 §9 inconsistency #1).</summary>
     public static float BlendBackdropHeightFor(in ArtistHeroMetrics m) => m.MinHeight + ContentBlendTail;

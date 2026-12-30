@@ -21,6 +21,7 @@ using FluentGpu.Signals;
 using FluentGpu.Theming;
 using Wavee.Theming;
 using Wavee.Theming.Contracts;
+using Wavee.Themes.Common;
 using static FluentGpu.Dsl.Ui;
 using P = Wavee.Themes.Classic.ClassicPodcastRules;
 
@@ -70,17 +71,20 @@ internal static class ClassicPodcastEpisode
             };
             var a = new Args(p, lay, accent, _verbs);
             var seed = a with { P = p with { View = s_seed } };
-            Element column = new SkelRegionEl(
+            // A part of the cover column behind its skeleton boundary; `says`: it says that the page failed (another part of the same column stays empty then).
+            Element Loads(Func<Args, bool, Element> part, bool says = true) => new SkelRegionEl(
                 Pending: () => p.View.Value.Load == PodcastLoad.Pending, Failed: () => p.View.Value.Load == PodcastLoad.Failed,
-                Content: () => Embed.Comp(a, static () => new Column()) with { Key = "cpe-column" },
-                ShimmerSource: () => Embed.Comp(seed, static () => new Column()) with { Key = "cpe-column" },
-                OnFailed: () => Controls.Vacancy(Controls.VacancyVoice.Error), Reveal: SkelReveal.Soft,
+                Content: () => part(a, true), ShimmerSource: () => part(seed, false),
+                OnFailed: says ? static () => Controls.Vacancy(Controls.VacancyVoice.Error) : static () => new BoxEl(), Reveal: SkelReveal.Soft,
                 Style: SkeletonStyle.Default with { DeriveComponents = true }, Group: null, SmoothResize: true);
+            Element? column = lay.Stacked ? null : Loads(static (a, _) => Embed.Comp(a, static () => new Column()) with { Key = "cpe-column" });
+            Element? rest = lay.Stacked ? Loads(static (a, _) => Embed.Comp(a, static () => new Rest()) with { Key = "cpe-column-rest" }, says: false) : null;
+            Element head = ClassicPodcastHead.Of(lay, _scroll, stage => Loads((a, live) => OpenHead(a, live ? stage : ShyStage.AtRest)), () => HeadSays(p));
             Element main = new SkelRegionEl(
                 Pending: () => p.View.Value.Load == PodcastLoad.Pending, Failed: static () => false,
                 Content: () => MainColumn(a), ShimmerSource: () => MainColumn(seed), OnFailed: null, Reveal: SkelReveal.Soft,
                 Style: SkeletonStyle.Default with { DeriveComponents = true }, Group: null, SmoothResize: true);
-            return ClassicPodcastKit.Page(p.RouteKey, lay, tone, column, main, _scroll);
+            return ClassicPodcastKit.Page(p.RouteKey, lay, tone, column, head, rest, main, _scroll);
         }
     }
 
@@ -97,108 +101,166 @@ internal static class ClassicPodcastEpisode
         ],
     };
 
-    // ══ THE COLUMN ══════════════════════════════════════════════════════════════════════════════════════════════════════════
+    // ══ THE COLUMN ═════════════════════════════════════════════════════════════════════════════════════════════
 
+    /// <summary>The whole column, beside the page's sections.</summary>
     sealed class Column : Component
     {
         public override Element Render()
         {
             var a = UseProps<Args>();
-            var p = a.P;
-            var lay = a.Lay;
-            var v = p.View.Value;
-            var e = v.Episode;
-            var kids = new List<Element>(8) { Still(v, lay) };
-
-            var crumb = new List<Element>(3)
-            {
-                Controls.Artwork(v.ShowArtUrl, P.CrumbArt, P.CrumbArt, P.CrumbArtRadius),
-                new BoxEl
-                {
-                    Key = "cpe-show-link", Shrink = 1f, MinWidth = 0f, Cursor = CursorId.Hand, Role = AutomationRole.Hyperlink, Focusable = true, OnClick = p.OpenShow,
-                    Children = [Caption(v.ShowTitle) with
-                    {
-                        Weight = P.Strong, Color = Tok.TextPrimary, HoverColor = Tok.TextSecondary, PressedColor = Tok.TextTertiary,
-                        MaxLines = 1, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f,
-                    }],
-                },
-            };
-            if (v.Crumb.Length > 0) crumb.Add(Caption("· " + v.Crumb) with { Color = Tok.TextTertiary, Shrink = 0f, Wrap = TextWrap.NoWrap });
-            var words = new List<Element>(4)
-            {
-                new BoxEl { Key = "cpe-crumb", Direction = 0, Gap = P.KindGap, AlignItems = FlexAlign.Center, MinWidth = 0f, Children = crumb.ToArray() },
-                ClassicPodcastKit.Title(e.Title, small: true),
-            };
-            if (v.Meta.Length > 0) words.Add(ClassicPodcastKit.Line(new TextSpan(string.Join(P.Dot, v.Meta))));
-            kids.Add(new BoxEl { Key = "cpe-id", Direction = 1, Gap = P.FactsRowGap, MinWidth = 0f, Children = words.ToArray() });
-
-            bool pausing = v.PrimaryLabel == Loc.Get(Strings.Podcast.Pages.Pause);
-            var up = new List<Element>(2)
-            {
-                // An episode that cannot be played says why, quietly, with the lock, where the play button stands.
-                v.Blocked.Length > 0 ? ClassicPodcastKit.Blocked("cpe-blocked", v.Blocked, lay.Target)
-                : ClassicPodcastKit.Primary("cpe-split", v.PrimaryLabel, pausing ? Icons.Pause : e.State == PodcastRowState.Played ? Icons.Refresh : Icons.Play,
-                    a.Accent, v.PrimaryAccent, p.Play, v.Menu, lay.Target),
-            };
-            if (e.State == PodcastRowState.InProgress && v.Blocked.Length == 0)
-            {
-                var pos = p.PositionMs;
-                int duration = Math.Max(1, v.DurationMs);
-                up.Add(new BoxEl
-                {
-                    Key = "cpe-left", Direction = 1, Gap = P.FactsRowGap, MinWidth = 0f,
-                    Children =
-                    [
-                        new TextEl("") { Text = Prop.Bind(p.Left), Size = P.LineSize, LineHeight = P.LineHeight, Weight = P.Strong, Color = Tok.TextPrimary, MaxLines = 1 },
-                        ClassicPodcastKit.LiveBar(() => pos.Value / (float)duration, a.Accent),
-                    ],
-                });
-            }
-            kids.Add(new BoxEl { Key = "cpe-up", Direction = 1, Gap = P.UpGap, MinWidth = 0f, Children = up.ToArray() });
-
-            string saveLabel = Loc.Get(e.Saved ? Strings.Podcast.Pages.Saved : Strings.Podcast.Pages.Save);
-            string markLabel = Loc.Get(e.State == PodcastRowState.Played ? Strings.Podcast.Pages.MarkUnplayed : Strings.Podcast.Pages.MarkPlayed);
-            var cmds = new List<Element>(4)
-            {
-                ClassicPodcastKit.Glyph("cpe-save", e.Saved ? Icons.HeartFill : Icons.Heart, saveLabel, p.ToggleSaved, lay.Target),
-                ClassicPodcastKit.Glyph("cpe-mark", e.State == PodcastRowState.Played ? Icons.Undo : Icons.Check, markLabel, p.ToggleCompleted, lay.Target),
-            };
-            if (p.Share is { } share) cmds.Add(ClassicPodcastKit.Glyph("cpe-share", Icons.Share, Loc.Get(Strings.Podcast.Pages.Share), share, lay.Target));
-            cmds.Add(new BoxEl { Key = "cpe-more-button", Shrink = 0f, Children = [ClassicDetailKit.MoreButton(p.Menu, lay.Target)] });
-            kids.Add(new BoxEl { Key = "cpe-commands", Direction = 0, Wrap = true, Gap = P.CommandGap, AlignItems = FlexAlign.Center, MinWidth = 0f, Children = cmds.ToArray() });
-            if (v.About.Length > 0) kids.Add(ClassicPodcastKit.Description(v.About, "cpe-about"));
-            return new BoxEl { Direction = 1, Gap = P.ColumnGap, MinWidth = 0f, Children = kids.ToArray() };
+            var v = a.P.View.Value;
+            return ClassicPodcastKit.Column([.. Identity(a, v, ShyStage.AtRest), ClassicPodcastKit.Up("cpe-up", [Primary(a, v), .. Left(a, v)]), .. After(a, v)]);
         }
+    }
 
-        static Element Still(PodcastEpisodeView v, ClassicPodcastLayout lay)
+    /// <summary>What follows the pinned head of the column that stands over the sections (Compact).</summary>
+    sealed class Rest : Component
+    {
+        public override Element Render()
         {
-            bool video = v.VideoLabel.Length > 0;
-            float w = video ? lay.StillW : lay.Cover, h = video ? lay.StillW / P.StillAspect : lay.Cover;
-            var kids = new List<Element>(3) { Controls.Artwork(v.Episode.StillUrl ?? v.Episode.ArtUrl ?? v.ShowArtUrl, w, h, P.CoverRadius, decodePx: P.CoverDecode) };
-            if (video) kids.Add(StillTag(v.VideoLabel, Icons.Video, FlexJustify.Start, FlexAlign.Start));
-            if (v.StillTime.Length > 0) kids.Add(StillTag(v.StillTime, null, FlexJustify.End, FlexAlign.End));
-            return new BoxEl
-            {
-                Key = "cpe-still", Width = w, Height = h, Shrink = 0f, ZStack = true, AlignSelf = FlexAlign.Start, Layout = ClassicTierMotion.Reflow,
-                Corners = CornerRadius4.All(P.CoverRadius), Children = kids.ToArray(),
-            };
+            var a = UseProps<Args>();
+            var v = a.P.View.Value;
+            return ClassicPodcastKit.Column([.. Left(a, v), .. After(a, v)]);
         }
+    }
 
-        static Element StillTag(string text, string? glyph, FlexJustify v, FlexAlign h)
+    /// <summary>The open head of that column: down to the primary, in the stage's boxes.</summary>
+    static Element OpenHead(Args a, ShyStage stage)
+    {
+        var v = a.P.View.Value;
+        Element primary = Primary(a, v);
+        // Why an episode cannot be played is no button: it leaves with the words.
+        return ClassicPodcastHead.Column(stage, Left(a, v).Length > 0,
+            [.. Identity(a, v, stage), v.Blocked.Length > 0 ? stage.Words("cp-head:blocked", primary, passed: true) : stage.Play("cp-head:play", primary)]);
+    }
+
+    /// <summary>What the head's band says: the episode over its facts, and the primary's word (the lock's, where it cannot be played).</summary>
+    static ClassicPodcastHead.Says HeadSays(PodcastEpisodePageProps p)
+    {
+        var v = p.View.Value;
+        var e = v.Episode;
+        string facts = string.Join(P.Dot, v.Meta);
+        bool blocked = v.Blocked.Length > 0;
+        return new ClassicPodcastHead.Says(e.Title, ClassicPodcastKit.Title(e.Title, small: true), facts, ClassicPodcastKit.PlainLine(facts))
         {
-            var kids = new List<Element>(2);
-            if (glyph is not null) kids.Add(Icon(glyph, P.TagGlyph, Tok.OnMediaPrimary));
-            kids.Add(Caption(text) with { Color = Tok.OnMediaPrimary });
-            return new BoxEl
+            ArtUrl = ArtOf(v), Still = v.VideoLabel.Length > 0, Play = blocked ? null : (v.PrimaryLabel, p.Play), Locked = blocked ? e.Lock : null,
+        };
+    }
+
+    static string? ArtOf(PodcastEpisodeView v) => v.Episode.StillUrl ?? v.Episode.ArtUrl ?? v.ShowArtUrl;
+
+    /// <summary>The column's first parts, in <paramref name="stage"/>'s boxes: the still, the show it is from, the title and the facts.</summary>
+    static List<Element> Identity(Args a, PodcastEpisodeView v, ShyStage stage)
+    {
+        var p = a.P;
+        var crumb = new List<Element>(3)
+        {
+            Controls.Artwork(v.ShowArtUrl, P.CrumbArt, P.CrumbArt, P.CrumbArtRadius),
+            new BoxEl
             {
-                Direction = 1, Padding = Edges4.All(P.StillTagInset), HitTestVisible = false, Justify = v, AlignItems = h,
-                Children = [new BoxEl
+                Key = "cpe-show-link", Shrink = 1f, MinWidth = 0f, Cursor = CursorId.Hand, Role = AutomationRole.Hyperlink, Focusable = true, OnClick = p.OpenShow,
+                Children = [Caption(v.ShowTitle) with
                 {
-                    Direction = 0, Gap = P.StillTagGap, AlignItems = FlexAlign.Center, Height = P.StillTagH, Padding = new Edges4(P.StillTagPadX, 0f, P.StillTagPadX, 0f),
-                    Corners = Radii.ControlAll, Fill = Tok.MediaScrim, Children = kids.ToArray(),
+                    Weight = P.Strong, Color = Tok.TextPrimary, HoverColor = Tok.TextSecondary, PressedColor = Tok.TextTertiary,
+                    MaxLines = 1, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f,
                 }],
-            };
-        }
+            },
+        };
+        if (v.Crumb.Length > 0) crumb.Add(Caption("· " + v.Crumb) with { Color = Tok.TextTertiary, Shrink = 0f, Wrap = TextWrap.NoWrap });
+        var words = new List<Element>(3)
+        {
+            stage.Lead("cp-head:crumb", new BoxEl { Key = "cpe-crumb", Direction = 0, Gap = P.KindGap, AlignItems = FlexAlign.Center, MinWidth = 0f, Children = crumb.ToArray() }),
+            stage.Title("cp-head:title", ClassicPodcastKit.Title(v.Episode.Title, small: true)),
+        };
+        if (v.Meta.Length > 0) words.Add(stage.Facts("cp-head:facts", ClassicPodcastKit.PlainLine(string.Join(P.Dot, v.Meta))));
+        return
+        [
+            ClassicPodcastHead.Cover("cpe-cover", stage, Still(v, a.Lay)),
+            stage.Holds(new BoxEl { Key = "cpe-id", Direction = 1, Gap = P.FactsRowGap, MinWidth = 0f, Children = words.ToArray() }),
+        ];
+    }
+
+    static Element Primary(Args a, PodcastEpisodeView v)
+    {
+        // An episode that cannot be played says why, quietly, with the lock, where the play button stands.
+        if (v.Blocked.Length > 0) return ClassicPodcastKit.Blocked("cpe-blocked", v.Blocked, a.Lay.Target);
+        bool pausing = v.PrimaryLabel == Loc.Get(Strings.Podcast.Pages.Pause);
+        return ClassicPodcastKit.Primary("cpe-split", v.PrimaryLabel, pausing ? Icons.Pause : v.Episode.State == PodcastRowState.Played ? Icons.Refresh : Icons.Play,
+            a.Accent, v.PrimaryAccent, a.P.Play, v.Menu, a.Lay.Target);
+    }
+
+    /// <summary>An episode in progress: the time left over its bar, live.</summary>
+    static Element[] Left(Args a, PodcastEpisodeView v)
+    {
+        if (v.Episode.State != PodcastRowState.InProgress || v.Blocked.Length > 0) return [];
+        var pos = a.P.PositionMs;
+        int duration = Math.Max(1, v.DurationMs);
+        return
+        [
+            new BoxEl
+            {
+                Key = "cpe-left", Direction = 1, Gap = P.FactsRowGap, MinWidth = 0f,
+                Children =
+                [
+                    new TextEl("") { Text = Prop.Bind(a.P.Left), Size = P.LineSize, LineHeight = P.LineHeight, Weight = P.Strong, Color = Tok.TextPrimary, MaxLines = 1 },
+                    ClassicPodcastKit.LiveBar(() => pos.Value / (float)duration, a.Accent),
+                ],
+            },
+        ];
+    }
+
+    /// <summary>The column's last parts: the commands and what the episode is about.</summary>
+    static List<Element> After(Args a, PodcastEpisodeView v)
+    {
+        var p = a.P;
+        var lay = a.Lay;
+        var e = v.Episode;
+        string saveLabel = Loc.Get(e.Saved ? Strings.Podcast.Pages.Saved : Strings.Podcast.Pages.Save);
+        string markLabel = Loc.Get(e.State == PodcastRowState.Played ? Strings.Podcast.Pages.MarkUnplayed : Strings.Podcast.Pages.MarkPlayed);
+        var cmds = new List<Element>(4)
+        {
+            ClassicPodcastKit.Glyph("cpe-save", e.Saved ? Icons.HeartFill : Icons.Heart, saveLabel, p.ToggleSaved, lay.Target),
+            ClassicPodcastKit.Glyph("cpe-mark", e.State == PodcastRowState.Played ? Icons.Undo : Icons.Check, markLabel, p.ToggleCompleted, lay.Target),
+        };
+        if (p.Share is { } share) cmds.Add(ClassicPodcastKit.Glyph("cpe-share", Icons.Share, Loc.Get(Strings.Podcast.Pages.Share), share, lay.Target));
+        cmds.Add(new BoxEl { Key = "cpe-more-button", Shrink = 0f, Children = [ClassicDetailKit.MoreButton(p.Menu, lay.Target)] });
+        var kids = new List<Element>(2)
+        {
+            new BoxEl { Key = "cpe-commands", Direction = 0, Wrap = true, Gap = P.CommandGap, AlignItems = FlexAlign.Center, MinWidth = 0f, Children = cmds.ToArray() },
+        };
+        if (v.About.Length > 0) kids.Add(ClassicPodcastKit.Description(v.About, "cpe-about"));
+        return kids;
+    }
+
+    static Element Still(PodcastEpisodeView v, ClassicPodcastLayout lay)
+    {
+        bool video = v.VideoLabel.Length > 0;
+        float w = video ? lay.StillW : lay.Cover, h = video ? lay.StillW / P.StillAspect : lay.Cover;
+        var kids = new List<Element>(3) { Controls.Artwork(ArtOf(v), w, h, P.CoverRadius, decodePx: P.CoverDecode) };
+        if (video) kids.Add(StillTag(v.VideoLabel, Icons.Video, FlexJustify.Start, FlexAlign.Start));
+        if (v.StillTime.Length > 0) kids.Add(StillTag(v.StillTime, null, FlexJustify.End, FlexAlign.End));
+        return new BoxEl
+        {
+            Key = "cpe-still", Width = w, Height = h, Shrink = 0f, ZStack = true,
+            Corners = CornerRadius4.All(P.CoverRadius), Children = kids.ToArray(),
+        };
+    }
+
+    static Element StillTag(string text, string? glyph, FlexJustify v, FlexAlign h)
+    {
+        var kids = new List<Element>(2);
+        if (glyph is not null) kids.Add(Icon(glyph, P.TagGlyph, Tok.OnMediaPrimary));
+        kids.Add(Caption(text) with { Color = Tok.OnMediaPrimary });
+        return new BoxEl
+        {
+            Direction = 1, Padding = Edges4.All(P.StillTagInset), HitTestVisible = false, Justify = v, AlignItems = h,
+            Children = [new BoxEl
+            {
+                Direction = 0, Gap = P.StillTagGap, AlignItems = FlexAlign.Center, Height = P.StillTagH, Padding = new Edges4(P.StillTagPadX, 0f, P.StillTagPadX, 0f),
+                Corners = Radii.ControlAll, Fill = Tok.MediaScrim, Children = kids.ToArray(),
+            }],
+        };
     }
 
     // ══ "UP NEXT IN THIS SHOW" (a played episode) ═══════════════════════════════════════════════════════════════════════════

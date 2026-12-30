@@ -4,8 +4,9 @@
 //
 //   THE HERO is a r8 CARD inside the page's inset, 200 / 220 / 260 / 420 tall (Compact / Small / Standard / Huge): the photograph (flat neutral without one) under a
 //   veil (clear to 62 % black). The name gets one fitted line, with the listener count and the actions below it. At Compact the actions stand under the card.
-//   THE PIVOT is a SelectorBar (Overview · Albums · Singles & EPs · Compilations · Appears on · About), 40 tall, STICKY under the card; its 41 (the hairline) is the
-//   clearance a pivot click parks a section under, so the spy lights exactly the section on screen (`ArtistTierPolicy.BandClearance`).
+//   THE HEAD is pinned: over the scroll the card's pieces travel into WinUI's 48 bar (`WinUiShyBar`, the detail pages' own).
+//   THE PIVOT is a SelectorBar (Overview · Albums · Singles & EPs · Compilations · Appears on · About), 40 tall over a hairline, STICKY under that bar; the two, 48 + 41,
+//   are the clearance a pivot click parks a section under, so the spy lights exactly the section on screen (`ArtistTierPolicy.BandClearance`).
 //   THE OVERVIEW is two columns 36 apart, Popular (1.2) | the latest release card over the Discography preview (1), stacking below 1100; three at Huge, Popular |
 //   Discography | the latest release over About and Fans.
 //
@@ -98,10 +99,15 @@ public static class WinUiArtistRules
     /// <summary>The air between the hero card and the pivot.</summary>
     public const float HeroToPivot = 16f;
 
+    /// <summary>The head's height in a window tier: the inset, the card, the Compact actions row and the air over the pivot (what its first render collapses by; every
+    /// later one reads the layout).</summary>
+    public static float HeadHeightOf(WidthTier tier) => WinUiDetailRules.InsetTopOf(tier) + HeroHeightOf(tier)
+        + (tier == WidthTier.Compact ? ActionsRowTop + WinUiDetailRules.CompactTarget : 0f) + HeroToPivot;
+
     // ── the pivot ──
 
-    /// <summary>The pivot's height (the SelectorBar's 40 items) and its hairline: the sticky bar is 41 tall, which is the clearance a section parks under.</summary>
-    public const float PivotItemHeight = 40f, PivotHairline = 1f, PivotGap = 4f;
+    /// <summary>The pivot: the SelectorBar's 40 items over a hairline, 41 tall.</summary>
+    public const float PivotItemHeight = 40f, PivotHairline = 1f, PivotGap = 4f, PivotHeight = PivotItemHeight + PivotHairline;
     /// <summary>The pill's place in a pivot item (W-Artist: 3 tall, 4 above the 40's foot, under a word centred in the 40). The SelectorBar pads its items 4 down
     /// inside the 40 row, so the lift is the board's 4 plus that 4; the gap parts the pill from the word's line box.</summary>
     public const float PivotPillLift = 8f, PivotPillGap = 4f;
@@ -109,8 +115,8 @@ public static class WinUiArtistRules
     /// <summary>A tab's padding (the board: 0 12 in a 40 item).</summary>
     public static readonly Edges4 PivotItemPadding = new(12f, 0f, 12f, 0f);
 
-    /// <summary>The clearance of a pivot click and the spy's band edge: the bar and its hairline.</summary>
-    public const float PivotClearance = PivotItemHeight + PivotHairline;
+    /// <summary>The clearance of a pivot click and the spy's band edge: the head's bar and the pivot under it.</summary>
+    public const float PivotClearance = WinUiDetailRules.BandHeight + PivotHeight;
 
     // ── the overview ──
 
@@ -350,6 +356,10 @@ public static class WinUiArtistMotion
 
     /// <summary>The action row arrives with the hero at its full height during page entry.</summary>
     public static readonly LayoutTransition CardActionsLanding = CardActions with { Enter = default };
+
+    /// <summary>How long the hero's words take to turn from the ink on the photograph to the page's own, once it has gone from under them (its buttons' plates take the
+    /// stock control's time, which is this).</summary>
+    public const float InkMs = Motion.ControlFaster;
 
     /// <summary>The pivot's pill: it scales in under the lit tab (the stock 167 ms open from a quarter of its width) and the one it leaves goes at once, as WinUI's
     /// SelectorBar snaps it. The scroll spy relights the pivot on every section a glide passes, and the stock reverse fade left a trail of fading pills under the
