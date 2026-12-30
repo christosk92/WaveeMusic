@@ -930,7 +930,7 @@ public readonly partial struct Track
             for (int i = 0; i < hot; i++)
             {
                 var t = src.At(i);
-                bool paints = TableRules.RowPaints(t.Knows(TrackFields.Face), t.Knows(TrackFields.Artists), t.InFlight, credits);
+                bool paints = TableRules.RowPaints(t.FaceReady, t.Knows(TrackFields.Artists), t.InFlight, credits);
                 if (t.IsValid && TableRules.RowUnsettled(paints, t.InFlight, t.Answered)) return false;
             }
             return true;
@@ -3511,9 +3511,9 @@ public readonly partial struct Track
             // valid while its row has no data. The table's reveal gate holds the whole region until the first page knows its
             // face (TableRules.RowsPending), so this branch is for the rows PAST that band — a later batch's rows, a row
             // scrolled to before its page arrived: they keep the placeholder of the same extent until their own data lands
-            // (a real mount/unmount, rare). The rule is TableRules.RowHasData over TrackFields.Face, NOT the whole Identity
-            // group: a disk-restored row withholds Artists until the credits edge re-lands, and a warm open must not shimmer
-            // for a credit line that fills in place.
+            // (a real mount/unmount, rare). The rule is TableRules.RowHasData over Track.FaceReady, NOT the whole Identity
+            // group: a disk-restored row whose credits the disk could not name withholds Artists until its re-ask lands, and
+            // a warm open must not shimmer for a credit line that fills in place.
             // THE ROW'S OWN GATE, where the structure reveals the hero arm's rows together (ListPolicy.RowsRevealTogether; elsewhere the shipped per-row
             // placeholder above stays). The owner's recording: rows 1 and 4 alone, a hole where 2-3 belong, then single rows popping in. A row with no data, or
             // any row of the hero arm while the table's reveal gate is still closed (TableRules.RowsPending: the hero arm mounts its rows the moment the
@@ -3527,14 +3527,19 @@ public readonly partial struct Track
             // later (scrolled to before its page) keeps the plain cross-dissolve.
             var gated = TableHost.RowsTogether() && host.RowGateClosed() ? host.GatedEntrance(display) : null;
             Element body = !TableHost.RowsTogether()
-                ? Flow.Show(() => { var t = row.Presentation.Value.Track; return TableRules.RowHasData(t.IsValid, t.Knows(TrackFields.Face)); }, grid,
+                ? Flow.Show(() =>
+                    {
+                        var t = row.Presentation.Value.Track;
+                        _ = Entities.Current.Tracks.Changed.Value;   // an ask that failed, or was answered without the rest, ends the wait too
+                        return TableRules.RowHasData(t.IsValid, t.FaceReady);
+                    }, grid,
                     _host.PlaceholderRow(in set, shape.Tracks, shape.RowH, RowMetrics.PadXFor(set.Tier)))
                 : new SkelRegionEl(
                 Pending: () =>
                 {
                     var t = row.Presentation.Value.Track;
                     _ = Entities.Current.Tracks.Changed.Value;   // an answer that names no field still ends the wait: its settle publishes the table
-                    bool paints = TableRules.RowPaints(t.Knows(TrackFields.Face), t.Knows(TrackFields.Artists), t.InFlight, withCredits: true);
+                    bool paints = TableRules.RowPaints(t.FaceReady, t.Knows(TrackFields.Artists), t.InFlight, withCredits: true);
                     return !TableRules.RowHasData(t.IsValid, paints) || host.RowGateClosed();
                 },
                 Failed: static () => false,

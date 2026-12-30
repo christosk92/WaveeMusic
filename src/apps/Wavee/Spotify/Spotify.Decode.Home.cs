@@ -795,7 +795,7 @@ public static partial class Spotify
                     case TAudiobook:
                     case TPodcast:
                         n.Image = First(c.ImgCover, c.ImgVisual, c.ImgAvatar, c.ImgImages);
-                        if (c.Type == TEpisode) n.ShowUri = c.ShowUri;
+                        if (c.Type == TEpisode) { n.ShowUri = c.ShowUri; n.ContainerNamed = !c.ShowUri.IsEmpty && !c.ShowName.IsEmpty; }
                         break;
                     case TPlaylist:
                         n.Image = First(c.ImgImages, c.ImgVisual, c.ImgAvatar, c.ImgCover);
@@ -983,7 +983,8 @@ public static partial class Spotify
                 else if (r.ValueTextEquals("contentRatingV2"u8)) { if (RatedV2(ref r)) c.Node.Explicit = true; }
                 else if (r.ValueTextEquals("restrictions"u8)) { if (Paywalled(ref r)) c.Paywalled = true; }
                 else if (r.ValueTextEquals("content"u8)) c.Node.TrackCount = (int)OneNumber(ref r, "totalCount"u8);
-                else if (r.ValueTextEquals("albumType"u8)) { r.Read(); c.Node.AlbumKind = AlbumKindOf(ref r); }
+                else if (r.ValueTextEquals("albumType"u8))
+                { r.Read(); c.Node.Typed |= r.TokenType == JsonTokenType.String; c.Node.AlbumKind = AlbumKindOf(ref r); }
                 else if (r.ValueTextEquals("isPreRelease"u8)) { r.Read(); c.PreRelease = r.TokenType == JsonTokenType.True; }
                 else if (r.ValueTextEquals("preReleaseEndDateTime"u8)) c.PreReleaseMs = IsoObject(ref r);
                 // The shared vocabulary for what a card has in common with every other node: the album's artist run and
@@ -1459,6 +1460,7 @@ public static partial class Spotify
                 else if (rc.EntityType == 3 || kind == EntityKind.Album)
                 {
                     n.Uri = uri;
+                    n.Typed = !rc.Type.IsEmpty;
                     n.AlbumKind = RecentAlbumKind(s.Utf8(rc.Type));
                     subtitle = ComposeAlbum(s, rc.Type, rc.Credit, rc.Contributors);
                 }

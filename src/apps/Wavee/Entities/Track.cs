@@ -325,8 +325,14 @@ public readonly partial struct Track(int slot) : IEquatable<Track>
     public bool InFlight => T.Inflight[Slot] != 0;
 
     /// <summary>Somebody has answered about this row before — a commit, or the disk saying it has nothing
-    /// (<c>FetchedAt != 0</c>). False only for a row nobody has ever asked or answered.</summary>
+    /// (<c>FetchedAt != 0</c>). False for a row nobody has ever asked or answered, one Home has only mentioned included.</summary>
     public bool Answered => T.FetchedAt[Slot] != 0;
+
+    /// <summary>May the row PAINT? It knows its <see cref="TrackFields.Face"/>; or it knows its title and nothing more is coming for
+    /// the rest (<see cref="PageReadiness.Stopped"/>: offline, or an answer that left it out). A cell with nothing to say
+    /// shows its dash, and a row that can name its song is never left a placeholder for it.</summary>
+    public bool FaceReady => Knows(TrackFields.Face)
+        || (Knows(TrackFields.Title) && PageReadiness.Stopped(T.StateOf(Slot, (uint)TrackFields.Face)));
 
     /// <summary>THE row's identity, packed: kind, provider, form and the 128-bit payload in 24 bytes (§2 of
     /// Entities.cs). This is what a queue row, a route subject, a pin or a cross-kind list carries — never the slot,
@@ -554,8 +560,10 @@ public static partial class Entities
                 t.SetText(ref t.LocalVideo, slot, Entities.Strings.Intern(attachedVideo));
             }
 
-            if ((known & (uint)TrackFields.Identity) != 0
-                && t.Accepts(slot, (uint)TrackFields.Identity, auth, in t.IdentityAuthority))
+            // Bit by bit: what this answer CLAIMED, less what a stronger one already settled (`Table.Takes`). Every column below
+            // is written with its own bit and never beside it, so a card that states a name cannot zero a length.
+            uint identity = t.Takes(slot, known & (uint)TrackFields.Identity, auth, in t.IdentityAuthority);
+            if (identity != 0)
             {
                 // Every text write goes through `SetText`, which AddRefs the incoming id and releases the one it
                 // overwrites (defect 1). A row re-answered by a search hit, then by TrackV4, then by a playlist item
@@ -563,14 +571,17 @@ public static partial class Entities
                 // OVERWRITE half is the one that leaks SILENTLY, because nothing about the row looks wrong afterwards.
                 // A thin answer that carries no title (S5: a disc track with only a gid) must not blank the one a
                 // fuller answer already set — same rule as the image guard right below (Fix 4).
-                if (!row.Title.IsEmpty) t.SetText(ref t.Title, slot, s.Intern(row.Title));
-                // Same guard as Title/Image right above and below: a thin answer with no credit line (a disk load,
-                // whose credits run was not on disk carries no `ArtistLine` — see `TrackShape.LandRun`) must not blank a line a
-                // fuller live answer already interned (bug C's secondary defect, Track.cs:512 in the handoff).
-                if (!row.ArtistLine.IsEmpty) t.SetText(ref t.ArtistLine, slot, s.Intern(row.ArtistLine));
+                if ((identity & (uint)TrackFields.Title) != 0 && !row.Title.IsEmpty) t.SetText(ref t.Title, slot, s.Intern(row.Title));
+                // The credit LINE has no bit of its own: `Artists` vouches for the RUN, and a Home card or a `spotify:local:` uri
+                // spells the line with no run behind it. So the line follows the group's rank, and a weaker answer only gives
+                // one to a row that has none. An answer with no line (a disk row whose credits run was not on disk) never
+                // blanks the one a fuller answer interned (bug C's secondary defect).
+                if (!row.ArtistLine.IsEmpty
+                    && (auth >= (Authority)t.IdentityAuthority[slot] || t.ArtistLine[slot].IsEmpty))
+                    t.SetText(ref t.ArtistLine, slot, s.Intern(row.ArtistLine));
                 // An answer that carries no cover never blanks the one a playlist item already set — nothing
                 // legitimately removes an image (Fix 4).
-                if (!row.Image.IsEmpty)
+                if ((identity & (uint)TrackFields.Image) != 0 && !row.Image.IsEmpty)
                 {
                     // …nor a THINNER rendition of the same cover replace a sharper one already visible
                     // (Detail.CoverLatch.AcceptsImage).
@@ -578,31 +589,27 @@ public static partial class Entities
                     if (Detail.CoverLatch.AcceptsImage(t.Image[slot], incomingImage))
                         t.SetText(ref t.Image, slot, incomingImage);
                 }
-                t.DurationMs[slot] = row.DurationMs;
-                if (!row.AlbumUri.IsEmpty) t.Album[slot] = s.Slot(Current.Albums, in row.AlbumUri);
-                t.Flags[slot] = (t.Flags[slot] & ~(uint)TrackFlags.IdentityMask)
-                              | (row.Flags & (uint)TrackFlags.IdentityMask);
-                // `known & Identity`, NOT the bare `TrackFields.Identity` constant: every LIVE producer fills the
-                // whole six-bit group as one wire shape, so this was always equivalent for them — but a disk-loaded
-                // batch (`TrackShape.Load`) now deliberately withholds the `Artists` bit (bug C), and marking the
-                // group Known unconditionally here would silently re-grant it regardless of what the row actually
-                // staged, defeating that mask one line downstream of it.
-                uint identity = known & (uint)TrackFields.Identity;
-                // AND THE `Image` BIT IS NOT A THIN ANSWER'S TO GIVE (2026-09-18 — the row-thumbnail variant of the
-                // artist half of bug C, `ArtistImageBitTests`). `Identity` is one six-bit constant, so a playlist
-                // item, a search hit or a pathfinder row that staged the group while carrying NO cover — a cover is
-                // optional in all three shapes (`Spotify.Decode.Playlist.cs`, `Spotify.Decode.Pathfinder.cs`) — used
-                // to seal `Image` known over an empty column. `Fetch.NeedOf = wanted & ~Known & ~Asked` then sees no
-                // hole, so every demand whose wanted set is Image-shaped and nothing wider — `User.Cover.cs`'s
-                // `Ensure(Image | Album)`, `Sidebar.MosaicTrackFields` — asks for nothing and the art stays the flat
-                // placeholder forever, unaskable. Withhold the bit instead, exactly as `Spotify.Decode.cs` withholds
-                // a 0 `TrackCount` and an absent artist portrait: an empty column nobody answered for is a hole.
+                if ((identity & (uint)TrackFields.Duration) != 0) t.DurationMs[slot] = row.DurationMs;
+                // An album uri with no bit is a mention of an album nobody named yet (`Node.ContainerNamed`): it links the row to
+                // its album, and lends it that album's cover, only while the row has none.
+                if (!row.AlbumUri.IsEmpty && ((identity & (uint)TrackFields.Album) != 0 || t.Album[slot] <= Table.None))
+                    t.Album[slot] = s.Slot(Current.Albums, in row.AlbumUri);
+                // The identity flags travel with `Explicit`, the one of them a wire answer states.
+                if ((identity & (uint)TrackFields.Explicit) != 0)
+                    t.Flags[slot] = (t.Flags[slot] & ~(uint)TrackFlags.IdentityMask)
+                                  | (row.Flags & (uint)TrackFlags.IdentityMask);
+                // THE `Image` BIT IS NOT A THIN ANSWER'S TO GIVE WITHOUT A COVER (2026-09-18 — the row-thumbnail variant of
+                // the artist half of bug C). The decoders claim it with a cover only (`Spotify.Decode.Stage`); this is the
+                // same rule at the door every staged row passes, because a sealed empty column is unaskable:
+                // `Fetch.NeedOf = wanted & ~Known & ~Asked` sees no hole, so a demand that is Image-shaped and nothing
+                // wider — `User.Cover.cs`'s `Ensure(Image | Album)`, `Sidebar.MosaicTrackFields` — asks for nothing and
+                // the art stays the flat placeholder forever.
                 //
                 // AUTHORITY IS THE GATE, and `Thin` is the only rung that loses the bit — the same "who speaks for
                 // the group" rule `ArtistUnion`'s `overview ||` follows. A `Full` answer (TrackV4, and the terminal
                 // `UnavailableTrack` verdict for a track that does not exist for this account), a `Local` row (a
-                // file's own tags: a cover-less mp3 is a fact) and a `Seed` row all speak for the WHOLE entity —
-                // "no cover" is their answer and there is nothing further to ask. Demoting their bit would re-ask
+                // file's own tags: a cover-less mp3 is a fact) and the demo catalogue's `Seed` rows speak for the WHOLE
+                // entity: "no cover" is their answer and there is nothing further to ask. Demoting their bit would re-ask
                 // nothing (`Fetch.Answer` seals `Asked` on success); it would only make `TrackFields.Face` — which
                 // is `Identity` minus `Artists`, `Image` INCLUDED — unknowable, and `TableRules.RowHasData` reads
                 // exactly that group: the row would shimmer as LOADING forever instead of painting the blank row
@@ -621,7 +628,13 @@ public static partial class Entities
                     t.Stale[slot] &= ~(uint)TrackFields.Image;
                     t.Failed[slot] &= ~(uint)TrackFields.Image;
                 }
+                int answeredAt = t.FetchedAt[slot];
                 t.Applied(slot, identity, auth, ref t.IdentityAuthority);
+                // A SEED ROW IS A MENTION, NOT THE ROW'S OWN ANSWER (Home's preview tiles and recents: a name and a cover). The
+                // planner reads the disk only for a row nobody has answered about (`Fetch.Plan`: `FetchedAt == 0`), so letting
+                // a mention stamp it cost a recently played song its disk copy: Home opened first, and the same song in
+                // Liked had to wait for the network — or, offline, had nothing to wait for.
+                if (auth == Authority.Seed) t.FetchedAt[slot] = answeredAt;
             }
 
             // The cold groups share ONE authority column (plan §4.2's `ExtrasAuthority`): they arrive from different
@@ -733,8 +746,8 @@ public static partial class Entities
 
 // ── persistence (Store.cs's per-kind seam) ───────────────────────────────────────────────────────────────────────────
 
-/// <summary>How a track survives a restart. Persists <see cref="TrackFields.Identity"/> — minus the
-/// <see cref="TrackFields.Artists"/> bit, see below — and the six cold groups whose facts are answered values
+/// <summary>How a track survives a restart. Persists <see cref="TrackFields.Identity"/> (its columns here, its credits as a
+/// run, see below) and the cold groups whose facts are answered values
 /// (<see cref="TrackFields.PlayCount"/>, <see cref="TrackFields.Year"/>,
 /// <see cref="TrackFields.Availability"/>, <see cref="TrackFields.Isrc"/>, <see cref="TrackFields.Canonical"/>,
 /// <see cref="TrackFields.Video"/> — the counterpart's uri, the VERDICT flag, the still and the natural size (only the user's own mp4 is left out, since the curation linked-video list re-applies it) — and
@@ -768,11 +781,13 @@ public sealed class TrackShape : KindShape
 {
     static readonly StoreColumn[] Cols =
     [
-        new("title", StoreType.Text, StoreColumnFlags.Title),
-        new("image", StoreType.Text),
-        new("album_uri", StoreType.Text),
-        new("duration_ms", StoreType.Int),
-        new("identity_flags", StoreType.Int),
+        // The identity columns are ranked by the identity's own authority (`StoreColumn.Guard`). The cold ones are not: a play
+        // count, a year or an availability verdict is the same fact whoever carries it, and the latest one is the best one.
+        new("title", StoreType.Text, StoreColumnFlags.Title, Guard: "identity_auth"),
+        new("image", StoreType.Text, Guard: "identity_auth"),
+        new("album_uri", StoreType.Text, Guard: "identity_auth"),
+        new("duration_ms", StoreType.Int, Guard: "identity_auth"),
+        new("identity_flags", StoreType.Int, Guard: "identity_auth"),
         new("play_count", StoreType.Int),
         new("year", StoreType.Int),
         new("available_at", StoreType.Int),
@@ -799,10 +814,8 @@ public sealed class TrackShape : KindShape
 
     const uint ExtrasFields = (uint)(TrackFields.PlayCount | TrackFields.Year | TrackFields.Availability
                                     | TrackFields.Isrc | TrackFields.Canonical | TrackFields.Video | TrackFields.Audio);
-    /// <summary>Every bit of <see cref="TrackFields.Identity"/> this shape can actually answer from disk.
-    /// <see cref="TrackFields.Artists"/> is masked OUT — see the class doc above — because the credit line and
-    /// its click targets live only in <c>Edges.TrackArtists</c>, which nothing below persists. Title, Album,
-    /// Duration, Explicit and Image ARE real columns (<see cref="Save"/>), so restoring their bits is honest.</summary>
+    /// <summary>Every bit of <see cref="TrackFields.Identity"/> that is a COLUMN of this shape. <see cref="TrackFields.Artists"/> is not:
+    /// it is the <c>TrackArtists</c> run (<see cref="RunFields"/>), written and restored only with that run.</summary>
     const uint PersistedIdentity = (uint)TrackFields.Identity & ~(uint)TrackFields.Artists;
     /// <summary>The groups that persist as a RUN beside the row (Store.RowEdges.cs), never through <c>PersistedFields</c>:
     /// each one is written only with its run and restored only when that run comes back.</summary>
@@ -836,8 +849,8 @@ public sealed class TrackShape : KindShape
                 w.Text(0, row.Title);
                 w.Text(1, row.Image);
                 w.Id(2, s, row.AlbumUri);
-                w.Int(3, row.DurationMs);
-                w.Int(4, (long)(row.Flags & (uint)TrackFlags.IdentityMask));
+                w.Int(3, row.DurationMs, stated: (known & (uint)TrackFields.Duration) != 0);
+                w.Int(4, (long)(row.Flags & (uint)TrackFlags.IdentityMask), stated: (known & (uint)TrackFields.Explicit) != 0);
                 w.Int(16, (int)row.Authority);
             }
             else { w.Null(0); w.Null(1); w.Null(2); w.Null(3); w.Null(4); w.Null(16); }

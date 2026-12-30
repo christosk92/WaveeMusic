@@ -1,4 +1,7 @@
-// ── Entities/Store.Repair.cs — CORE + SHELL: the one-time purge of rows the staging-arena aliasing corrupted ─────────
+// ── Entities/Store.Repair.cs — CORE + SHELL: the one-time repairs of a cache file an earlier build damaged ───────────
+//
+// Two passes, each run ONCE per file at open and marked in `meta`: CORRUPT TEXT (this header) and UNSTATED FACTS (the second
+// half of the file, with its own header).
 //
 // 2026-09-25: two owners of one `Staging` (a second `Return` put the instance in the pool twice) decoded into ONE text
 // arena from two api threads, and the write-behind persisted what the commit read: covers like
@@ -17,7 +20,7 @@
 //      created by this build is marked on its first open with nothing to scan.
 //
 // Why a delete and not a schema bump: the fingerprint names the file, so a bump would throw away the whole cache — the
-// library, the journal of unsent intents, 40k clean rows — to reach ~1% bad ones.
+// library, the journal of unsent intents, 40k clean rows — to reach ~1% bad ones. The second pass is a repair for the same reason.
 
 using System.Diagnostics;
 using Microsoft.Data.Sqlite;
@@ -195,6 +198,20 @@ public static class CorruptTextRules
 /// <summary>What one repair pass did: rows deleted per table, and how long it took.</summary>
 public readonly record struct RepairResult(bool Ran, int Scanned, int Deleted, string PerTable, long Ms);
 
+// ── unstated facts ───────────────────────────────────────────────────────────────────────────────────────────────────
+//
+// Until 2026-12-30 a MENTION could write over a full answer on disk. A Home card names a song and its cover and nothing else,
+// but its row claimed the whole identity, so the upsert stored a length of 0 and "not explicit" over the song's own; a song's
+// mention of its album stored "a single, 0 songs" over the album's own. The group stayed known at the full answer's rank, so
+// no page ever asked again: the list drew "—" for good. The writes are fixed (`StoreColumn.Guard`, the stated-only numbers,
+// `Table.Takes`); this pass repairs what is on disk. Each rule names a group and what its columns hold when nobody stated it,
+// and the pass takes that group's bit away: the rest of the row stays, and the next page that needs the fact asks for it. An
+// answer that really says 0 is asked once more and kept, because the file is marked by then.
+
+/// <summary>One rule of <see cref="Store"/>'s <c>RepairUnstatedFacts</c>: rows of <paramref name="Table"/> that claim any of
+/// <paramref name="Groups"/> while <paramref name="Missing"/> (a sql condition over the row) holds do not have the fact.</summary>
+public readonly record struct UnstatedFact(string Table, uint Groups, string Missing);
+
 public static partial class Store
 {
     /// <summary>The meta key that says this file has been through the staging-arena repair.</summary>
@@ -207,12 +224,7 @@ public static partial class Store
     public static RepairResult RepairCorruptText(SqliteConnection c)
     {
         long started = Stopwatch.GetTimestamp();
-        using (var probe = c.CreateCommand())
-        {
-            probe.CommandText = "SELECT count(*) FROM meta WHERE key=$k;";
-            probe.Parameters.AddWithValue("$k", StagingArenaRepairKey);
-            if (probe.ExecuteScalar() is long n && n > 0) return new RepairResult(false, 0, 0, "", 0);
-        }
+        if (RepairMarked(c, StagingArenaRepairKey)) return new RepairResult(false, 0, 0, "", 0);
 
         int scanned = 0, deleted = 0;
         var perTable = new System.Text.StringBuilder();
@@ -267,14 +279,7 @@ public static partial class Store
             if (perTable.Length > 0) perTable.Append(',');
             perTable.Append(shape.Table).Append(':').Append(bad.Count);
         }
-        using (var mark = c.CreateCommand())
-        {
-            mark.Transaction = tx;
-            mark.CommandText = "INSERT OR REPLACE INTO meta(key,value) VALUES($k,$v);";
-            mark.Parameters.AddWithValue("$k", StagingArenaRepairKey);
-            mark.Parameters.AddWithValue("$v", "deleted=" + deleted.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            mark.ExecuteNonQuery();
-        }
+        MarkRepaired(c, tx, StagingArenaRepairKey, "deleted=" + deleted.ToString(System.Globalization.CultureInfo.InvariantCulture));
         tx.Commit();
 
         long ms = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
@@ -284,5 +289,76 @@ public static partial class Store
             WaveeLogField.Of("scanned", scanned), WaveeLogField.Of("deleted", deleted),
             WaveeLogField.Of("tables", tables), WaveeLogField.Of("ms", ms));
         return new RepairResult(true, scanned, deleted, tables, ms);
+    }
+
+    /// <summary>The meta key that says this file has been through the unstated-facts repair.</summary>
+    public const string UnstatedFactsRepairKey = "repair.unstated-facts";
+
+    /// <summary>A full answer's cover is the 640-px file whenever there is one, so a 300-px one at that rank was written over it.</summary>
+    const string MentionCover = "identity_auth=3 AND image LIKE 'https://i.scdn.co/image/ab67616d00001e02%'";
+
+    /// <summary>What a row holds for a group nobody stated. <c>identity_flags</c> (explicit) has no value of its own to judge, so it
+    /// goes with the length: the same writes set both. An album that says "single" (0) counts as unstated only without a song count.</summary>
+    static readonly UnstatedFact[] UnstatedFacts =
+    [
+        new("track", (uint)TrackFields.Title, "title IS NULL"),
+        new("track", (uint)(TrackFields.Duration | TrackFields.Explicit), "coalesce(duration_ms,0)=0"),
+        new("track", (uint)TrackFields.Album, "album_uri IS NULL"),
+        new("track", (uint)TrackFields.Image, MentionCover),
+        new("album", (uint)AlbumFields.Title, "title IS NULL"),
+        new("album", (uint)AlbumFields.Year, "coalesce(year,0)=0"),
+        new("album", (uint)AlbumFields.TrackCount, "coalesce(track_count,0)=0"),
+        new("album", (uint)AlbumFields.Kind, "coalesce(track_count,0)=0 AND coalesce(release_kind,0)=0"),
+        new("album", (uint)AlbumFields.Image, MentionCover),
+        new("playlist", (uint)PlaylistFields.TrackCount, "coalesce(track_count,0)=0"),
+        new("episode", (uint)EpisodeFields.Published, "coalesce(published_at,0)=0"),
+        new("episode", (uint)EpisodeFields.Show, "show_uri IS NULL"),
+    ];
+
+    /// <summary>SHELL, ONE-TIME. Take away every group a row claims without having it (<see cref="UnstatedFacts"/>), then mark the
+    /// file (<see cref="UnstatedFactsRepairKey"/>) in the same transaction; a marked file is left alone. No row is deleted. Runs at
+    /// open beside <see cref="RepairCorruptText"/>. Always-on <c>store.repair</c> line with the counts.</summary>
+    static void RepairUnstatedFacts(SqliteConnection c)
+    {
+        long started = Stopwatch.GetTimestamp();
+        if (RepairMarked(c, UnstatedFactsRepairKey)) return;
+
+        int cleared = 0;
+        var perRule = new System.Text.StringBuilder();
+        using SqliteTransaction tx = c.BeginTransaction();
+        foreach (UnstatedFact f in UnstatedFacts)
+        {
+            if (!Array.Exists(s_shapes, s => s is not null && s.Shape.Table == f.Table)) continue;
+            int rows = Exec(c, tx, $"UPDATE {f.Table} SET known=known&~{f.Groups} WHERE known&{f.Groups}<>0 AND {f.Missing};");
+            if (rows == 0) continue;
+            cleared += rows;
+            if (perRule.Length > 0) perRule.Append(',');
+            perRule.Append(f.Table).Append('.').Append(f.Groups).Append(':').Append(rows);
+        }
+        MarkRepaired(c, tx, UnstatedFactsRepairKey, "cleared=" + cleared.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        tx.Commit();
+
+        Log.Event(cleared > 0 ? WaveeLogLevel.Warning : WaveeLogLevel.Info, "store", "store.repair",
+            "one-time repair of facts a mention wrote over a full answer (they are fetched again)", null, -1, null,
+            WaveeLogField.Of("cleared", cleared), WaveeLogField.Of("groups", perRule.Length == 0 ? "none" : perRule.ToString()),
+            WaveeLogField.Of("ms", (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds));
+    }
+
+    static bool RepairMarked(SqliteConnection c, string key)
+    {
+        using var probe = c.CreateCommand();
+        probe.CommandText = "SELECT count(*) FROM meta WHERE key=$k;";
+        probe.Parameters.AddWithValue("$k", key);
+        return probe.ExecuteScalar() is long n && n > 0;
+    }
+
+    static void MarkRepaired(SqliteConnection c, SqliteTransaction tx, string key, string value)
+    {
+        using var mark = c.CreateCommand();
+        mark.Transaction = tx;
+        mark.CommandText = "INSERT OR REPLACE INTO meta(key,value) VALUES($k,$v);";
+        mark.Parameters.AddWithValue("$k", key);
+        mark.Parameters.AddWithValue("$v", value);
+        mark.ExecuteNonQuery();
     }
 }

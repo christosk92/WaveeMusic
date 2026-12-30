@@ -420,7 +420,7 @@ public static partial class Spotify
                     else NodeProperty(ref r, s, ref node, credit);
                 }
                 s.TakeCredit(credit);
-                if (s.Edges.Pending(mark) > 0) CloseArtists(s, in node, mark);
+                if (s.Edges.Pending(mark) > 0) node.ArtistsClosed |= CloseArtists(s, in node, mark);
                 if (node.Uri.IsEmpty) return;
 
                 // A row at or above an open folder's depth is outside it: close the folders it left.

@@ -253,8 +253,13 @@ public enum StoreColumnFlags : byte
     Authority = 2,
 }
 
-/// <summary>One persisted column of one kind.</summary>
-public readonly record struct StoreColumn(string Name, StoreType Type, StoreColumnFlags Flags = StoreColumnFlags.None);
+/// <summary>One persisted column of one kind.
+/// <para><paramref name="Guard"/> names the authority column that RANKS this one (<c>identity_auth</c> for a title or a length):
+/// an answer below the stored rank then only FILLS the column while it is empty, the disk's half of <see cref="Table.Takes"/>.
+/// Without it the merge is "the latest answer that said something wins", which is right for a count that only gets fresher
+/// (plays, saves) and wrong for a fact a full answer settled: a Home card's cover and length used to replace the real ones
+/// under the full answer's own rank, which kept climbing (<c>max()</c>) while the value fell.</para></summary>
+public readonly record struct StoreColumn(string Name, StoreType Type, StoreColumnFlags Flags = StoreColumnFlags.None, string? Guard = null);
 
 /// <summary>How ONE kind's columns become a row, and back. The whole per-kind surface of the store, and the only
 /// thing a kind owner writes to make their kind survive a restart.
@@ -314,6 +319,11 @@ public sealed partial class RowWriter
     public int ColumnCount => Cols.Length;
 
     public void Int(int i, long value) => Cols[i].Value = value;
+
+    /// <summary>Bind a number only when the answer STATED it, else NULL: "said nothing", which the merge keeps the stored value
+    /// through. Text says that by being empty (<see cref="Text"/>); a number cannot, because 0 is a value — and a 0 nobody
+    /// stated, bound for every row of the group, is how a card erased a song's length on disk.</summary>
+    public void Int(int i, long value, bool stated) => Cols[i].Value = stated ? (object)value : DBNull.Value;
 
     /// <summary>Bind text from the staging arena. UTF-8 → UTF-16 here because <c>Microsoft.Data.Sqlite</c> binds
     /// <see cref="string"/>; it is one string per non-empty cell on a background thread and it is the store's only
@@ -1014,9 +1024,10 @@ public static partial class Store
         try
         {
             // ONE-TIME, per file (Store.Repair.cs): rows the 2026-09-25 staging-arena aliasing persisted with another
-            // row's text are deleted, so the provider answers them again. A failure leaves the file unmarked and the
-            // next open tries again; it never costs the session its cache.
-            try { RepairCorruptText(write); }
+            // row's text are deleted, and the facts a mention wrote over a full answer (until 2026-12-30) are forgotten,
+            // so the provider answers both again. A failure leaves the file unmarked and the next open tries again; it
+            // never costs the session its cache.
+            try { RepairCorruptText(write); RepairUnstatedFacts(write); }
             catch (SqliteException ex) { Log.Warn("store", "store.repair failed — tried again at the next open", ex); }
             report.Pages = Scalar(write, "PRAGMA page_count;");
             return new Db(path, write, OpenReader(path), s_generation);
@@ -2109,10 +2120,15 @@ public static partial class Store
                 // coalesced: sqlite's multi-argument max() is NULL when ANY argument is NULL, so a group written for
                 // the first time into a row an earlier answer inserted (its authority column still NULL) used to keep
                 // a NULL authority forever — and a per-group Load restored that group at None.
+                // A GUARDED column asks its rank first (`Table.Takes`): at or above the stored one the new value wins,
+                // below it the new value only fills an empty column. Every right-hand side reads the row as it was before
+                // this statement, so the rank compared here is the stored one even though the same statement raises it.
                 string name = cols[i].Name;
                 sb.Append(name).Append('=');
                 sb.Append((cols[i].Flags & StoreColumnFlags.Authority) != 0
                     ? $"max(coalesce({name},0),coalesce(excluded.{name},0))"
+                    : cols[i].Guard is { } rank
+                    ? $"CASE WHEN coalesce(excluded.{rank},0)>=coalesce({rank},0) THEN coalesce(excluded.{name},{name}) ELSE coalesce({name},excluded.{name}) END"
                     : $"coalesce(excluded.{name},{name})");
                 sb.Append(',');
             }

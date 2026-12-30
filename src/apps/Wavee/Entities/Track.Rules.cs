@@ -199,7 +199,7 @@ public readonly partial struct Track
         /// row fetch goes out in that order and lands as one answer, so these are the rows the first frame paints.</summary>
         public static int HotRows(int count) => Math.Clamp(count, 0, FirstPageRows);
 
-        /// <summary>Is a hot row still LOADING? Settled once it knows its face (<c>TrackFields.Face</c>), or once an
+        /// <summary>Is a hot row still LOADING? Settled once it can paint its face (<c>Track.FaceReady</c>), or once an
         /// answer has been given and nothing is out for it — the disk saying "not here", a batch that did not name it, a
         /// terminal failure after the disk probe. A VIRGIN row (nobody has asked or answered, <paramref name="answered"/>
         /// false, nothing in flight) is still loading: the edge landed in this flush and the page's demand effect has not
@@ -207,16 +207,16 @@ public readonly partial struct Track
         public static bool RowUnsettled(bool knowsFace, bool inFlight, bool answered) =>
             !knowsFace && (inFlight || !answered);
 
-        /// <summary>Does a mounted row paint as REAL? A valid row that knows its face; anything less keeps the
-        /// placeholder of the same extent (the rows past the hot band that a later batch fills, a row scrolled to
+        /// <summary>Does a mounted row paint as REAL? A valid row whose face is ready (<c>Track.FaceReady</c>); anything less
+        /// keeps the placeholder of the same extent (the rows past the hot band that a later batch fills, a row scrolled to
         /// before its page arrived). The one rule the row component reads.</summary>
         public static bool RowHasData(bool isValid, bool knowsFace) => isValid && knowsFace;
 
         /// <summary>Does a row know what it PAINTS? Its face; and, where the structure reveals rows together
         /// (<paramref name="withCredits"/>: <c>ListPolicy.RowsRevealTogether</c>), its credit line too while an answer for it is
-        /// still out. A disk-restored row knows its face but withholds <see cref="TrackFields.Artists"/> until its re-ask
-        /// lands (<c>TrackShape.PersistedIdentity</c>): revealed on the face alone it painted its title, then its artists a
-        /// moment later (the owner's recording). Nothing in flight (offline, a batch that did not name it) reveals at once.</summary>
+        /// still out. A disk-restored row whose credits the disk could not name knows its face but withholds
+        /// <see cref="TrackFields.Artists"/> until its re-ask lands (<c>Store.VerifyRefs</c>): revealed on the face alone it
+        /// painted its title, then its artists a moment later (the owner's recording). Nothing in flight (offline, a batch that did not name it) reveals at once.</summary>
         public static bool RowPaints(bool knowsFace, bool knowsCredits, bool inFlight, bool withCredits) =>
             knowsFace && (!withCredits || knowsCredits || !inFlight);
 

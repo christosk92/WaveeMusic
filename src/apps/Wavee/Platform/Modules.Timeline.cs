@@ -196,7 +196,7 @@ public static partial class Modules
             if (row.Kind == EntityKind.Track)
             {
                 var t = new Track(row.Slot);
-                if (!t.IsValid || !t.Knows(TrackFields.Identity)) return (null, null, null);
+                if (!t.IsValid || !t.Knows(TrackFields.Title)) return (null, null, null);
                 ReadOnlySpan<int> artists = t.ArtistSlots;
                 string artist = "";
                 for (int i = 0; i < artists.Length; i++) artist += (i > 0 ? ", " : "") + new Artist(artists[i]).Name;

@@ -52,12 +52,12 @@ public static class ArtistReadiness
 
     /// <summary>The track group every charted row must KNOW before the chart reveals, and whose stop fails it
     /// (<see cref="Explain(Artist)"/>). ONE constant so the gate and the evidence line can never disagree.
-    /// <para>What a chart row PAINTS: its face (title, album, duration, explicit, cover — <see cref="TrackFields.Face"/>,
-    /// which leaves out the credit line a disk-restored row withholds) and the availability verdict. NOT the play count:
-    /// kind 185 is a separate extension that fills into a visible row. Until 2026-09-25 this was
+    /// <para>What a chart row PAINTS: its face (title, duration, explicit, cover — <see cref="TrackFields.Face"/> less the
+    /// album: the overview gives a top track's album a uri and no name, and no chart row draws it) and the availability
+    /// verdict. NOT the play count: kind 185 is a separate extension that fills into a visible row. Until 2026-09-25 this was
     /// <see cref="TrackFields.Row"/>, so one track the play-count answer left out (the Oscar Dunbar page, slot 8682)
     /// held the whole chart and then failed it — "Something went wrong" over a row whose only gap was a number.</para></summary>
-    public const uint ChartRowGroup = (uint)(TrackFields.Face | TrackFields.Availability);
+    public const uint ChartRowGroup = (uint)((TrackFields.Face & ~TrackFields.Album) | TrackFields.Availability);
 
     /// <summary>THE CHART GATE: the chart transport answered (<see cref="ArtistFields.Chart"/>), the popular edge is
     /// complete, and every row has the fields the chart paints. TRACKED (it is <see cref="Explain(Artist)"/>).</summary>

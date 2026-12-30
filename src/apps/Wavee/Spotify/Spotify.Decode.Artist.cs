@@ -569,9 +569,14 @@ public static partial class Spotify
             var kind = ArtistCatalog.KindOf(rel.Type.IsEmpty ? default : s.Utf8(rel.Type), rel.Tracks);
             if (facet is { } f && !ArtistCatalog.KindMatches(kind, f)) kind = ArtistCatalog.CanonicalKind(f, rel.Tracks);
 
-            uint known = (uint)(AlbumFields.Title | AlbumFields.Image | AlbumFields.Year | AlbumFields.Kind);
+            // Each bit on its own fact (`Stage`'s rule). The facet the server listed the release under states its kind when
+            // the release names no type of its own.
+            uint known = 0;
+            if (!rel.Name.IsEmpty) known |= (uint)AlbumFields.Title;
+            if (!rel.Image.IsEmpty) known |= (uint)AlbumFields.Image;
+            if (!rel.Type.IsEmpty || facet is not null) known |= (uint)AlbumFields.Kind;
             if (rel.Tracks > 0) known |= (uint)AlbumFields.TrackCount;
-            if (rel.Year > 0) known |= (uint)AlbumFields.Release;
+            if (rel.Year > 0) known |= (uint)(AlbumFields.Year | AlbumFields.Release);
             if (!rel.Label.IsEmpty || !rel.Copyright.IsEmpty || !rel.Courtesy.IsEmpty) known |= (uint)AlbumFields.Publishing;
 
             ref var row = ref s.Albums.RowFor(rel.Uri, Authority.Thin, known);
@@ -769,7 +774,7 @@ public static partial class Spotify
                     if (node.ArtistLine.IsEmpty) node.ArtistLine = s.TakeCredit(credit);
                     else s.TakeCredit(credit);
                     if (node.Uri.IsEmpty) node.Uri = wrapperUri;
-                    if (s.Edges.Pending(mark) > 0) CloseArtists(s, in node, mark);
+                    if (s.Edges.Pending(mark) > 0) node.ArtistsClosed |= CloseArtists(s, in node, mark);
                     if (node.Uri.IsEmpty || node.Uri.Kind(s) != EntityKind.Track) continue;
                     node.DurationMs = duration;
                     if (trackShaped && !node.Name.IsEmpty) Stage(s, in node, Authority.Thin);

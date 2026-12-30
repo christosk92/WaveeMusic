@@ -310,13 +310,14 @@ public static partial class Entities
             var auth = row.Authority;
             uint known = row.Known;
 
-            if ((known & (uint)EpisodeFields.Identity) != 0
-                && t.Accepts(slot, (uint)EpisodeFields.Identity, auth, in t.IdentityAuthority))
+            // Bit by bit (`Table.Takes`), each column with its own bit, exactly as `CommitTracks`.
+            uint identity = t.Takes(slot, known & (uint)EpisodeFields.Identity, auth, in t.IdentityAuthority);
+            if (identity != 0)
             {
                 // `SetText`, never `Title[slot] = …`: it AddRefs what comes in and releases what it overwrites, so a
                 // re-answered episode owns one title and one cover rather than one per answer (defect 1).
-                if ((known & (uint)EpisodeFields.Title) != 0) t.SetText(ref t.Title, slot, s.Intern(row.Title));
-                if ((known & (uint)EpisodeFields.Image) != 0)
+                if ((identity & (uint)EpisodeFields.Title) != 0) t.SetText(ref t.Title, slot, s.Intern(row.Title));
+                if ((identity & (uint)EpisodeFields.Image) != 0)
                 {
                     // The bit is answered; the pixels may not go backwards (Detail.CoverLatch.AcceptsImage).
                     var incomingImage = s.Intern(row.Image);
@@ -325,21 +326,22 @@ public static partial class Entities
                 }
                 // Only an answer that states a still writes one: a thin row (a list member, a card) knows the cover alone and must not blank it.
                 if (!row.Still.IsEmpty) t.SetText(ref t.Still, slot, s.Intern(row.Still));
-                if ((known & (uint)EpisodeFields.Duration) != 0 && !t.Knows(slot, (uint)EpisodeFields.Media)) t.DurationMs[slot] = row.DurationMs;
-                if ((known & (uint)EpisodeFields.Published) != 0) t.PublishedAt[slot] = row.PublishedAt;
-                if (!row.ShowUri.IsEmpty) t.Show[slot] = s.Slot(Current.Shows, in row.ShowUri);
-                t.Number[slot] = row.Number;
-                t.Season[slot] = row.Season;
-                t.Variant[slot] = row.Kind;
-                uint identityFlags = (uint)EpisodeFlags.Short;
-                // A thin title/image mention is not an answer to chapter classification. Only a
-                // complete identity answer (or an explicit positive bit) may replace this fact.
-                if ((known & (uint)EpisodeFields.Identity) == (uint)EpisodeFields.Identity
-                    || (row.Flags & (uint)EpisodeFlags.AudiobookChapter) != 0)
-                    identityFlags |= (uint)EpisodeFlags.AudiobookChapter;
+                if ((identity & (uint)EpisodeFields.Duration) != 0 && !t.Knows(slot, (uint)EpisodeFields.Media)) t.DurationMs[slot] = row.DurationMs;
+                if ((identity & (uint)EpisodeFields.Published) != 0) t.PublishedAt[slot] = row.PublishedAt;
+                if (!row.ShowUri.IsEmpty && ((identity & (uint)EpisodeFields.Show) != 0 || t.Show[slot] <= Table.None))
+                    t.Show[slot] = s.Slot(Current.Shows, in row.ShowUri);
+                // The number, the season, the variant and the flags have no bit of their own, so a mention's zeros are not
+                // answers (a card names neither a chapter nor a trailer). Only an answer that writes the whole identity may
+                // clear one; any other writes what it states.
+                bool whole = identity == (uint)EpisodeFields.Identity;
+                if (whole || row.Number != 0) t.Number[slot] = row.Number;
+                if (whole || row.Season != 0) t.Season[slot] = row.Season;
+                if (whole || row.Kind != 0) t.Variant[slot] = row.Kind;
+                uint identityFlags = (uint)(EpisodeFlags.Short | EpisodeFlags.AudiobookChapter);
                 if (!t.Knows(slot, (uint)EpisodeFields.Media)) identityFlags |= (uint)(EpisodeFlags.Explicit | EpisodeFlags.Video);
+                if (!whole) identityFlags &= row.Flags;
                 t.Flags[slot] = (t.Flags[slot] & ~identityFlags) | (row.Flags & identityFlags);
-                t.Applied(slot, known & (uint)EpisodeFields.Identity, auth, ref t.IdentityAuthority);
+                t.Applied(slot, identity, auth, ref t.IdentityAuthority);
             }
             if ((known & (uint)EpisodeFields.About) != 0
                 && t.Accepts(slot, (uint)EpisodeFields.About, auth, in t.AboutAuthority))
@@ -419,21 +421,22 @@ public sealed class EpisodeShape : KindShape
 {
     static readonly StoreColumn[] Cols =
     [
-        new("title", StoreType.Text, StoreColumnFlags.Title),
-        new("image", StoreType.Text),
-        new("show_uri", StoreType.Text),
-        new("duration_ms", StoreType.Int),
-        new("published_at", StoreType.Int),
+        // The identity columns are ranked by the identity's own authority (`StoreColumn.Guard`).
+        new("title", StoreType.Text, StoreColumnFlags.Title, Guard: "identity_auth"),
+        new("image", StoreType.Text, Guard: "identity_auth"),
+        new("show_uri", StoreType.Text, Guard: "identity_auth"),
+        new("duration_ms", StoreType.Int, Guard: "identity_auth"),
+        new("published_at", StoreType.Int, Guard: "identity_auth"),
         new("description", StoreType.Text),
         new("progress_ms", StoreType.Int),
         new("identity_auth", StoreType.Int, StoreColumnFlags.Authority),
         new("about_auth", StoreType.Int, StoreColumnFlags.Authority),
         new("progress_auth", StoreType.Int, StoreColumnFlags.Authority),
-        new("number", StoreType.Int),                   // 10 ┐
-        new("kind", StoreType.Int),                     // 11 ├ identity
-        new("flags", StoreType.Int),                    // 12 ┘
+        new("number", StoreType.Int, Guard: "identity_auth"),   // 10 ┐
+        new("kind", StoreType.Int, Guard: "identity_auth"),     // 11 ├ identity
+        new("flags", StoreType.Int, Guard: "identity_auth"),    // 12 ┘
         new("played_at", StoreType.Int),                // 13   progress
-        new("season", StoreType.Int),
+        new("season", StoreType.Int, Guard: "identity_auth"),
         new("html_description", StoreType.Text),
         new("transcript_url", StoreType.Text),
         new("transcript_language", StoreType.Text),
@@ -452,7 +455,7 @@ public sealed class EpisodeShape : KindShape
         new("media_duration_ms", StoreType.Int),
         new("media_flags", StoreType.Int),
         new("media_auth", StoreType.Int, StoreColumnFlags.Authority),
-        new("still", StoreType.Text),                   // 33   identity (appended: the DDL fingerprint moves, a new store file)
+        new("still", StoreType.Text, Guard: "identity_auth"),   // 33   identity (appended: the DDL fingerprint moves, a new store file)
     ];
 
     const uint PersistedFields = (uint)EpisodeFields.All;
@@ -487,16 +490,17 @@ public sealed class EpisodeShape : KindShape
                 w.Text(1, row.Image);
                 w.Text(33, row.Still);
                 w.Id(2, s, row.ShowUri);
-                w.Int(3, row.DurationMs);
-                w.Int(4, row.PublishedAt);
-                w.Int(10, row.Number);
-                w.Int(11, row.Kind);
-                // Partial identity mentions carry no negative classification answer. NULL preserves
-                // the complete metadata flags through the store's column-coalescing upsert.
-                if ((known & (uint)EpisodeFields.Identity) == (uint)EpisodeFields.Identity) w.Int(12, row.Flags);
-                else w.Null(12);
+                w.Int(3, row.DurationMs, stated: (known & (uint)EpisodeFields.Duration) != 0);
+                w.Int(4, row.PublishedAt, stated: (known & (uint)EpisodeFields.Published) != 0);
+                // Partial identity mentions carry no negative answer for the facts without a bit (the commit's own rule).
+                // NULL preserves the complete metadata's through the store's column-coalescing upsert.
+                bool whole = (known & (uint)EpisodeFields.Identity) == (uint)EpisodeFields.Identity;
+                w.Int(10, row.Number, stated: whole || row.Number != 0);
+                w.Int(11, row.Kind, stated: whole || row.Kind != 0);
+                w.Int(12, row.Flags, stated: whole);
+                w.Int(14, row.Season, stated: whole || row.Season != 0);
             }
-            else { w.Null(0); w.Null(1); w.Null(2); w.Null(3); w.Null(4); w.Null(10); w.Null(11); w.Null(12); w.Null(33); }
+            else { w.Null(0); w.Null(1); w.Null(2); w.Null(3); w.Null(4); w.Null(10); w.Null(11); w.Null(12); w.Null(14); w.Null(33); }
             w.Int(7, identity ? authority : 0);
 
             if (about) w.Text(5, row.Description);
@@ -511,7 +515,6 @@ public sealed class EpisodeShape : KindShape
             else { w.Null(6); w.Null(13); }
             w.Int(9, progress ? authority : 0);
 
-            if (identity) w.Int(14, row.Season); else w.Null(14);
             bool detail = (known & (uint)EpisodeFields.Detail) != 0;
             if (detail)
             {

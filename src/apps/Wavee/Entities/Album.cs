@@ -421,8 +421,10 @@ public static partial class Entities
             bool uriPreRelease = t.Id[slot].IsPrerelease
                               || (!row.Id.Text.IsEmpty && EntityUri.IsPrerelease(s.Utf8(row.Id.Text)));
 
-            if ((known & (uint)AlbumFields.Identity) != 0
-                && t.Accepts(slot, (uint)AlbumFields.Identity, auth, in t.IdentityAuthority))
+            // Bit by bit (`Table.Takes`), each column with its own bit, exactly as `CommitTracks`: every song's mention of its
+            // album passes here, and none of them states a type or a count.
+            uint identity = t.Takes(slot, known & (uint)AlbumFields.Identity, auth, in t.IdentityAuthority);
+            if (identity != 0)
             {
                 // `SetText`, never `Title[slot] = …`: it AddRefs the incoming id and releases the one it overwrites,
                 // which is the only reason a re-answered row does not leak its previous title and cover (defect 1).
@@ -430,33 +432,31 @@ public static partial class Entities
                 // touches only ONE Identity bit still enters this block — the prerelease-link decoder
                 // (`Spotify.Decode.cs`'s kind-138 handler) stages `AlbumFields.Title` alone when it read a name, with
                 // no `row.Image` — and an unguarded write here would blank a cover a fuller live answer already set.
-                if (!row.Title.IsEmpty) t.SetText(ref t.Title, slot, s.Intern(row.Title));
+                if ((identity & (uint)AlbumFields.Title) != 0 && !row.Title.IsEmpty) t.SetText(ref t.Title, slot, s.Intern(row.Title));
                 // Emptiness guards the BLANKING; Detail.CoverLatch.AcceptsImage guards the DOWNGRADE — a later 64 of
                 // the same art must not replace a visible 640 (the soft-cover report).
-                if (!row.Image.IsEmpty)
+                if ((identity & (uint)AlbumFields.Image) != 0 && !row.Image.IsEmpty)
                 {
                     var incomingImage = s.Intern(row.Image);
                     if (Detail.CoverLatch.AcceptsImage(t.Image[slot], incomingImage))
                         t.SetText(ref t.Image, slot, incomingImage);
                 }
-                t.Year[slot] = row.Year;
-                // Guarded on the row's OWN `TrackCount` bit, the way Title/Image are guarded on emptiness: a count of
-                // 0 is "not known yet", and every producer that has none withholds the bit (`AlbumV4` without discs,
-                // the pathfinder's `Stage` when the node carried no count — `GetAlbum`'s header never does, its
+                if ((identity & (uint)AlbumFields.Year) != 0) t.Year[slot] = row.Year;
+                // A count of 0 is "not known yet", and every producer that has none withholds the bit (`AlbumV4` without
+                // discs, the pathfinder's `Stage` when the node carried no count — `GetAlbum`'s header never does, its
                 // `tracksV2.totalCount` closes the edge instead). `Applied` merges `Known` additively (`|=`), so an
                 // unguarded write here zeroed the column while the bit an earlier `AlbumV4` had set survived: the
-                // Known + 0 that painted "0 songs" beside a one-row tracklist (album page, 2026-09-16).
-                if ((known & (uint)AlbumFields.TrackCount) != 0) t.TrackCount[slot] = row.TrackCount;
-                t.ReleaseKind[slot] = row.Kind;
+                // Known + 0 that painted "0 songs" beside a one-row tracklist (album page, 2026-09-16). The type is the
+                // same trap with a worse zero: 0 is Single, a real type.
+                if ((identity & (uint)AlbumFields.TrackCount) != 0) t.TrackCount[slot] = row.TrackCount;
+                if ((identity & (uint)AlbumFields.Kind) != 0) t.ReleaseKind[slot] = row.Kind;
                 // 0 = the answer carried no colour; never blank one an earlier answer set.
                 if (row.Accent != 0) t.Accent[slot] = row.Accent;
-                // `known & Identity`, NOT the bare `AlbumFields.Identity` constant — same fix as `CommitTracks`
-                // (Track.cs), for the same reason. A THIN producer (`ArtistStageRelease`'s discography card, the
-                // pathfinder's generic node `Stage` when its JSON carried no `artists`) stages some but not all of
-                // Identity's bits, and marking the whole group Known unconditionally here would silently re-grant
-                // whatever it withheld — most importantly `AlbumFields.Artists`, which is what stops the planner
-                // from ever asking `AlbumV4` again for a row that never actually closed `Relation.AlbumArtists`.
-                t.Applied(slot, known & (uint)AlbumFields.Identity, auth, ref t.IdentityAuthority);
+                // Only the bits this answer took. A THIN producer (`ArtistStageRelease`'s discography card, a song's mention of
+                // its album) states some of the group, and marking all of it Known here would re-grant whatever it withheld
+                // — most importantly `AlbumFields.Artists`, which is what stops the planner from ever asking `AlbumV4` again
+                // for a row that never actually closed `Relation.AlbumArtists`.
+                t.Applied(slot, identity, auth, ref t.IdentityAuthority);
             }
 
             if ((known & (uint)AlbumFields.Release) != 0
@@ -497,7 +497,7 @@ public static partial class Entities
                 if (!row.Copyright.IsEmpty) t.SetText(ref t.Copyright, slot, s.Intern(row.Copyright));
                 if (!row.Courtesy.IsEmpty) t.SetText(ref t.Courtesy, slot, s.Intern(row.Courtesy));
                 if (!row.ShareUrl.IsEmpty) t.SetText(ref t.ShareUrl, slot, s.Intern(row.ShareUrl));
-                t.DiscCount[slot] = row.DiscCount;
+                if (row.DiscCount != 0) t.DiscCount[slot] = row.DiscCount;      // 183 counts no discs either
                 t.Applied(slot, (uint)AlbumFields.Publishing, auth, ref t.PublishingAuthority);
             }
 
@@ -521,10 +521,9 @@ public static partial class Entities
 
 // ── persistence (Store.cs's per-kind seam) ───────────────────────────────────────────────────────────────────────────
 
-/// <summary>How an album survives a restart. Persists <see cref="AlbumFields.Identity"/> — minus the
-/// <see cref="AlbumFields.Artists"/> bit, see below — <see cref="AlbumFields.Release"/> and
-/// <see cref="AlbumFields.Publishing"/>: the three groups whose facts are answered values with their own
-/// authority column.
+/// <summary>How an album survives a restart. Persists <see cref="AlbumFields.Identity"/> (its columns here, its billed artists
+/// as a run, see below), <see cref="AlbumFields.Release"/> and <see cref="AlbumFields.Publishing"/>: the three groups whose
+/// facts are answered values with their own authority column.
 ///
 /// <para><b>Deliberately NOT persisted:</b> <see cref="AlbumFields.TopTrack"/> (derived at commit from
 /// <c>Edges.AlbumTracks</c>, which this shape does not persist — it re-derives the moment the tracklist edge lands
@@ -551,11 +550,14 @@ public sealed class AlbumShape : KindShape
 {
     static readonly StoreColumn[] Cols =
     [
-        new("title", StoreType.Text, StoreColumnFlags.Title),
-        new("image", StoreType.Text),
+        // The identity columns are ranked by the identity's own authority (`StoreColumn.Guard`): every song's mention of its album
+        // is a Thin answer, and it may not rewrite what the album's own answer said. The year is not ranked: it also comes with
+        // the date alone (the class doc), an answer that carries no identity to rank it by.
+        new("title", StoreType.Text, StoreColumnFlags.Title, Guard: "identity_auth"),
+        new("image", StoreType.Text, Guard: "identity_auth"),
         new("year", StoreType.Int),
-        new("track_count", StoreType.Int),
-        new("release_kind", StoreType.Int),
+        new("track_count", StoreType.Int, Guard: "identity_auth"),
+        new("release_kind", StoreType.Int, Guard: "identity_auth"),
         new("release_date_iso", StoreType.Text),
         new("date_precision", StoreType.Int),
         new("release_at", StoreType.Int),
@@ -570,10 +572,8 @@ public sealed class AlbumShape : KindShape
         new("accent", StoreType.Int),
     ];
 
-    /// <summary>Every bit of <see cref="AlbumFields.Identity"/> this shape can actually answer from disk.
-    /// <see cref="AlbumFields.Artists"/> is masked OUT — see the class doc above — because the billed-artist edge
-    /// lives only in <c>Edges.AlbumArtists</c>, which nothing below persists. Title, Image, Year, TrackCount and
-    /// Kind ARE real columns (<see cref="Save"/>), so restoring their bits is honest.</summary>
+    /// <summary>Every bit of <see cref="AlbumFields.Identity"/> that is a COLUMN of this shape. <see cref="AlbumFields.Artists"/> is not:
+    /// it is the <c>AlbumArtists</c> run (the class doc above), written and restored only with that run.</summary>
     const uint PersistedIdentity = (uint)AlbumFields.Identity & ~(uint)AlbumFields.Artists;
     /// <summary>What <see cref="Save"/> may write and <see cref="Load"/> may restore into <c>Known</c> — ONE
     /// constant shared by both, so they can never drift apart. Bug C's root cause (both variants) was exactly a
@@ -604,14 +604,15 @@ public sealed class AlbumShape : KindShape
             {
                 w.Text(0, row.Title);
                 w.Text(1, row.Image);
-                w.Int(3, row.TrackCount);
-                w.Int(4, row.Kind);
+                w.Int(3, row.TrackCount, stated: (known & (uint)AlbumFields.TrackCount) != 0);
+                w.Int(4, row.Kind, stated: (known & (uint)AlbumFields.Kind) != 0);
                 w.Int(13, (int)row.Authority);
-                w.Int(16, row.Accent);
+                w.Int(16, row.Accent, stated: row.Accent != 0);
             }
             else { w.Null(0); w.Null(1); w.Null(3); w.Null(4); w.Null(13); w.Null(16); }
 
-            if (identity || release) w.Int(2, row.Year); else w.Null(2);   // the year rides with the date
+            // The year has its own bit, and it also rides with the date.
+            w.Int(2, row.Year, stated: (known & (uint)AlbumFields.Year) != 0 || (release && row.Year != 0));
 
             if (release)
             {
@@ -628,7 +629,7 @@ public sealed class AlbumShape : KindShape
                 w.Text(9, row.Copyright);
                 w.Text(10, row.Courtesy);
                 w.Text(11, row.ShareUrl);
-                w.Int(12, row.DiscCount);
+                w.Int(12, row.DiscCount, stated: row.DiscCount != 0);
                 w.Int(15, (int)row.Authority);
             }
             else { w.Null(8); w.Null(9); w.Null(10); w.Null(11); w.Null(12); w.Null(15); }

@@ -131,7 +131,8 @@ public enum EntityProvider : byte
 public enum Authority : byte
 {
     None = 0,
-    /// <summary><c>Entities.SeedFake</c> — synthetic, below every wire answer (ch 31).</summary>
+    /// <summary><c>Entities.SeedFake</c> — synthetic, below every wire answer (ch 31) — and Home's own mentions of a song (its
+    /// preview tiles and recents): a name and a cover, there to fill a row nobody has answered about.</summary>
     Seed = 1,
     /// <summary>A wire answer that carries only part of a group: a search hit, a playlist item, a cluster row.</summary>
     Thin = 2,
@@ -1035,7 +1036,9 @@ public abstract class Table : Publishable
     /// <summary>Row-level authority: who wrote the row's IDENTITY (D16). Per-GROUP authority columns live in the kind's
     /// own table (<c>IdentityAuthority</c>, <c>ExtrasAuthority</c>, …) and are gated with <c>Accepts</c>.</summary>
     public Column<byte> Authority;
-    /// <summary>Seconds since the app epoch when a provider last answered for this row (freshness / TTL, P7).</summary>
+    /// <summary>Seconds since the app epoch when a provider last answered for this row (freshness / TTL, P7), or the disk was
+    /// read for it. 0 = nobody has, and that is what sends the planner to the disk first (<c>Fetch.Plan</c>): so a track
+    /// only MENTIONED on Home (<see cref="Wavee.Authority.Seed"/>) keeps its 0 (<c>CommitTracks</c>).</summary>
     public Column<int> FetchedAt;
     /// <summary>Seconds since the app epoch when a page last read this row (LRU for the store's trim scan, P7).</summary>
     public Column<int> Touched;
@@ -1485,6 +1488,15 @@ public abstract class Table : Publishable
     /// any wire authority lands on it — a Thin re-answer may replace a Full one from the ended edition.</summary>
     public bool Accepts(int slot, uint group, Authority incoming, in Column<byte> groupAuthority)
         => Accepts(incoming, (Wavee.Authority)groupAuthority.Span[slot], Settled(slot), group);
+
+    /// <summary>The same rule BIT BY BIT, for a group whose bits are separate facts under one authority column (an Identity
+    /// group: a title, a length, a cover): which of the <paramref name="claimed"/> bits this answer may write. One at least as
+    /// authoritative as the group writes them all; a weaker one writes only the bits nobody has settled.
+    /// <para><see cref="Accepts(int, uint, Authority, in Column{byte})"/> answers for the group as a whole, so ONE missing bit let
+    /// a weaker answer rewrite all of it: a card's 0 length and its lack of a rating landed over a full answer's because the
+    /// row happened to miss its credits. Filling a hole is never a downgrade; writing beside the hole is.</para></summary>
+    public uint Takes(int slot, uint claimed, Authority incoming, in Column<byte> groupAuthority)
+        => incoming >= (Wavee.Authority)groupAuthority.Span[slot] ? claimed : claimed & ~Settled(slot);
 
     /// <summary>Record that a group WAS written: mark its bits known, raise the group's authority, stamp freshness,
     /// bump the row's version and mark the table dirty. It never touches the in-flight stamp: a write is not the end of a

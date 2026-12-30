@@ -280,7 +280,7 @@ public static partial class Spotify
             TextRef title = default, image = default, albumTitle = default;
             StagedId track = default, album = default;
             long duration = 0;
-            bool isExplicit = false;
+            bool rated = false, isExplicit = false;
             int credit = s.CreditMark;
             var artists = s.Run(Relation.TrackArtists);
             for (int d = r.CurrentDepth; Next(ref r, d);)
@@ -288,7 +288,8 @@ public static partial class Spotify
                 if (r.ValueTextEquals("id"u8)) { r.Read(); track = CatalogId(ref r, s, "spotify:track:"); }
                 else if (r.ValueTextEquals("name"u8)) { r.Read(); title = s.AddJson(ref r); }
                 else if (r.ValueTextEquals("duration"u8)) { r.Read(); duration = Num(ref r); }
-                else if (r.ValueTextEquals("explicit"u8)) { r.Read(); isExplicit = Flag(ref r); }
+                else if (r.ValueTextEquals("explicit"u8))
+                { r.Read(); rated = r.TokenType is JsonTokenType.True or JsonTokenType.False; isExplicit = Flag(ref r); }
                 else if (r.ValueTextEquals("artists"u8) && EnterArray(ref r))
                 {
                     for (int arr = r.CurrentDepth; Element(ref r, arr);)
@@ -326,14 +327,22 @@ public static partial class Spotify
                 s.TakeCredit(credit);
                 return;
             }
+            // Each bit on its own fact (`Stage`'s rule): the ones this answer left out are holes, and holes are asked for.
+            uint known = (uint)TrackFields.Title;
+            if (artists.Count > 0) known |= (uint)TrackFields.Artists;
+            if (!album.IsEmpty && !albumTitle.IsEmpty) known |= (uint)TrackFields.Album;
+            if (duration > 0) known |= (uint)TrackFields.Duration;
+            if (rated) known |= (uint)TrackFields.Explicit;
+            if (!image.IsEmpty) known |= (uint)TrackFields.Image;
             artists.End(in track);
             if (!album.IsEmpty)
             {
-                ref var a = ref s.Albums.RowFor(album, Authority.Thin, (uint)(albumTitle.IsEmpty ? AlbumFields.Image : AlbumFields.Title | AlbumFields.Image));
+                uint mention = (albumTitle.IsEmpty ? 0 : (uint)AlbumFields.Title) | (image.IsEmpty ? 0 : (uint)AlbumFields.Image);
+                ref var a = ref s.Albums.RowFor(album, Authority.Thin, mention);
                 a.Title = albumTitle;
                 a.Image = image;
             }
-            ref var row = ref s.Tracks.RowFor(track, Authority.Thin, (uint)TrackFields.Identity);
+            ref var row = ref s.Tracks.RowFor(track, Authority.Thin, known);
             row.Title = title;
             row.Image = image;
             row.AlbumUri = album;
