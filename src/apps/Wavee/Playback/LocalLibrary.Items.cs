@@ -124,8 +124,6 @@ public static partial class LocalLibrary
         {
             staging.Epoch = scope.Epoch;
             LocalTrackUri.StageFace(staging, new StagedId(staging.AddText(utf8)), utf8);
-            // Nobody will answer for its credits either (extended-metadata answers 404 for a local uri, report 3.3).
-            if (staging.Tracks.Count > 0) staging.Tracks[staging.Tracks.Count - 1].Known |= (uint)TrackFields.Artists;
             Entities.Commit(staging);
         }
         finally { Staging.Return(staging); }
