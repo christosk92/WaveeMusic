@@ -46,7 +46,7 @@ internal sealed class ClassicProfileLatch
     public ClassicProfileLayout Layout = ClassicProfileTiers.Standard;
     public ClassicProfileHeroForm Form = ClassicProfileTiers.StandardForm(ArtistHeroTier.Wide);
 
-    /// <summary>The sizes the hero stands in.</summary>
+    /// <summary>The sizes the hero stands in (<see cref="ClassicProfilePage.SizesOf"/>).</summary>
     public ProfileHeroMetrics Metrics;
 
     /// <summary>The page body of this render (null while it is not composed).</summary>
@@ -104,7 +104,7 @@ internal static class ClassicProfilePage
         latch.P = p;
         latch.Layout = ClassicProfileTiers.Of(in facts);
         latch.Form = ClassicProfileTiers.HeroForm(p.Metrics.Tier, in facts, p.Width);
-        latch.Metrics = p.Metrics;
+        latch.Metrics = SizesOf(p, latch.Form);
 
         latch.Body = p.Unavailable ? ClassicProfileSections.Unavailable()
                    : p.BodyReady ? Compose(p, latch)
@@ -215,6 +215,11 @@ internal static class ClassicProfilePage
         Padding = new Edges4(gutter, Spacing.M, gutter, R.Space.DockReserve + ClassicProfileRules.MagazineDockExtra),
         Children = sections,
     };
+
+    /// <summary>The sizes of the hero in <paramref name="form"/>: the ones the core latched from the structure's policy, which are the form's. A structure that shows this page
+    /// and has no sizes for it (WinUI) hands over the shell's one row (260 tall); a form that stacks the avatar over the words needs more, and brings its own.</summary>
+    static ProfileHeroMetrics SizesOf(ProfilePageProps p, ClassicProfileHeroForm form)
+        => form.Arm != ClassicProfileHeroArm.Row && p.Metrics.Height < form.Height ? form.Metrics(p.Metrics.Gutter) : p.Metrics;
 
     /// <summary>The magazine's measure: the page's width capped at the tier's column, minus the hero's gutter on both sides.</summary>
     internal static float MagazineInnerWidth(ProfilePageProps p, float pageMax) => MathF.Max(1f, MathF.Min(p.Width, pageMax) - 2f * p.Metrics.Gutter);
