@@ -950,6 +950,9 @@ public static class SegoeGlyphs
     /// <summary>A lightbulb (Segoe "Lightbulb"): an in-app tip (Classic's hint strip, design 7.1).</summary>
     public static readonly string Lightbulb = Of(0xE82F);
 
+    /// <summary>A speech bubble (Segoe "Comment"): the note a playlist carries for one of its rows.</summary>
+    public static readonly string Comment = Of(0xE90A);
+
     /// <summary>Lines beside a music note: the queue, wherever a queue door is drawn (the engine's <c>Icons.Queue</c> is the
     /// album disc).</summary>
     public static readonly string Queue = Of(0xE90B);
