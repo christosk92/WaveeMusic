@@ -812,6 +812,28 @@ public static partial class Design
         /// snaps, as the skeleton's own exit does). Preallocated: a reveal allocates nothing per row.</summary>
         public static LayoutTransition? RowEnter(int displayIndex)
             => Reduced ? null : s_rowEnter[Math.Clamp(displayIndex, 0, s_rowEnter.Length - 1)];
+
+        // ── a list that loads without knowing its length (an album; the owner's pick, 2026-12-30) ──
+        // Its skeleton stands a screenful of rows. The rows the length turns out not to need fade out where they stand, and what follows the list (an album's
+        // sections) waits for the rows and for its own first part, and comes in under them at its final place. Nothing slides. Reduced motion: both snap, as the
+        // rows do.
+
+        /// <summary>The fade of what has no place any more: a skeleton row the list turned out not to need, the sections under a list that is asked again.</summary>
+        public const float SpareFadeMs = 130f;
+        /// <summary>The entrance of what follows the list: a fade and a rise of <see cref="Expressive.DistBase"/>.</summary>
+        public const float BelowMs = 260f;
+
+        static readonly LayoutTransition s_spareExit = new(TransitionChannels.Opacity, TransitionDynamics.Tween(SpareFadeMs, Easing.EaseOut),
+            Exit: new EnterExit(Opacity: 0f, Active: true));
+        static readonly LayoutTransition s_below = new(TransitionChannels.Opacity, TransitionDynamics.Tween(BelowMs, Easing.EaseOut),
+            Enter: new EnterExit(Dy: Expressive.DistBase, Opacity: 0f, Active: true), Exit: new EnterExit(Opacity: 0f, Active: true),
+            ExitDynamics: TransitionDynamics.Tween(SpareFadeMs, Easing.EaseOut));
+
+        /// <summary>A skeleton row's exit while the list still waits for its songs.</summary>
+        public static LayoutTransition? SpareExit => Reduced ? null : s_spareExit;
+
+        /// <summary>What follows the list: it comes in as one piece, and fades out when the list is asked again.</summary>
+        public static LayoutTransition? Below => Reduced ? null : s_below;
     }
 
     // ══ 11b. THE LOADING SKELETON ════════════════════════════════════════════════════════════════════════════════════

@@ -222,10 +222,14 @@ public readonly partial struct Album
             Func<float, Element> attribution = w => FacePile(_display, w);
             Func<Element> preRelease = () => Countdown(_display.Uri, _upcomingAt, _accent);
             Func<bool, Element> release = outer => ReleasePanel(_display, outer);
+            Func<bool> releasePending = () => ReleasePending(_display);
             Func<Element> trailing = () => Trailing(_display);
             // The Huge aside (C-Album-Huge, contract 1.21): the release facts, the artist, Fans also like and "More by" leave the rail and the band for it.
             Func<Element> aside = () => Aside(_display);
-            _slots = new Detail.FrameSlots { Attribution = attribution, PreRelease = preRelease, ReleasePanel = release, Trailing = trailing, Aside = aside };
+            _slots = new Detail.FrameSlots
+            {
+                Attribution = attribution, PreRelease = preRelease, ReleasePanel = release, ReleasePending = releasePending, Trailing = trailing, Aside = aside,
+            };
             // Without a panel the rail must not hold an empty `rail:release` row — it would still take a 14-DIP gap.
             _slotsUnresolved = new Detail.FrameSlots { Episodes = static _ => ViewSlots.View(ViewKeys.AlbumUnresolved, AlbumUnresolvedProps.Instance) };   // Func<bool, Element> (Detail.UI.cs patch P-B1)
         }
@@ -517,6 +521,16 @@ public readonly partial struct Album
     static Element ReleasePanel(Album a, bool outerPadding)
         => Embed.Comp(new ReleaseProps(a.Slot, outerPadding), static () => new ReleasePanelHost());
 
+    /// <summary>What the panel opens on, whole or not at all.</summary>
+    const AlbumFields ReleasePanelFields = AlbumFields.Publishing | AlbumFields.Release;
+
+    /// <summary>Are those facts still on their way? TRACKED. Facts that stopped coming (absent, failed) leave the panel closed: nothing waits for them.</summary>
+    static bool ReleasePending(Album a)
+    {
+        _ = Entities.ScopeEpoch.Value;
+        return a.IsValid && Entities.Current.Albums.Observe(a.Slot, (uint)ReleasePanelFields) is GroupState.Unasked or GroupState.Inflight;
+    }
+
     sealed record ReleaseProps(int AlbumSlot, bool OuterPadding);
 
     /// <summary>ONE shape from its first paint (the `Album.ReleasePanel` view): an "About this release" title, a label/value facts list
@@ -566,7 +580,7 @@ public readonly partial struct Album
             if (!a.IsValid) return Mount(p.OuterPadding, null, "", null, [], []);
 
             long now = Store.ToUnix(Entities.Now);
-            var facts = a.Knows(AlbumFields.Publishing | AlbumFields.Release) ? ReleaseFactsRules.Of(a, now) : ReleaseFacts.Empty;
+            var facts = a.Knows(ReleasePanelFields) ? ReleaseFactsRules.Of(a, now) : ReleaseFacts.Empty;
             var versions = a.VersionSlots;
             // Songs and length never open the panel: the hero already prints both. A date, a label, the courtesy lines, or another edition do (the view
             // draws nothing otherwise).
