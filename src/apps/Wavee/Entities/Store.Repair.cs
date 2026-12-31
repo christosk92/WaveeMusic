@@ -297,7 +297,8 @@ public static partial class Store
     /// <summary>The meta key that says this file has been through the unstated-facts repair.</summary>
     public const string UnstatedFactsRepairKey = "repair.unstated-facts";
 
-    /// <summary>A full answer's cover is the 640-px file whenever there is one, so a 300-px one at that rank was written over it.</summary>
+    /// <summary>A full answer's cover is the 640-px file whenever there is one, so a 300-px one at that rank was written over it.
+    /// It is still the right picture, so the address stays: the row shows it (<c>Table.Lend</c>) while the full one is asked for.</summary>
     const string MentionCover = "identity_auth=3 AND image LIKE 'https://i.scdn.co/image/ab67616d00001e02%'";
 
     /// <summary>What a row holds for a group nobody stated. <c>identity_flags</c> (explicit) has no value of its own to judge, so it

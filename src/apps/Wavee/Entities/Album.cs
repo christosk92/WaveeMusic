@@ -434,8 +434,10 @@ public static partial class Entities
                 // no `row.Image` — and an unguarded write here would blank a cover a fuller live answer already set.
                 if ((identity & (uint)AlbumFields.Title) != 0 && !row.Title.IsEmpty) t.SetText(ref t.Title, slot, s.Intern(row.Title));
                 // Emptiness guards the BLANKING; Detail.CoverLatch.AcceptsImage guards the DOWNGRADE — a later 64 of
-                // the same art must not replace a visible 640 (the soft-cover report).
-                if ((identity & (uint)AlbumFields.Image) != 0 && !row.Image.IsEmpty)
+                // the same art must not replace a visible 640 (the soft-cover report). A cover with no bit is lent, as in
+                // `CommitTracks`, but the sharp one replaces it at once: the album's own page draws it large.
+                bool coverLent = (known & (uint)AlbumFields.Image) == 0 && !row.Image.IsEmpty && t.Image[slot].IsEmpty;
+                if (((identity & (uint)AlbumFields.Image) != 0 || coverLent) && !row.Image.IsEmpty)
                 {
                     var incomingImage = s.Intern(row.Image);
                     if (Detail.CoverLatch.AcceptsImage(t.Image[slot], incomingImage))
@@ -457,6 +459,7 @@ public static partial class Entities
                 // — most importantly `AlbumFields.Artists`, which is what stops the planner from ever asking `AlbumV4` again
                 // for a row that never actually closed `Relation.AlbumArtists`.
                 t.Applied(slot, identity, auth, ref t.IdentityAuthority);
+                if (coverLent) t.Lend(slot, (uint)AlbumFields.Image);
             }
 
             if ((known & (uint)AlbumFields.Release) != 0

@@ -580,13 +580,17 @@ public static partial class Entities
                     && (auth >= (Authority)t.IdentityAuthority[slot] || t.ArtistLine[slot].IsEmpty))
                     t.SetText(ref t.ArtistLine, slot, s.Intern(row.ArtistLine));
                 // An answer that carries no cover never blanks the one a playlist item already set — nothing
-                // legitimately removes an image (Fix 4).
-                if ((identity & (uint)TrackFields.Image) != 0 && !row.Image.IsEmpty)
+                // legitimately removes an image (Fix 4). A cover with no bit is a disk row's whose claim the repair took
+                // (`Store.RepairUnstatedFacts`): a row that has none shows it, and the ask for the sharp one still goes out.
+                bool coverLent = (known & (uint)TrackFields.Image) == 0 && !row.Image.IsEmpty && t.Image[slot].IsEmpty;
+                if (((identity & (uint)TrackFields.Image) != 0 || coverLent) && !row.Image.IsEmpty)
                 {
                     // …nor a THINNER rendition of the same cover replace a sharper one already visible
-                    // (Detail.CoverLatch.AcceptsImage).
+                    // (Detail.CoverLatch.AcceptsImage). A lent cover keeps its file for this session, and the sharp address this
+                    // answer puts on disk shows from the next launch: a list row is a virtual slot, where a new address drops
+                    // the texture on screen, so every such tile would blink.
                     var incomingImage = s.Intern(row.Image);
-                    if (Detail.CoverLatch.AcceptsImage(t.Image[slot], incomingImage))
+                    if (Detail.CoverLatch.AcceptsImage(t.Image[slot], incomingImage, keepSameArt: t.IsStale(slot, (uint)TrackFields.Image)))
                         t.SetText(ref t.Image, slot, incomingImage);
                 }
                 if ((identity & (uint)TrackFields.Duration) != 0) t.DurationMs[slot] = row.DurationMs;
@@ -630,6 +634,7 @@ public static partial class Entities
                 }
                 int answeredAt = t.FetchedAt[slot];
                 t.Applied(slot, identity, auth, ref t.IdentityAuthority);
+                if (coverLent) t.Lend(slot, (uint)TrackFields.Image);
                 // A SEED ROW IS A MENTION, NOT THE ROW'S OWN ANSWER (Home's preview tiles and recents: a name and a cover). The
                 // planner reads the disk only for a row nobody has answered about (`Fetch.Plan`: `FetchedAt == 0`), so letting
                 // a mention stamp it cost a recently played song its disk copy: Home opened first, and the same song in

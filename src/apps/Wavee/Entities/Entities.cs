@@ -1061,8 +1061,8 @@ public abstract class Table : Publishable
     /// wall-clock fact says those values belong to an ENDED edition — a daylist past its rollover, a chart past its
     /// week. It is never a hole: <c>Known</c> stays set and a page never sees a skeleton. It only changes what the
     /// planner counts as settled (<see cref="Settled"/>): a stale group is re-asked like a missing one, and the
-    /// authority gate treats it as unfilled so any wire answer may replace it. Set by <c>Entities.Invalidate</c>,
-    /// cleared by <see cref="Applied"/>, zeroed with the row. Never persisted: a restart re-derives it from the clock.
+    /// authority gate treats it as unfilled so any wire answer may replace it. Set by <c>Entities.Invalidate</c> and
+    /// <see cref="Lend"/>, cleared by <see cref="Applied"/>, zeroed with the row. Never persisted: a restart re-derives it from the clock.
     /// 4 B/row (FootprintGateTests: +40,004 B at 10k rows).</summary>
     public Column<uint> Stale;
     /// <summary>THE GROUPS WHOSE LAST ASK TERMINALLY FAILED (the per-row twin of <c>EdgeTable.IsFailed</c>). Before it,
@@ -1515,6 +1515,15 @@ public abstract class Table : Publishable
         Version[slot]++;
         FetchedAt[slot] = Entities.Now;
         MarkDirty();
+    }
+
+    /// <summary>The row holds <paramref name="group"/>'s value while no answer vouches for it: it shows like a known fact and is
+    /// asked for like a missing one (<see cref="Stale"/>). For a cover on disk whose claim <c>Store.RepairUnstatedFacts</c> took
+    /// away: the right picture in a small size, while the sharp one is asked for.</summary>
+    public void Lend(int slot, uint group)
+    {
+        Known[slot] |= group;
+        Stale[slot] |= group;
     }
 
     /// <summary>A request now names this row — a planner bucket seat (carried onto the batch that sends it) or the disk
