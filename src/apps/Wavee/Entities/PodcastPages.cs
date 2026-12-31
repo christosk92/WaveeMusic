@@ -484,7 +484,7 @@ public static partial class PodcastPages
 
     static Money MoneyOf(string text)
     {
-        if (text.Length == 0) return default;
+        if (text.Length == 0) return new Money(0, "", "");   // no price; never `default`, whose texts are null
         var parts = text.Split('\t');
         double amount = parts.Length > 0 && double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out double a) ? a : 0;
         return new Money(amount, parts.Length > 1 ? parts[1] : "", parts.Length > 2 ? parts[2] : "");
