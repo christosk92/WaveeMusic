@@ -15,10 +15,8 @@ explains Crossfade duration).
 ## Status
 
 A badge is registered (`s_clips` in `src/apps/Wavee/Screens/SettingsExplain.cs`) for a theme only when its clips exist
-there in both app modes, so the registry is the committed clip set, exactly. One dial waits for its clip: **Full-screen
-picture** is registered and no clip of it is committed, so its badge does not show and a Release build fails its check
-until the six are recorded (delete `lyrics.stage.layout.webp`, whose dial no longer exists, then). `clips.json` keeps the
-whole target list of DESIGN 6.5 with a `status` per entry.
+there in both app modes, so the registry is the committed clip set, exactly. `clips.json` keeps the whole target list of
+DESIGN 6.5 with a `status` per entry.
 
 | Dial | Classic | WinUI | Zune | How |
 |---|---|---|---|---|
@@ -28,15 +26,13 @@ whole target list of DESIGN 6.5 with a `status` per entry.
 | Track list style, Sidebar layout, Marquee text | yes | | | Classic options (Marquee text is an app dial Classic lists) |
 | Background | | | yes | Zune option, on Home while a song plays |
 | Normalization, Loudness level, Crossfade (+ duration) | yes | yes | yes | drawn diagrams: no audio, ever |
-| Count down before the next video | again | again | again | a video ending in full screen with another queued |
+| Count down before the next video | yes | yes | yes | a video ending in full screen with another queued |
 | Lyrics blur | yes | yes | yes | the rail's blur swept 0 to 100 (Classic at scale 1: its rail blurs by device pixels, so at scale 2 the change hardly shows) |
 | Word-by-word AI lyrics | yes | yes | yes | a line-synced song timed word by word (see below) |
 | Player style, its finish | yes | yes | yes | the Now playing stage stepping through styles and finishes |
-| Full-screen picture | to record | to record | to record | the full-screen player at 1280x720 without a panel: the cover, a record, the artist's photo, a visualizer |
-| Full-screen spectrum | again | again | again | the same window: bars, then a ring, with the cover |
-| Mini player picture, Colour from the cover | again | again | again | the mini player window at 640x360 (its Wide shape) |
-
-**again**: a clip is committed and ships, but it shows the players' older design. Record it anew.
+| Full-screen picture | yes | yes | yes | the full-screen player at 1280x720 without a panel: the cover, a record, the artist's photo, a visualizer |
+| Full-screen spectrum | yes | yes | yes | the same window: bars, then a ring, with the cover |
+| Mini player picture, Colour from the cover | yes | yes | yes | the mini player window at 640x360 (its Wide shape) |
 
 Not registered yet, and why:
 
