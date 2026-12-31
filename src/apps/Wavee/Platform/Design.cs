@@ -412,6 +412,14 @@ public static partial class Design
         /// each glides to its new box on the same spring instead of jumping.</summary>
         public static readonly LayoutTransition Shift = new(TransitionChannels.Bounds, MotionTok.Reveal.ToDynamics());
 
+        /// <summary>A control that joins such a row late and leaves it again (the free sample beside an audiobook's play button): it fades in once
+        /// its neighbours have made room and is gone before they close up, so no label slides over another.</summary>
+        public static readonly LayoutTransition Join = Shift with
+        {
+            Enter = new EnterExit(Opacity: 0f, Active: true, DelayMs: Motion.Fast), Exit = new EnterExit(Opacity: 0f, Active: true),
+            ExitDynamics = MotionTok.ControlFaster.ToDynamics(),
+        };
+
         /// <summary>A box whose content height changes in place ("Show all", a wrapping line): the new height reveals.</summary>
         public static readonly LayoutTransition Resize = new(TransitionChannels.Size, MotionTok.Reveal.ToDynamics(),
             Size: SizeMode.FlowReveal);

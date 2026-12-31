@@ -76,7 +76,10 @@ public static partial class PodcastPages
 
     const ShowFields PageGroups = ShowFields.Identity | ShowFields.About | ShowFields.Facts | ShowFields.Rating
                                 | ShowFields.Appearance | ShowFields.Topics | ShowFields.Html | ShowFields.Language;
-    const EpisodeFields RowGroups = EpisodeFields.Identity | EpisodeFields.Progress | EpisodeFields.Transcript;
+    /// <summary>What the page asks for each row of its list. Not the place in it (<see cref="EpisodeFields.Progress"/>): the listening history
+    /// brings that and no request can, and asking would send the rows whose place is known in a request of their own.</summary>
+    const EpisodeFields EpisodeGroups = EpisodeFields.Row | EpisodeFields.About | EpisodeFields.Transcript,
+                        ChapterGroups = EpisodeFields.Row | EpisodeFields.Transcript | EpisodeFields.Capping;
 
     // ══ 1. the reads ═══════════════════════════════════════════════════════════════════════════════════════════════
 
@@ -156,8 +159,7 @@ public static partial class PodcastPages
         // "Included" is the account being in an access group (GraphQL); without that answer, a stated signifier is the
         // provider saying it is included ("Included in Premium") — books not in the plan carry an empty one (map §5).
         bool included = meta is { Ok: true } ? meta.Included || signifier.Length > 0 : signifier.Length > 0;
-        string sampleUri = book.Knows(ShowFields.Preview) ? book.SampleUri : "";
-        if (sampleUri.Length == 0 && book.Knows(ShowFields.Facts)) sampleUri = Entities.Strings.Resolve(book.TrailerId);
+        string sampleUri = SampleUriOf(book);
         Episode sample = default;
         if (sampleUri.Length > 0 && episodes.TryGetSlot(sampleUri.AsSpan(), out int ss)) sample = new Episode(ss);
         BookPreview? preview = book.Knows(ShowFields.Preview) && book.PreviewUrl.Length > 0
@@ -211,6 +213,41 @@ public static partial class PodcastPages
         return body < 0 ? description : description[(body + 2)..];
     }
 
+    /// <summary>The book's sample, which its chapter list carries and which is no chapter: the preview answer's, else the trailer the show's own facts
+    /// name ("" while neither has).</summary>
+    internal static string SampleUriOf(Show book)
+    {
+        string uri = book.Knows(ShowFields.Preview) ? book.SampleUri : "";
+        return uri.Length == 0 && book.Knows(ShowFields.Facts) ? Entities.Strings.Resolve(book.TrailerId) : uri;
+    }
+
+    /// <summary>A chapter's length and the listener's place in it.</summary>
+    internal readonly record struct ChapterPlace(int DurationMs, int ProgressMs, float Pct, PlayState State);
+
+    /// <summary>The place in one chapter: the listening history's where it has one, else the book's own GraphQL answer's (<paramref name="gql"/>, null
+    /// without one). The book page's rows and the library list's percentage (<c>LibraryMarks</c>) read the same.</summary>
+    internal static ChapterPlace ChapterPlaceOf(Episode e, Spotify.Books.ChapterState? gql)
+    {
+        int duration = e.DurationMs > 0 ? e.DurationMs : gql?.DurationMs ?? 0;
+        int progress; float pct; bool played;
+        if (e.Knows(EpisodeFields.Progress) || gql is null)
+        {
+            progress = !e.Knows(EpisodeFields.Progress) ? 0 : duration > 0 ? Math.Min(e.ProgressMs, duration) : e.ProgressMs;
+            pct = Episode.Rules.PctOf(e);
+            played = e.Completed;
+        }
+        else
+        {
+            progress = gql.PositionMs;
+            played = gql.State == "COMPLETED";
+            pct = played ? 1f : Episode.Rules.Pct(progress, duration);
+        }
+        // The listener's place is known before the length it is measured by: a chapter with one is under way, whatever share of it that turns out to be.
+        var state = played || Episode.Rules.Played(pct) ? PlayState.Played
+                  : Episode.Rules.InProgress(pct) || duration <= 0 && progress > 0 ? PlayState.InProgress : PlayState.Unplayed;
+        return new ChapterPlace(duration, state == PlayState.Played ? duration : progress, pct, state);
+    }
+
     /// <summary>Σ chapter progress / Σ chapter durations; a finished chapter counts whole. Resume = the in-progress
     /// chapter played last, else the first unfinished chapter after the last finished one, else chapter 1. Started is the chapters' word, not the minutes':
     /// their lengths land after them, and until then a book in its thirtieth chapter has no minutes.</summary>
@@ -250,8 +287,8 @@ public static partial class PodcastPages
     static bool s_flushPosted;
     static readonly Action s_flush = static () => { s_flushPosted = false; s_runtime?.Flush(); };
 
-    /// <summary>The page opened (UI thread; idempotent). Ensures the page's groups, starts the member-row watch, the
-    /// book's GraphQL reads, and pins the PREVIOUS visit stamp for this page's life.</summary>
+    /// <summary>The page opened, or a kept one came back (UI thread). Ensures the page's groups, starts the member-row watch, the
+    /// book's GraphQL reads, and pins the PREVIOUS visit stamp for this page's life. What Spotify's servers failed on is asked for again.</summary>
     public static void Open(Show show)
     {
         if (!show.IsValid) return;
@@ -263,7 +300,13 @@ public static partial class PodcastPages
             Entities.Ensure(show, ShowFields.Book);
             Spotify.Books.Ask(uri);
         }
-        if (Entities.Current.Edges.ShowEpisodes.State(show.Slot) == EdgeState.Unknown)
+        // The library's marks (`LibraryMarks`) may have asked for a book's chapters before its page does. A list that did not come is asked for again:
+        // an answer without one counts as an answer, and the page would say so without having tried. One the disk had is last time's: the page checks it,
+        // as it does one it brought itself.
+        var list = Entities.Current.Edges.ShowEpisodes;
+        if (list.Readiness(show.Slot) == EdgeState.Failed)
+            Entities.RefreshEdge(FetchEdge.ShowEpisodes, show.Slot);
+        else if (list.State(show.Slot) == EdgeState.Unknown || list.WasDiskAsked(show.Slot) && !list.WasAsked(show.Slot, 0))
             Entities.EnsureEdge(FetchEdge.ShowEpisodes, show.Slot);
         Watch(show);
     }
@@ -302,34 +345,40 @@ public static partial class PodcastPages
     /// <summary>The fixture loader's door: pin a visit stamp for <paramref name="uri"/> without persisting it.</summary>
     internal static void PinVisit(string uri, long unixMs) => s_openVisit[uri] = unixMs;
 
+    /// <summary>Follows the show's list while its page is open. Each opening starts afresh, and so asks once more for the rows Spotify's servers
+    /// failed on: nothing else does, since the list does not change when its rows fail.</summary>
     static void Watch(Show show)
     {
-        if (s_watches.ContainsKey(show.Slot)) return;
+        if (s_watches.Remove(show.Slot, out var last)) last.Dispose();
         s_runtime ??= new ReactiveRuntime
         {
             FrameRequested = static () => { if (s_flushPosted) return; s_flushPosted = true; Spotify.Post(s_flush); },
         };
         int slot = show.Slot;
         var scope = Entities.Current;
-        s_watches[slot] = new Effect(s_runtime, () => DemandMembers(scope, slot));
+        (uint List, bool Book) asked = default;
+        s_watches[slot] = new Effect(s_runtime, () => DemandMembers(scope, slot, ref asked));
     }
 
     /// <summary>The watch body: as the membership lands, ensure each member's row groups (and a book's chapter capping),
-    /// and page a book's chapter list to the end. Reads the edge's Changed and the episodes' Changed; writes only asks.</summary>
-    static void DemandMembers(Scope scope, int slot)
+    /// and page a book's chapter list to the end. Runs when any list or show changes, but asks only when this list did or its show turns out to be
+    /// a book (<paramref name="asked"/>: what it last asked for): facts that fail together with the rows would ask for those once more.</summary>
+    static void DemandMembers(Scope scope, int slot, ref (uint List, bool Book) asked)
     {
         if (!ReferenceEquals(scope, Entities.Current)) return;
         _ = scope.Edges.ShowEpisodes.Changed.Value;
         _ = scope.Shows.Changed.Value;
         var show = new Show(slot);
         if (!show.IsValid) return;
+        var now = (List: scope.Edges.ShowEpisodes.Version(slot), Book: (show.Flags & ShowFlags.Audiobook) != 0);
+        if (now == asked) return;
+        asked = now;
         var members = scope.Edges.ShowEpisodes.Targets(slot);
         if (members.IsEmpty) return;
         var rows = new Episode[members.Length];
         for (int i = 0; i < rows.Length; i++) rows[i] = new Episode(members[i]);
-        bool book = (show.Flags & ShowFlags.Audiobook) != 0;
-        Entities.Ensure(rows, book ? RowGroups | EpisodeFields.Capping : RowGroups, FetchPriority.Visible);
-        if (book) LoadMore(show);
+        Entities.Ensure(rows, now.Book ? ChapterGroups : EpisodeGroups, FetchPriority.Visible);
+        if (now.Book) LoadMore(show);
     }
 
     // ══ 4. helpers ═════════════════════════════════════════════════════════════════════════════════════════════════
@@ -414,25 +463,8 @@ public static partial class PodcastPages
             Spotify.Books.ChapterState? gql = null;
             byUri?.TryGetValue(uri, out gql);
             if (raw.Length == 0 && gql is not null) raw = gql.Name;
-            int duration = e.DurationMs > 0 ? e.DurationMs : gql?.DurationMs ?? 0;
-            int progress; float pct; bool played;
-            if (e.Knows(EpisodeFields.Progress) || gql is null)
-            {
-                progress = !e.Knows(EpisodeFields.Progress) ? 0 : duration > 0 ? Math.Min(e.ProgressMs, duration) : e.ProgressMs;
-                pct = Episode.Rules.PctOf(e);
-                played = e.Completed;
-            }
-            else
-            {
-                progress = gql.PositionMs;
-                played = gql.State == "COMPLETED";
-                pct = played ? 1f : Episode.Rules.Pct(progress, duration);
-            }
-            // The listener's place is known before the length it is measured by: a chapter with one is under way, whatever share of it that turns out to be.
-            var state = played || Episode.Rules.Played(pct) ? PlayState.Played
-                      : Episode.Rules.InProgress(pct) || duration <= 0 && progress > 0 ? PlayState.InProgress : PlayState.Unplayed;
-            if (state == PlayState.Played) progress = duration;
-            rows[i] = new ChapterRow(e, uri, number, raw, ChapterTitle(raw, number), duration, state, progress, pct,
+            var place = ChapterPlaceOf(e, gql);
+            rows[i] = new ChapterRow(e, uri, number, raw, ChapterTitle(raw, number), place.DurationMs, place.State, place.ProgressMs, place.Pct,
                 e.Capping == 1, gql?.Playable ?? (e.Flags & EpisodeFlags.Unplayable) == 0);
         }
         var edge = scope.Edges.ShowEpisodes;

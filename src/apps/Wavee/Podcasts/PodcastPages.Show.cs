@@ -16,7 +16,7 @@
 // cadence's next likely date.
 //
 // THE VISIT: Wavee stores no last visit yet (the data lane's `PodcastPages.Open/Leave`), so "new since your last visit" is "published after the show's
-// last play" (`ShowLedger.IsFresh`): a first visit marks nothing new.
+// last play" (`ShowLedger.HasNew`): a first visit marks nothing new.
 
 using System.Collections.Immutable;
 using System.Globalization;
@@ -80,7 +80,7 @@ public sealed class PodcastShowScreen : Component
         UseEffect(m.SeedSelection);
         UseEffect(_syncLease);
         UseEffect(_cleanup, DepKey.Empty);
-        UseActivation(onActivated: m.Reopen);
+        UseActivation(onActivated: m.Demand);
         // The window tab and the history rows read the page's own title (`PageChromeChannel.PublishedTitle`), not the route's "Podcast".
         _sink = UseContext(PageChromeSink.Context);
         _publishTitle ??= PublishTitle;
@@ -246,7 +246,7 @@ sealed class ShowModel
     public readonly Func<string?> ComputePlaying;
     public readonly Action<PodcastFilter> SetFilter;
     public readonly Action ToggleSort, MarkFreshPlayed, ClearFilter, LoadMore, ToggleFollow, PlayTrailer, PlaySmart, Demand, DemandRows, DemandTrailer,
-        SeedSelection, Reopen;
+        SeedSelection;
     public readonly Action? Share;
     public readonly Action<string?> Select;
     public readonly Action<PodcastPaneTab> SetPaneTab;
@@ -420,26 +420,21 @@ sealed class ShowModel
             var u = EntityUri.Parse(uri);
             if (u.IsValid) Playback.PlayContext(u.Id);
         };
-        Reopen = () =>
+        // Once per opening and scope, and again when a kept page comes back, like an audiobook's page: what Spotify refused or its servers failed
+        // on is asked for once more.
+        Demand = () =>
         {
             var show = ShowOf();
             if (!show.IsValid) return;
-            Fetch.Resume(show.Id);   // coming back asks once more for what Spotify refused, like an audiobook's page
-            var edge = Entities.Current.Edges.ShowEpisodes;
-            if (edge.State(show.Slot) == EdgeState.Unknown) { Entities.EnsureEdge(FetchEdge.ShowEpisodes, show.Slot); return; }
+            Fetch.Resume(show.Id);
+            PodcastPages.Open(show);
+            Entities.Ensure(show, ShowFields.All);
+            if (Entities.Current.Edges.ShowEpisodes.State(show.Slot) == EdgeState.Unknown) return;
             string uri = show.Uri.Text;
             var verdict = ListFreshness.Decide(true, ListStamps.IsDirty(uri), ListStamps.RevalidatedAtMs(uri), ListStamps.NowMs(), false);
             if (verdict != ListFreshness.Verdict.Paint)
                 Entities.RefreshEdge(FetchEdge.ShowEpisodes, show.Slot,
                     verdict == ListFreshness.Verdict.PaintThenRevalidate ? FetchPriority.Prefetch : FetchPriority.Visible);
-        };
-        Demand = () =>
-        {
-            var show = ShowOf();
-            if (!show.IsValid) return;
-            PodcastPages.Open(show);
-            Entities.Ensure(show, ShowFields.All);
-            Reopen();
         };
         DemandRows = () =>
         {

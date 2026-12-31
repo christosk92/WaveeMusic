@@ -13,7 +13,8 @@
 //        ├─ DISK FIRST (wave D2): a playlist's membership, first page, still Unknown, never offered to the disk this
 //        │  scope, store open ─→ MarkDiskAsked · Store.ReadList ─→ the persisted list lands through the wire's own
 //        │  commit, Complete, with its revision ─→ AfterDisk: THIS parent goes to its bucket below, found or not —
-//        │  and with a revision now held, `FillRevisions` makes that network ask the `/diff`
+//        │  and with a revision now held, `FillRevisions` makes that network ask the `/diff`. A list that is being read
+//        │  for somebody who asks no server (`ReadKeptEpisodes`) is waited for: its landing hands the ask on the same way
 //        ▼
 //     bucket (provider, Edge, parent kind, relation, offset) → the tick's Drain (Playback: now) → FetchBatch
 //        │   { Subject = Edge, Edge, Offset }, rows = the PARENTS (their ids, their text); held while CanSend refuses
@@ -89,6 +90,7 @@ public static partial class Fetch
                 continue;
             }
             edges.MarkAsked(parent, offset);
+            if (offset == 0 && edges.IsDiskReading(parent)) { s_deduped++; continue; }   // ReadKeptEpisodes hands it on
             if (!refresh && offset == 0 && edge is (FetchEdge.PlaylistTracks or FetchEdge.ShowEpisodes) && Store.IsOpen
                 && edges.State(parent) == EdgeState.Unknown && !edges.WasDiskAsked(parent))
             {
@@ -107,7 +109,32 @@ public static partial class Fetch
     /// that declares it, and here it is built only for a parent that really goes to the disk — once per playlist per
     /// session — never on <see cref="PlanEdge"/>'s every call.</summary>
     static bool AskDisk(Scope scope, FetchEdge edge, int parent, EntityId id, FetchPriority priority)
-        => Store.ReadList(scope, edge == FetchEdge.ShowEpisodes ? EdgeRelation.ShowEpisodes : EdgeRelation.PlaylistTracks, id, _ => AfterDisk(scope, edge, parent, id, priority));
+    {
+        if (!Store.ReadList(scope, edge == FetchEdge.ShowEpisodes ? EdgeRelation.ShowEpisodes : EdgeRelation.PlaylistTracks, id, _ =>
+            {
+                Landed(priority);
+                AfterDisk(scope, edge, parent, id, priority);
+            })) return false;
+        s_reading++;
+        return true;
+    }
+
+    /// <summary>The episode list the disk kept of a show, and no server: for whoever last time's list is good enough for (the library's marks of its books). Once per show and scope,
+    /// like the disk leg of <see cref="PlanEdge"/>, which does not read it again. An ask for the server's word that comes meanwhile waits for the landing, so that the server is asked what
+    /// changed and not for the whole list.</summary>
+    public static void ReadKeptEpisodes(Scope scope, int show)
+    {
+        DropStaleScope(scope);
+        var lists = scope.Edges.ShowEpisodes;
+        bool reading = Store.ReadList(scope, EdgeRelation.ShowEpisodes, scope.Shows.Id[show], _ =>
+        {
+            Landed(FetchPriority.Idle);
+            lists.MarkDiskAsked(show);
+            if (lists.WasAsked(show, 0)) AfterDisk(scope, FetchEdge.ShowEpisodes, show, scope.Shows.Id[show], FetchPriority.Visible);
+        });
+        if (reading) s_reading++;
+        lists.MarkDiskAsked(show, reading);
+    }
 
     /// <summary>The disk answered about one parent's list — it landed, or there was none (UI thread, from the store's
     /// post). Either way THIS parent's network leg is bucketed now for the tick's drain, bypassing the ask mark

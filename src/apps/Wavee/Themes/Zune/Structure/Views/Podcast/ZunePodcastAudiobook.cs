@@ -125,9 +125,7 @@ internal static class ZunePodcastAudiobook
             Pivot.More => K.Body("zb-body:more", K.Cards("zb-more", v.Similar, p.OpenUri, lay.Stacked, p.SimilarMenu, p.PlaySimilar)),
             _ => K.Body("zb-body:chapters", new BoxEl { Direction = 1, Gap = Z.SectionGap, MinWidth = 0f, Children = [BookLine(v, p, lay), Contents(v, p, lay)] }),
         };
-        // The hero's last line (the plan's, or the price) can leave when a late price answer lands. The hero's height eases then, and the body goes up with
-        // its foot on the same clock.
-        return new BoxEl { Direction = 1, MinWidth = 0f, Children = [Hero(v, p, lay, playing, openFull), body with { Layout = ZuneMotion.PivotSlide }] };
+        return new BoxEl { Direction = 1, MinWidth = 0f, Children = [Hero(v, p, lay, playing, openFull), body] };
     }
 
     // ══ THE HERO ════════════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -141,8 +139,22 @@ internal static class ZunePodcastAudiobook
         };
         var main = new List<Element>(7) { Label(v, p, lay.Target), Big(v, p), Up(v, p, lay, playing) };
         if (v.Authors.Length + v.Narrators.Length > 0) main.Add(Byline(v, p.OpenUri));
-        main.Add(Commands(v, p, lay, openFull));
-        if (Premium(v, p, lay) is { } premium) main.Add(premium);
+        // The hero's last line (the plan's, or the price) can leave when a late price answer lands. Its slot, the gap above it included, eases to the new
+        // height on the buttons' clock: where the line goes as the sample comes, the body moves once, by the difference.
+        var premium = Premium(v, p, lay);
+        main.Add(new BoxEl
+        {
+            Key = "zb-foot", Direction = 1, MinWidth = 0f,
+            Children =
+            [
+                Commands(v, p, lay, openFull),
+                new BoxEl
+                {
+                    Key = "zb-offer", Direction = 1, MinWidth = 0f, Padding = new Edges4(0f, premium is null ? 0f : Z.HeroLineGap, 0f, 0f),
+                    Layout = ZuneMotion.AnswerResize, Children = premium is null ? [] : [premium],
+                },
+            ],
+        });
         return new BoxEl
         {
             Key = "zb-hero", Direction = (byte)(lay.Stacked ? 1 : 0), Gap = lay.Stacked ? Z.HeroRowGap : Z.HeroColGap, MinWidth = 0f,
@@ -224,7 +236,7 @@ internal static class ZunePodcastAudiobook
         }
         // The block changes form when the listener's place lands after the page (the length, then the percentage over the book's bar): its height
         // eases and what stands under it rides the re-solve, instead of stepping down.
-        return new BoxEl { Key = "zb-where", Direction = 1, Gap = Z.UpSubGap, MinWidth = 0f, Layout = ZuneMotion.HeightResize, Children = kids.ToArray() };
+        return new BoxEl { Key = "zb-where", Direction = 1, Gap = Z.UpSubGap, MinWidth = 0f, Layout = ZuneMotion.AnswerResize, Children = kids.ToArray() };
     }
 
     static Element Up(AudiobookView v, AudiobookPageProps p, ZunePodcastLayout lay, bool playing)
@@ -232,10 +244,13 @@ internal static class ZunePodcastAudiobook
         float h = lay.Target;
         string glyph = playing ? ZunePlayerLayout.PauseSolid : v.State == AudiobookState.Finished ? Icons.Refresh : ZunePlayerLayout.PlaySolid;
         string word = playing ? Loc.Get(Strings.Podcast.Pages.Pause) : v.PrimaryLabel;
-        var primary = K.Button("zb-primary", word, glyph, p.Play, h, v.PrimaryAccent, fill: lay.PrimaryFills);
+        // The primary's word follows the listener's place, and the sample stands beside it only until the book is started: both can land after the page.
+        // Each button glides to its new box and shoves its neighbours along; where they take a second line, the block's height eases as the place's does,
+        // unclipped: a button on its way between the lines would lose its edge.
+        var primary = K.Button("zb-primary", word, glyph, p.Play, h, v.PrimaryAccent, fill: lay.PrimaryFills) with { Layout = Design.Reveal.Shift };
         var first = new List<Element>(2) { primary };
         if (v.State == AudiobookState.NotStarted && v.SampleId is not null)
-            first.Add(K.Button("zb-sample", v.SampleButton, Icons.Play, p.PlaySample, h));
+            first.Add(K.Button("zb-sample", v.SampleButton, Icons.Play, p.PlaySample, h) with { Layout = Design.Reveal.Join });
         var tools = new List<Element>(2)
         {
             K.Menu("zb-speed", p.SpeedLabel, null, null, p.SpeedMenu, h, true, Loc.Get(Strings.Podcast.Pages.Speed)),
@@ -245,11 +260,11 @@ internal static class ZunePodcastAudiobook
         return new BoxEl
         {
             Key = "zb-up", Direction = (byte)(lay.Stacked ? 1 : 0), Gap = Z.CommandGap, Wrap = !lay.Stacked, AlignItems = lay.Stacked ? FlexAlign.Stretch : FlexAlign.Center,
-            MinWidth = 0f,
+            MinWidth = 0f, Layout = ZuneMotion.AnswerResize with { ReflowUnclipped = true },
             Children =
             [
                 new BoxEl { Key = "zb-up:play", Direction = 0, Gap = Z.CommandGap, MinWidth = 0f, Children = first.ToArray() },
-                new BoxEl { Key = "zb-up:tools", Direction = 0, Gap = Z.CommandGap, MinWidth = 0f, Children = tools.ToArray() },
+                new BoxEl { Key = "zb-up:tools", Direction = 0, Gap = Z.CommandGap, MinWidth = 0f, Layout = Design.Reveal.Shift, Children = tools.ToArray() },
             ],
         };
     }
@@ -351,11 +366,13 @@ internal static class ZunePodcastAudiobook
         };
         var view = p.View;
         // Drawn to length once every length is known (the chapters land before their lengths: segments cut evenly would be re-cut under the eye).
-        // Until then the band stands empty, and the segments fade in where they belong. A region's own run can come before the page's re-render
-        // hands it new closures, so what it mounts reads the view as it is NOW.
+        // Until then the band stands empty, and the segments fade in where they belong. When a length will not come it stays empty, and the page stops
+        // saying that it loads. A region's own run can come before the page's re-render hands it new closures, so what it mounts reads the view
+        // as it is NOW.
         Element segments = new SkelRegionEl(
-            Pending: () => !view.Value.LineKnown, Failed: static () => false,
-            Content: () => SegmentsOf(view.Value, p, lay), ShimmerSource: static () => new BoxEl { Height = Z.MapBand }, OnFailed: null,
+            Pending: () => !view.Value.LineKnown, Failed: () => view.Value.LineStopped,
+            Content: () => SegmentsOf(view.Value, p, lay), ShimmerSource: static () => new BoxEl { Height = Z.MapBand },
+            OnFailed: static () => new BoxEl { Height = Z.MapBand },
             Reveal: SkelReveal.FadeOnly, Style: SkeletonStyle.Default, Group: null, SmoothResize: false);
         return new BoxEl { Key = "zb-line", Direction = 1, Gap = Z.LineGap, MinWidth = 0f, Children = [head, segments] };
     }

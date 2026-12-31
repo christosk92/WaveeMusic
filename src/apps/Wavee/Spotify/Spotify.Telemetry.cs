@@ -962,7 +962,7 @@ public static partial class Spotify
         //
         // SETTLED WITHOUT AN ANSWER (plan §6.1). A session that cannot reach Spotify never syncs, so no hydrate is ever
         // asked. The session's own verdict (`ProgressUnreachable`: Reconnecting or Failed) settles it FAILED instead, for the
-        // current scope, once per outage (`s_progressSettled` / `s_progressFailed` remember it); that scope's next landed
+        // current scope, once per outage (`ProgressSettled` / `s_progressFailed` remember it); that scope's next landed
         // hydrate clears the failure without ever dropping the settle on the way.
 
         const string CurrentStatesRoute = "/herodotus/spotify.resumption.v1.CurrentStateService/ListCurrentStates";
@@ -986,11 +986,12 @@ public static partial class Spotify
         /// <summary>Has the hydrate answered — landed or failed — for <see cref="s_progressScope"/>, or has the session said
         /// it cannot reach Spotify (<see cref="SettleProgressUnreachable"/>)? True at once under <c>--fake</c> (plan §9):
         /// there is nothing to hydrate. Read once at the type's first touch, which <c>App.Main</c> orders after
-        /// <c>Platform.Boot</c> parses argv. UI thread only (C1).</summary>
-        static bool s_progressSettled = Platform.Args.Fake;
+        /// <c>Platform.Boot</c> parses argv. A signal for the asks that wait for the whole history (<c>LibraryMarks</c>): an
+        /// account that played nothing lands no row that would say so. UI thread only (C1).</summary>
+        public static readonly FluentGpu.Signals.Signal<bool> ProgressSettled = new(Platform.Args.Fake);
 
         /// <summary>The hydrate settled WITHOUT an answer for <see cref="s_progressScope"/> and none has landed since (a
-        /// reconnect's failed re-sync after a landed one does not raise it). With <see cref="s_progressSettled"/>, what keeps
+        /// reconnect's failed re-sync after a landed one does not raise it). With <see cref="ProgressSettled"/>, what keeps
         /// <see cref="SettleProgressUnreachable"/> to one settle per outage. UI thread only.</summary>
         static bool s_progressFailed;
 
@@ -1133,7 +1134,7 @@ public static partial class Spotify
             {
                 s_progressScope = scope;
                 s_progressLanded = false;
-                s_progressSettled = false;
+                ProgressSettled.Value = false;
                 s_progressFailed = false;
             }
             ActivateOutbox(scope.Key.Account);
@@ -1245,7 +1246,7 @@ public static partial class Spotify
         {
             if (landed) s_progressLanded = true;
             s_progressFailed = !s_progressLanded;
-            s_progressSettled = true;
+            ProgressSettled.Value = true;
         }
 
         /// <summary>Does the session's phase say this device cannot reach Spotify — the one fact that settles the hydrate
@@ -1284,7 +1285,7 @@ public static partial class Spotify
             var session = Current;                         // Spotify.Current (the session value), not the scope
             bool same = ReferenceEquals(scope, s_progressScope);
             if (!SettlesUnreachable(session.Phase, ReferenceEquals(s_hydrating, scope), same && s_progressLanded,
-                    same && s_progressSettled && s_progressFailed))
+                    same && ProgressSettled.Peek() && s_progressFailed))
                 return;
             if (!same)
             {

@@ -157,6 +157,7 @@ public static partial class Entities
                 int ep = SlotOf(s.Episodes, EpisodeUri(LongBook, i));
                 s_bookLengths[i] = s.Episodes.DurationMs[ep];
                 s.Episodes.DurationMs[ep] = 0;
+                s.Episodes.Known[ep] &= ~(uint)EpisodeFields.Duration;   // still to come: known without a length says that Spotify has none
                 s.Episodes.Version[ep]++;
             }
             s.Episodes.MarkDirty();
@@ -202,6 +203,7 @@ public static partial class Entities
                 if (s_bookLengths is { } held && s.Episodes.DurationMs[ep] == 0)
                 {
                     s.Episodes.DurationMs[ep] = held[i];
+                    s.Episodes.Known[ep] |= (uint)EpisodeFields.Duration;
                     s.Episodes.Version[ep]++;
                 }
                 total += s.Episodes.DurationMs[ep];

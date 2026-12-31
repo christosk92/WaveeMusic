@@ -1419,6 +1419,7 @@
     "openShow": "Open show",
     "openBook": "Open book",
     "continueListening": "Continue listening",
+    "newEpisode": "New episode",
     "viewDetails": "View details",
     "openPlaylist": "Open playlist",
     "playlistsCount": "{p, plural, one {# playlist} other {# playlists}} · {f, plural, one {# folder} other {# folders}}",

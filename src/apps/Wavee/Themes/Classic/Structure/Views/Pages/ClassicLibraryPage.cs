@@ -151,12 +151,13 @@ internal static partial class ClassicLibraryPage
         public Func<BoundItemScope<LibraryNavItem>, Element> TemplateOf(LibraryNavTemplate template)
         {
             var entity = Props.Entity;
+            bool podcasts = Props.IsPodcasts;
             return template switch
             {
-                LibraryNavTemplate.RowCompact => _slotCompactT ??= scope => NavSlot(scope, entity, compact: true, Nav, Overlay),
+                LibraryNavTemplate.RowCompact => _slotCompactT ??= scope => NavSlot(scope, entity, podcasts, compact: true, Nav, Overlay),
                 LibraryNavTemplate.Card => _cardT ??= scope => NavCard(scope, entity, compact: false),
                 LibraryNavTemplate.CardCompact => _cardCompactT ??= scope => NavCard(scope, entity, compact: true),
-                _ => _slotT ??= scope => NavSlot(scope, entity, compact: false, Nav, Overlay),
+                _ => _slotT ??= scope => NavSlot(scope, entity, podcasts, compact: false, Nav, Overlay),
             };
         }
     }

@@ -1069,6 +1069,11 @@ and equal to `ClassicLibraryRules`). `LibraryViewPrefs` (`Read`, `SetLeftW`, `Se
 retry, the ⋯ menu) arrive as props. The numbers are `Rules\ClassicLibraryRules.cs`, `ClassicLibraryPaneRules.cs` (the pane header's stated height and type budget, the swap, the shimmer, the "Also by" strip),
 `ClassicLibrarySearchRules.cs` and `ClassicLibraryReaderRules.cs`. The pane header, its loading twin, the command row and the swap are the album pane's (`ClassicLibraryPaneKit`). A picked podcast is the list of its episodes (`Library.ShowEpisodes`) and a picked audiobook the route's own page (`Pages.Audiobook`, in the tiers of the column), or its chapters where a structure registers `Library.BookChapters` (`PodcastPages.LibraryPane`). WinUI heads both lists as a library album (`Themes\WinUi\Structure\Views\Library\WinUiLibraryPane.cs`), and that head folds into the list's bar ([the travelling heads](#the-travelling-heads-winui-and-classic)).
 
+**The list's marks.** A followed podcast with a new episode has a dot, and an audiobook says how far you are ("43%", "Finished"), where the structure draws them: Zune the dot, WinUI both, Classic neither. It says so in its
+policy (`LibraryTierPolicy.NewEpisodeMarks`, `BookProgressMarks`), and that is more than looks: only then, and only while the list is on screen, does the host ask Spotify for what the marks are made of
+(`Entities\User.Page.Library.Marks.cs` lists the requests). A row reads its mark live (`LibraryMarks.HasNew` / `BookOf`): it can arrive long after the row, so nothing in the row may move for it. A structure that borrows Classic's page hands it the
+two elements (`LibraryNavMetrics.NewMark` / `BookMark`).
+
 **Skeletons.** The navigator's eight shimmer rows cross-dissolve into the rows (`SkelReveal.StaggerRows`); the album pane's header skeleton states the real header's height, so the crossfade is a dissolve and never a reflow; its
 counted shimmer is the table's own lanes and row pitch under the header shim; Your Episodes seeds with the structure's episode rows; the reader's blocks keep their analytic extents.
 
@@ -1268,7 +1273,7 @@ the table's filter. `Detail.Config.SlimHead` / `HoverHeart` / `PlainRows` (PR 20
 T9c drew the show page as the shared detail frame with a rail of podcast slots and the episode reader (`StyleKeys.ShowReader`, `ShowReaderStyle`), and the library's
 podcast column as the `Library.ShowPane` view over the same reader. Both are gone (contract 2.5, the podcast-row-open line's 1.118): the show route mounts the podcast
 pages (`Podcasts\PodcastPages*.cs`: `Pages.PodcastShow` / `Pages.Audiobook`, `ViewKeys.PodcastPages.cs`), the library's column `PodcastPages.LibraryPane`. The
-core rules the pages still read are `ShowListRules` (the rows' demand, the find, the view prefs' key), `ShowViewPrefs`, `ShowCadence`, `ShowLedger.IsFresh` and the
+core rules the pages still read are `ShowListRules` (the rows' demand, the find, the view prefs' key), `ShowViewPrefs`, `ShowCadence`, `ShowLedger.HasNew` and the
 episode row style (`StyleKeys.EpisodeRow`, the playlist table's episode rows).
 
 ### The episode page, reader and discussion (T9c)

@@ -114,7 +114,7 @@ public abstract class EdgeTableBase : Publishable
 {
     Column<int> _asked;
     Column<int> _failure;          // status + FailureBias; 0 = none (a zeroed column reads as "never failed")
-    Column<byte> _diskAsked;       // 1 = the disk leg has been offered this parent's list this scope
+    Column<byte> _diskAsked;       // 1 = the disk leg has been offered this parent's list this scope; 2 = and is reading it for somebody who asks no server
     int _marked;
 
     /// <summary>The stored failure is <c>status + 2</c>, so the three non-HTTP codes below survive a zeroed column.</summary>
@@ -215,13 +215,17 @@ public abstract class EdgeTableBase : Publishable
     /// <summary>Has the edge door already offered this parent's list to the disk this scope (class summary)?</summary>
     public bool WasDiskAsked(int parent) => (uint)parent < (uint)_marked && _diskAsked[parent] != 0;
 
+    /// <summary>Is the disk still reading this parent's list for somebody who asks no server (<c>Fetch.ReadKeptEpisodes</c>)?</summary>
+    public bool IsDiskReading(int parent) => (uint)parent < (uint)_marked && _diskAsked[parent] == 2;
+
     /// <summary>The edge door offered this parent's list to the disk. Set BEFORE the read is queued, so a second ask in
-    /// the same drain — or a refused read falling through to the network — never offers it twice.</summary>
-    public void MarkDiskAsked(int parent)
+    /// the same drain — or a refused read falling through to the network — never offers it twice. While it is only
+    /// <paramref name="reading"/> (<see cref="IsDiskReading"/>), an ask for the server's word waits for the landing.</summary>
+    public void MarkDiskAsked(int parent, bool reading = false)
     {
         if (parent < 0) return;
         EnsureMarks(parent);
-        _diskAsked[parent] = 1;
+        _diskAsked[parent] = (byte)(reading ? 2 : 1);
     }
 
     void EnsureMarks(int parent)
