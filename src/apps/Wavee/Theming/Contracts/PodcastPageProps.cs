@@ -411,6 +411,8 @@ public sealed record AudiobookPersonVm(string Name, string Uri);
 public readonly record struct AudiobookPlace(int PositionMs, float Fraction, int Current, float CurrentFill, string BookLeft, string BookLeftLong,
     string InLeft, string CurrentLeft)
 {
+    /// <summary>No place: the book is not started, or none of its chapters is here yet. Never `default`, whose texts are null and whose chapter is the first.</summary>
+    public static AudiobookPlace None { get; } = new(0, 0f, -1, 0f, "", "", "", "");
     /// <summary>The whole book's percentage alone ("48%": Zune's big number) and the time left alone ("9 hr 2 min left").</summary>
     public string Percent { get; init; } = "";
     public string Left { get; init; } = "";

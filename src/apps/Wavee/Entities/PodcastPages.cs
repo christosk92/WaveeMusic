@@ -208,7 +208,8 @@ public static partial class PodcastPages
     }
 
     /// <summary>Σ chapter progress / Σ chapter durations; a finished chapter counts whole. Resume = the in-progress
-    /// chapter played last, else the first unfinished chapter after the last finished one, else chapter 1.</summary>
+    /// chapter played last, else the first unfinished chapter after the last finished one, else chapter 1. Started is the chapters' word, not the minutes':
+    /// their lengths land after them, and until then a book in its thirtieth chapter has no minutes.</summary>
     public static BookProgress ProgressOf(ChapterToc toc)
     {
         long listened = 0, total = 0, latestPlayed = -1;
@@ -226,6 +227,7 @@ public static partial class PodcastPages
                 if (played > latestPlayed) { latestPlayed = played; resumeAt = i; }
             }
         }
+        bool started = listened > 0 || lastFinished >= 0 || resumeAt >= 0;
         if (resumeAt < 0)
             for (int i = lastFinished + 1; i < chapters.Length; i++)
                 if (chapters[i].State != PlayState.Played) { resumeAt = i; break; }
@@ -233,7 +235,7 @@ public static partial class PodcastPages
         if (resumeAt < 0 && chapters.Length > 0) resumeAt = 0;
         var resume = resumeAt >= 0 ? chapters[resumeAt] : null;
         return new BookProgress(listened, total, total > 0 ? Math.Clamp(listened / (float)total, 0f, 1f) : 0f,
-            Math.Max(0, total - listened), resume?.Chapter ?? default, resume?.Number ?? 0, listened > 0, finished);
+            Math.Max(0, total - listened), resume?.Chapter ?? default, resume?.Number ?? 0, started, finished);
     }
 
     // ══ 3. the asks ════════════════════════════════════════════════════════════════════════════════════════════════
@@ -412,7 +414,7 @@ public static partial class PodcastPages
             int progress; float pct; bool played;
             if (e.Knows(EpisodeFields.Progress) || gql is null)
             {
-                progress = e.Knows(EpisodeFields.Progress) ? Math.Min(e.ProgressMs, Math.Max(duration, 0)) : 0;
+                progress = !e.Knows(EpisodeFields.Progress) ? 0 : duration > 0 ? Math.Min(e.ProgressMs, duration) : e.ProgressMs;
                 pct = Episode.Rules.PctOf(e);
                 played = e.Completed;
             }
@@ -422,8 +424,9 @@ public static partial class PodcastPages
                 played = gql.State == "COMPLETED";
                 pct = played ? 1f : Episode.Rules.Pct(progress, duration);
             }
+            // The listener's place is known before the length it is measured by: a chapter with one is under way, whatever share of it that turns out to be.
             var state = played || Episode.Rules.Played(pct) ? PlayState.Played
-                      : Episode.Rules.InProgress(pct) ? PlayState.InProgress : PlayState.Unplayed;
+                      : Episode.Rules.InProgress(pct) || duration <= 0 && progress > 0 ? PlayState.InProgress : PlayState.Unplayed;
             if (state == PlayState.Played) progress = duration;
             rows[i] = new ChapterRow(e, uri, number, raw, ChapterTitle(raw, number), duration, state, progress, pct,
                 e.Capping == 1, gql?.Playable ?? (e.Flags & EpisodeFlags.Unplayable) == 0);

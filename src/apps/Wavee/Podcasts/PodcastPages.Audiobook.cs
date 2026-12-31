@@ -354,10 +354,11 @@ public sealed class AudiobookScreen : Component
         {
             var s = Snap!.Value;
             int n = s.Chapters.Length;
-            if (n == 0 || s.TotalMs <= 0) return default;
+            if (n == 0 || s.State == AudiobookState.NotStarted) return AudiobookPlace.None;
             if (s.State == AudiobookState.Finished)
                 return new AudiobookPlace((int)Math.Min(int.MaxValue, s.TotalMs), 1f, -1, 1f, "", "", "", "");
-            if (s.State == AudiobookState.NotStarted) return default;
+            // The chapters land before their lengths: the one the book continues with is known, how far the book is follows. Its lines stand until then.
+            if (s.TotalMs <= 0) return new AudiobookPlace(0, 0f, s.Current, 0f, HeldLine, HeldLine, HeldLine, "") { Percent = HeldLine };
             long listened = 0;
             for (int i = 0; i < n; i++) listened += s.Rest[i];
             int current = s.Current, curPos = 0;
