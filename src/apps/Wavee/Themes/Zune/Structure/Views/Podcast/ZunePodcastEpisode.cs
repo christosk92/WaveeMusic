@@ -83,24 +83,23 @@ internal static class ZunePodcastEpisode
                     PodcastEpisodeTab.Transcript => new K.PivotItem(Loc.Get(Strings.Podcast.Pages.Transcript), ""),
                     _ => new K.PivotItem(Loc.Get(Strings.Podcast.Pages.Comments), Count(h.Comments, h.CoPending)),
                 });
+            var pivots = items.ToImmutable();
+            int lit = Math.Max(0, Array.IndexOf(tabs, tab));
+            // The name and the pivots load inside the region with the rest, as on the podcast page. Over it the pivots were on screen before the name was: a
+            // name of two lines (Compact wraps it) pushed them down at once as it landed, and the chapter count's room pushed their words aside.
+            Element Whole(string title, Element body) => new BoxEl
+            {
+                Key = "zune-episode-column", Direction = 1, MinWidth = 0f,
+                Children = [K.Title(title, lay, gutter), K.Pivots("ze-pivots", pivots, lit, _select, lay, gutter), body],
+            };
             var a = new Args(p, lay, gutter, _verbs);
             var seed = new Args(p with { View = s_seed }, lay, gutter, _verbs);
             var region = new SkelRegionEl(
                 Pending: () => p.View.Value.Load == PodcastLoad.Pending, Failed: () => p.View.Value.Load == PodcastLoad.Failed,
-                Content: () => Column(a), ShimmerSource: () => Column(seed),
-                OnFailed: () => Controls.Vacancy(Controls.VacancyVoice.Error, onAction: p.Retry), Reveal: SkelReveal.Soft,
+                Content: () => Whole(h.Title, Column(a)), ShimmerSource: () => Whole(ZunePodcastSeed.Episode.Episode.Title, Column(seed)),
+                OnFailed: () => Whole("", Controls.Vacancy(Controls.VacancyVoice.Error, onAction: p.Retry)), Reveal: SkelReveal.Soft,
                 Style: SkeletonStyle.Default with { DeriveComponents = true }, Group: null, SmoothResize: false);
-            var column = new BoxEl
-            {
-                Key = "zune-episode-column", Direction = 1, MinWidth = 0f,
-                Children =
-                [
-                    K.Title(h.Title, lay, gutter),
-                    K.Pivots("ze-pivots", items.ToImmutable(), Math.Max(0, Array.IndexOf(tabs, tab)), _select, lay, gutter),
-                    region,
-                ],
-            };
-            return K.Page(p.RouteKey, column, gutter, _scroll);
+            return K.Page(p.RouteKey, region, gutter, _scroll);
         }
 
         /// <summary>A pivot's count: the number, or a figure space while it is on its way (the word keeps its room).</summary>
