@@ -33,6 +33,7 @@ using FluentGpu.Signals;
 using FluentGpu.Theming;
 using Wavee.Theming;
 using Wavee.Theming.Contracts;
+using Wavee.Themes.Common;
 using Wavee.Theming.Roles;
 using static FluentGpu.Dsl.Ui;
 using Z = Wavee.Themes.Zune.ZunePodcastRules;
@@ -235,14 +236,16 @@ internal static class ZunePodcastKit
     /// <summary>A command named for its tooltip where it shows no word (one wrapper at every tier, keyed as the command, so a crossing keeps its node).</summary>
     public static Element Named(BoxEl command, string name, bool words) => ZuneDetailKit.StableNamed(command, name, words);
 
-    /// <summary>The primary as a split (see the file header). <paramref name="pausing"/>: the main half reads Pause.</summary>
-    public static Element Split(string key, string label, bool accent, bool pausing, Action play, ImmutableArray<PodcastMenuItem> menu, float height, bool fill)
-        => Embed.Comp(new SplitProps(label, accent, pausing, play, menu, height, fill), static () => new SplitHost()) with { Key = key };
+    /// <summary>The primary as a split (see the file header). <paramref name="pausing"/>: the main half reads Pause. <paramref name="shifts"/>: the label can change
+    /// after the page is up, and the button eases to the width of the new one.</summary>
+    public static Element Split(string key, string label, bool accent, bool pausing, Action play, ImmutableArray<PodcastMenuItem> menu, float height, bool fill,
+        bool shifts = false)
+        => Embed.Comp(new SplitProps(label, accent, pausing, play, menu, height, fill, shifts), static () => new SplitHost()) with { Key = key };
 
-    sealed record SplitProps(string Label, bool Accent, bool Pausing, Action Play, ImmutableArray<PodcastMenuItem> Menu, float Height, bool Fill)
+    sealed record SplitProps(string Label, bool Accent, bool Pausing, Action Play, ImmutableArray<PodcastMenuItem> Menu, float Height, bool Fill, bool Shifts)
     {
         public bool Equals(SplitProps? o) => o is not null && Label == o.Label && Accent == o.Accent && Pausing == o.Pausing && Height == o.Height
-            && Fill == o.Fill && Menu.Length == o.Menu.Length && (Menu.IsDefaultOrEmpty || Menu[0].Label == o.Menu[0].Label && Menu[0].Checked == o.Menu[0].Checked);
+            && Fill == o.Fill && Shifts == o.Shifts && Menu.Length == o.Menu.Length && (Menu.IsDefaultOrEmpty || Menu[0].Label == o.Menu[0].Label && Menu[0].Checked == o.Menu[0].Checked);
         public override int GetHashCode() => HashCode.Combine(Label, Accent, Pausing, Height, Fill, Menu.Length);
     }
 
@@ -276,7 +279,7 @@ internal static class ZunePodcastKit
             _overlay = UseContext(Overlay.Service);
             string label = p.Pausing ? Loc.Get(Strings.Podcast.Pages.Pause) : p.Label;
             string glyph = p.Pausing ? ZunePlayerLayout.PauseSolid : ZunePlayerLayout.PlaySolid;
-            var main = Button("split:play", label, glyph, _play, p.Height, p.Accent, fill: p.Fill);
+            var main = Button("split:play", label, glyph, _play, p.Height, p.Accent, fill: p.Fill) with { Layout = p.Shifts && !p.Fill ? ZuneMotion.AnswerWidth : null };
             var kids = new List<Element>(2) { main };
             if (!p.Menu.IsDefaultOrEmpty)
             {
@@ -415,8 +418,9 @@ internal static class ZunePodcastKit
 
     /// <summary>A meta line on ONE line: each part after the first carries its own "·"; what does not fit runs off under the right edge's fade.</summary>
     /// <remarks><paramref name="runsOff"/> false: the line keeps its whole width (a row's date and length at its end) and has no clip and no
-    /// fade.</remarks>
-    public static Element Meta(string key, IReadOnlyList<Element> parts, bool runsOff = true)
+    /// fade. <paramref name="places"/>: each part's own name, on a line a part can join after the page is up: the others glide aside for it, and the one named
+    /// <paramref name="late"/> fades in once they have.</remarks>
+    public static Element Meta(string key, IReadOnlyList<Element> parts, bool runsOff = true, IReadOnlyList<string>? places = null, string? late = null)
     {
         var kids = new Element[parts.Count];
         for (int i = 0; i < kids.Length; i++)
@@ -430,6 +434,7 @@ internal static class ZunePodcastKit
                 Direction = 0, Gap = Z.MetaGap, AlignItems = FlexAlign.Center, Shrink = shrink, MinWidth = 0f,
                 Children = [MetaWord("·") with { Color = Tok.TextTertiary }, parts[i]],
             };
+            if (places is not null) kids[i] = kids[i] with { Key = key + ":" + places[i], Layout = places[i] == late ? Design.Reveal.Join : Design.Reveal.Shift };
         }
         // ONE line, never wrapped (a wrapped line would start on its part's dot, owner 2026-11-18): what does not fit runs off under the right edge's
         // fade, as the name and the pivots do, so no line starts or ends on a dot.
@@ -538,14 +543,14 @@ internal static class ZunePodcastKit
 
     /// <summary>One episode row (see the file header), keyed <c>ep:</c> + the id.</summary>
     /// <remarks><paramref name="lead"/>: the list's lead row (the newest episode, not started): a headline. <paramref name="numbered"/>: the show
-    /// numbers its episodes, so the row keeps the numeral lane.</remarks>
-    public static Element EpisodeRow(PodcastEpisodeVm vm, bool description, bool compact, ZunePodcastRowVerbs verbs, bool lead = false, bool numbered = false)
-        => Embed.Comp(new RowProps(vm, description, compact, verbs, lead, numbered), static () => new RowHost()) with { Key = "ep:" + vm.Id };
+    /// numbers its episodes, so the row keeps the numeral lane. <paramref name="lands"/>: the episode's words come to a row that already stands.</remarks>
+    public static Element EpisodeRow(PodcastEpisodeVm vm, bool description, bool compact, ZunePodcastRowVerbs verbs, bool lead = false, bool numbered = false, bool lands = false)
+        => Embed.Comp(new RowProps(vm, description, compact, verbs, lead, numbered, lands), static () => new RowHost()) with { Key = "ep:" + vm.Id };
 
-    sealed record RowProps(PodcastEpisodeVm Vm, bool Description, bool Compact, ZunePodcastRowVerbs Verbs, bool Lead, bool Numbered)
+    sealed record RowProps(PodcastEpisodeVm Vm, bool Description, bool Compact, ZunePodcastRowVerbs Verbs, bool Lead, bool Numbered, bool Lands)
     {
         public bool Equals(RowProps? o) => o is not null && Vm.Equals(o.Vm) && Description == o.Description && Compact == o.Compact
-            && ReferenceEquals(Verbs, o.Verbs) && Lead == o.Lead && Numbered == o.Numbered;
+            && ReferenceEquals(Verbs, o.Verbs) && Lead == o.Lead && Numbered == o.Numbered && Lands == o.Lands;
         public override int GetHashCode() => HashCode.Combine(Vm.Id, Description, Compact, Lead, Numbered);
     }
 
@@ -558,6 +563,8 @@ internal static class ZunePodcastKit
         Action<KeyEventArgs>? _key;
         Func<ContextMenuModel?>? _menu;
         DragSource? _drag;
+        /// <summary>It was its month's lead when it was drawn last (null: it was not drawn).</summary>
+        bool? _led;
 
         public override Element Render()
         {
@@ -599,6 +606,10 @@ internal static class ZunePodcastKit
                     Color = played ? Tok.TextTertiary : Tok.TextPrimary, MaxLines = p.Compact ? 2 : 1, Wrap = p.Compact ? TextWrap.Wrap : TextWrap.NoWrap,
                     Trim = TextTrim.CharacterEllipsis, MinWidth = 0f,
                 };
+            LayoutTransition? shift = p.Lands ? Design.Reveal.Shift : null;
+            // A row with words that turns into its month's lead stays itself (any other is swapped for it): they make room for the picture, which fades in beside them.
+            LayoutTransition? turn = lead && _led == false ? shift : null;
+            _led = lead;
             // The numeral stands in its lane where the row is wide; the meta line carries it at Compact.
             bool lane = p.Numbered && wide;
             string lineNumeral = p.Numbered && !wide ? vm.Numeral : "";
@@ -608,10 +619,11 @@ internal static class ZunePodcastKit
             Element? under = null;
             if (lead)
             {
-                text.Add(RowMeta(vm, numeral: lineNumeral));
-                text.Add(title);
+                Element meta = RowMeta(vm, numeral: lineNumeral);
+                text.Add(turn is null ? meta : CommonRowsLanding.Joins(meta));
+                text.Add(CommonRowsLanding.Glides("row:title", title, turn));
                 float leadAt = vm.Progress;
-                if (progress) text.Add(Line(() => leadAt, Z.RowBarW) with { Key = "row:bar", Margin = new Edges4(0f, Z.RowBarTop, 0f, 0f) });
+                if (progress) text.Add(Line(() => leadAt, Z.RowBarW) with { Key = "row:bar", Margin = new Edges4(0f, Z.RowBarTop, 0f, 0f), Layout = turn });
                 else if (vm.Blurb.Length > 0)
                 {
                     Element blurb = new TextEl(vm.Blurb)
@@ -624,12 +636,12 @@ internal static class ZunePodcastKit
             }
             else if (!wide)
             {
-                text.Add(title);
+                text.Add(CommonRowsLanding.Glides("row:title", title, null));
                 text.Add(RowMeta(vm, numeral: lineNumeral));
             }
             else
             {
-                text.Add(title);
+                text.Add(CommonRowsLanding.Glides("row:title", title, null));
                 float at = vm.Progress;
                 if (progress) text.Add(Line(() => at, Z.RowBarW) with { Key = "row:bar", Margin = new Edges4(0f, Z.RowBarTop, 0f, 0f) });
                 else if (!played && p.Description && vm.Blurb.Length > 0)
@@ -669,25 +681,42 @@ internal static class ZunePodcastKit
                 float coverW = vm.StillUrl is not null && !p.Compact ? cover * Z.StillAspect : cover;
                 cells.Add(new BoxEl
                 {
-                    Key = "row:cover", Width = coverW, Height = cover, Shrink = 0f, AlignSelf = FlexAlign.Start,
+                    // A still is wider than the square that waited for it: it opens to its width, and the play button goes along with its edge.
+                    Key = "row:cover", Width = coverW, Height = cover, Shrink = 0f, AlignSelf = FlexAlign.Start, Layout = turn is null ? shift : Design.Reveal.Join, ClipToBounds = p.Lands,
                     Children = [Controls.Artwork(vm.StillUrl ?? vm.ArtUrl, coverW, cover, 0f, decodePx: Z.LeadCoverDecode)],
                 });
             }
-            cells.Add(Controls.Named(play, playName));
+            cells.Add(Controls.Named(play, playName) with { Key = "row:play-tip", Layout = shift });
             if (lane)
-                cells.Add((lead ? R.Type.NumeralLarge(vm.Numeral) : R.Type.Numeral(vm.Numeral)) with
+            {
+                float laneW = lead ? Z.NumeralLeadW : Z.NumeralW;
+                cells.Add(new BoxEl
                 {
-                    Key = "row:numeral", Width = lead ? Z.NumeralLeadW : Z.NumeralW, Shrink = 0f, TextAlign = TextAlign.End, Color = Tok.TextTertiary,
-                    MaxLines = 1, Wrap = TextWrap.NoWrap, AlignSelf = FlexAlign.Start,
+                    Key = "row:numeral", Direction = 0, Width = laneW, Shrink = 0f, AlignSelf = FlexAlign.Start, Layout = turn,
                     // On the title's baseline: beside the lead's title (under its meta line), lifted on a row (its line box is the taller one).
                     Margin = new Edges4(0f, lead ? Z.NumeralLeadDrop : Z.NumeralLift, 0f, 0f),
+                    Children = [(lead ? R.Type.NumeralLarge(vm.Numeral) : R.Type.Numeral(vm.Numeral)) with
+                    {
+                        Width = laneW, Shrink = 0f, TextAlign = TextAlign.End, Color = Tok.TextTertiary, MaxLines = 1, Wrap = TextWrap.NoWrap,
+                    }],
                 });
-            cells.Add(new BoxEl { Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, Gap = lead ? Z.LeadGap : 0f, Children = text.ToArray() });
+            }
+            // Not shown while it holds nothing: the words that land are new to the page, they did not move there from where the empty lines stood.
+            bool blank = vm.Title.Length + vm.Date.Length + vm.Length.Length == 0 && !played && !progress;
+            cells.Add(new BoxEl
+            {
+                Key = "row:text", Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, Gap = lead ? Z.LeadGap : 0f, Layout = turn, Opacity = blank ? 0f : 1f, Children = text.ToArray(),
+            });
             // The date and the length at the row's end (the lead and Compact write them as their meta line).
             if (wide && !lead)
                 cells.Add(new BoxEl { Shrink = 0f, AlignSelf = FlexAlign.Start, Margin = new Edges4(0f, Z.AsideDrop, 0f, 0f), Children = [RowMeta(vm, end: true)] });
-            cells.Add(new BoxEl { Shrink = 0f, AlignSelf = FlexAlign.Start, Children = [More("row:more", _menu, act, ring: false)] });
-            var line = new BoxEl { Direction = 0, Gap = Z.RowGap, MinWidth = 0f, AlignItems = FlexAlign.Start, Children = cells.ToArray() };
+            cells.Add(new BoxEl { Key = "row:acts", Shrink = 0f, AlignSelf = FlexAlign.Start, Children = [More("row:more", _menu, act, ring: false)] });
+            var line = new BoxEl
+            {
+                Direction = 0, Gap = Z.RowGap, MinWidth = 0f, AlignItems = FlexAlign.Start, Layout = turn, Children = cells.ToArray(),
+                // The words are on their way: the row is as tall as with its line of description, which nearly every episode has.
+                MinHeight = wide && !lead && rest && p.Description && vm.Title.Length == 0 ? Z.RowTitleLine + Z.RowDescLine : 0f,
+            };
             BoxEl row = new()
             {
                 Direction = 1, MinWidth = 0f, Focusable = true, Role = AutomationRole.Button, Cursor = CursorId.Hand, AllowFocusOnInteraction = false,
@@ -808,26 +837,24 @@ internal static class ZunePodcastKit
     public static Element Facts(string key, ImmutableArray<PodcastFact> facts)
     {
         var rows = new Element[facts.Length];
-        for (int i = 0; i < rows.Length; i++)
-            rows[i] = new BoxEl
-            {
-                Direction = 0, Gap = Z.FactsColGap, MinWidth = 0f,
-                Children =
-                [
-                    new BoxEl { Width = Z.FactLabelW, Shrink = 0f, Children = [R.Type.TrackTitle(facts[i].Label) with { Color = Tok.TextTertiary, Case = R.Case.For(LabelKind.Label) }] },
-                    new BoxEl
-                    {
-                        Grow = 1f, Basis = 0f, MinWidth = 0f,
-                        // The app's words ("weekly", "newest first") take the label role; a name from the data stays as written.
-                        Children = [R.Type.TrackTitle(facts[i].Value) with
-                        {
-                            Wrap = TextWrap.Wrap, MinWidth = 0f, Case = facts[i].IsName ? TextCase.AsWritten : R.Case.For(LabelKind.Label),
-                        }],
-                    },
-                ],
-            };
+        for (int i = 0; i < rows.Length; i++) rows[i] = new BoxEl { Direction = 0, Gap = Z.FactsColGap, MinWidth = 0f, Children = FactCells(facts[i]) };
         return new BoxEl { Key = key, Direction = 1, Gap = Z.FactsRowGap, MinWidth = 0f, Children = rows };
     }
+
+    /// <summary>One fact's label and value.</summary>
+    public static readonly Func<PodcastFact, Element[]> FactCells = static fact =>
+    [
+        new BoxEl { Width = Z.FactLabelW, Shrink = 0f, Children = [R.Type.TrackTitle(fact.Label) with { Color = Tok.TextTertiary, Case = R.Case.For(LabelKind.Label) }] },
+        new BoxEl
+        {
+            Grow = 1f, Basis = 0f, MinWidth = 0f,
+            // The app's words ("weekly", "newest first") take the label role; a name from the data stays as written.
+            Children = [R.Type.TrackTitle(fact.Value) with
+            {
+                Wrap = TextWrap.Wrap, MinWidth = 0f, Case = fact.IsName ? TextCase.AsWritten : R.Case.For(LabelKind.Label),
+            }],
+        },
+    ];
 
     /// <summary>A section: its heading (and an optional trailing link) over its body.</summary>
     public static Element Section(string key, string title, Element body, Element? trailing = null) => new BoxEl

@@ -88,6 +88,10 @@ public static class ZuneMotion
     /// spring carries its speed into the new height; the window's drag it leaves alone.</summary>
     public static readonly LayoutTransition AnswerResize = HeightResize with { Dynamics = RowsResize.Dynamics };
 
+    /// <summary>A part whose words change when an answer lands (a podcast's play button, "play newest" and then "resume"): its width eases through real layout on
+    /// <see cref="AnswerResize"/>'s spring, and what stands beside it in the row rides along. Not in a row that wraps: the line would break in the middle of it.</summary>
+    public static readonly LayoutTransition AnswerWidth = AnswerResize with { Axes = SizeAxes.Width };
+
     /// <summary><see cref="HeightResize"/> that keeps easing while the window is dragged (same curve and time): a block whose height a TIER steps (the
     /// unavailable bar's 40 to 44 at Compact) and whose slot follows it, so a crossing glides it instead of landing it in the resize's frame.</summary>
     public static readonly LayoutTransition HeightResizeLive = HeightResize with { AnimateDuringResize = true };

@@ -65,6 +65,8 @@ internal static partial class WinUiPodcastShow
             public readonly RepeatLayout Layout;
             public readonly Func<BoundItemScope<ShowSlot>, Element> Template;
             public readonly SlotProps Slot;
+            /// <summary>What moves when the episodes' facts land (the live list's).</summary>
+            public readonly CommonRowsLanding? Landing;
             ListOptions<ShowSlot>? _options;
 
             public ShowList(PageHost host, IReadSignal<PodcastShowView> view, bool live)
@@ -76,6 +78,7 @@ internal static partial class WinUiPodcastShow
                 Items = BoundItems.Project(view, static v => PrefixCount + v.Items.Length, SlotAt, ShowSlot.None);
                 Measured = new MeasuredStackVirtualLayout(S.RowEstimate, false, ExtentOf);
                 Layout = RepeatLayout.Measured(Measured);
+                Landing = live ? new CommonRowsLanding(view, Measured, host._scroll, PrefixCount) : null;
                 Template = TemplateOf;
                 Slot = new SlotProps(this);
             }
@@ -110,9 +113,10 @@ internal static partial class WinUiPodcastShow
                     case PodcastItemKind.Group: return lay.GroupH;
                     case PodcastItemKind.Row:
                         var vm = (uint)it.Episode < (uint)v.Episodes.Length ? v.Episodes[it.Episode] : null;
-                        // By the row's form: the lead card, a played line, a wide row at rest with its line of description, a one-line row.
+                        // By the row's form: the lead card, a played line, a wide row at rest with its line of description (and its room, while the words are on
+                        // their way), a one-line row.
                         bool rest = vm is { State: PodcastRowState.New or PodcastRowState.Unplayed };
-                        bool desc = rest && lay.RowDescription && vm!.Blurb.Length > 0 && Host._rowWide is { } rw && rw.Peek();
+                        bool desc = rest && lay.RowDescription && (vm!.Blurb.Length > 0 || vm.Title.Length == 0) && Host._rowWide is { } rw && rw.Peek();
                         float h = it.Lead && vm is { Trailer: false } ? S.RowLeadEstimate : vm is { State: PodcastRowState.Played } ? S.RowHeightPlayed
                             : desc ? S.RowHeightDescribed : S.RowHeight;
                         return (it.First ? 0f : K.RowGap) + h;
@@ -135,7 +139,7 @@ internal static partial class WinUiPodcastShow
                         return WinUiPodcastKit.PinnedBand("show-toolbar", Embed.Comp(Slot, static () => new ToolbarSlot()), S.ToolbarH, K.BarH, Host._toolbarStuck);
                 }
                 if (scope.Item.Peek().Kind == PodcastItemKind.Group) return Embed.Comp(() => new HeadSlot(list, scope.Item));
-                return Embed.Comp(() => new BodySlot(list, scope.Item));
+                return Embed.Comp(() => new BodySlot(list, scope));
             }
 
             /// <summary>The list element: the live one scrolls under the page's handle (its offset remembered per route); the shimmer's is a
@@ -159,6 +163,7 @@ internal static partial class WinUiPodcastShow
                         ItemClipTopInset = K.BarH + S.ToolbarH, ItemClipTopInsetSource = Live ? host._clipInset : null,
                     },
                 };
+                if (Landing is { } landing && _options.Membership is null) _options = landing.On(_options);
                 Element list = ItemsView.CreateBound<ShowSlot>(Items, Template, Layout, _options);
                 return Live ? list with { Key = "podcast-list:" + host._p.RouteKey } : list;
             }
@@ -418,7 +423,8 @@ internal static partial class WinUiPodcastShow
             protected override Element Bar(ShyStage stage)
             {
                 var (host, v) = (_list.Host, _v);
-                return WinUiShyBar.Of(stage, WinUiPodcastKit.BarContent(stage.Bar, v.Head.ArtUrl, v.Head.Title, BarCaption(v, _lay), () => host.BarButton(v)));
+                return WinUiShyBar.Of(stage, WinUiPodcastKit.BarContent(stage.Bar, v.Head.ArtUrl, v.Head.Title, BarCaption(v, _lay), () => host.BarButton(v))
+                    with { Opens = WinUiDiscoveryMotion.AnswerReflow });
             }
         }
 
@@ -508,25 +514,38 @@ internal static partial class WinUiPodcastShow
         /// <summary>An episode row, the "Load more" foot or the empty line, between its gutters. It re-renders only when its slot's SHAPE changes (the
         /// kind, whether the row opens its group): a recycled slot that rebinds to another episode writes the row's words through the kit's bound row,
         /// re-rendering neither the row (unless its own shape changed) nor its gutters.</summary>
-        sealed class BodySlot(ShowList list, IReadSignal<ShowSlot> item) : Component
+        sealed class BodySlot(ShowList list, BoundItemScope<ShowSlot> scope) : Component
         {
             Func<(PodcastItemKind Kind, bool First, bool Lead, bool Numbered)>? _shapeOf;
-            Func<PodcastEpisodeVm?>? _vmOf;
+            Func<PodcastEpisodeVm?>? _evenOf, _oddOf;
+            readonly PodcastEpisodeVm?[] _vms = new PodcastEpisodeVm?[2];
+            Func<bool>? _lands, _swaps;
+            bool _lead;
+            int _form;
 
             public override Element Render()
             {
                 var host = list.Host;
+                var item = scope.Item;
                 _shapeOf ??= () => (item.Value.Kind, item.Value.First, item.Value.Lead, item.Value.Numbered);
                 var shape = UseComputed(_shapeOf).Value;
-                _vmOf ??= () => item.Value.Vm;
-                var vm = UseComputed(_vmOf);
+                _lands ??= () => list.Landing?.Lands(scope.Index.Peek()) ?? false;
+                _swaps ??= () => list.Landing?.Swaps(scope.Index.Peek()) ?? false;
+                var even = UseComputed(_evenOf ??= () => VmOf(0));
+                var odd = UseComputed(_oddOf ??= () => VmOf(1));
                 var lay = host._lay.Value;
                 float inset = host._inset.Value;
+                // The row turns into its month's card (or back) as the words land: the two are a declared swap.
+                if (shape.Lead != _lead && _swaps()) _form++;
+                _lead = shape.Lead;
                 Element body = shape.Kind switch
                 {
                     // ONE row per slot, reading its episode from the slot: a rebind writes the row's words, it never re-renders the row.
-                    PodcastItemKind.Row => WinUiPodcastKit.EpisodeRow(vm, lay.RowMode, lay.RowDescription, lay.Stacked, host._verbs!,
-                        wide: host._rowWide?.Value ?? false, lead: shape.Lead, numbered: shape.Numbered),
+                    PodcastItemKind.Row => WinUiPodcastKit.EpisodeRow((_form & 1) == 0 ? even : odd, lay.RowMode, lay.RowDescription, lay.Stacked, host._verbs!,
+                        wide: host._rowWide?.Value ?? false, lead: shape.Lead, numbered: shape.Numbered, lands: _lands) with
+                    {
+                        Key = "ep-form:" + _form, Enter = _form > 0 ? WinUiDiscoveryMotion.SwapFade : null, Exit = WinUiDiscoveryMotion.SwapFade,
+                    },
                     PodcastItemKind.More => new BoxEl
                     {
                         Key = "show-more", Direction = 0, Justify = FlexJustify.Center, Padding = new Edges4(0f, K.SectionBottom, 0f, K.SectionBottom),
@@ -541,7 +560,18 @@ internal static partial class WinUiPodcastShow
                     },
                     _ => new BoxEl(),
                 };
-                return host.Guttered("row", lay, inset, body, new Edges4(0f, shape.Kind == PodcastItemKind.Row && !shape.First ? K.RowGap : 0f, 0f, 0f), reflow: true);
+                return host.Guttered("row", lay, inset, body, new Edges4(0f, shape.Kind == PodcastItemKind.Row && !shape.First ? K.RowGap : 0f, 0f, 0f),
+                    reflow: !(list.Landing?.AtOnce(scope.Index.Peek()) ?? false));
+            }
+
+            /// <summary>What the even (0) and the odd (1) forms of the row show, by turns the one on screen. A form that gives way as the words land leaves as it stood:
+            /// they are the next one's to say.</summary>
+            PodcastEpisodeVm? VmOf(int form)
+            {
+                var slot = scope.Item.Value;
+                bool shown = (_form & 1) == form, swaps = slot.Lead != _lead && _swaps!();
+                if (shown != swaps) _vms[form] = slot.Vm;
+                return _vms[form];
             }
         }
     }

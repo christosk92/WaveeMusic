@@ -748,8 +748,9 @@ sealed class ShowModel
         if (oldestCell) view.Reverse();
         var episodes = ImmutableArray.CreateBuilder<PodcastEpisodeVm>(view.Count);
         foreach (int i in view) episodes.Add(vms[i]);
-        var years = YearsOf(vms, serial);
-        var groups = GroupsOf(vms, view, shown, serial, oldestCell, !q.IsEmpty);
+        bool wait = MonthsWait(vms, view);
+        var years = YearsOf(vms, serial || wait);
+        var groups = GroupsOf(vms, view, shown, serial, oldestCell, !q.IsEmpty, wait);
         // A lead per group: the first episode of each month heads its month. A serial reads in order and a search ranks nothing, so neither has one.
         bool lead = !serial && q.IsEmpty && view.Count > 0;
 
@@ -787,6 +788,25 @@ sealed class ShowModel
         _lastLedger = ledger;
         return new PodcastShowView(load, head, smart, episodes.MoveToImmutable(), groups, filters, years, hasMore,
             filter != PodcastFilter.All || !q.IsEmpty, similarCards) { ShownCount = shownCount, Items = ItemsOf(groups, hasMore, shownCount == 0 && load == PodcastLoad.Ready, lead), Ledger = ledger, Numbered = rp.Numbered };
+    }
+
+    /// <summary>The rows a tall window shows of the list: what <see cref="MonthsWait"/> looks at.</summary>
+    const int FirstRows = 24;
+
+    /// <summary>The list has had its months: from then on they take in what comes as it comes.</summary>
+    bool _grouped;
+
+    /// <summary>Whether the list does without its months for now: fewer than half of its first rows say theirs. The episodes come in more than one answer (those the
+    /// listening history knows are asked for at once, the others only after the disk was read), and the first is often one row in the middle of the list: its month
+    /// would head that row alone, and be gone a moment later.</summary>
+    bool MonthsWait(PodcastEpisodeVm[] vms, List<int> view)
+    {
+        if (_grouped || view.Count == 0) return false;
+        int look = Math.Min(view.Count, FirstRows), told = 0;
+        for (int k = 0; k < look; k++)
+            if (vms[view[k]].Title.Length > 0) told++;
+        _grouped = told > 0 && told * 2 >= look;
+        return !_grouped;
     }
 
     /// <summary>Where the listener is in an episode, as the rows say it.</summary>
@@ -883,9 +903,9 @@ sealed class ShowModel
     void PlayVideo() { _audioOnly = false; PlaySmart(); Playback.SwitchVideo(true); }
     void PlayAudio() { _audioOnly = true; PlaySmart(); Playback.SwitchVideo(false); }
 
-    static ImmutableArray<PodcastYear> YearsOf(PodcastEpisodeVm[] vms, bool serial)
+    static ImmutableArray<PodcastYear> YearsOf(PodcastEpisodeVm[] vms, bool none)
     {
-        if (serial) return [];
+        if (none) return [];
         var counts = new SortedDictionary<int, int>(Comparer<int>.Create(static (a, b) => b.CompareTo(a)));
         foreach (var vm in vms)
             if (vm.Year > 0) counts[vm.Year] = counts.TryGetValue(vm.Year, out int c) ? c + 1 : 1;
@@ -896,9 +916,10 @@ sealed class ShowModel
     }
 
     /// <summary>"New since your last visit" (episodic, newest first, no search), then a group per MONTH (a year of weekly episodes reads as twelve short
-    /// runs, not one wall; the year stands on its first month and in the jump list); a serial lists one "In order".
+    /// runs, not one wall; the year stands on its first month and in the jump list); a serial lists one "In order". A row whose date is not here stands in the
+    /// month around it: it neither opens a group nor ends one. <paramref name="wait"/>: no row says its month yet, the list is one group headed by its count.
     /// <see cref="PodcastGroup.Rows"/> index the view (the snapshot's <c>Episodes</c>).</summary>
-    static ImmutableArray<PodcastGroup> GroupsOf(PodcastEpisodeVm[] vms, List<int> view, bool[] shown, bool serial, bool oldest, bool searching)
+    static ImmutableArray<PodcastGroup> GroupsOf(PodcastEpisodeVm[] vms, List<int> view, bool[] shown, bool serial, bool oldest, bool searching, bool wait)
     {
         var groups = ImmutableArray.CreateBuilder<PodcastGroup>();
         if (view.Count == 0) return groups.ToImmutable();
@@ -913,7 +934,7 @@ sealed class ShowModel
         }
         var inFresh = new bool[view.Count];
         var freshRows = ImmutableArray.CreateBuilder<int>();
-        if (!searching && !oldest)
+        if (!searching && !oldest && !wait)
             for (int k = 0; k < view.Count; k++)
                 if (vms[view[k]].State == PodcastRowState.New) { freshRows.Add(k); inFresh[k] = true; }
         if (freshRows.Count > 0)
@@ -923,19 +944,22 @@ sealed class ShowModel
             groups.Add(new PodcastGroup("new", Loc.Get(Strings.Podcast.Pages.NewSince), visible, true, freshRows.ToImmutable())
                 { CountText = FormatCache.Int(visible) });
         }
-        int currentYear = int.MinValue, currentMonth = int.MinValue, saidYear = int.MinValue;
+        int currentYear = 0, currentMonth = 0, saidYear = int.MinValue;
         ImmutableArray<int>.Builder? rows = null;
+        bool dated = false;   // the group has a row that says its month (or that it has none)
         for (int k = 0; k < view.Count; k++)
         {
             if (inFresh[k]) continue;
             var vm = vms[view[k]];
-            if (rows is null || vm.Year != currentYear || vm.Month != currentMonth)
+            bool says = !wait && (vm.Title.Length > 0 || vm.Year > 0);
+            if (rows is null || says && dated && (vm.Year != currentYear || vm.Month != currentMonth))
             {
                 Flush(groups, rows, currentYear, currentMonth, ref saidYear, view, shown);
-                currentYear = vm.Year;
-                currentMonth = vm.Month;
+                currentYear = currentMonth = 0;
                 rows = ImmutableArray.CreateBuilder<int>();
+                dated = false;
             }
+            if (says && !dated) { currentYear = vm.Year; currentMonth = vm.Month; dated = true; }
             rows.Add(k);
         }
         Flush(groups, rows, currentYear, currentMonth, ref saidYear, view, shown);

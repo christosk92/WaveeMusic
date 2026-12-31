@@ -41,6 +41,8 @@ internal static class ClassicPodcastRules
     // ── the primary (the cover-coloured full-width split) and what it plays ──
     public const float SplitChevron = 12f, SplitDivider = 1f, SplitDividerH = 20f, SplitDividerInk = 0.35f, SplitChevronInk = 0.86f, SplitMenuW = 32f;
     public const float UpGap = 8f, UpBarW = 88f, UpSubGap = 8f;
+    /// <summary>How long the stacked column takes to open from its skeleton: the engine's skeleton resize, and three frames.</summary>
+    public const float OpeningMs = Expressive.Fast + 50f;
     public const float CommandGap = 6f;
     /// <summary>A star of the rate picker and of the finished book's "How was it?".</summary>
     public const float RateStar = 18f;
@@ -55,6 +57,8 @@ internal static class ClassicPodcastRules
     public const float ListBarH = 52f, ListBarGap = 8f, SearchW = 208f, SearchWSmall = 160f;
     /// <summary>The hairline at the foot of the pinned group label.</summary>
     public const float PinnedRule = 1f;
+    /// <summary>How far a letter's ink can hang over the edge of its line.</summary>
+    public const float InkAir = 1f;
     public const float GroupH = 36f, GroupGap = 6f, GroupLabelSize = 12f, GroupLabelLine = 16f;
     public const float FilterPadX = 10f, FilterH = 32f, FilterGap = 4f, FilterCountGap = 4f, FilterUnderline = 3f, FilterUnderlineW = 16f;
 

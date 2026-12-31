@@ -281,11 +281,12 @@ internal static class ClassicPodcastKit
     {
         int all = l.Played + l.InProgress + l.ToGo + l.New;
         var segs = new List<Element>(4);
-        void Seg(int n, ColorF c) { if (n > 0) segs.Add(new BoxEl { Grow = n, Basis = 0f, MinWidth = P.LedgerMin, Fill = c }); }
-        Seg(l.Played, Tok.TextPrimary with { A = P.LedgerPlayedAlpha });
-        Seg(l.InProgress, accent);
-        Seg(l.ToGo, Tok.TextPrimary with { A = P.LedgerTrackAlpha });
-        Seg(l.New, accent);
+        // Each count has its own segment: one that joins or grows moves the others to their new ends.
+        void Seg(string key, int n, ColorF c) { if (n > 0) segs.Add(new BoxEl { Key = key, Grow = n, Basis = 0f, MinWidth = P.LedgerMin, Fill = c, Layout = Design.Reveal.Shift }); }
+        Seg("seg:played", l.Played, Tok.TextPrimary with { A = P.LedgerPlayedAlpha });
+        Seg("seg:progress", l.InProgress, accent);
+        Seg("seg:togo", l.ToGo, Tok.TextPrimary with { A = P.LedgerTrackAlpha });
+        Seg("seg:new", l.New, accent);
         if (all == 0) segs.Add(new BoxEl { Grow = 1f, Fill = Tok.TextPrimary with { A = P.LedgerTrackAlpha } });
         var spans = l.NewText.Length > 0
             ? new[] { new TextSpan(l.Text + P.Dot), new TextSpan(l.NewText, Weight: P.Strong, Color: Design.Palette.ReadableInk(accent)) }
@@ -296,7 +297,8 @@ internal static class ClassicPodcastKit
             Children =
             [
                 new BoxEl { Direction = 0, Gap = P.LedgerGap, Height = P.LedgerH, Corners = CornerRadius4.All(P.LedgerRadius), ClipToBounds = true, MinWidth = 0f, Children = segs.ToArray() },
-                Line(spans),
+                // The new ones are told by the episodes' dates, which land after the page: where they take the words to a second line, what stands under it rides along.
+                new BoxEl { Key = "cp-ledger:words", Direction = 1, MinWidth = 0f, Layout = ClassicTierMotion.AnswerReflow, Children = [Line(spans)] },
             ],
         };
     }
@@ -439,7 +441,7 @@ internal static class ClassicPodcastKit
     }
 
     /// <summary>"What it plays" under the primary: <paramref name="why"/> · <paramref name="title"/> (strong), then a small bar and <paramref name="sub"/>.</summary>
-    public static Element UpLabel(string why, string title, string sub, float progress, ColorF accent)
+    public static BoxEl UpLabel(string why, string title, string sub, float progress, ColorF accent)
     {
         var line = why.Length > 0
             ? new SpanTextEl(new TextSpans([new TextSpan(why + P.Dot, Color: Tok.TextSecondary), new TextSpan(title, Weight: P.Strong, Color: Tok.TextPrimary)], 2))
@@ -561,15 +563,16 @@ internal static class ClassicPodcastKit
 
     /// <summary>One episode row (see the file header), keyed <c>ep:</c> + the id.</summary>
     /// <remarks><paramref name="lead"/>: the list's lead row (the newest episode, not started): a headline. <paramref name="numbered"/>: the show
-    /// numbers its episodes, so the row keeps the numeral lane.</remarks>
+    /// numbers its episodes, so the row keeps the numeral lane. <paramref name="lands"/>: the episode's words come to a row that already stands: where they need more
+    /// room than it kept, it grows to it and its buttons glide along.</remarks>
     public static Element EpisodeRow(PodcastEpisodeVm vm, ClassicPodcastLayout lay, bool description, ColorF accent, ClassicRowVerbs verbs,
-        bool lead = false, bool numbered = false)
-        => Embed.Comp(new RowProps(vm, lay.Stacked, description, accent, verbs, lead, numbered), static () => new RowHost()) with { Key = "ep:" + vm.Id };
+        bool lead = false, bool numbered = false, bool lands = false)
+        => Embed.Comp(new RowProps(vm, lay.Stacked, description, accent, verbs, lead, numbered, lands), static () => new RowHost()) with { Key = "ep:" + vm.Id };
 
-    sealed record RowProps(PodcastEpisodeVm Vm, bool Compact, bool Description, ColorF Accent, ClassicRowVerbs Verbs, bool Lead, bool Numbered)
+    sealed record RowProps(PodcastEpisodeVm Vm, bool Compact, bool Description, ColorF Accent, ClassicRowVerbs Verbs, bool Lead, bool Numbered, bool Lands)
     {
         public bool Equals(RowProps? o) => o is not null && Vm.Equals(o.Vm) && Compact == o.Compact && Description == o.Description
-            && Accent.Equals(o.Accent) && ReferenceEquals(Verbs, o.Verbs) && Lead == o.Lead && Numbered == o.Numbered;
+            && Accent.Equals(o.Accent) && ReferenceEquals(Verbs, o.Verbs) && Lead == o.Lead && Numbered == o.Numbered && Lands == o.Lands;
         public override int GetHashCode() => HashCode.Combine(Vm.Id, Compact, Description, Lead, Numbered);
     }
 
@@ -582,6 +585,8 @@ internal static class ClassicPodcastKit
         Action<KeyEventArgs>? _key;
         Func<ContextMenuModel?>? _menu;
         DragSource? _drag;
+        /// <summary>It was its month's card when it was drawn last (null: it was not drawn).</summary>
+        bool? _led;
 
         public override Element Render()
         {
@@ -627,12 +632,16 @@ internal static class ClassicPodcastKit
                     MaxLines = p.Compact ? 2 : 1, Trim = TextTrim.CharacterEllipsis, Wrap = p.Compact ? TextWrap.Wrap : TextWrap.NoWrap, MinWidth = 0f,
                     Weight = played ? (ushort)400 : P.Strong, Color = played ? Tok.TextSecondary : Tok.TextPrimary,
                 };
+            LayoutTransition? shift = p.Lands ? Design.Reveal.Shift : null;
+            // A row with words that turns into its month's card stays itself (any other is swapped for it): they make room for the picture, which fades in beside them.
+            LayoutTransition? turn = lead && _led == false ? shift : null;
+            _led = lead;
             // The numeral stands in its lane where the row is wide; the meta line carries it at Compact and on the card.
             bool lane = p.Numbered && wide && !lead;
             string lineNumeral = p.Numbered && (!wide || lead) ? vm.Numeral : "";
             Element Bar() => new BoxEl
             {
-                Key = "row:bar", Direction = 0, Gap = P.RowBarGap, AlignItems = FlexAlign.Center, MinWidth = 0f,
+                Key = "row:bar", Direction = 0, Gap = P.RowBarGap, AlignItems = FlexAlign.Center, MinWidth = 0f, Layout = turn,
                 Children =
                 [
                     RowBar(vm.Progress, p.Accent, P.RowBarW, P.RowBarMinW),
@@ -645,8 +654,9 @@ internal static class ClassicPodcastKit
             Element? under = null;
             if (lead)
             {
-                text.Add(MetaLine(vm, accent: p.Accent, numeral: lineNumeral));
-                text.Add(title);
+                Element meta = MetaLine(vm, accent: p.Accent, numeral: lineNumeral);
+                text.Add(turn is null ? meta : CommonRowsLanding.Joins(meta));
+                text.Add(CommonRowsLanding.Glides("row:title", title, turn));
                 if (progress) text.Add(Bar());
                 else if (vm.Blurb.Length > 0)
                 {
@@ -660,12 +670,12 @@ internal static class ClassicPodcastKit
             }
             else if (!wide)
             {
-                text.Add(title);
+                text.Add(CommonRowsLanding.Glides("row:title", title, null));
                 text.Add(MetaLine(vm, accent: p.Accent, numeral: lineNumeral));
             }
             else
             {
-                text.Add(TitleWithTags(title, vm));
+                text.Add(CommonRowsLanding.Glides("row:title", TitleWithTags(title, vm), null));
                 if (progress) text.Add(Bar());
                 else if (!played && p.Description && vm.Blurb.Length > 0)
                     text.Add(new TextEl(vm.Blurb)
@@ -694,7 +704,8 @@ internal static class ClassicPodcastKit
                 float coverW = vm.StillUrl is not null && !p.Compact ? cover * P.StillAspect : cover;
                 cells.Add(new BoxEl
                 {
-                    Key = "row:cover", Width = coverW, Height = cover, Shrink = 0f, AlignSelf = FlexAlign.Start,
+                    // A still is wider than the square that waited for it: it opens to its width.
+                    Key = "row:cover", Width = coverW, Height = cover, Shrink = 0f, AlignSelf = FlexAlign.Start, Layout = turn is null ? shift : Design.Reveal.Join, ClipToBounds = p.Lands,
                     Children = [Controls.Artwork(vm.StillUrl ?? vm.ArtUrl, coverW, cover, P.LeadCoverRadius, decodePx: P.LeadCoverDecode)],
                 });
             }
@@ -704,19 +715,29 @@ internal static class ClassicPodcastKit
                     Key = "row:numeral", Width = P.NumeralW, Shrink = 0f, TextAlign = TextAlign.End, Color = Tok.TextTertiary, MaxLines = 1, Wrap = TextWrap.NoWrap,
                     AlignSelf = FlexAlign.Center,
                 });
-            cells.Add(new BoxEl { Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, Gap = lead ? P.LeadGap : 0f, Children = text.ToArray() });
+            // Not shown while it holds nothing: the words that land are new to the page, they did not move there from where the empty lines stood.
+            bool blank = vm.Title.Length + vm.Date.Length + vm.Length.Length == 0 && !played && !progress;
+            cells.Add(new BoxEl
+            {
+                Key = "row:text", Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, Gap = lead ? P.LeadGap : 0f, Layout = turn, Opacity = blank ? 0f : 1f, Children = text.ToArray(),
+            });
             // The date over the length at the row's end (the lead and Compact write them as their meta line).
             if (wide && !lead) cells.Add(RowAside(vm, p.Accent));
-            cells.Add(new BoxEl { Direction = 0, Shrink = 0f, AlignItems = FlexAlign.Center, Children = [save, more] });
-            cells.Add(PlayButton(vm, pb, playing, hover, p.Accent, _play, strong: lead && !played && !progress));
-            Element line = new BoxEl { Direction = 0, AlignItems = FlexAlign.Center, Gap = P.RowColGap, MinWidth = 0f, Children = cells.ToArray() };
+            cells.Add(new BoxEl { Key = "row:acts", Direction = 0, Shrink = 0f, AlignItems = FlexAlign.Center, Layout = shift, Children = [save, more] });
+            cells.Add(PlayButton(vm, pb, playing, hover, p.Accent, _play, strong: lead && !played && !progress) with { Key = "row:play-tip", Layout = shift });
+            Element line = new BoxEl
+            {
+                Direction = 0, AlignItems = FlexAlign.Center, Gap = P.RowColGap, MinWidth = 0f, Layout = turn, Children = cells.ToArray(),
+                // The words are on their way: the row is as tall as with its line of description, which nearly every episode has.
+                MinHeight = wide && !lead && !played && p.Description && vm.Title.Length == 0 ? P.RowEstimateTall - P.RowPadTop - P.RowPadBottom : 0f,
+            };
 
             // Keyed `ep` (one family): the row is the instance its verbs act on (the lint's subject: each row's More acts on its own episode, never
             // on the page's show), and the inspector's click and drag target.
             BoxEl row = new()
             {
                 Key = "ep", Direction = 1, MinWidth = 0f, Focusable = true, Role = AutomationRole.Button, Cursor = CursorId.Hand,
-                Corners = lead ? CornerRadius4.All(P.LeadCardRadius) : Radii.ControlAll,
+                Layout = p.Lands ? ClassicTierMotion.AnswerReflow : null, Corners = lead ? CornerRadius4.All(P.LeadCardRadius) : Radii.ControlAll,
                 // The plate bleeds into the gutter: the row's words (the card's cover) stand on the column line the list bar and the group labels
                 // stand on. The card keeps a little air above and under it.
                 Margin = p.Compact ? new Edges4(-P.RowPadCompact, lead ? P.LeadCardTop : 0f, -P.RowPadCompact, lead ? P.LeadCardBottom : 0f)
