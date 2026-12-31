@@ -36,34 +36,43 @@ internal static class CommonMiniRules
     /// <summary>A line of the names runs out under a fade this wide; between the times and the line.</summary>
     public const float NameFade = 18f, TimeGap = 10f;
 
-    /// <summary>What a strip of a width holds beside its names. As it gets narrow the previous button goes, then the heart, then next (and at last the picture:
-    /// <c>MiniPlayer.Rules</c>); play, the dots and the way back always stay.</summary>
-    public readonly record struct StripRow(bool Save, bool Previous, bool Next);
-    public static StripRow StripOf(float width) => new(width >= 392f, width >= 440f, width >= 340f);
+    /// <summary>Which of the three buttons that can go a card has room for. As it gets narrow the previous button goes, then the heart, then next (and at last a
+    /// strip's picture: <c>MiniPlayer.Rules</c>); the others always stay, and the options have what went.</summary>
+    public readonly record struct Row(bool Save, bool Previous, bool Next)
+    {
+        public static readonly Row Whole = new(true, true, true);
+    }
 
-    /// <summary>The square's foot has room for the previous button too.</summary>
-    public static bool SquarePrevious(float width) => width >= 264f;
+    public static Row StripOf(float width) => new(width >= 392f, width >= 440f, width >= 340f);
 
-    /// <summary>The five buttons beside the play button share a wide card's row evenly, never narrower than a finger can tell apart.</summary>
-    public static float WideButton(float row, float play, float box) => Math.Clamp(MathF.Floor((row - play) / 5f), 35f, box);
+    /// <summary>A wide card's, by the width its row of buttons has.</summary>
+    public static Row WideOf(float row, float play, float box) => new(row >= play + 4f * box, row >= play + 5f * box, true);
+
+    /// <summary>The square's foot; its heart is on the picture.</summary>
+    public static Row SquareOf(float width) => new(true, width >= 264f, true);
 
     /// <summary>The wide card: its names from the top and its row of buttons from the foot (in a theme whose picture has the card's height, by its larger type); the
     /// window's two buttons in the corner, on the name's line.</summary>
     public const float WideTop = 14f, WideFoot = 9f, WideFlushTop = 11f, WideFlushFoot = 8f, WideButtonsTop = 5f;
 
+    /// <summary>The times stand between the names and the buttons where there is this much room; in a lower card the line runs along the card's foot instead, as a
+    /// strip's does. In a higher one they stay near the buttons.</summary>
+    public const float WideTimes = 36f;
+    const float TimesLine = 22f, WideTimesAir = 19f;
+    public static float WideUnderTimes(float room) => MathF.Min(MathF.Floor(0.5f * (room - TimesLine)), WideTimesAir);
+
     /// <summary>The square's foot: after its last button, between its names and its buttons.</summary>
     public const float FootEnd = 6f, FootGap = 8f;
 
     /// <summary>The tall column's rows: the air over and under them, between the names and the heart, the volume's air at both ends and what its handle keeps of it.
-    /// In a theme whose name runs off
-    /// the edge: closer to the picture; the heart's distance from the window's edge, and the fade in which the name goes under it.</summary>
+    /// In a theme whose name runs off the edge: closer to the picture; the heart's distance from the window's edge, and the fade in which the name goes under it.</summary>
     public const float TallTop = 12f, TallFoot = 8f, TallNameGap = 8f, VolumeStart = 2f, VolumeEnd = 8f, VolumeHang = 7f, TallBleedTop = 2f, BleedHeart = 6f, BleedFade = 24f;
 
     // ── over the picture ─────────────────────────────────────────────────────────────────────────────────────────────
 
     /// <summary>A button over the picture: its plate and the air to the next one (together a finger's reach), the first one's distance from the corner; the plate
-    /// at rest and under the pointer, and what is written on it.</summary>
-    public const float Plate = 34f, PlateGap = 6f, PlateInset = 7f, PlateA = 0.5f, PlateHotA = 0.74f;
+    /// at rest (a saved song's heart reads on it over a white cover) and under the pointer, and what is written on it.</summary>
+    public const float Plate = 34f, PlateGap = 6f, PlateInset = 7f, PlateA = 0.76f, PlateHotA = 0.88f;
     public static readonly ColorF PlateInk = ColorF.FromRgba(0, 0, 0), OnPlate = ColorF.FromRgba(255, 255, 255);
 
     /// <summary>A record player, a disc or a tape on a picture's box that has buttons in its corners: it stands under them, with this air at its sides and its foot
@@ -126,7 +135,13 @@ internal static class CommonMiniRules
     /// <summary>What the options take of a screen without their pictures, and the air they keep to its edges.</summary>
     public const float OptionsRest = 352f, ScreenAir = 24f;
 
-    /// <summary>The height of the pictures' part: <see cref="TileRows"/> rows of <paramref name="row"/>, fewer on a low screen.</summary>
-    public static float TilesH(float row, float screen)
-        => MathF.Round(screen <= 0f ? TileRows * row : Math.Clamp(screen - OptionsRest - ScreenAir, TileRowsLeast * row, TileRows * row));
+    /// <summary>The height of the pictures' part: <see cref="TileRows"/> rows of <paramref name="row"/>. Fewer where the options have <paramref name="more"/> to
+    /// show or little room: <paramref name="over"/> or under a low card (0 = they stand beside it), and beside the card, the <paramref name="screen"/>'s height,
+    /// where that is too little for them.</summary>
+    public static float TilesH(float row, float over, float screen, float more)
+    {
+        float rest = OptionsRest + more + ScreenAir, least = TileRowsLeast * row;
+        float room = over >= rest + least ? over : screen;
+        return MathF.Round(room <= 0f ? TileRows * row : Math.Clamp(room - rest, least, TileRows * row));
+    }
 }

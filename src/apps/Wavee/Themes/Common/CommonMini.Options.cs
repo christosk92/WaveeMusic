@@ -96,7 +96,8 @@ internal static partial class CommonMini
             // the chosen picture has an outline: every tile keeps the room for it, and the pictures keep the window's edges
             const float ring = CommonPlayerPictures.Ring;
             float inner = M.OptionsW - 2f * M.OptionsPad, gap = MathF.Max(0f, M.TileGap - 2f * ring), tile = MathF.Floor((inner + 2f * ring - (M.Cols - 1) * gap) / M.Cols);
-            float tiles = M.TilesH(CommonPlayerPictures.RowOf(tile, M.TileRowGap, M.OptionsU, style), p.ScreenRoom());
+            float tiles = M.TilesH(CommonPlayerPictures.RowOf(tile, M.TileRowGap, M.OptionsU, style), place.Split ? p.MenuRoom(true) : 0f, p.MenuRoom(false),
+                RowOf(in place, StageLook.Of(st)) == M.Row.Whole ? 0f : M.RowH);
 
             return new BoxEl
             {
@@ -180,7 +181,7 @@ internal static partial class CommonMini
         }
     }
 
-    /// <summary>The tall column's controls that the other shapes leave out.</summary>
+    /// <summary>The tall column's controls that the other shapes leave out; over them the buttons a narrow card has no room for.</summary>
     sealed class LastRow : Component
     {
         public override Element Render()
@@ -190,9 +191,9 @@ internal static partial class CommonMini
             var verbs = p.Bar.Verbs;
             var m = new Look(p, StageLook.Of(p.Stage), MiniPlayerStyle.Active, p.Place.Value, v, menus);
             float volume = M.OptionsW - 2f * M.OptionsPad + M.Hang - 5f * m.K.L.B - M.VolumeStart + M.VolumeHang;
-            return new BoxEl
+            var last = new BoxEl
             {
-                Direction = 0, AlignItems = FlexAlign.Center, Margin = new Edges4(M.OptionsPad - M.Hang, 0f, M.OptionsPad, 0f),
+                Key = "last:tall", Direction = 0, AlignItems = FlexAlign.Center, Margin = new Edges4(M.OptionsPad - M.Hang, 0f, M.OptionsPad, 0f),
                 Children =
                 [
                     Button(in m, "mini:shuffle", Icons.Shuffle, v.ShuffleLock ?? Loc.Get(Strings.Player.Shuffle), v.CanTransport && v.ShuffleLock is null ? verbs.ToggleShuffle : null, v.Shuffle),
@@ -200,6 +201,17 @@ internal static partial class CommonMini
                     PageButton(in m, MiniDrawer.Lyrics), PageButton(in m, MiniDrawer.Queue), T.Mute(p.Transport),
                     new BoxEl { Direction = 0, Shrink = 0f, Margin = new Edges4(M.VolumeStart, 0f, 0f, 0f), Children = [T.Volume(p.Transport, volume)] },
                 ],
+            };
+            var row = RowOf(m.Place, m.K);
+            if (row == M.Row.Whole) return last;
+            var gone = new List<Element>(3);
+            if (!row.Save) gone.Add(Save(in m));
+            if (!row.Previous) gone.Add(Previous(in m));
+            if (!row.Next) gone.Add(Next(in m));
+            return new BoxEl
+            {
+                Direction = 1,
+                Children = [new BoxEl { Key = "last:gone", Direction = 0, Margin = new Edges4(M.OptionsPad - M.Hang, 0f, M.OptionsPad, 0f), Children = gone.ToArray() }, last],
             };
         }
     }

@@ -377,12 +377,13 @@ public static partial class MiniPlayer
         return sb.ToString();
     }
 
-    /// <summary>The height of the work area the mini window sits on (DIP): what a menu escaping the window can use.</summary>
-    static float ScreenRoomDip()
+    /// <summary>The height a menu of the window can have (DIP, 0 = not known): over or under the window, whichever is more, or beside it (the screen's).</summary>
+    static float MenuRoom(bool over)
     {
-        var at = s_live is { IsOpen: true } w ? new Point2(w.BoundsPx.X + w.BoundsPx.W * 0.5f, w.BoundsPx.Y + w.BoundsPx.H * 0.5f) : default;
-        var work = Win32App.WorkAreaAt(at);
-        return work.IsInfinite || work.H <= 0f ? 0f : work.H / s_scale;
+        if (s_frame is not { } frame) return 0f;
+        var (work, bounds) = (frame.Work, frame.Bounds);
+        if (work.IsInfinite || work.H <= 0f) return 0f;
+        return MathF.Max(0f, over ? MathF.Max(bounds.Y - work.Y, work.Y + work.H - bounds.Y - bounds.H) : work.H) / frame.Scale;
     }
 
     /// <summary>Something that can be saved plays: a song, an episode, or a radio song that is in the catalogue.</summary>
@@ -407,7 +408,7 @@ public static partial class MiniPlayer
         WheelVolume = WheelVolume,
         VolumeHud = s_volumeHud,
         UseMaterial = static (m, dark) => s_material.Value = (m, dark),
-        ScreenRoom = ScreenRoomDip,
+        MenuRoom = MenuRoom,
         Bar = Shell.PlayerBarHost.Props,
         // the full screen's controls over this window: its line is the bar's own (nothing here waits for a scrub), its times run while the window is up
         Transport = Wavee.Stage.TransportProps(body.Stage) with
@@ -418,7 +419,7 @@ public static partial class MiniPlayer
         ArtistText = ArtistText,
         SpokenText = static () => Playback.Dj.CaptionNow(),
         CanSave = CanSave,
-        ToggleDevicePicker = static (overlay, anchor, handle) => Shell.EscapedToggleDevicePicker(overlay, anchor, handle, ScreenRoomDip()),
+        ToggleDevicePicker = static (overlay, anchor, handle) => Shell.EscapedToggleDevicePicker(overlay, anchor, handle, MenuRoom(over: false)),
         Drawer = s_drawer,
         Drawn = s_drawn,
         ToggleDrawer = ToggleDrawer,

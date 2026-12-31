@@ -104,10 +104,10 @@ internal static partial class CommonMini
     static BoxEl Named(in Look m, bool fades = true) => new()
     {
         Key = "mini:names", Grow = 1f, Shrink = 1f, MinWidth = 0f, Direction = 1,
-        Children = [Embed.Comp(new NamesProps(m.P, m.Shape, fades, m.V.Marquee), static () => new Names())],
+        Children = [Embed.Comp(new NamesProps(m.P, m.Shape, fades, m.V.Marquee, m.V.Primary == PrimaryVerb.None), static () => new Names())],
     };
 
-    sealed record NamesProps(MiniPlayerProps P, MiniShape Shape, bool Fades, bool Marquee);
+    sealed record NamesProps(MiniPlayerProps P, MiniShape Shape, bool Fades, bool Marquee, bool Idle);
 
     /// <summary>The two lines. A line longer than its place runs out under a fade (the name scrolls where the app's titles do); a poster's name runs on, off the
     /// window. The second line says where the music plays while that is another device, and what the DJ says while it talks.</summary>
@@ -136,7 +136,9 @@ internal static partial class CommonMini
                     Speed = S.MarqueeEms * size, FadeBand = M.NameFade,
                 });
             var second = look.Artist.Set(under, u, away || look.ArtistAccent ? c.Accent : c.Soft) with { Wrap = TextWrap.NoWrap, MaxLines = 1, Shrink = 0f };
-            return Stage.TrackSwap(Stage.SwapKey(st.RowValue()), new BoxEl { Direction = 1, MinWidth = 0f, Children = [first, Cut(second)] });
+            // nothing plays: the one line stands beside the middle of the buttons (the other two shapes have rows under it, which stay where they are)
+            bool lone = n.Idle && under.Length == 0 && n.Shape is (MiniShape.Strip or MiniShape.Square);
+            return Stage.TrackSwap(Stage.SwapKey(st.RowValue()), new BoxEl { Direction = 1, MinWidth = 0f, Children = lone ? [first] : [first, Cut(second)] });
         }
 
         static Element Cut(TextEl line) => new BoxEl { Direction = 0, MinWidth = 0f, ClipToBounds = true, EdgeFade = new EdgeFadeSpec(EdgeMask.Right, M.NameFade), Children = [line] };
@@ -145,7 +147,7 @@ internal static partial class CommonMini
     // ══ THE PROGRESS ═════════════════════════════════════════════════════════════════════════════════════════════════════
 
     /// <summary>The line between its two times.</summary>
-    static Element Times(in Look m)
+    static BoxEl Times(in Look m)
     {
         var (t, st) = (m.P.Transport, m.P.Stage);
         return new BoxEl
@@ -161,7 +163,7 @@ internal static partial class CommonMini
     }
 
     /// <summary>The line along the card's foot.</summary>
-    static Element Edge(in Look m) => new BoxEl
+    static BoxEl Edge(in Look m) => new()
     {
         Key = "mini:edge", AlignSelf = FlexAlign.End, JustifySelf = FlexAlign.Stretch, Height = R0.EdgeBand, Direction = 0,
         Children = [m.P.Transport.SeekBar(m.P.Stage.Scrubbing, T.EdgeLine)],
@@ -169,25 +171,21 @@ internal static partial class CommonMini
 
     // ══ THE BUTTONS ══════════════════════════════════════════════════════════════════════════════════════════════════════
 
-    /// <summary>A button of the card; null does nothing, and looks it. One that is narrower than a finger still answers to a finger's reach.</summary>
-    static Element Button(in Look m, string key, string glyph, string tip, Action? press, bool on = false, float width = 0f, string? font = null, StageSize? size = null)
-    {
-        var button = P.Plain(m.K, glyph, press, new StageButton { Key = key, Glyph = size ?? M.Glyph, Font = font, On = on, Enabled = press is not null });
-        float box = m.K.L.B, slop = 0.5f * (box - width);
-        return ToolTip.Wrap(width > 0f && width < box ? button with { Width = width, HitSlop = new Edges4(slop, 0f, slop, 0f) } : button, tip);
-    }
+    /// <summary>A button of the card; null does nothing, and looks it.</summary>
+    static Element Button(in Look m, string key, string glyph, string tip, Action? press, bool on = false, string? font = null, StageSize? size = null)
+        => ToolTip.Wrap(P.Plain(m.K, glyph, press, new StageButton { Key = key, Glyph = size ?? M.Glyph, Font = font, On = on, Enabled = press is not null }), tip);
 
     /// <summary>The heart; an episode is kept with a plus and a tick, as everywhere.</summary>
     static string SaveGlyph(PlayerBarView v) => ActionIcons.Resolve(v.FaceIsEpisode ? ActionIcons.Save : ActionIcons.Heart, v.Liked).Glyph ?? Icons.Heart;
 
-    static Element Save(in Look m, float width = 0f)
-        => Button(in m, "mini:save", SaveGlyph(m.V), T.HeartTip(m.V.Liked), m.P.CanSave() ? m.P.Bar.Verbs.ToggleLike : null, m.V.Liked, width);
+    static Element Save(in Look m)
+        => Button(in m, "mini:save", SaveGlyph(m.V), T.HeartTip(m.V.Liked), m.P.CanSave() ? m.P.Bar.Verbs.ToggleLike : null, m.V.Liked);
 
-    static Element Previous(in Look m, float width = 0f)
-        => Button(in m, "mini:previous", SegoeGlyphs.PreviousSolid, Loc.Get(Strings.Player.Previous), m.V.PrevEnabled && m.V.CanTransport ? m.P.Bar.Verbs.Previous : null, width: width, size: M.SkipGlyph);
+    static Element Previous(in Look m)
+        => Button(in m, "mini:previous", SegoeGlyphs.PreviousSolid, Loc.Get(Strings.Player.Previous), m.V.PrevEnabled && m.V.CanTransport ? m.P.Bar.Verbs.Previous : null, size: M.SkipGlyph);
 
-    static Element Next(in Look m, float width = 0f)
-        => Button(in m, "mini:next", SegoeGlyphs.NextSolid, Loc.Get(Strings.Player.Next), m.V.NextEnabled && m.V.CanTransport ? m.P.Bar.Verbs.Next : null, width: width, size: M.SkipGlyph);
+    static Element Next(in Look m)
+        => Button(in m, "mini:next", SegoeGlyphs.NextSolid, Loc.Get(Strings.Player.Next), m.V.NextEnabled && m.V.CanTransport ? m.P.Bar.Verbs.Next : null, size: M.SkipGlyph);
 
     /// <summary>Play and pause; after a failure it tries again.</summary>
     static Element PlayButton(in Look m, float air = 0f)
@@ -200,11 +198,11 @@ internal static partial class CommonMini
     static string RepeatGlyph(PlayerBarView v) => v.RepeatGlyph.Length > 0 ? v.RepeatGlyph : Icons.RepeatAll;
 
     /// <summary>The lyrics, or what plays next: opens its page in the drawer, and closes it.</summary>
-    static Element PageButton(in Look m, MiniDrawer page, float width = 0f)
+    static Element PageButton(in Look m, MiniDrawer page)
     {
         var toggle = m.P.ToggleDrawer;
         bool on = m.P.Drawer.Value == page, lyrics = page == MiniDrawer.Lyrics;
-        return Button(in m, lyrics ? "mini:lyrics" : "mini:queue", lyrics ? WaveeIcons.Lyrics : SegoeGlyphs.Queue, Loc.Get(lyrics ? Strings.Mini.LyricsTip : Strings.Mini.QueueTip), () => toggle(page), on, width,
+        return Button(in m, lyrics ? "mini:lyrics" : "mini:queue", lyrics ? WaveeIcons.Lyrics : SegoeGlyphs.Queue, Loc.Get(lyrics ? Strings.Mini.LyricsTip : Strings.Mini.QueueTip), () => toggle(page), on,
             lyrics ? WaveeIcons.Font : null);
     }
 

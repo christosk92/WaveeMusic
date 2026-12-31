@@ -39,7 +39,7 @@ internal static class CommonPlayerLook
     /// <param name="slot">The theme's slot in the stored choices of "Colour from the cover": on until the user turns it off.</param>
     public static MiniPlayerStyle FluentMini(float picture, int slot) => new()
     {
-        PictureCorner = picture, Foot = 68f, FootAlpha = 0.9f, PlateCorner = 17f,
+        PictureCorner = picture, Foot = 68f, FootAlpha = 0.94f, PlateCorner = 17f,
         Title = static shape => shape == MiniShape.Tall ? s_miniTall : s_mini, Artist = s_miniArtist, Lyrics = 21f,
         ArtColourSlot = slot, ArtColourDefault = true,
     };

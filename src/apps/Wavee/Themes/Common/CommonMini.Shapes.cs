@@ -1,7 +1,7 @@
 // ── Themes/Common/CommonMini.Shapes.cs — the mini player's card in its four shapes ────────────────────────────────────────
 //
 // Each shape is one row or one column of the same parts (`CommonMini.Parts.cs`) in the card's box (`MiniPlace.Card`). What a narrow window has no room for goes
-// in a fixed order (`CommonMiniRules.StripOf`) and is behind the dots; nothing is squeezed.
+// in a fixed order (`RowOf`) and is behind the dots; nothing is squeezed.
 //
 // In the square and the tall column the buttons in the picture's corners are a layer of their own (`Over`): they stand over the drawer's page too, so the
 // way back and the dots never leave their place.
@@ -63,12 +63,21 @@ internal static partial class CommonMini
         }
     }
 
+    /// <summary>The width of a wide card's row of buttons.</summary>
+    static float WideRow(in MiniPlace place) => place.Card.W - place.Picture.Right - M.Gap - M.Pad + 2f * M.Hang;
+
+    /// <summary>What the card has room for: the options have the rest.</summary>
+    static M.Row RowOf(in MiniPlace place, StageLook k) => place.Shape switch
+    {
+        MiniShape.Strip => M.StripOf(place.Card.W), MiniShape.Wide => M.WideOf(WideRow(in place), k.L.PlaySize, k.L.B), MiniShape.Square => M.SquareOf(place.Card.W), _ => M.Row.Whole,
+    };
+
     // ══ STRIP ════════════════════════════════════════════════════════════════════════════════════════════════════════════
 
     static Element[] Strip(in Look m)
     {
         var (card, picture) = (m.Place.Card, m.Place.Picture);
-        var row = M.StripOf(card.W);
+        var row = RowOf(m.Place, m.K);
         var buttons = new List<Element>(6);
         if (row.Save) buttons.Add(Save(in m));
         if (row.Previous) buttons.Add(Previous(in m));
@@ -94,28 +103,45 @@ internal static partial class CommonMini
     static Element[] Wide(in Look m)
     {
         var card = m.Place.Card;
+        var row = RowOf(m.Place, m.K);
         bool flush = m.Style.Flush;
-        float left = m.Place.Picture.Right + M.Gap, row = card.W - left - M.Pad + 2f * M.Hang, each = M.WideButton(row, m.K.L.PlaySize, m.K.L.B);
+        float left = m.Place.Picture.Right + M.Gap, top = flush ? M.WideFlushTop : M.WideTop, foot = flush ? M.WideFlushFoot : M.WideFoot;
+        float fixedH = m.Style.Title(MiniShape.Wide).LineAt(m.K.U) + m.Style.Artist.LineAt(m.K.U) + m.K.L.PlaySize;
+        // beside a picture that is lower than the card, the rows start and end with the picture
+        float air = MathF.Floor(0.5f * (card.H - MathF.Max(m.Place.Picture.H, fixedH + M.WideTimes)));
+        (top, foot) = (MathF.Max(top, air), MathF.Max(foot, air - (top - foot)));
+        float room = card.H - top - fixedH - foot;
+        bool times = room >= M.WideTimes;
         var window = new List<Element>(3);
         if (m.V.Dj is { } dj) window.Add(T.DjPick(m.K, dj));
         window.Add(Dots(in m));
         window.Add(Back(in m));
+        var buttons = new List<Element>(6);
+        if (row.Save) buttons.Add(Save(in m));
+        if (row.Previous) buttons.Add(Previous(in m));
+        buttons.Add(PlayButton(in m));
+        buttons.Add(Next(in m));
+        buttons.Add(PageButton(in m, MiniDrawer.Lyrics));
+        buttons.Add(PageButton(in m, MiniDrawer.Queue));
         return
         [
             Picture(in m),
             new BoxEl
             {
-                Key = "wide:column", Width = card.W, Height = card.H, Direction = 1,
-                Padding = new Edges4(left, flush ? M.WideFlushTop : M.WideTop, M.Pad, flush ? M.WideFlushFoot : M.WideFoot),
+                Key = "wide:column", Width = card.W, Height = card.H, Direction = 1, Padding = new Edges4(left, top, M.Pad, foot),
                 Children =
                 [
                     // the names end before the window's buttons
                     new BoxEl { Direction = 0, Shrink = 0f, Margin = new Edges4(0f, 0f, window.Count * m.K.L.B - M.Hang, 0f), Children = [Named(in m)] },
-                    new BoxEl { Grow = 1f, MinHeight = 0f, Direction = 1, Justify = FlexJustify.Center, Children = [Times(in m)] },
+                    new BoxEl
+                    {
+                        Key = "wide:times", Grow = 1f, MinHeight = 0f, Direction = 1, Justify = FlexJustify.End, Padding = new Edges4(0f, 0f, 0f, times ? M.WideUnderTimes(room) : 0f),
+                        Children = times ? [Swapped(Times(in m))] : [],
+                    },
                     new BoxEl
                     {
                         Key = "wide:buttons", Direction = 0, Shrink = 0f, AlignItems = FlexAlign.Center, Justify = FlexJustify.SpaceBetween, Margin = new Edges4(-M.Hang, 0f, -M.Hang, 0f),
-                        Children = [Save(in m, each), Previous(in m, each), PlayButton(in m), Next(in m, each), PageButton(in m, MiniDrawer.Lyrics, each), PageButton(in m, MiniDrawer.Queue, each)],
+                        Children = buttons.ToArray(),
                     },
                 ],
             },
@@ -124,8 +150,12 @@ internal static partial class CommonMini
                 Key = "wide:window", AlignSelf = FlexAlign.Start, JustifySelf = FlexAlign.End, Direction = 0, Height = m.K.L.B, Margin = new Edges4(0f, M.WideButtonsTop, M.Pad - M.Hang, 0f),
                 Children = window.ToArray(),
             },
+            times ? new BoxEl { Visible = false } : Swapped(Edge(in m)),
         ];
     }
+
+    /// <summary>A part that has another form in the same shape gives way to it as a shape does to the next.</summary>
+    static BoxEl Swapped(BoxEl part) => part with { Enter = M.ShapeSwap, Exit = M.ShapeSwap, Transition = M.Swap };
 
     // ══ SQUARE ═══════════════════════════════════════════════════════════════════════════════════════════════════════════
 
@@ -133,7 +163,7 @@ internal static partial class CommonMini
     {
         var card = m.Place.Card;
         var buttons = new List<Element>(3);
-        if (M.SquarePrevious(card.W)) buttons.Add(Previous(in m));
+        if (RowOf(m.Place, m.K).Previous) buttons.Add(Previous(in m));
         buttons.Add(PlayButton(in m, M.PlayAir));
         buttons.Add(Next(in m));
         return

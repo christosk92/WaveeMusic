@@ -92,8 +92,8 @@ public sealed record MiniPlayerProps
     /// <summary>The template's choice of window material for the active theme and mode, applied by the window's owner.</summary>
     public required Action<WindowMaterial, bool> UseMaterial { get; init; }
 
-    /// <summary>The height of the screen the window stands on (DIP), what a menu that leaves the window can use; 0 = not known.</summary>
-    public required Func<float> ScreenRoom { get; init; }
+    /// <summary>The height a menu of the window can have (DIP, 0 = not known): with true over or under the window, whichever is more; else beside it.</summary>
+    public required Func<bool, float> MenuRoom { get; init; }
 
     // ── the song and its controls ────────────────────────────────────────────────────────────────────────────────────
 
