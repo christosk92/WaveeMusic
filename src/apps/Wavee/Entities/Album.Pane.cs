@@ -67,6 +67,9 @@ public readonly partial struct Album
         /// and a 13th tile is past the horizontal scroller's reach anyway.</summary>
         const int AlsoByCap = 12;
 
+        /// <summary>What the pane asks of every listed track, and what its Retry asks again.</summary>
+        const TrackFields RowGroups = TrackFields.Row | TrackFields.Audio | TrackFields.Tags | TrackFields.Video;
+
         int _slot, _shimRows, _keySlot = int.MinValue;
         uint _keyEpoch;
         float _rowH = Track.RowMetrics.RowHeight;
@@ -125,9 +128,13 @@ public readonly partial struct Album
             _open = () => { var a = new Album(_slot); if (a.IsValid) Shell.GoTo(Shell.For(a.Uri, a.Title)); };
             _retry = () =>
             {
-                // The edge first (a failed list is what the strip is about), then the epoch: the row demand re-runs on
-                // it and the planner clears Table.Failed as each group is re-asked, so the verdict re-derives itself.
+                // What the strip is about, a failed list or a failed row batch: each asked again through Refresh, which
+                // clears its failure, so the verdict re-derives itself (never Ensure: while Spotify is unreachable the
+                // planner leaves what it already refused to the reconnect). Then the epoch: both demands re-run for the
+                // rest (the album's own facts, the credits).
                 if (Entities.Current.Edges.AlbumTracks.IsFailed(_slot)) Entities.RefreshEdge(FetchEdge.AlbumTracks, _slot);
+                var slots = new Album(_slot).TrackSlots;
+                if (slots.Length > 0) Entities.Refresh(Entities.Current.Tracks, slots, (uint)RowGroups);
                 _retryEpoch.Value = _retryEpoch.Peek() + 1;
             };
             _menu = () => { var a = new Album(_slot); return a.IsValid ? HeroMenu(a, _overlay) : null; };   // the page's hero menu, lifted (§5.0)
@@ -147,7 +154,7 @@ public readonly partial struct Album
             if (!a.IsValid) return;
             var slots = a.TrackSlots;
             if (slots.Length > 0)
-                Entities.Ensure(MemoryMarshal.Cast<int, Track>(slots), TrackFields.Row | TrackFields.Audio | TrackFields.Tags | TrackFields.Video);
+                Entities.Ensure(MemoryMarshal.Cast<int, Track>(slots), RowGroups);
             // PAGE A PARTIAL LIST — the full page's own rule (Album.Page.cs:362). `_demand` only asks an UNKNOWN edge (an
             // ask that failed must not re-arm itself), so without this a release whose first page answered stayed Partial
             // forever. `_demandRows` reads the edge's Changed, so each landed page asks for the next one from the count it

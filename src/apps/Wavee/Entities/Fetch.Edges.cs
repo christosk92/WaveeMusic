@@ -8,6 +8,7 @@
 //
 //     Entities.EnsureEdge(FetchEdge.Rootlist, me)            ── one ask per (relation, parent, page) per scope
 //        │  WasAsked? → dedupe          (EdgeTableBase.Asked — the edge twin of Table.Asked)
+//        │  StillRefused? → left to the Online transition (Fetch.cs, "the refused asks"); a refresh asks all the same
 //        │  MarkAsked
 //        ├─ DISK FIRST (wave D2): a playlist's membership, first page, still Unknown, never offered to the disk this
 //        │  scope, store open ─→ MarkDiskAsked · Store.ReadList ─→ the persisted list lands through the wire's own
@@ -35,8 +36,9 @@ namespace Wavee;
 public static partial class Fetch
 {
     /// <summary>"This relation of these parents, this page." THE edge door (through <c>Entities.EnsureEdge</c>).
-    /// Dedupes per (relation, parent, page) for the scope; <paramref name="refresh"/> forgets the parent's asks first —
-    /// what a dealer push, a pull-to-refresh or the login sync wants, and never what a page mount wants.
+    /// Dedupes per (relation, parent, page) for the scope, and leaves a page that a still unreachable provider refused to
+    /// <see cref="Resume"/> (<see cref="StillRefused"/>); <paramref name="refresh"/> forgets the parent's asks first —
+    /// what a dealer push, a Retry, a pull-to-refresh or the login sync wants, and never what a page mount wants.
     /// <para><b>DISK BEFORE NETWORK, for a list</b> (wave D2, plan §3.2): a playlist's membership that nothing has
     /// answered this scope is offered to the disk once (<see cref="EdgeTableBase.WasDiskAsked"/>) before anything goes
     /// out. The parent is marked asked FIRST, so the dedupe holds while the read is out; its continuation
@@ -72,7 +74,8 @@ public static partial class Fetch
             if (parent <= Table.None || parent >= table.Count) continue;
             s_planned++;
             if (refresh) edges.ForgetAsked(parent);
-            else if (edges.WasAsked(parent, offset)) { s_deduped++; continue; }
+            else if (edges.WasAsked(parent, offset)
+                     || (edges.IsFailed(parent) && StillRefused(table, parent, edge, offset, out _))) { s_deduped++; continue; }
 
             EntityId id = table.Id[parent];
             EntityProvider provider = ProviderFor(scope, SubjectOf(scope, table, parent), id);

@@ -562,15 +562,19 @@ public readonly partial struct Search
         /// so the vacancy gives way to the shimmer on the next frame).</summary>
         void Retry()
         {
-            if (_facet is SearchFacet.All or SearchFacet.Genres) { RetryAll(); return; }
-            if (!_row.IsValid) return;
-            Entities.Ensure(_row, SearchFields.Results);
+            if (_facet is SearchFacet.All or SearchFacet.Genres) RetryAll();
+            else Reask(_row, SearchFields.Results);
         }
 
-        void RetryAll()
+        void RetryAll() => Reask(_all, SearchFields.All);
+
+        /// <summary>Refresh, never Ensure: while Spotify is unreachable the planner leaves what it already refused to the
+        /// reconnect, and only a Refresh asks past that.</summary>
+        static void Reask(Search row, SearchFields groups)
         {
-            if (!_all.IsValid) return;
-            Entities.Ensure(_all, SearchFields.All);
+            if (!row.IsValid) return;
+            int slot = row.Slot;
+            Entities.Refresh(Entities.Current.Searches, new ReadOnlySpan<int>(in slot), (uint)groups);
         }
     }
 }
