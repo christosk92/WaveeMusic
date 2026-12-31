@@ -48,7 +48,9 @@ public sealed class AudiobookScreen : Component
     {
         var p = UseProps<PodcastPages.HostProps>();
         var m = _m ??= new Book(p.Subject, p.RouteKey);
-        UseEffect(m.Demand);
+        uint epoch = Entities.ScopeEpoch.Value;
+        UseEffect(m.Demand, DepKey.From((int)epoch));
+        UseActivation(onActivated: m.Demand);
         UseEffect(() => m.Leave, DepKey.Empty);
         var snap = UseComputed(m.Compute);
         m.Snap = snap;
@@ -127,11 +129,11 @@ public sealed class AudiobookScreen : Component
             if (show.IsValid) PodcastPages.Leave(show);
         }
 
-        /// <summary>Auto-tracked: the data lane's ask (the show's groups, the book's GraphQL reads, the membership and its rows); re-runs in a new
-        /// scope. The similar books' thin rows come with it.</summary>
+        /// <summary>The data lane's ask (the show's groups, the book's GraphQL reads, the membership and its rows), once per opening and scope, and again
+        /// when a kept page comes back. Never auto-tracked: it then followed every answer, so what was refused was asked again at once, without end, and
+        /// the page never said so. The similar books' thin rows come with it.</summary>
         public void Demand()
         {
-            _ = Entities.ScopeEpoch.Value;
             var show = Entities.Show(subject.Id);
             if (show.IsValid) PodcastPages.Open(show);
         }
@@ -141,6 +143,8 @@ public sealed class AudiobookScreen : Component
         /// <summary>The book's cover, once any answer has named it (a card's thin row does).</summary>
         static string? ArtOf(Show show) => show.Knows(ShowFields.Image) && !show.ImageId.IsEmpty ? Controls.ArtUrl(show.ImageId) : null;
 
+        static string LibraryLabelOf(bool saved) => Loc.Get(saved ? PP.InLibrary : PP.AddLibrary);
+
         public Snapshot Compute()
         {
             _ = Entities.ScopeEpoch.Value;
@@ -149,15 +153,20 @@ public sealed class AudiobookScreen : Component
             var show = scope.Shows.TryGetSlot(subject.Id, out int showSlot) ? new Show(showSlot) : default;
             if (!show.IsValid) return Snapshot.Empty with { View = AudiobookView.Empty with { Uri = UriText } };
             var book = PodcastPages.AudiobookOf(show);                    // reactive: the tables, the library, the book stores
+            bool saved = book.Saved == SaveState.Saved;
             // Still loading, the page holds what it already knows: the cover a card staged stands in the hero at once (the place a card's cover
-            // flies to), the library's column says the name and the author the list beside it says, the rest shimmers until the book lands.
-            if (!book.Loaded || book.Title.Length == 0)
+            // flies to), the library's column says the name and the author the list beside it says, the rest shimmers until the book lands. When its
+            // facts stopped coming, the same view is the failed one; the column's head stays then, and its "..." has the menu of what is known.
+            if (book.HeadState != GroupState.Known)
                 return Snapshot.Empty with
                 {
+                    Show = show,
                     View = AudiobookView.Empty with
                     {
+                        Load = PageReadiness.Stopped(book.HeadState) ? PodcastLoad.Failed : PodcastLoad.Pending,
                         Uri = UriText, ArtUrl = ArtOf(show), Kind = Loc.Get(PP.KindAudiobook), Title = book.Title,
                         ByLabel = Loc.Get(PP.By), Authors = [.. book.Authors.Select(static a => new AudiobookPersonVm(a.Name, a.Uri))],
+                        InLibrary = saved, LibraryLabel = LibraryLabelOf(saved),
                     },
                 };
 
@@ -300,7 +309,6 @@ public sealed class AudiobookScreen : Component
             // ── more by the author and similar books ──
             string firstAuthor = authors.Length > 0 ? authors[0].Name : "";
             var similar = SimilarCards(scope, book.MoreLikeThis, firstAuthor);
-            bool saved = book.Saved == SaveState.Saved;
 
             var view = new AudiobookView(
                 Load: PodcastLoad.Ready,
@@ -320,7 +328,7 @@ public sealed class AudiobookScreen : Component
                 SampleButton: sampleLength.Length > 0 ? PP.Sample(sampleLength) : Loc.Get(PP.SampleRow),
                 SampleTitle: Loc.Get(PP.SampleRow),
                 SampleSub: sampleLength.Length > 0 ? PP.SampleSub(sampleLength) : "",
-                InLibrary: saved, LibraryLabel: Loc.Get(saved ? PP.InLibrary : PP.AddLibrary),
+                InLibrary: saved, LibraryLabel: LibraryLabelOf(saved),
                 PremiumLine: premium, CheckHoursLabel: Loc.Get(PP.CheckHours), TopUpLabel: Loc.Get(PP.TopUp),
                 Price: price, ListPrice: listPrice, BuyLabel: included ? "" : book.BuyLabel.Length > 0 ? book.BuyLabel : Loc.Get(PP.Buy),
                 Chapters: rows.ToImmutable(), NamesMissing: !named && n > 0, ContentsTitle: Loc.Get(PP.Contents), ContentsSub: contentsSub,

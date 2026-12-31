@@ -125,6 +125,7 @@ public sealed class PodcastShowScreen : Component
             CoverDrag = PodcastPages.CoverDrag(hp.Subject),
             CardMenu = m.CardMenu,
             PlayCard = m.PlayCard,
+            Retry = hp.Subject.IsValid ? () => PodcastPages.Retry(hp.Subject) : null,
         };
         return Slots.View(ViewKeys.PodcastShowPage, _props);
     }
@@ -769,8 +770,9 @@ sealed class ShowModel
         _facts = new Facts(head.Title, trailer.IsValid ? trailerId : null, smart?.EpisodeId, smart?.Kind ?? PodcastSmartKind.CaughtUp, freshSlots.ToArray(),
             anyProgress);
 
-        var load = readiness == EdgeState.Failed && n == 0 ? PodcastLoad.Failed
-            : !known || !page.Loaded || readiness == EdgeState.Unknown ? PodcastLoad.Pending
+        // The page fails when the show's own facts stopped coming, or its episodes with none of them here; it waits for both.
+        var load = PageReadiness.Stopped(page.HeadState) || (readiness == EdgeState.Failed && n == 0) ? PodcastLoad.Failed
+            : page.HeadState != GroupState.Known || readiness == EdgeState.Unknown ? PodcastLoad.Pending
             : PodcastLoad.Ready;
         // The parts a filter or a search cannot change are REUSED while their content holds: the page's projection compares them by reference, so a
         // filter switch re-renders the list alone (the hero, the bar and the pane keep their render).

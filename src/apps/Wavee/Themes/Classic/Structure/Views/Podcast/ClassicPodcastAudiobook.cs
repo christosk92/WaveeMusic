@@ -47,22 +47,29 @@ internal static class ClassicPodcastAudiobook
             var p = UseProps<AudiobookPageProps>();
             var facts = TierContext.DrawnIn(UseContext(ThemeFactsContext.Signal)).Value.Tiers;
             var lay = ClassicPodcastTiers.Of(in facts);
+            Action? openFull = UseContext(PodcastPagePlace.OpenFull);
             var live = p.View.Value;
+            // Nothing of the book is here to stand beside the error: it has the whole page (the library's column).
+            if (live.Load == PodcastLoad.Failed)
+                return new BoxEl
+                {
+                    Key = "cpa-failed", Direction = 1, Grow = 1f, MinWidth = 0f,
+                    Children = [Controls.Vacancy(Controls.VacancyVoice.Error, openFull is null ? Controls.VacancyScale.Page : Controls.VacancyScale.Compact, onAction: p.Retry)],
+                };
             bool loading = live.Load == PodcastLoad.Pending;
             var v = loading ? AudiobookView.Placeholder : live;
             bool playing = p.Playing.Value;
             uint tone = loading ? 0u : v.Tone;
             ColorF accent = ClassicPodcastKit.Accent(tone);
-            var a = new Args(p, v, lay, accent, playing, UseContext(PodcastPagePlace.OpenFull));
+            var a = new Args(p, v, lay, accent, playing, openFull);
             var seed = a with { V = AudiobookView.Placeholder };
-            // A part of the cover column behind its skeleton boundary; `says`: it says that the page failed (another part of the same column stays empty then).
-            Element Loads(Func<Args, bool, Element> part, bool says = true) => new SkelRegionEl(
-                Pending: () => p.View.Value.Load == PodcastLoad.Pending, Failed: () => p.View.Value.Load == PodcastLoad.Failed,
-                Content: () => part(a, true), ShimmerSource: () => part(seed, false),
-                OnFailed: says ? static () => Controls.Vacancy(Controls.VacancyVoice.Error) : static () => new BoxEl(), Reveal: SkelReveal.Soft,
+            // A part of the cover column behind its skeleton boundary.
+            Element Loads(Func<Args, bool, Element> part) => new SkelRegionEl(
+                Pending: () => p.View.Value.Load == PodcastLoad.Pending, Failed: static () => false,
+                Content: () => part(a, true), ShimmerSource: () => part(seed, false), OnFailed: null, Reveal: SkelReveal.Soft,
                 Style: SkeletonStyle.Default with { DeriveComponents = true }, Group: null, SmoothResize: true);
             Element? column = lay.Stacked ? null : Loads(static (a, _) => Column(a));
-            Element? rest = lay.Stacked ? Loads(static (a, _) => ClassicPodcastKit.Column([ClassicPodcastKit.Up("cpa-under", Under(a)), .. After(a)]), says: false) : null;
+            Element? rest = lay.Stacked ? Loads(static (a, _) => ClassicPodcastKit.Column([ClassicPodcastKit.Up("cpa-under", Under(a)), .. After(a)])) : null;
             Element head = ClassicPodcastHead.Of(lay, _scroll, stage => Loads((a, live) => OpenHead(a, live ? stage : ShyStage.AtRest)), () => HeadSays(a));
             Element main = new SkelRegionEl(
                 Pending: () => p.View.Value.Load == PodcastLoad.Pending, Failed: static () => false,

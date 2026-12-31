@@ -141,7 +141,7 @@ internal static partial class ZunePodcastShow
                         Compose(placeholder, lay, 0, live: false),
                     ],
                 }, gutter),
-                OnFailed: () => Controls.Vacancy(Controls.VacancyVoice.Error), Reveal: SkelReveal.Soft, Style: SkeletonStyle.Default with { DeriveComponents = true },
+                OnFailed: () => ZuneDetailKit.PageVacancy(Controls.Vacancy(Controls.VacancyVoice.Error, onAction: _p.Retry), gutter), Reveal: SkelReveal.Soft, Style: SkeletonStyle.Default with { DeriveComponents = true },
                 Group: null, SmoothResize: false);
         }
 

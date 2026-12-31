@@ -40,7 +40,7 @@ public sealed record ShowPage(
     Show Show, string Uri, string Title, string Publisher, string ImageUrl, string About, string AboutHtml,
     ShowOrder Order, bool Video, bool Mixed, bool Explicit, Rating? Rating, string[] Categories, Episode Trailer,
     string TrailerUri, SaveState Saved, int TotalEpisodes, EpisodeRow[] Episodes, bool CanLoadMore,
-    int NewSinceLastVisit, long LastVisitUnixMs, Episode ListenNext, string Language, bool IsAudiobook, bool Loaded);
+    int NewSinceLastVisit, long LastVisitUnixMs, Episode ListenNext, string Language, bool IsAudiobook, GroupState HeadState);
 
 public sealed record EpisodePage(
     Episode Episode, string Uri, string Title, Show Show, string ShowTitle, string ImageUrl, string About,
@@ -62,7 +62,7 @@ public sealed record AudiobookPage(
     string Publisher, string Edition, DateOnly? Released, string Language, long TotalDurationMs, Rating? Rating,
     GenreCrumb[] Genres, string About, string AboutHtml, BookAccess Access, BookPrice? Price, string BuyLabel,
     BookPreview? Preview, SaveState Saved, ChapterToc Toc, BookProgress Progress, string[] MoreLikeThis,
-    string ImageUrl, bool Loaded);
+    string ImageUrl, GroupState HeadState);
 
 public static partial class PodcastPages
 {
@@ -108,7 +108,7 @@ public static partial class PodcastPages
             (show.Flags & ShowFlags.Video) != 0, (show.Flags & ShowFlags.Mixed) != 0, (show.Flags & ShowFlags.Explicit) != 0,
             RatingOf(show, null), Lines(Entities.Strings.Resolve(show.TopicsId)), trailer, trailerUri, SavedOf(uri),
             total, rows.ToArray(), rows.Count < total, fresh, lastVisit, ListenNextOf(rows, order), show.Language,
-            show.IsAudiobook, show.Knows(ShowFields.Identity | ShowFields.Facts));
+            show.IsAudiobook, HeadStateOf(show));
     }
 
     public static EpisodePage EpisodeOf(Episode episode)
@@ -173,9 +173,13 @@ public static partial class PodcastPages
             RatingOf(book, meta), GenresOf(book), StripCredits(description), Entities.Strings.Resolve(book.HtmlDescriptionId),
             new BookAccess(signifier, included), PriceOf(book), book.Knows(ShowFields.Sales) ? book.BuyLabel : "", preview,
             meta is { Ok: true, Saved: true } && SavedOf(uri) == SaveState.Unknown ? SaveState.Saved : SavedOf(uri),
-            toc, progress, similar?.Uris ?? [], Entities.Strings.Resolve(book.ImageId),
-            book.Knows(ShowFields.Identity | ShowFields.Facts));
+            toc, progress, similar?.Uris ?? [], Entities.Strings.Resolve(book.ImageId), HeadStateOf(book));
     }
+
+    /// <summary>What a show's or a book's page waits for before it can draw: its name and its facts (tracked). When they stopped coming
+    /// (<see cref="PageReadiness.Stopped"/>) the page is its error with Retry. The answer that brings the facts brings the publisher and the cover
+    /// too, so what is missing then Spotify does not have, and the page draws without it.</summary>
+    static GroupState HeadStateOf(Show show) => Entities.Current.Shows.Observe(show.Slot, (uint)(ShowFields.Title | ShowFields.Facts));
 
     // ══ 2. rules (pure, public so a theme can reuse them) ═════════════════════════════════════════════════════════
 
@@ -509,11 +513,11 @@ public static partial class PodcastPages
 
     static ShowPage EmptyShow(Show show)
         => new(show, "", "", "", "", "", "", ShowOrder.Unknown, false, false, false, null, [], default, "", SaveState.Unknown,
-            0, [], false, 0, 0, default, "", false, false);
+            0, [], false, 0, 0, default, "", false, GroupState.Unasked);
 
     static AudiobookPage EmptyBook(Show book)
         => new(book, "", "", "", "", [], [], "", "", null, "", 0, null, [], "", "", default, null, "", null, SaveState.Unknown,
-            new ChapterToc([], 0, false), default, [], "", false);
+            new ChapterToc([], 0, false), default, [], "", GroupState.Unasked);
 }
 
 /// <summary>The per-show "last visit" stamps (<c>podcast.visits</c>): "showUri=unixMs" entries, most recent first, capped.</summary>

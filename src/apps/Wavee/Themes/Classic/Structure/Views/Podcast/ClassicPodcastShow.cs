@@ -104,7 +104,7 @@ internal static partial class ClassicPodcastShow
             var shown = hv.Load == PodcastLoad.Pending ? HeadOf(s_placeholder) : hv;
             return new SkelRegionEl(
                 Pending: _pending!, Failed: _failed!, Content: () => part(shown, true), ShimmerSource: () => part(HeadOf(s_placeholder), false),
-                OnFailed: says ? static () => Controls.Vacancy(Controls.VacancyVoice.Error) : static () => new BoxEl(), Reveal: SkelReveal.Soft,
+                OnFailed: says ? () => Controls.Vacancy(Controls.VacancyVoice.Error, onAction: _p.Retry) : static () => new BoxEl(), Reveal: SkelReveal.Soft,
                 Style: SkeletonStyle.Default with { DeriveComponents = true }, Group: null, SmoothResize: true);
         }
 
