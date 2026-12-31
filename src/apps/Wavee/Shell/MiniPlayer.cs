@@ -556,14 +556,18 @@ public static partial class MiniPlayer
     /// <summary>The inspector's `mount mini=1`: the window's content alone, filling the inspector's window (its overlay host; the headless root adds the
     /// theme providers), with the mini player reading as open so its pictures run. Nothing can move that window: a shape or a drawer is asked for by the
     /// mount's own size (`w= h=`, `drawer=`, `card=`).</summary>
-    internal static readonly Func<Element> InspectContent = static () =>
-        OverlayHost.Create(Embed.Comp(static () => new Body()), isPrimaryToastHost: false);
+    internal static readonly Func<Element> InspectContent = static () => Inspected(Embed.Comp(static () => new Body()));
 
     /// <summary>The inspector's `mount mini=1 deskW= deskH=`: the window's content at <paramref name="window"/> in the bottom-right corner of a
     /// stand-in screen, under ONE overlay host spanning the screen, so a menu that escapes the real window draws where it would open. That window
     /// glides, as the real one does.</summary>
-    internal static Func<Element> InspectDesk(Size2 window) => () =>
-        OverlayHost.Create(Embed.Comp(new DeskProps(window), static () => new Desk()), isPrimaryToastHost: false);
+    internal static Func<Element> InspectDesk(Size2 window) => () => Inspected(Embed.Comp(new DeskProps(window), static () => new Desk()));
+
+    /// <summary>The content under its overlay host, with the one part of the main window it depends on: what the playing song has for a Canvas.</summary>
+    static Element Inspected(Element content) => OverlayHost.Create(new BoxEl
+    {
+        Grow = 1f, AlignSelf = FlexAlign.Stretch, ZStack = true, Children = [content, Embed.Comp(static () => new CanvasVideo.Observer())],
+    }, isPrimaryToastHost: false);
 
     sealed record DeskProps(Size2 Window);
 
@@ -574,6 +578,7 @@ public static partial class MiniPlayer
         const float Inset = 12f;
 
         readonly Signal<RectF?> _moved = new(null);
+        readonly Signal<bool> _up = new(false);
         Size2 _desk, _window;
 
         public Desk() => ResetFrame(this, fresh: true);
@@ -590,6 +595,8 @@ public static partial class MiniPlayer
         {
             _window = UseProps<DeskProps>().Window;
             _desk = UseContext(Viewport.Size);
+            _ = _up.Value;   // a drawer that was left open moves the window while it is still being mounted: that is seen by the render after it
+            UseEffect(() => _up.SetIfChanged(true), DepKey.Empty);
             var r = _moved.Value ?? Resting;
             return new BoxEl
             {

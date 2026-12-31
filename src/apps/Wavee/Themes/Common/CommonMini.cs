@@ -101,7 +101,7 @@ internal static partial class CommonMini
                     },
                     Embed.Comp(parts, static () => new Card()) with { Key = "mini:card" },
                     Flow.Show(() => p.Drawer.Value != MiniDrawer.None || p.Place.Value is { Split: true, Drawer.H: > 0f },
-                        Stage.Layer with { Key = "mini:drawer", Enter = P.Faded, Exit = P.Faded, Transition = M.Swap, Children = [Embed.Comp(new DrawerProps(p, _pageWheel), static () => new Drawer())] }),
+                        Stage.Layer with { Key = "mini:drawer", Exit = P.Faded, Transition = M.Swap, Children = [Embed.Comp(new DrawerProps(p, _pageWheel), static () => new Drawer())] }),
                     Embed.Comp(parts, static () => new Over()) with { Key = "mini:over" },
                     Embed.Comp(p, static () => new VolumeMark()) with { Key = "mini:volume" },
                 ],
@@ -155,6 +155,8 @@ internal static partial class CommonMini
     /// keeps the page and where it stood. Beside a low card it is the card going on; over a picture it has the song's darker ground.</summary>
     sealed class Drawer : Component
     {
+        bool _split;
+
         public override Element Render()
         {
             var d = UseProps<DrawerProps>();
@@ -163,14 +165,17 @@ internal static partial class CommonMini
             var box = place.Drawer;
             float page = place.Page;
             var c = p.Stage.Colours.Value;
+            bool stays = _split == place.Split;   // its ground follows the song's colours; into another shape it goes at once, or the picture would show through
+            _split = place.Split;
             return Stage.Layer with
             {
                 Children =
                 [
                     P.At(box) with
                     {
-                        Key = "drawer:place", ZStack = true, ClipToBounds = true, HitTestPassThrough = place.Split, OnPointerWheel = d.Wheel,
-                        Fill = place.Split ? ColorF.Transparent : c.Ground, BrushTransitionMs = S.GroundMs,
+                        // over a picture it fades in; beside a card the growing window uncovers it
+                        Key = "drawer:place", ZStack = true, ClipToBounds = true, HitTestPassThrough = place.Split, OnPointerWheel = d.Wheel, Enter = place.Split ? null : P.Faded, Transition = M.Swap,
+                        Fill = place.Split ? ColorF.Transparent : c.Ground, BrushTransitionMs = stays ? S.GroundMs : 0f,
                         Children =
                         [
                             // the page keeps to the card's edge: the window that grows uncovers it
@@ -184,6 +189,8 @@ internal static partial class CommonMini
 
     sealed class Page : Component
     {
+        MiniDrawer _drawn;   // the page that was drawn last: another one takes its place in a fade, the first one is simply there
+
         public override Element Render()
         {
             var p = UseProps<MiniPlayerProps>();
@@ -193,6 +200,8 @@ internal static partial class CommonMini
             var style = StageStyle.Active;
             float top = place.Split ? 0f : M.PageTop, h = MathF.Max(1f, place.Page - top), bleed = CommonStagePanel.Bleed(st.Layout.Value);
             var drawn = p.Drawn.Value;
+            bool swaps = _drawn != MiniDrawer.None && _drawn != drawn;
+            _drawn = drawn;
             Element body;
             if (drawn == MiniDrawer.Queue)
                 body = new BoxEl { Grow = 1f, MinHeight = 0f, Direction = 1, Padding = new Edges4(M.Pad - bleed, M.ListTop, M.Pad - bleed, 0f), Children = [p.QueueView()] };
@@ -208,7 +217,7 @@ internal static partial class CommonMini
                 [
                     Stage.Layer with
                     {
-                        Key = "page:" + drawn, ZStack = false, Direction = 1, Padding = new Edges4(0f, top, 0f, 0f), Enter = P.Faded, Exit = P.Faded, Transition = M.Swap, Children = [body],
+                        Key = "page:" + drawn, ZStack = false, Direction = 1, Padding = new Edges4(0f, top, 0f, 0f), Enter = swaps ? P.Faded : null, Exit = P.Faded, Transition = M.Swap, Children = [body],
                     },
                 ],
             };
