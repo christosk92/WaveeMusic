@@ -574,14 +574,13 @@ internal static class WinUiTrackChrome
             return Plate(active, onClick, onRealized) with { Gap = WinUiListRules.CommandGap, Padding = WinUiListRules.CommandPad, Children = kids };
         }
 
-        /// <summary>Tune as WinUI's AI action: the sparkle in its hue and the word on the command plate, wearing the AI stroke (<see cref="WinUiTuneRules"/>), the
-        /// stroke's wash while lit (tuned, or the strip open). It stands apart from the bar's plain commands on purpose (owner, 2026-11-18: "a lot more prevalent").</summary>
+        /// <summary>Tune: a command like the bar's others but for its sparkle, which is always in the accent; the plate and the word join it while <paramref name="lit"/>
+        /// (tuned, or the strip open).</summary>
         public Element TuneCommand(string label, bool lit, Action onClick)
-            => Plate(false, onClick, null) with
+            => Plate(lit, onClick, null) with
             {
                 Gap = WinUiListRules.CommandGap, Padding = WinUiListRules.CommandPad,
-                BorderBrush = WinUiTuneRules.Stroke, BorderWidth = WinUiTuneRules.StrokeWidth, Gradient = lit ? WinUiTuneRules.LitWash : null,
-                Children = [Icon(Icons.RefineSparkle, WinUiListRules.CommandGlyph) with { Color = WinUiTuneRules.Sparkle }, CommandWord(label, Tok.TextPrimary)],
+                Children = [Icon(Icons.RefineSparkle, WinUiListRules.CommandGlyph) with { Color = WinUiTuneRules.Sparkle }, CommandWord(label, Tok.TextPrimary) with { Color = Ink(lit) }],
             };
 
         /// <summary>Find as a word at Standard and up (W-Album, W-Album-Huge: the glyph and "Find"); the glyph alone below (W-Album-Small).</summary>

@@ -221,14 +221,14 @@ public static class WinUiDetailRules
     public const float FoldSlack = 8f;
 
     /// <summary>The action row's chrome around its probed words: a standard button's (0 11 padding), its glyph and the gap to the word, the Save toggle's
-    /// (padding, the 14 heart and its 4), Tune's (<see cref="WinUiTuneRules.HeroPadX"/> both sides, its glyph and gap).</summary>
+    /// (padding, the 14 heart and its 4).</summary>
     public const float ButtonChrome = 22f, GlyphChrome = 24f, ToggleChrome = 40f;
 
     /// <summary>The Play split's chrome around its word: the label half's padding, glyph and gap, the divider and the square chevron half.</summary>
     public static float PlayChrome(float target) => 2f * (target > Target ? PlayPadCompact : PlayPad) + PlayGlyph + PlayGap + SplitDivider + target;
 
     /// <summary>Tune's chrome around its word.</summary>
-    public static float TuneChrome => 2f * WinUiTuneRules.HeroPadX + WinUiTuneRules.TileGlyph + WinUiTuneRules.HeroGap;
+    public const float TuneChrome = 2f * ActionPad + ActionGlyph + ActionWordGap;
 
     // ── the sticky bar ───────────────────────────────────────────────────────────────────────────────────────────────────────
 

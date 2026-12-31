@@ -234,23 +234,23 @@ internal static partial class WinUiDetailKit
         };
     }
 
-    /// <summary>A bordered standard action (W-Album: the control fill, the elevation stroke, r4, 32 / 40 tall): the glyph and its word, or the glyph alone.</summary>
-    /// <summary>Tune as WinUI's AI action in the hero (owner, 2026-11-18: "a lot more prevalent like an AI button"): the sparkle in its hue and the word (the sparkle
-    /// alone at Compact) on the control plate, wearing the AI stroke, its wash while <paramref name="lit"/> (tuned, or the strip open). Numbers: <see cref="WinUiTuneRules"/>.</summary>
+    /// <summary>Tune in the hero (W-Playlist: a bordered action like its neighbours): the sparkle in the accent and the word, or the sparkle alone. While
+    /// <paramref name="lit"/> (tuned, or the strip open) it is softly filled and its word takes the accent too (<see cref="WinUiTuneRules"/>).</summary>
     static BoxEl TuneAction(string label, Action onClick, float target, bool word, bool lit)
     {
-        Element glyph = Icon(Icons.RefineSparkle, WinUiTuneRules.TileGlyph, WinUiTuneRules.Sparkle);
+        Element glyph = Icon(Icons.RefineSparkle, WinUiDetailRules.ActionGlyph, WinUiTuneRules.Sparkle);
         return new BoxEl
         {
-            Direction = 0, Gap = WinUiTuneRules.HeroGap, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center,
-            Height = target, MinWidth = target, Shrink = 0f, Padding = word ? new Edges4(WinUiTuneRules.HeroPadX, 0f, WinUiTuneRules.HeroPadX, 0f) : default,
-            Corners = Radii.ControlAll, Fill = Tok.FillControlDefault, HoverFill = Tok.FillControlSecondary, PressedFill = Tok.FillControlTertiary,
-            Gradient = lit ? WinUiTuneRules.LitWash : null, BorderBrush = WinUiTuneRules.Stroke, BorderWidth = WinUiTuneRules.StrokeWidth,
+            Direction = 0, Gap = WinUiDetailRules.ActionWordGap, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center,
+            Height = target, MinWidth = target, Shrink = 0f, Padding = word ? new Edges4(WinUiDetailRules.ActionPad, 0f, WinUiDetailRules.ActionPad, 0f) : default,
+            Corners = Radii.ControlAll, Fill = lit ? R.Layer.RowHover : Tok.FillControlDefault, HoverFill = lit ? R.Layer.RowPressed : Tok.FillControlSecondary,
+            PressedFill = Tok.FillControlTertiary, BorderBrush = Tok.ControlElevationBorder, BorderWidth = 1f,
             Role = AutomationRole.Button, Focusable = true, OnClick = onClick,
-            Children = word ? [glyph, Body(label)] : [glyph],
+            Children = word ? [glyph, Body(label) with { Color = lit ? Tok.AccentTextPrimary : Tok.TextPrimary }] : [glyph],
         };
     }
 
+    /// <summary>A bordered standard action (W-Album: the control fill, the elevation stroke, r4, 32 / 40 tall): the glyph and its word, or the glyph alone.</summary>
     static BoxEl BorderedAction(string? glyph, string label, Action onClick, float target, bool word, bool enabled = true)
     {
         if (!word)
