@@ -27,8 +27,9 @@ internal static class WinUiAudiobookParts
 {
     // ══ THE BYLINE ══════════════════════════════════════════════════════════════════════════════════════════════════════════════
 
-    /// <summary>"By Imogen Hartley   Narrated by Daniel Osei": the names semibold in the primary ink, links where they have a page.</summary>
-    public static Element Byline(AudiobookView v, Action<string> open)
+    /// <summary>"By Imogen Hartley   Narrated by Daniel Osei": the names semibold in the primary ink, links where they have a page. The narrator comes with the
+    /// book's details and takes a line of their own in a narrow column: <paramref name="opens"/> opens that line while what stands under it makes room.</summary>
+    public static Element Byline(AudiobookView v, Action<string> open, LayoutTransition? opens)
     {
         var kids = new List<Element>(2);
         if (v.Authors.Length > 0) kids.Add(Credit(v.ByLabel, v.Authors, open));
@@ -36,7 +37,7 @@ internal static class WinUiAudiobookParts
         return new BoxEl
         {
             Direction = 0, Wrap = true, Gap = AB.BylineGap, Margin = new Edges4(0f, AB.BylineTop - AB.IdGap, 0f, 0f), MinWidth = 0f,
-            Children = [.. kids],
+            ClipToBounds = true, Layout = opens, Children = [.. kids],
         };
     }
 
@@ -324,7 +325,7 @@ internal static class WinUiAudiobookParts
 
     // ══ THE ABOUT CARD ══════════════════════════════════════════════════════════════════════════════════════════════════════════
 
-    public static Element About(AudiobookView v, AudiobookPageProps p, WinUiAudiobookLayout lay)
+    public static Element About(AudiobookView v, AudiobookPageProps p, WinUiAudiobookLayout lay, LayoutTransition fact)
     {
         var kids = new List<Element>(6) { BodyStrong(v.AboutTitle) };
         // The provider's HTML through the house rich text (the kit's renderer, ParseRich: paragraphs, bold, lists, links routed in-app; never a tag or
@@ -332,8 +333,8 @@ internal static class WinUiAudiobookParts
         if (v.AboutHtml.Length > 0)
             kids.Add(Controls.ExpandableRichTextFlex(v.AboutHtml, Body("").Size, Tok.TextSecondary, Tok.AccentTextPrimary, AB.AboutLines, AB.AboutKey, p.OpenRoute));
         if (v.SampleId is not null) kids.Add(SampleRow(v, p));
-        if (v.Facts.Length > 0) kids.Add(Facts(v.Facts));
-        if (RatingCard(v, p) is { } rating) kids.Add(rating);
+        if (v.Facts.Length > 0) kids.Add(Facts(v.Facts, fact));
+        if (RatingCard(v, p) is { } rating) kids.Add(rating with { Layout = fact });
         return Card(AB.AboutKey, Edges4.All(AB.AboutPad), AB.AboutGap, [.. kids]) with
         {
             Width = lay.TwoColumns ? AB.AboutWidth : float.NaN, Shrink = 0f,
@@ -357,13 +358,13 @@ internal static class WinUiAudiobookParts
         };
     }
 
-    static Element Facts(ImmutableArray<PodcastFact> facts)
+    static Element Facts(ImmutableArray<PodcastFact> facts, LayoutTransition fact)
     {
         var rows = new Element[facts.Length];
         for (int i = 0; i < rows.Length; i++)
             rows[i] = new BoxEl
             {
-                Direction = 0, Gap = AB.FactsColGap, MinWidth = 0f,
+                Key = AB.FactKey + facts[i].Label, Direction = 0, Gap = AB.FactsColGap, MinWidth = 0f, Layout = fact,
                 Children =
                 [
                     Body(facts[i].Label) with { Width = AB.FactsLabel, Shrink = 0f, Color = Tok.TextTertiary },

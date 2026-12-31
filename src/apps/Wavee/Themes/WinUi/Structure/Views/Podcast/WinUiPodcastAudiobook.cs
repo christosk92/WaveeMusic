@@ -60,15 +60,16 @@ internal static class WinUiPodcastAudiobook
             // Nothing of the book is here to stand beside the error: it has the whole page, as the podcast page's does.
             if (v.Load == PodcastLoad.Failed)
                 return new BoxEl { Key = "podcast-page-failed", Direction = 1, Grow = 1f, MinWidth = 0f, Children = [Controls.Vacancy(Controls.VacancyVoice.Error, onAction: p.Retry)] };
-            if (v.Load != PodcastLoad.Pending && _orderFor != v.Uri)
+            bool stands = _orderFor == v.Uri;   // the book is on the page: what lands now joins it
+            if (v.Load != PodcastLoad.Pending && !stands)
             {
                 _orderFor = v.Uri;
                 _aboutFirst = v.State == AudiobookState.NotStarted;
             }
-            Element real = Column(v, p, lay, inset, _scroll, _aboutFirst);
+            Element real = Column(v, p, lay, inset, _scroll, _aboutFirst, stands ? AB.Late : AB.Block);
             var region = new SkelRegionEl(
                 Pending: () => p.View.Value.Load == PodcastLoad.Pending, Failed: static () => false,
-                Content: () => real, ShimmerSource: () => Column(AudiobookView.Placeholder, p, lay, inset, null, true, known: v),
+                Content: () => real, ShimmerSource: () => Column(AudiobookView.Placeholder, p, lay, inset, null, true, AB.Block, known: v),
                 OnFailed: null, Reveal: SkelReveal.Soft, Style: SkeletonStyle.Default, Group: null, SmoothResize: false);
             Element content = new BoxEl { Direction = 1, MinWidth = 0f, Children = [region] };
             return WinUiPodcastKit.Page(p.RouteKey, v.Tone, Ctx.Provide(WinUiAudiobookParts.PageScroll, (ScrollHandle?)_scroll, content), _scroll);
@@ -79,11 +80,11 @@ internal static class WinUiPodcastAudiobook
 
     /// <summary>The page's column over <paramref name="v"/>. <paramref name="scroll"/>: the live page's scroller, whose top its head is pinned to. The loading
     /// shimmer's column (over the placeholder) has none, its hero stands still, and it gets the view the page holds while it loads as
-    /// <paramref name="known"/>: what that already names stands in the shimmer as itself.</summary>
+    /// <paramref name="known"/>: what that already names stands in the shimmer as itself. <paramref name="fact"/>: how a fact or the rating moves and comes.</summary>
     static Element Column(AudiobookView v, AudiobookPageProps p, WinUiAudiobookLayout lay, float inset, ScrollHandle? scroll, bool aboutFirst,
-        AudiobookView? known = null)
+        LayoutTransition fact, AudiobookView? known = null)
     {
-        var kids = new List<Element>(3) { Premium(v, p), Columns(v, p, lay, aboutFirst) };
+        var kids = new List<Element>(3) { Premium(v, p), Columns(v, p, lay, aboutFirst, fact) };
         // The similar books stand under the contents: they are drawn once something says how many chapters there are, where they will stay.
         if (v.Similar.Length > 0 && !v.ChaptersUnsized)
         {
@@ -163,7 +164,7 @@ internal static class WinUiPodcastAudiobook
                         Direction = 0, Gap = lay.ColGap, MinWidth = 0f,
                         Children = [cover, stage.Holds(new BoxEl { Direction = 1, Gap = AB.IdGap, Grow = 1f, Shrink = 1f, Basis = 0f, MinWidth = 0f, Children = [eyebrow, id] })],
                     }),
-                    up, cmds,
+                    up, Glides(cmds, stage),
                 ],
             });
         }
@@ -233,10 +234,17 @@ internal static class WinUiPodcastAudiobook
         if (v.Subtitle.Length > 0)
             kids.Add(stage.Words("ab-hero:subtitle",
                 new TextEl(v.Subtitle) { Size = lay.SubtitleSize, LineHeight = lay.SubtitleLine, Color = Tok.TextSecondary, Wrap = TextWrap.Wrap, MinWidth = 0f }));
-        if (v.Authors.Length + v.Narrators.Length > 0) kids.Add(stage.Words("ab-hero:byline", WinUiAudiobookParts.Byline(v, p.OpenUri)));
-        kids.Add(stage.Words("ab-hero:meta", Meta(v)));
+        if (v.Authors.Length + v.Narrators.Length > 0) kids.Add(stage.Words("ab-hero:byline", WinUiAudiobookParts.Byline(v, p.OpenUri, Under(stage))));
+        kids.Add(Glides(stage.Words("ab-hero:meta", Meta(v)), stage));
         return stage.Holds(new BoxEl { Direction = 1, Gap = AB.IdGap, MinWidth = 0f, Children = [.. kids] });
     }
+
+    /// <summary>How a part of the hero moves when the byline over it takes another line (the narrator's, in a narrow column): as the page's blocks do. The
+    /// parts of a pinned head stand where the scroll puts them.</summary>
+    static LayoutTransition? Under(ShyStage stage) => stage.Pinned ? null : AB.Block;
+
+    /// <summary><paramref name="piece"/> in a box that moves so: the piece's own place is the scroll's.</summary>
+    static BoxEl Glides(Element piece, ShyStage stage) => stage.Holds(new BoxEl { Direction = 1, Shrink = 0f, MinWidth = 0f, Layout = Under(stage), Children = [piece] });
 
     /// <summary>"Audiobook · Nonfiction · Business &amp; Careers [Included in Premium]" on ONE line: the kind word opens the Browse category of
     /// audiobooks (a house HyperlinkButton: rest, hover, pressed, focus); each genre is a link that searches its words (AUDIOBOOK_GENRE ids are not
@@ -344,12 +352,15 @@ internal static class WinUiPodcastAudiobook
             var buttons = sample is null ? new Element[] { primary } : [primary, sample];
             return stage.Holds(new BoxEl
             {
-                Key = AB.UpKey, Direction = 1, Gap = AB.UpGapCompact, MinWidth = 0f,
+                Key = AB.UpKey, Direction = 1, Gap = AB.UpGapCompact, MinWidth = 0f, Layout = Under(stage),
                 Children = [stage.Holds(new BoxEl { Direction = 0, Gap = AB.CmdGap, MinWidth = 0f, Children = buttons }), label, tools],
             });
         }
         var kids = sample is null ? new Element[] { primary, label, tools } : [primary, sample, label, tools];
-        return stage.Holds(new BoxEl { Key = AB.UpKey, Direction = 0, Gap = AB.UpGap, AlignItems = FlexAlign.Center, MinHeight = AB.UpMinHeight, MinWidth = 0f, Children = kids });
+        return stage.Holds(new BoxEl
+        {
+            Key = AB.UpKey, Direction = 0, Gap = AB.UpGap, AlignItems = FlexAlign.Center, MinHeight = AB.UpMinHeight, MinWidth = 0f, Layout = Under(stage), Children = kids,
+        });
     }
 
     static Element Label(AudiobookView v, AudiobookPageProps p, WinUiAudiobookLayout lay, bool pinned)
@@ -467,7 +478,7 @@ internal static class WinUiPodcastAudiobook
 
     // ══ THE COLUMNS ═════════════════════════════════════════════════════════════════════════════════════════════════════════════
 
-    static Element Columns(AudiobookView v, AudiobookPageProps p, WinUiAudiobookLayout lay, bool aboutFirst)
+    static Element Columns(AudiobookView v, AudiobookPageProps p, WinUiAudiobookLayout lay, bool aboutFirst, LayoutTransition fact)
     {
         Element chapters = new BoxEl
         {
@@ -475,7 +486,7 @@ internal static class WinUiPodcastAudiobook
             MinWidth = 0f,
             Children = [WinUiAudiobookParts.Line(v, p, lay), WinUiAudiobookParts.Contents(v, p, lay)],
         };
-        Element about = WinUiAudiobookParts.About(v, p, lay) with { Layout = AB.Block };
+        Element about = WinUiAudiobookParts.About(v, p, lay, fact) with { Layout = AB.Block };
         aboutFirst &= !lay.TwoColumns;
         return new BoxEl
         {

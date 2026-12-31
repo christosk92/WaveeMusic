@@ -564,7 +564,7 @@ internal static class ClassicPodcastAudiobook
         var side = new List<Element>(3);
         if (v.SampleId is not null && v.State != AudiobookState.NotStarted)
             side.Add(Button.Create(v.SampleButton, p.PlaySample, glyph: Icons.Play) with { Key = "cpa-about-sample", Shrink = 0f, AlignSelf = FlexAlign.Start });
-        if (v.Facts.Length > 0) side.Add(ClassicPodcastKit.Facts(v.Facts, "cpa-facts", grow: ClassicTierMotion.Resize));   // the book's length comes last
+        if (v.Facts.Length > 0) side.Add(ClassicPodcastKit.Facts(v.Facts, "cpa-facts", grow: ClassicTierMotion.Resize));   // most come with the book's details, its length last
         if (Rating(a) is { } rating) side.Add(rating);
         var sideBox = new BoxEl
         {
