@@ -45,12 +45,14 @@ internal static class ClassicPodcastAudiobook
         readonly Func<float> _formSeed;
         readonly Action _tradeOver;
         IReadSignal<ThemeFacts> _facts = null!;
+        IReadSignal<Size2> _window = null!;
         ClassicPodcastKit.FormTrade _trade;
-        int _form = -1;
+        bool _column;
+        bool? _stacked;
 
         public PageHost()
         {
-            _formSeed = () => ClassicPodcastTiers.FormSeed(_facts.Peek().Tiers);
+            _formSeed = () => ClassicPodcastTiers.FormSeed(_facts.Peek().Tiers, _window.Peek().Width, _column);
             _tradeOver = () =>
             {
                 if (_trade == ClassicPodcastKit.FormTrade.None) return;
@@ -64,22 +66,21 @@ internal static class ClassicPodcastAudiobook
             var p = UseProps<AudiobookPageProps>();
             _facts = TierContext.DrawnIn(UseContext(ThemeFactsContext.Signal));
             var facts = _facts.Value.Tiers;
-            var lay = ClassicPodcastTiers.Of(in facts);
-            if (UseContext(PodcastPagePlace.Embedded))
-            {
-                // Its own width, not the facts' rung: a panel sliding open beside it changes the form once, at the width it lands on, and a crossing commits with its
-                // "before" captured, so the parts glide.
-                var room = UseStructureWidth(P.RoomStep);
-                int form = UseTier(ClassicPodcastTiers.Form, TierSource.Measured(room, _formSeed)).Value;
-                lay = ClassicPodcastTiers.InColumn(in facts, form);
-                // The forms are trading places from the render that finds a new one until their glide is over. Changed back before that, they glide back.
-                _ = _traded.Value;
-                if (form != _form && _form >= 0)
-                    _trade = lay.Stacked && _trade == ClassicPodcastKit.FormTrade.None && _scroll.Offset.Peek() > P.ColumnPadTop
-                        ? ClassicPodcastKit.FormTrade.Unseen : ClassicPodcastKit.FormTrade.Seen;
-                _form = form;
-                UseTimeout(_tradeOver, P.TradeMs, DepKey.From(form));
-            }
+            _window = UseContextSignal(Viewport.Size);
+            _column = UseContext(PodcastPagePlace.Embedded);
+            // Its own width, not the facts': a panel sliding open beside it changes the form once, at the width it lands on, and a crossing commits with its "before"
+            // captured, so the parts glide. It comes a frame after the window's tier or the navigation pane: on the frame the content card starts to glide it holds back
+            // the motion of all that is in it, and the forms would swap at once.
+            var room = UseStructureWidth(P.RoomStep);
+            int form = UseTier(_column ? ClassicPodcastTiers.ColumnForm : ClassicPodcastTiers.Form, TierSource.Measured(room, _formSeed)).Value;
+            var lay = ClassicPodcastTiers.Book(in facts, form);
+            // The forms are trading places from the render that finds a new one until their glide is over. Changed back before that, they glide back.
+            _ = _traded.Value;
+            if (_stacked is { } was && was != lay.Stacked)
+                _trade = lay.Stacked && _trade == ClassicPodcastKit.FormTrade.None && _scroll.Offset.Peek() > P.ColumnPadTop
+                    ? ClassicPodcastKit.FormTrade.Unseen : ClassicPodcastKit.FormTrade.Seen;
+            _stacked = lay.Stacked;
+            UseTimeout(_tradeOver, P.TradeMs, DepKey.From(lay.Stacked ? 1 : 0));
             Action? openFull = UseContext(PodcastPagePlace.OpenFull);
             var live = p.View.Value;
             // Nothing of the book is here to stand beside the error: it has the whole page (the library's column).

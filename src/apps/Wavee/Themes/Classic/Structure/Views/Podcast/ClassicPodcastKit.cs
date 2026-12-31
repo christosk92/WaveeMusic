@@ -4,8 +4,8 @@
 //
 //   Page(...)        the cover-tone ground under the page; from Small up a row of [the cover column (the rail's layer fill, its own scroller, as Classic's
 //                    detail rail) | the list column (the page's scroller)]; at Compact one scroller, the column stacked over the list, its first parts the
-//                    page's pinned head (`ClassicPodcastHead`). The two forms are a declared swap (`ClassicTierMotion.SwapFade`). A book in the library's column takes
-//                    them by its own room, and there one opens as the other closes (`ClassicPodcastLayout.Slides`).
+//                    page's pinned head (`ClassicPodcastHead`). The two forms are a declared swap (`ClassicTierMotion.SwapFade`). A book's page takes them by its
+//                    own room, and there one opens as the other closes (`ClassicPodcastLayout.Slides`).
 //   Kind / Title / Sub / Line   the column's words: the kind line (a link where it has a hub) with its tags, the 28/36 title (22/28 for an episode),
 //                    the 14/20 secondary sub, the 12/18 lines.
 //   Ledger(...)      the listened bar: played, in progress, to go, new, each a segment drawn to its count, and its words under it.
@@ -90,7 +90,7 @@ internal static class ClassicPodcastKit
         if (lay.Stacked) mainBox = mainBox.StickyClip(lay.BandH);
         Element place = CommonShyHead.Pin("cp-head-place", head, lay.Slides ? PageScope : null);
         Element[] over = rest is null ? [place] : [place, Rest(rest, lay.BandH)];
-        // In the library's column what stands over the list is one box (beside the cover column: the list's top space). It opens and closes whole, and the list rides its
+        // On a book's page what stands over the list is one box (beside the cover column: the list's top space). It opens and closes whole, and the list rides its
         // foot; over a list that is scrolled it opens out of sight, and the scroller holds the line that is read. Between two trades it has no motion of its own: a part in
         // it that grows carries the list itself, as at Compact.
         if (lay.Slides)
@@ -161,9 +161,10 @@ internal static class ClassicPodcastKit
             Padding = new Edges4(P.ColumnPadStart, P.ColumnPadTop, P.ColumnPadEnd, P.ColumnPadBottom + R.Space.DockReserve),
             Children = [column],
         }) with { Key = "cp-column-scroll:" + key, Grow = 1f, MinHeight = 0f, EdgeCues = ScrollEdgeCues.None };
-        // A column that closes keeps what it holds while it does: the scroller fades out whole.
+        // A column that closes keeps what it holds while it does: the scroller fades out whole. One that opens uncovers it: it is as wide as it will be from the first frame,
+        // so nothing in it wraps anew on the way.
         if (lay.Slides && held is not null)
-            held = new BoxEl { Key = "cp-column-held", Direction = 1, Grow = 1f, MinWidth = 0f, MinHeight = 0f, Exit = ClassicTierMotion.SwapFade, Children = [held] };
+            held = new BoxEl { Key = "cp-column-held", Direction = 1, Grow = 1f, MinWidth = lay.ColumnW, MinHeight = 0f, Exit = ClassicTierMotion.SwapFade, Children = [held] };
         return new BoxEl
         {
             Key = "cp-page:" + key, Direction = 0, Grow = 1f, MinWidth = 0f, MinHeight = 0f, ClipToBounds = true, Fill = Ground(tone), AlignItems = FlexAlign.Stretch,
