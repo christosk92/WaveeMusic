@@ -2,7 +2,7 @@
 kind: changed
 issues: []
 contract: breaking
-contract-note: "One set of full-screen views for every theme: a theme states StagePolicy.Plan and StageStyle. Gone: the view keys StagePictureChrome, StageTopBar, StageTransport, StageOptions, StageBackdrop, StageHero, StageArtistName, StageFace, StageFaceScrim, StageSpectrum, StageNowPlayingCard, StageIdentity, QueueStageShelf and StageUpNext, StagePolicy's aspect classes and tier metrics, and the StageArmTable role (PlayerColours instead). New: StageStyle, PlayerColours, PlayerSeekRequest, VideoPipProps.StagedCorner"
+contract-note: "One set of full-screen views for every theme: a theme states StagePolicy.Plan, StageStyle and its LyricsPlayerRows. Gone: the view keys Queue.StageShelf and Stage.ArtistName, Backdrop, Face, FaceScrim, Hero, Identity, NowPlayingCard, Options, PictureChrome, Spectrum, TopBar and Transport; StagePolicy's aspect classes and tier metrics; StageCaptionVeil; the on-media members of LyricsInkRoles; ILyricsHost.OnStage (now OnPlayer) and Accent. New: Stage.Foreground, the style keys Player.Stage and Player.Lyrics, PlayerColours, PlayerSeekRequest, VideoPipProps.StagedCorner"
 ---
 **The full-screen player keeps everything in one place.** The picture, the title and the buttons stay where they are,
 and lyrics, up next and the artist open in a panel on the right, each with one button or key (L, Q, A). All pictures (G)
