@@ -144,7 +144,9 @@ public enum Authority : byte
 
 /// <summary>How badly a batch is wanted. Declared here rather than nested in <c>Fetch</c> because it is part of the
 /// <see cref="Entities.Ensure"/> signature every page calls — <c>Fetch.cs</c> must NOT declare a second one.</summary>
-public enum FetchPriority : byte { Prefetch, Visible, Playback }
+/// <remarks><see cref="Idle"/>: nothing on the page waits for it, so it must not hold up what does. Asked on a turn
+/// (<see cref="Fetch.WhenQuiet"/>), and its answer does not count as the page's work.</remarks>
+public enum FetchPriority : sbyte { Idle = -1, Prefetch, Visible, Playback }
 
 // ── 2. identity: the packed id, base62, and the uri as a view over it ────────────────────────────────────────────────
 //
@@ -2397,6 +2399,7 @@ public static partial class Entities
         uint publication = ++Publication;
         for (int i = 0; i < s_dirty.Count; i++) s_dirty[i].PublishNow(publication);
         s_dirty.Clear();
+        Fetch.Stir();                 // whoever reads this may ask for more: who waits for a quiet app looks again after that
         return publication;
     }
 

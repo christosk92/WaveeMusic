@@ -16,7 +16,7 @@
 // cadence's next likely date.
 //
 // THE VISIT: Wavee stores no last visit yet (the data lane's `PodcastPages.Open/Leave`), so "new since your last visit" is "published after the show's
-// last play" (`ShowLedger.IsFresh`): a first visit marks nothing new.
+// last play" (`ShowLedger.HasNew`): a first visit marks nothing new.
 
 using System.Collections.Immutable;
 using System.Globalization;

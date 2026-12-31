@@ -17,7 +17,8 @@
 //   SHELL: the runner keeps at most four requests in flight, hands each provider a batch of at most 300 uris (the
 //     one copy of the extended-metadata ceiling 0.2.9 spread across seven services), and takes answers back on the
 //     UI thread through `Answer` / `Failed`. WHICH routes a provider sends for a batch is `FetchRoutes` (the named
-//     partial `Fetch.Routes.cs`), and the relation half of the door is `Fetch.Edges.cs`.
+//     partial `Fetch.Routes.cs`), and the relation half of the door is `Fetch.Edges.cs`. Who can wait until the app asks
+//     for nothing else takes a turn through `Fetch.Quiet.cs`.
 //
 // THE DRAIN (wave D4, plan §3.5 — "the query layer batches", the half of P4 that never existed). A door never sends:
 // `Plan`, `Continue`, `PlanEdge` and the disk leg's `AfterDisk` bucket their rows and OWE a drain, and the host calls
@@ -650,6 +651,7 @@ public static partial class Fetch
         s_misses.Clear();             // per-(table,slot) miss counts index the OLD table set too (see Fetch.Miss.cs)
         s_inFlight = 0;
         s_drainOwed = s_held = false;          // nothing is bucketed, so nothing is owed or held
+        ForgetTurns();
         // Boot may run before `Entities.Boot` has a scope (a test calling Reset): read defensively.
         Scope? current = Entities.Current;
         s_scopeEpoch = current is null ? 0u : current.Epoch;
@@ -776,6 +778,7 @@ public static partial class Fetch
             if (disk > 0 && Store.Read(scope, table, span[..disk], diskWanted, priority))
             {
                 s_toDisk += disk;
+                s_reading++;
                 // THE DISK READ IS A REQUEST: it seats its rows until `Continue` (its continuation, posted to the UI thread
                 // whatever the read found) gives the seats back.
                 for (int i = 0; i < disk; i++) table.Seat(span[i], stamp);
@@ -807,6 +810,7 @@ public static partial class Fetch
     {
         if (slots.IsEmpty) return;
         if (!ReferenceEquals(scope, Entities.Current)) return;   // C7: the disk answered into a replaced set (its seats went with its tables)
+        Landed(priority);
 
         int[] scratch = ArrayPool<int>.Shared.Rent(slots.Length);
         uint[] needs = ArrayPool<uint>.Shared.Rent(slots.Length);
@@ -834,6 +838,37 @@ public static partial class Fetch
             }
             ArrayPool<int>.Shared.Return(scratch);
             ArrayPool<uint>.Shared.Return(needs);
+        }
+    }
+
+    /// <summary>What the disk kept of these rows, and no server: the row twin of <see cref="ReadKeptEpisodes"/>. It also reads the
+    /// rows somebody has answered about but never offered to the disk, which a plain ask takes for read: the login's read of
+    /// the listening history writes a place onto every episode played in the last six months. Of those it restores
+    /// <paramref name="groups"/> alone, because what memory holds of the rest is this session's, and newer.
+    /// <para>The rows are in flight until the read lands, but nobody has ASKED for them: whoever wants them from the server
+    /// meanwhile, or of what the disk did not have, asks as always.</para></summary>
+    public static void ReadKept(Scope scope, Table table, ReadOnlySpan<int> slots, uint groups)
+    {
+        if (slots.IsEmpty) return;
+        DropStaleScope(scope);
+        int[] rows = ArrayPool<int>.Shared.Rent(slots.Length);
+        int unread = 0, answered = slots.Length;
+        foreach (int slot in slots)
+        {
+            table.Touched[slot] = Entities.Now;
+            if (table.FetchedAt[slot] == 0) rows[unread++] = slot;
+            else rows[--answered] = slot;
+        }
+        Read(rows.AsSpan(0, unread), uint.MaxValue);
+        Read(rows.AsSpan(answered, slots.Length - answered), groups);
+        ArrayPool<int>.Shared.Return(rows);
+
+        void Read(ReadOnlySpan<int> some, uint restore)
+        {
+            if (!Store.Read(scope, table, some, 0, FetchPriority.Idle, restore)) return;
+            s_toDisk += some.Length;
+            s_reading++;
+            foreach (int slot in some) table.Seat(slot, Stamp(scope.Epoch));
         }
     }
 
@@ -1000,6 +1035,7 @@ public static partial class Fetch
         s_refused.Clear();            // every entry indexes the OLD table set; the new scope has no marks to resume
         s_misses.Clear();             // ditto (Fetch.Miss.cs) — a new scope's rows have missed nothing yet
         s_held = false;               // a HELD bucket is dropped with the rest: its slots index the old set too (C7)
+        ForgetTurns();
         for (int i = 0; i < s_providers.Length; i++) s_providers[i]?.Abandon(scope.Epoch);
         // In-flight batches are NOT cancelled here: their answers are dropped by `Staging.Epoch` at the commit (C7),
         // and forgetting the tickets would leak the slots in `s_active`.
@@ -1013,11 +1049,12 @@ public static partial class Fetch
     /// <see cref="Pump"/> at the end of every door made four one-row Ensures four one-uri POSTs. Pumps when a drain is
     /// owed or a bucket is being held (<see cref="CanSend"/>), and is two bool compares otherwise: nothing allocates on
     /// a tick with nothing to send. Adds at most one tick of latency to a non-Playback ask (8 ms at 120 Hz) and takes
-    /// away the queueing behind one-uri requests that <see cref="MaxInFlight"/> caused. UI THREAD.</summary>
+    /// away the queueing behind one-uri requests that <see cref="MaxInFlight"/> caused. A tick with nothing to send is also
+    /// when who waits for a quiet app is looked after (<see cref="WhenQuiet"/>). UI THREAD.</summary>
     public static void Drain()
     {
-        if (!s_drainOwed && !s_held && !AnyDue()) return;
-        Pump(PumpVia.Drain);
+        if (s_drainOwed || s_held || AnyDue()) Pump(PumpVia.Drain);
+        else if (s_whenQuiet is not null) GiveTurn();
     }
 
     /// <summary>Is a backed-off bucket DUE and sendable right now — past its deadline, its provider registered and not
@@ -1482,8 +1519,10 @@ public static partial class Fetch
         ClearRouteIndex(batch);
         SettleTicket(ticket);
 
+        FetchPriority of = batch.Priority;
         Recycle(batch);
         Pump(PumpVia.Answer);
+        Settled(of);
     }
 
     /// <summary>A provider could not answer. UI THREAD ONLY.
@@ -1538,8 +1577,10 @@ public static partial class Fetch
         ClearRouteIndex(batch);
         SettleTicket(ticket);
 
+        FetchPriority of = batch.Priority;
         Recycle(batch);
         Pump(PumpVia.Failed);
+        Settled(of);
     }
 
     /// <summary>Settle a row batch's marks: each row it carried is unseated (<c>Table.Outstanding</c>) and its in-flight
@@ -1690,6 +1731,7 @@ public static partial class Fetch
     {
         s_resumedAfter = s_ticket;
         Replan(default);
+        Stir();                            // the gate is open: who waits for a quiet app may have waited for that
     }
 
     /// <summary>The user turns to <paramref name="subject"/> (opens its page, its drawer or its sheet, picks it in the library,
@@ -1960,7 +2002,7 @@ public static partial class Entities
     /// <summary>These rows' KNOWN groups belong to an ended edition: mark them stale and ask again, while the rows keep
     /// rendering what they have (<see cref="Fetch.Invalidate"/>). The rollover twin of <see cref="Refresh"/> — Refresh
     /// re-asks what is not known, this re-asks what is. Called from a wall-clock fact (a daylist's rollover, a chart's
-    /// week), never from a page mount.</summary>
+    /// week, the hour a podcast's newest date is good for), never from a page mount alone.</summary>
     public static void Invalidate(Table table, ReadOnlySpan<int> slots, uint groups, FetchPriority priority = FetchPriority.Visible)
         => Fetch.Invalidate(Current, table, slots, groups, priority);
 

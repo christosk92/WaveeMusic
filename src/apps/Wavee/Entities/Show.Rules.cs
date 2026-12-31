@@ -18,13 +18,19 @@ namespace Wavee;
 
 // ══ 1. NEW SINCE YOU WERE HERE ═══════════════════════════════════════════════════════════════════════════════════════
 
-/// <summary>The show's "new since you were here" rule (the followed shows' new mark, <c>User.ShowHasNew</c>).</summary>
+/// <summary>The show's "new since you were here" rule (the followed shows' new mark, <c>LibraryMarks.HasNew</c>).</summary>
 public static class ShowLedger
 {
-    /// <summary>"New since you were here" — UNPLAYED (≤ .01 — a started episode is not news) and published STRICTLY after the
-    /// show's last play. A show never played has no "since" (<paramref name="lastPlayedAt"/> 0 ⇒ false), nor has an undated episode.</summary>
-    public static bool IsFresh(float pct, int publishedAt, int lastPlayedAt)
-        => lastPlayedAt > 0 && publishedAt > lastPlayedAt && pct <= Episode.Rules.InProgressFloor;
+    /// <summary>An episode's date is a day (its midnight), so the show's newest is the episode of that date until the day is over.</summary>
+    const int Day = 86_400;
+
+    /// <summary>"New since you were here" — an episode came out STRICTLY after the show's last play, and nobody has started or finished
+    /// it. A show never played has no "since" (<paramref name="lastPlayedAt"/> 0 ⇒ false). Either witness will do, 0 where it says nothing:
+    /// <paramref name="untouchedAt"/>, the date of the newest episode at hand that nobody touched, or <paramref name="latestAt"/>, when the
+    /// show says its newest came out, which speaks for the episodes that are not at hand — unless that newest one is dealt with
+    /// (<paramref name="touchedAt"/>, the date of the newest episode somebody did touch: marked finished, it has no play).</summary>
+    public static bool HasNew(int lastPlayedAt, int untouchedAt, int touchedAt, int latestAt)
+        => lastPlayedAt > 0 && (untouchedAt > lastPlayedAt || latestAt > lastPlayedAt && latestAt >= touchedAt + Day);
 }
 
 // ══ 2. THE CADENCE ═══════════════════════════════════════════════════════════════════════════════════════════════════

@@ -519,7 +519,7 @@ public static class ZuneLibraryTiers
     /// navigator's width is the flexible column's (no grip), so no resting width is stated.</summary>
     public static LibraryTierPolicy Policy { get; } = new()
     {
-        SmallCardCellMin = 96f, GroupAlbumsByArtist = true, PlaylistsMasterDetail = true, PodcastsEpisodesFirst = true, PaneFromLayout = ZuneLibraryLadders.PaneLayout,
+        SmallCardCellMin = 96f, GroupAlbumsByArtist = true, PlaylistsMasterDetail = true, PodcastsEpisodesFirst = true, NewEpisodeMarks = true, PaneFromLayout = ZuneLibraryLadders.PaneLayout,
         ReaderNarrowRows = new Artist.ReaderRows(ZuneLibraryRules.ReaderNarrowRowH, UnderCover: true),
         CompactGridGaps = s_records[0].GridGaps, SmallGridGaps = s_records[1].GridGaps, StandardGridGaps = s_records[2].GridGaps, HugeGridGaps = s_records[3].GridGaps,
     };
