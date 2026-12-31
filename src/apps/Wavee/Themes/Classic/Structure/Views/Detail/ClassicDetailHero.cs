@@ -42,6 +42,7 @@ using FrameActions = Wavee.Detail.FrameActions;
 using FrameSlots = Wavee.Detail.FrameSlots;
 using HeroParts = Wavee.Detail.HeroParts;
 using Identity = Wavee.Detail.Identity;
+using RailArtistLine = Wavee.Detail.RailArtistLine;
 using RailLayout = Wavee.Detail.RailLayout;
 using Skeleton = Wavee.Detail.Skeleton;
 using Text = Wavee.Detail.Text;
@@ -123,6 +124,7 @@ internal static partial class ClassicDetailFrame
         // none: its plan is a pure function of (bucketed width, flow, title), so it cannot disagree with its own lines.
         bool _rowFlow, _flowInit, _boundsSeen;
         float _lastMeasuredH;
+        Detail.HeldLines _held;
         // The travel into the band: the pieces' boxes and their ways. The table pins and collapses the hero itself.
         readonly ShyStage _stage = new();
 
@@ -179,6 +181,7 @@ internal static partial class ClassicDetailFrame
             var spec = p.Spec;
             var parts = p.Parts;
             var id = spec.Identity;
+            _held.Note(id);
             bool columns = parts.Form == DetailForm.Columns;
             var tc = parts.Columns?.TwoColumn;
             bool railForm = columns && tc is not null;
@@ -205,7 +208,7 @@ internal static partial class ClassicDetailFrame
 
             // ── the body: [the identity slot | the list head], a row at the columns form (the rail hangs beside the bar), stacked otherwise ──
             float gutter = ClassicTiers.PageOf(tiers).Gutter;
-            Element identity = Identity(p, tiers, columns, asideDocked, swapIn, _rowFlow, _boundsSeen, gutter, _stage);
+            Element identity = Identity(p, tiers, columns, asideDocked, swapIn, _rowFlow, _boundsSeen, gutter, _stage, _held);
             Element listHead = new BoxEl
             {
                 // Laid out at its final place and size from the commit (the slot beside it lands at once), so the list bar inside fits once; its picture
@@ -284,7 +287,7 @@ internal static partial class ClassicDetailFrame
         ShyHead Brings(ShyStage stage, VerticalSpec spec, string? byline, float bw, bool selecting)
         {
             var id = spec.Identity;
-            var plan = TitlePlan(spec, bw, _rowFlow);
+            var plan = TitlePlan(FlagsOf(spec, _held), id.Title, bw, _rowFlow);
             bool docks = byline is not null && string.Equals(byline, id.Meta, StringComparison.Ordinal) && !id.MetaLoading && !id.MetaSettling && spec.Slots.Status is null;
             return new ShyHead(stage.WeighTitle(id.Title, TitleRun(id.Title, plan.Size), ClassicDetailBand.BandTitle(id.Title)), plan.LineHeight,
                 byline is null ? default : !docks ? ShyRun.BarOnly
@@ -376,7 +379,7 @@ internal static partial class ClassicDetailFrame
     /// and the hero's artist run; the rail's owner, artists, courtesy rows and release) enters and leaves on the declared swap fade. Each piece stands in its box of
     /// the <paramref name="stage"/> in both forms (<see cref="ShyStage"/>): they move at the hero form alone.</summary>
     static Element Identity(DetailHeroProps p, global::Wavee.Theming.TierFacts tiers, bool columns, bool asideDocked, EnterExit? swapIn, bool rowFlow,
-        bool boundsSeen, float gutter, ShyStage stage)
+        bool boundsSeen, float gutter, ShyStage stage, Detail.HeldLines held)
     {
         var spec = p.Spec;
         var parts = p.Parts;
@@ -392,7 +395,7 @@ internal static partial class ClassicDetailFrame
         var detailTier = ClassicDetailTiers.Of(tiers);
         var railRec = detailTier.Rail;
         ColorF accent = spec.Accent();
-        var f = Detail.FlagsOf(spec);
+        var f = FlagsOf(spec, held);
 
         // ── the hero form's geometry, off ONE bucketed width (D49: the skeleton and the collapse height read the same) ──
         float availW = parts.ColumnWidth > 0f ? parts.ColumnWidth : VerticalLayout.FallbackW;
@@ -401,7 +404,7 @@ internal static partial class ClassicDetailFrame
         float gap = VerticalLayout.HeroGapFor(bw, rowFlow);
         float art = VerticalLayout.ArtworkFor(bw, rowFlow);
         float contentW = VerticalLayout.ContentWidthFor(bw, rowFlow);
-        var plan = TitlePlan(spec, bw, rowFlow);
+        var plan = TitlePlan(f, id.Title, bw, rowFlow);
         float identityGap = VerticalLayout.IdentityGapFor(bw, rowFlow, plan,
             f.Eyebrow, f.Attribution, f.Meta, pulse: f.Pulse, chart: f.Chart);
         LayoutTransition? glide = stage.Pinned ? null : HeroReflowMotion;
@@ -414,15 +417,16 @@ internal static partial class ClassicDetailFrame
         var presence = PresenceOf(slots);
         bool blurb = (id.EditableMetadata && slots.Description is not null) || id.DescriptionHtml is { Length: > 0 };
         bool heart = cfg.Heart != HeartMode.None;
-        var rr = RailLayout.RowsFor(cfg.Badges, id.Eyebrow.Length > 0, id.OwnerName is { Length: > 0 },
-            id.Artists is { Count: > 0 }, id.Meta is { Length: > 0 } || id.MetaLoading, ClassicDetailKit.FixedActionCount(id, heart, acts), blurb, railDescLines,
+        var rr = RailLayout.RowsFor(cfg.Badges, id.Eyebrow.Length > 0 || held.Eyebrow, id.OwnerName is { Length: > 0 },
+            id.Artists is { Count: > 0 } || held.Artists, id.Meta is { Length: > 0 } || id.MetaLoading, ClassicDetailKit.FixedActionCount(id, heart, acts), blurb, railDescLines,
             presence);
 
         var rows = new List<Element>(16);
 
         // ── the lead: the eyebrow (the rail shows it for TypeYear only, W27; the hero wherever the page has one) ──
         if (railForm ? rr.Eyebrow : !head && f.Eyebrow)
-            rows.Add(Late("hero-eyebrow", stage.Lead("hero-eyebrow:way", ClassicDetailKit.EyebrowRun(id.Eyebrow) with { Width = railForm ? railCover : float.NaN }), swapIn, stage));
+            rows.Add(Late("hero-eyebrow", stage.Lead("hero-eyebrow:way", ClassicDetailKit.RowWords(held.Eyebrow, VerticalLayout.EyebrowRowHeight, id.Eyebrow.Length == 0 ? null
+                : ClassicDetailKit.EyebrowRun(id.Eyebrow) with { Width = railForm ? railCover : float.NaN })), swapIn, stage));
         // The rail's owner row, before the title. A page's own attribution builder is the hero's attribution too: one node that moves (after the rule at
         // the hero form); the default owner block is the rail's alone (the hero's default is the owner run).
         bool pageAttribution = slots.Attribution is not null && id.Kind != DetailKind.Album;
@@ -453,11 +457,13 @@ internal static partial class ClassicDetailFrame
         if (!columns)
         {
             rows.Add(Swap("hero-rule", stage.Words("hero-rule:way", Controls.AccentRule(accent)), swapIn, stage));
-            if (f.Attribution) rows.Add(Late("hero-attribution", stage.Words("hero-attribution:way", HeroAttribution(id, slots, contentW, accent)), swapIn, stage));
+            if (f.Attribution)
+                rows.Add(Late("hero-attribution", stage.Words("hero-attribution:way", ClassicDetailKit.RowWords(held.Artists, ClassicDetailLayout.AttributionLine,
+                    held.Artists && id.Artists is not { Count: > 0 } ? null : HeroAttribution(id, slots, contentW, accent))), swapIn, stage));
         }
         if (railForm && rr.Artists)
-            rows.Add(Late("rail:artists", slots.Attribution?.Invoke(railCover)
-                ?? (id.Artists is { Count: > 0 } billed ? BilledArtists(billed, railCover) : new BoxEl()), swapIn, stage));
+            rows.Add(Late("rail:artists", ClassicDetailKit.RowWords(held.Artists, RailArtistLine.ReservedHeight(railCover), id.Artists is { Count: > 0 } billed
+                ? slots.Attribution?.Invoke(railCover) ?? BilledArtists(billed, railCover) : null), swapIn, stage));
 
         // ── the meta: ONE node in every form. While a find or a filter narrows the list it reads "3 of 48 songs · 11 min (filtered)" (tuned Classic D4) —
         //    its own component, so a keystroke re-renders one line ──
@@ -653,12 +659,16 @@ internal static partial class ClassicDetailFrame
 
     static readonly Action s_noop = static () => { };
 
-    /// <summary>The hero form's title at one bucketed width: the size it is drawn at, its line box, its lines.</summary>
-    static VerticalLayout.TitleTypePlan TitlePlan(VerticalSpec spec, float bw, bool rowFlow)
+    /// <summary>The rows the hero form draws: the identity's, and the lines <paramref name="held"/> for words still on their way.</summary>
+    static Detail.HeroFlags FlagsOf(VerticalSpec spec, Detail.HeldLines held)
     {
         var f = Detail.FlagsOf(spec);
-        return VerticalLayout.TitleTypeFor(bw, rowFlow, spec.Identity.Title, eyebrow: f.Eyebrow, attribution: f.Attribution, meta: f.Meta, pulse: f.Pulse, chart: f.Chart);
+        return f with { Eyebrow = f.Eyebrow || held.Eyebrow, Attribution = f.Attribution || held.Artists };
     }
+
+    /// <summary>The hero form's title at one bucketed width: the size it is drawn at, its line box, its lines.</summary>
+    static VerticalLayout.TitleTypePlan TitlePlan(Detail.HeroFlags f, string title, float bw, bool rowFlow)
+        => VerticalLayout.TitleTypeFor(bw, rowFlow, title, eyebrow: f.Eyebrow, attribution: f.Attribution, meta: f.Meta, pulse: f.Pulse, chart: f.Chart);
 
     /// <summary>The title's run at <paramref name="size"/>: what the hero and the rail draw (at their measure), and what the travel weighs against the band's.</summary>
     static TextEl TitleRun(string title, float size) => R.Type.DetailHero(title) with

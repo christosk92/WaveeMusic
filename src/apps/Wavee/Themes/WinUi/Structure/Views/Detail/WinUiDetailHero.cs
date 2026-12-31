@@ -73,6 +73,7 @@ internal static partial class WinUiDetailFrame
         readonly Action<RectF> _measure;
         readonly Func<bool> _headerPending;
         float _lastMeasuredH;
+        Detail.HeldLines _held;
         // THE BALANCE AND THE FOLD (WinUiHeroBalance): the switches' last answers (a roomier form comes back only past its hold), the title's line breaks
         // per size (probed once per title), the labels' probed widths, and the probe's seam.
         bool _stepped;
@@ -140,7 +141,8 @@ internal static partial class WinUiDetailFrame
             string description = HomeCards.PlainText(id.DescriptionHtml);
             // How far the cover may sink beside words taller than it: the eyebrow's row (the cover's top no lower than the title's; Compose).
             string eyebrow = form.Eyebrow ? EyebrowOf(id, form, description) : "";
-            float eyebrowH = eyebrow.Length > 0 ? (ChipRow(id, spec.Config) ? form.ChipHeight : form.EyebrowLine) : 0f;
+            _held.Note(id);
+            float eyebrowH = eyebrow.Length > 0 || form.Eyebrow && _held.Eyebrow ? (ChipRow(id, spec.Config) ? form.ChipHeight : form.EyebrowLine) : 0f;
             float hang = eyebrowH > 0f ? eyebrowH + form.InfoGap : 0f;
             bool hasDescription = form.Description && id.Kind == DetailKind.Playlist
                 && (id.EditableMetadata && spec.Slots.Description is not null || description.Length > 0);
@@ -174,7 +176,7 @@ internal static partial class WinUiDetailFrame
                 stage.WeighTitle(id.Title, TitleRun(id.Title, balance.TitleSize, balance.TitleLine), WinUiShyBar.TitleRun(id.Title)), balance.TitleLine,
                 byline is null ? default : stage.WeighFacts(byline, FactsRun(byline), WinUiShyBar.BylineRun(byline)))
             {
-                HasActions = HasActions(id, spec.Config, spec.Actions, tier), HasFacts = hasFacts && spec.Slots.Status is null, HasNames = faces is { Count: > 0 },
+                HasActions = HasActions(id, spec.Config, spec.Actions, tier), HasFacts = hasFacts && !id.ArtistsLoading && spec.Slots.Status is null, HasNames = faces is { Count: > 0 },
                 HasExtra = spec.Insights is not null, PlayTail = tier.Target + WinUiDetailRules.SplitDivider, Selecting = selecting, CoverFirst = form.Stacked,
             });
 
@@ -182,6 +184,8 @@ internal static partial class WinUiDetailFrame
                 rows.Add(Block("hero-eyebrow", _stage.Lead("hero-eyebrow:way", ChipRow(id, spec.Config)
                     ? WinUiDetailKit.EyebrowWithChip(eyebrow, form, WinUiDetailKit.SaveTargetOf(id).Text, center)
                     : WinUiDetailKit.EyebrowRun(eyebrow, form) with { AlignSelf = center ? FlexAlign.Center : FlexAlign.Auto }), _stage, late: true, formPiece: true));
+            else if (eyebrowH > 0f)
+                rows.Add(Reserved("hero-eyebrow:held", eyebrowH));
             rows.Add(Block("hero-title", _stage.Title("hero-title:way", TitleRun(spec.Identity.Title, balance.TitleSize, balance.TitleLine),
                 TitleOf(spec, balance.TitleSize, balance.TitleLine, center, _stage)), _stage));
             // The description under the title (W-Playlist: the owner's own list edits it in place, "Add an optional description" while empty; W-PlaylistFollowed: the
@@ -199,8 +203,13 @@ internal static partial class WinUiDetailFrame
             // The line FILLS ONCE (the owner's recording: "1494 songs · 49.8K saves", then the owner and "· 98 hr 18 min" a moment later, three pop-ins):
             // while a part of it is still on its way (the count held with the list, Identity.MetaLoading; the duration or the owner, Identity.MetaSettling) the box
             // stays reserved and empty, and the words fade in whole.
+            // The billed names lead the facts: while THEY are on their way (Identity.ArtistsLoading) the row itself is reserved, at the height it will have, and comes in
+            // whole, on one fade. Filled in place, the names pushed the count aside on the one-line form and slid in from the middle on the centred one.
             // On its way into the bar the line becomes the byline; a status (or a head with no byline) leaves with the words.
-            if (hasFacts)
+            if (id.ArtistsLoading)
+                rows.Add(Reserved("hero-attribution:held", !center ? WinUiDetailRules.AttributionRow(avatar)
+                    : WinUiDetailRules.AttributionLine + (metaLine ? form.InfoGap + WinUiDetailRules.MetaLine : 0f)));
+            else if (hasFacts)
                 rows.Add(Block("hero-attribution", _stage.Facts("hero-attribution:way",
                     FactsOrStatus(faces, id.Meta, settled, metaLine, avatar, measure, form, center, spec.Slots.Status, _stage)), _stage));
             // A daylist's strip under the facts (its countdown, or "Your next daylist is running late"): the page's pulse slot, as Classic's rail draws it.
@@ -330,6 +339,9 @@ internal static partial class WinUiDetailFrame
         Key = key, Direction = 1, Layout = stage.Pinned ? null : WinUiDetailKit.Shove, Enter = late ? WinUiDetailKit.FadeUp : (EnterExit?)null,
         Exit = formPiece ? WinUiDetailRules.FormSwap : (EnterExit?)null, Children = [child],
     });
+
+    /// <summary>A row whose words are all still on their way: its height, empty. The words' own row takes the place, whole, on its own entrance.</summary>
+    static BoxEl Reserved(string key, float height) => new() { Key = key, Height = height, Shrink = 0f, MinWidth = 0f };
 
     /// <summary>The facts line, or the page's status IN ITS PLACE while it has one (Local Files' first scan, #240 S4; board FirstScan: "Reading your music ·
     /// 1,930 of 4,812" stands where "On this device · 0 songs" stands, its bar under it): ONE slot whose two layers cross-fade, its height the facts row's
