@@ -261,7 +261,7 @@ public static partial class Controls
             readonly float[]? _nat;
             readonly Signal<int>? _fitShown;
             float _avail;
-            NodeHandle _moreAnchor;
+            NodeHandle _slot, _moreAnchor;
             OverlayHandle? _menu;
             IOverlayService? _overlay;
             readonly Func<float> _rest;
@@ -417,12 +417,17 @@ public static partial class Controls
 
             // ── fit ──
 
-            /// <summary>The fit rail's slot: the space the toolbar gives it (it grows and shrinks, never past its words), clipping nothing but holding the row.</summary>
+            /// <summary>The fit rail's slot: the space the toolbar gives it (it grows and shrinks, never past its words), clipping nothing but holding the row. The fit is chosen for the
+            /// width the slot LANDS at (<see cref="SceneStore.StructureWidth"/>): in a column that glides to its next width the words fold or unfold once, not on the way.</summary>
             Element FitSlot(Element row) => new BoxEl
             {
                 Direction = 0, AlignItems = FlexAlign.Center, Grow = 1f, Shrink = 1f, Basis = 0f, MinWidth = 0f,
-                Height = _big ? BigHeight : Height, ClipToBounds = true,
-                OnBoundsChanged = r => { if (MathF.Abs(r.W - _avail) > 0.5f) { _avail = r.W; Refit(); } },
+                Height = _big ? BigHeight : Height, ClipToBounds = true, OnRealized = h => _slot = h,
+                OnBoundsChanged = r =>
+                {
+                    float w = Context.Scene is { } scene ? scene.StructureWidth(_slot, r.W) : r.W;
+                    if (MathF.Abs(w - _avail) > 0.5f) { _avail = w; Refit(); }
+                },
                 Children = [row],
             };
 

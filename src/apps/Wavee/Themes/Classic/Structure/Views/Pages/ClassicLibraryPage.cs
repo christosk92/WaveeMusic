@@ -57,9 +57,11 @@ internal static partial class ClassicLibraryPage
         // The layout tier's record: the structure's ladder (the host's tier signal, `props.Collapsed`) decides the one-column drill-in, the content tier the split's numbers.
         cache.Layout = ClassicLibraryTiers.Of(ctx.Tier(), props.Collapsed);
         cache.Prepare();
-        // The navigator eases to a tier's resting width (contract 1.21: 340 -> 560 crossing into Huge while it was never dragged); a grip drag must track the
-        // pointer 1:1, so layout transitions are held off for the drag's length (the shell does the same for its sidebar seam).
+        // The navigator glides to a tier's resting width (contract 1.21: 340 -> 240 when the queue opens beside it, while it was never dragged); a grip drag must track
+        // the pointer 1:1, so layout transitions are held off for the drag's length (the shell does the same for its sidebar seam), and from the press on the width is
+        // the user's: it gives way to the pane.
         ctx.Hooks.UseEffect(cache.SyncDrag);
+        cache.NavGlide = cache.Dragging.Value ? null : props.LeftWMotion;
 
         Element inner;
         if (props.Collapsed)
@@ -118,6 +120,8 @@ internal static partial class ClassicLibraryPage
         public Action<RectF>? OnBounds;
         public Func<int, Element>? NavContent;
         public Func<Element>? NavNoMatch, NavShimmer;
+        /// <summary>The navigator's glide while a tier sets its width; null while the width is the user's, and under a structure that rests at one width.</summary>
+        public LayoutTransition? NavGlide;
         /// <summary>The navigator grip is being dragged (the splitter writes it); <see cref="SyncDrag"/> holds layout transitions off meanwhile.</summary>
         public readonly Signal<bool> Dragging = new(false);
         public readonly Action SyncDrag;
@@ -171,8 +175,10 @@ internal static partial class ClassicLibraryPage
         Key = "lib:nav",
         // The remembered width (`library.<kind>.leftw`, written only by the grip's release), which gives way by flex, down to the grip's floor, when the pane's floor
         // (`RightMin`) would not fit beside it: the tier never rewrites the stored width.
-        // A tier's resting width (an undragged navigator: 560 at Huge) eases in instead of snapping; a drag is 1:1 (the template holds transitions off for it).
-        Width = p.LeftW(), Shrink = 1f, MinWidth = ClassicLibraryRules.LeftMin, Animate = Design.Reveal.Resize,
+        // A tier's resting width (an undragged navigator: 240 at Small, 560 at Huge) glides instead of snapping. It never gives way: at rest it fits beside its tier's floor, and while
+        // a panel leaves (the page still narrow) a squeezed column would glide to the room it had and step the rest. Without a glide the column reveals the height a borrowing structure's
+        // head leaves it; that reveal is vertical only and lands a width at once.
+        Width = p.LeftW(), Shrink = c.NavGlide is null ? 1f : 0f, MinWidth = ClassicLibraryRules.LeftMin, Animate = c.NavGlide ?? Design.Reveal.Resize,
         // C-Library-Huge tints the navigator column over the card (the record's `NavTinted`); the tuned tiers leave it clear. A STATIC fill both ways (never a
         // bound one: a static <-> bound flip on this keyed node would never re-wire), eased across a crossing.
         Fill = c.Layout.NavTinted && c.Nav is null ? ClassicLibraryRules.NavTint : ColorF.Transparent, BrushTransitionMs = Design.Motion.Fast,

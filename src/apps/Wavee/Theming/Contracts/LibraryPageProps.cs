@@ -81,6 +81,10 @@ public sealed record LibraryPageProps
     /// <summary>The navigator column's width; the grip writes it and commits it on release.</summary>
     public required Func<Signal<float>> LeftW { get; init; }
 
+    /// <summary>How <see cref="LeftW"/> goes to the next tier's resting width (<see cref="Wavee.Theming.LibraryTierPolicy.NavWidthMotion"/>). Null once the user has set the width: no
+    /// tier moves it again, and it gives way to the pane beside it where the page is too narrow for both. Contract addition (0.4.5).</summary>
+    public LayoutTransition? LeftWMotion { get; init; }
+
     /// <summary>The search layout's middle column width.</summary>
     public required Func<Signal<float>> MidW { get; init; }
 
