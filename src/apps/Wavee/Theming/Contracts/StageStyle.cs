@@ -31,12 +31,12 @@ public sealed record StageText
     public bool Lower { get; init; }
 
     /// <summary>The line's height at the stage's <paramref name="unit"/>.</summary>
-    public float LineAt(float unit, float scale = 1f) => Size.At(unit) * scale * Leading;
+    public float LineAt(float unit, float scale = 1f) => MathF.Round(Size.At(unit) * scale) * Leading;
 
     /// <summary><paramref name="text"/> in this voice at the stage's <paramref name="unit"/>.</summary>
     public TextEl Set(string text, float unit, ColorF ink, float scale = 1f)
     {
-        float size = Size.At(unit) * scale;
+        float size = MathF.Round(Size.At(unit) * scale);
         return Face(text) with
         {
             Size = size, LineHeight = size * Leading, LineStacking = LineStacking.BlockLineHeight, CharSpacing = Tracking, Weight = Weight, MinSize = 0f, Color = ink,

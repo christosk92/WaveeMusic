@@ -89,15 +89,22 @@ internal static class CommonPlayerLyrics
 
     static SkeletonStyle Skeleton(ILyricsHost host) => new(host.Ink.Skeleton, RowGap: host.Metrics.RowPad, BarRadius: LR.BarCorner);
 
-    /// <summary>Lyrics without times (or beside a video, whose clock is not the song's): a page to read.</summary>
+    /// <summary>Lyrics without times, or beside a video, whose clock is not the song's (its first line says so): a page to read.</summary>
     static Element Plain(CommonPlayerLyricsLook look, ILyricsHost host, Lyrics.Doc doc)
     {
         var m = host.Metrics;
         float size = MathF.Round(m.FontSize * LR.PlainType), line = MathF.Round(size * look.Leading), pad = MathF.Round(size * look.Pad);
         var ink = host.Ink.Primary with { A = LR.PlainInk };
-        var rows = new Element[doc.Lines.Count];
-        for (int i = 0; i < rows.Length; i++)
-            rows[i] = new BoxEl
+        int first = host.VideoNoteShown() ? 1 : 0;
+        var rows = new Element[first + doc.Lines.Count];
+        if (first > 0)
+            rows[0] = new BoxEl
+            {
+                Direction = 1, Shrink = 0f, Padding = new Edges4(m.SidePad, pad, m.SidePad, 2f * pad),
+                Children = [Note(host, Loc.Get(Strings.Player.LyricsSyncUnavailableDuringVideo), host.Ink.Secondary)],
+            };
+        for (int i = 0; i < doc.Lines.Count; i++)
+            rows[first + i] = new BoxEl
             {
                 Direction = 1, Shrink = 0f, AlignItems = FlexAlign.Stretch, Padding = new Edges4(m.SidePad, pad, m.SidePad, pad),
                 Children = [Line(look, doc.Lines[i].Text, size, line, ink)],

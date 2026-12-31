@@ -112,7 +112,7 @@ internal static class CommonStageEndCard
                                     },
                                 ],
                             },
-                            new BoxEl { Direction = 1, Width = MathF.Max(0f, words), Shrink = 0f, Gap = MathF.Round(S.TextGap * u), Children = lines.ToArray() },
+                            new BoxEl { Direction = 1, MaxWidth = MathF.Max(0f, words), Shrink = 0f, Gap = MathF.Round(S.TextGap * u), Children = lines.ToArray() },
                         ],
                     },
                 ],
@@ -147,7 +147,7 @@ internal static class CommonStageEndCard
             ColorF rest = first ? c.Accent : c.Wash, ink = first ? c.OnAccent : c.Ink;
             return new BoxEl
             {
-                Key = key, Height = height, Shrink = 0f, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center, Padding = new Edges4(S.ActionPad * size, 0f, S.ActionPad * size, 0f),
+                Key = key, Height = height, Shrink = 0f, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center, Padding = new Edges4(MathF.Round(S.ActionPad * size), 0f, MathF.Round(S.ActionPad * size), 0f),
                 Corners = CornerRadius4.All(k.Style.ButtonCorner(height)), Fill = rest, HoverFill = first ? ColorF.Lerp(rest, c.Ink, S.EndHover) : c.Press, PressedFill = first ? ColorF.Lerp(rest, c.Ground, S.EndHover) : c.Press,
                 BrushTransitionMs = S.AnswerMs, Role = AutomationRole.Button, Focusable = true, AllowFocusOnInteraction = false, Cursor = CursorId.Hand, OnClick = press,
                 Children = [k.Style.Text.One(label, k.U, ink) with { Size = size, Weight = 600 }],

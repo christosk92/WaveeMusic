@@ -308,7 +308,7 @@ internal static class CommonStageDock
             return ToolTip.Wrap(new BoxEl
             {
                 Height = k.L.B, MaxWidth = S.DeviceMax * k.U, Shrink = 1f, MinWidth = k.L.B, Direction = 0, AlignItems = FlexAlign.Center, Gap = S.DeviceGap * em,
-                Padding = new Edges4(S.DevicePad * em, 0f, S.DevicePad * em, 0f), Corners = CornerRadius4.All(k.Style.ButtonCorner(k.L.B)),
+                Padding = new Edges4(MathF.Round(S.DevicePad * em), 0f, MathF.Round(S.DevicePad * em), 0f), Corners = CornerRadius4.All(k.Style.ButtonCorner(k.L.B)),
                 Fill = ColorF.Transparent, HoverFill = c.Wash, PressedFill = c.Press, BrushTransitionMs = S.AnswerMs,
                 Role = AutomationRole.Button, Focusable = true, AllowFocusOnInteraction = false, Cursor = CursorId.Hand, OnClick = _toggle, OnRealized = _realized,
                 Children =

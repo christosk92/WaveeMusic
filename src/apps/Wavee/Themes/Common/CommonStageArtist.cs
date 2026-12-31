@@ -87,6 +87,13 @@ internal static class CommonStageArtist
         Cursor = click is null ? null : CursorId.Hand, OnClick = click,
     };
 
+    /// <summary>The mark of a verified artist: a tick on a disc in the accent.</summary>
+    static BoxEl Badge(float side, in PlayerColours c) => new()
+    {
+        Width = side, Height = side, Shrink = 0f, Corners = Radii.Circle(side), Fill = c.Accent, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center,
+        Children = [P.GlyphOf(Icons.Accept, MathF.Round(S.BadgeGlyph * side), c.OnAccent)],
+    };
+
     /// <summary>The name, how many listen, and a tour that is on.</summary>
     sealed class Name : Component
     {
@@ -101,7 +108,7 @@ internal static class CommonStageArtist
             lines.Add(!f.Verified ? name : new BoxEl
             {
                 Direction = 0, AlignItems = FlexAlign.Center, Gap = MathF.Round(S.SignGap * p.U), MinWidth = 0f,
-                Children = [name, new BoxEl { Shrink = 0f, Children = [Controls.Named(InfoBadge.Icon(Icons.Accept, color: c.Accent), Loc.Get(Strings.Artist.Verified))] }],
+                Children = [name, Controls.Named(Badge(MathF.Round(S.BadgeSize * style.Name.Size.At(p.U)), in c), Loc.Get(Strings.Artist.Verified))],
             });
             if (f.Meta.Length > 0) lines.Add(style.Text.One(f.Meta, p.U, c.Soft) with { Margin = new Edges4(0f, MathF.Round(S.TextGap * p.U), 0f, 0f) });
             if (f.TourHeadline is { } tour)
@@ -182,7 +189,7 @@ internal static class CommonStageArtist
             float u = st.Layout.Value.TextU, size = S.ActionText.At(u), height = S.ActionH.At(u);
             return style with
             {
-                CornerRadius = StageStyle.Active.ButtonCorner(height), MinHeight = height, FontSize = size, Padding = new Edges4(S.ActionPad * size, 0f, S.ActionPad * size, 0f), BorderWidth = 0f,
+                CornerRadius = StageStyle.Active.ButtonCorner(height), MinHeight = height, FontSize = size, Padding = new Edges4(MathF.Round(S.ActionPad * size), 0f, MathF.Round(S.ActionPad * size), 0f), BorderWidth = 0f,
                 OnBackground = c.Wash, OnHover = c.Press, OnPressed = c.Press, OnForeground = c.Accent, OnPressedForeground = c.Accent,
                 OffBackground = c.Wash, OffHover = c.Press, OffPressed = c.Press, OffForeground = c.Ink, OffPressedForeground = c.Ink,
             };
@@ -202,7 +209,7 @@ internal static class CommonStageArtist
                 buttons.Add(Embed.Comp(() => new Controls.FollowToggle { Uri = uri, Name = name, Restyle = _look }) with { Key = "stage-follow:" + uri });
             buttons.Add(new BoxEl
             {
-                Key = "artist:go", Height = height, Shrink = 0f, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center, Padding = new Edges4(S.ActionPad * size, 0f, S.ActionPad * size, 0f),
+                Key = "artist:go", Height = height, Shrink = 0f, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center, Padding = new Edges4(MathF.Round(S.ActionPad * size), 0f, MathF.Round(S.ActionPad * size), 0f),
                 Corners = CornerRadius4.All(style.ButtonCorner(height)), Fill = ColorF.Transparent, HoverFill = c.Wash, PressedFill = c.Press, BrushTransitionMs = S.AnswerMs,
                 Role = AutomationRole.Hyperlink, Focusable = true, AllowFocusOnInteraction = false, Cursor = CursorId.Hand, OnClick = _go,
                 Children = [style.Text.One(Loc.Get(Strings.Stage.GoToArtist), p.U, c.Ink) with { Size = size, Weight = 600 }],

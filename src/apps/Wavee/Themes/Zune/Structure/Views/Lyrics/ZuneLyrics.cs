@@ -56,7 +56,7 @@ internal static class ZuneLyrics
         if (props.Ticker is { } ticker) kids.Add(ticker);
         kids.Add(InterludeDots(host));
         kids.Add(ResyncOverlay(host, targetMinH));
-        kids.Add(VideoNote(host));
+        if (!host.OnPlayer) kids.Add(VideoNote(host));   // a player says it in the page itself (CommonPlayerLyrics.Plain)
         if (props.Debug is { } debug) kids.Add(debug);
 
         // In a player the box's edge fades are the LAYERS': the lines dissolve at the top and at the disclosure's edge under them, and the

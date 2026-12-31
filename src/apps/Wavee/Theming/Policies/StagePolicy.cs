@@ -11,8 +11,9 @@ namespace Wavee.Theming;
 /// <summary>A size that follows the stage: <paramref name="Units"/> of the stage's unit, never under <paramref name="Min"/> nor over <paramref name="Max"/> (DIP).</summary>
 public readonly record struct StageSize(float Units, float Min, float Max)
 {
-    /// <summary>The size at the stage's <paramref name="unit"/> (<c>Stage.Layout.U</c>).</summary>
-    public float At(float unit) => Math.Clamp(Units * unit, Min, Max);
+    /// <summary>The size at the stage's <paramref name="unit"/> (<c>Stage.Layout.U</c>), in whole DIPs: the advances of type at a whole size add up
+    /// exactly, so a box that hugs a word is never a hair too narrow for it.</summary>
+    public float At(float unit) => MathF.Round(Math.Clamp(Units * unit, Min, Max));
 
     /// <summary>The same size times <paramref name="scale"/>, ends included.</summary>
     public StageSize Times(float scale) => new(Units * scale, Min * scale, Max * scale);

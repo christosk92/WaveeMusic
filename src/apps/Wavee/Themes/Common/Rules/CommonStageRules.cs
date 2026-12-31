@@ -126,6 +126,8 @@ internal static class CommonStageRules
     /// between two facts (em); the least height of a credit's row (list units); the least number of photos their size is counted by.</summary>
     public const float SectionTop = 1.8f, ActionTop = 1.1f, TextGap = 0.5f, SignGap = 0.6f, TextMeasure = 32f, TextLeading = 1.5f, FactGap = 1.4f, CreditRow = 2.4f;
     public const int NameLines = 2, PhotosLeast = 3;
+    /// <summary>The disc of a verified artist (a share of the name's type) and the tick on it (a share of the disc).</summary>
+    public const float BadgeSize = 0.44f, BadgeGlyph = 0.62f;
     /// <summary>Its buttons: height, type and the air at both ends (em); a city's line and its least share; another artist's picture.</summary>
     public static readonly StageSize ActionH = new(2.6f, 40f, 60f), ActionText = new(1.1f, 14f, 26f), FanSide = new(6f, 64f, 132f);
     public const float ActionPad = 1.1f, ShareBar = 4f, ShareLeast = 0.02f;

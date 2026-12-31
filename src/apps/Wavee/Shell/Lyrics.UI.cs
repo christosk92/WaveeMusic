@@ -93,14 +93,15 @@ public static partial class Lyrics
     /// text jump.</summary>
     sealed class StageColumn(IReadSignal<PlayerColours> colours) : Component
     {
-        readonly Signal<float> _typeScale = new(1f);
+        readonly Signal<float> _typeScale = new(1f), _gutter = new(0f);
 
         public override Element Render()
         {
+            _gutter.SetIfChanged(UseContext(LyricsContracts.LyricsBox.Context)?.Gutter ?? 0f);
             float scale = UseContext(Stage.StageContext) is { } stage ? stage.Layout.Value.LyricsTypeScale * Stage.LyricsSizes.Scale(stage.LyricsSize.Value) : 1f;
             _typeScale.SetIfChanged(scale > 0f && float.IsFinite(scale) ? scale : 1f);
-            var typeScale = _typeScale;
-            return Embed.Comp(() => new ViewCore(large: true, visible: s_stageVisible, colours: colours, typeScale: typeScale)) with { Key = "lyrics:stage" };
+            var (typeScale, gutter) = (_typeScale, _gutter);
+            return Embed.Comp(() => new ViewCore(large: true, visible: s_stageVisible, colours: colours, typeScale: typeScale, gutter: gutter)) with { Key = "lyrics:stage" };
         }
     }
 
@@ -122,7 +123,7 @@ public static partial class Lyrics
     /// remount).</summary>
     sealed class MiniViewHost : Component
     {
-        readonly Signal<float> _typeScale = new(1f);
+        readonly Signal<float> _typeScale = new(1f), _gutter = new(0f);
         readonly Signal<PlayerColours> _colours = new(default);
 
         public override Element Render()
@@ -130,8 +131,9 @@ public static partial class Lyrics
             var p = UseProps<MiniViewProps>();
             _typeScale.SetIfChanged(p.TypeScale > 0f && float.IsFinite(p.TypeScale) ? p.TypeScale : 1f);
             _colours.SetIfChanged(p.Colours);
-            var (typeScale, colours) = (_typeScale, _colours);
-            return Embed.Comp(() => new ViewCore(large: false, visible: p.Visible, colours: colours, typeScale: typeScale, band: p.Band, gutter: p.Gutter));
+            _gutter.SetIfChanged(p.Gutter);
+            var (typeScale, colours, gutter) = (_typeScale, _colours, _gutter);
+            return Embed.Comp(() => new ViewCore(large: false, visible: p.Visible, colours: colours, typeScale: typeScale, band: p.Band, gutter: gutter));
         }
     }
 
@@ -228,9 +230,11 @@ public static partial class Lyrics
         // The rail/stage survives song-to-episode switches. Resolve type from the current subject rather than
         // freezing music metrics in the constructor; ClearDocument resets measured extents/run lengths on switch.
         internal RowMetrics Metrics => !OnPlayer ? Surface.Timed(large: false, IsPodcast)
-            : (Rows is { } rows && !IsPodcast ? rows.Metrics(TypeScale) : Surface.Timed(Large, IsPodcast).Scaled(TypeScale)) with { SidePad = _gutter };
-        /// <summary>A player's own focal band (the drawer's), or -1 for its style's; and its side gutter.</summary>
-        readonly float _bandOverride, _gutter;
+            : (Rows is { } rows && !IsPodcast ? rows.Metrics(TypeScale) : Surface.Timed(Large, IsPodcast).Scaled(TypeScale)) with { SidePad = _gutter?.Value ?? 0f };
+        /// <summary>A player's own focal band (the drawer's), or -1 for its style's.</summary>
+        readonly float _bandOverride;
+        /// <summary>A player's side gutter (it follows the window, so a row reading <see cref="Metrics"/> follows it).</summary>
+        readonly IReadSignal<float>? _gutter;
         /// <summary>What the players' style states about its rows (<c>LyricsLinesStyle.Player</c>); null on the side pane.</summary>
         LyricsContracts.LyricsPlayerRows? Rows => OnPlayer ? _linesStyle?.Player : null;
         /// <summary>The focal band the follow centres the active row on.</summary>
@@ -255,7 +259,7 @@ public static partial class Lyrics
         internal bool IsPodcast => M.IsPodcast;
         internal bool OwnsPlayback => M.OwnsPlayback;
 
-        internal ViewCore(bool large, Func<bool> visible, IReadSignal<PlayerColours>? colours = null, IReadSignal<float>? typeScale = null, float band = -1f, float gutter = 0f)
+        internal ViewCore(bool large, Func<bool> visible, IReadSignal<PlayerColours>? colours = null, IReadSignal<float>? typeScale = null, float band = -1f, IReadSignal<float>? gutter = null)
         {
             _bandOverride = band;
             _gutter = gutter;
