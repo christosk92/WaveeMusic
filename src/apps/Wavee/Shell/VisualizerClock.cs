@@ -22,10 +22,10 @@ namespace Wavee;
 
 public static partial class Visualizer
 {
-    /// <summary>THE CLOCK'S MODEL (themes plan C4, X13). Mounted ONCE by Stage.UI.cs's SurfaceCore (zero-size), inside its <c>Ctx.Provide(Stage.StageContext, …)</c>.
+    /// <summary>THE CLOCK'S MODEL (themes plan C4, X13). Mounted ONCE per open player (zero-size), inside its <c>Ctx.Provide(Stage.StageContext, …)</c>.
     /// Holds the lease the VISIBLE consumers need, demands the precomputed edges for the current track, owns the palette
     /// fade and the moments, and folds one <see cref="Model.Tick"/> per tick into the slab. Every preference it needs
-    /// arrives as a SIGNAL on the context (SurfaceCore's one epoch effect writes them — O8): the tick Peeks, never reads
+    /// arrives as a SIGNAL on the context (the player's one epoch effect writes them — O8): the tick Peeks, never reads
     /// the registry.</summary>
     public sealed class ClockCore
     {
@@ -125,11 +125,11 @@ public static partial class Visualizer
         {
             var ctx = _ctx!;
             var needs = Stage.PictureRules.NeedsOf(ctx.PictureNow.Value, ctx.Kind.Value, ctx.SpectrumPref.Value);
-            var tier = Demand.For(needs, ctx.Pane.Value == Stage.PaneKind.Pictures, Shell.Ui.ImmersiveLyrics.Value, Playback.IsPlaying.Value,
+            var tier = Demand.For(needs, ctx.Pane.Value == Stage.PaneKind.Pictures, ctx.Up.Value, Playback.IsPlaying.Value,
                                   Playback.OwnerSignal.Value == Playback.Owner.Us, Playback.Audio.Supported.Value,
                                   _hooks?.WindowOccluded?.Value ?? false, Design.Reduced);
             ctx.Slab.LastTier = tier;
-            Stage.Diagnostics.NoteLease(tier);
+            if (!ctx.IsMini) Stage.Diagnostics.NoteLease(tier);
             if (tier == Tier.None) return null;
             IDisposable lease = tier >= Tier.Spectrum ? Playback.Audio.AcquireSpectrum() : Playback.Audio.AcquireLevels();
             return lease.Dispose;
@@ -349,7 +349,7 @@ public static partial class Visualizer
             if (s.Bar.Peek() != f.Bar) s.Bar.Value = f.Bar;
             if (s.Downbeat.Peek() != f.Downbeat) s.Downbeat.Value = f.Downbeat;
             if (s.Section.Peek() != f.Section) s.Section.Value = f.Section;
-            if (s.Source.Peek() != f.Source) { s.Source.Value = f.Source; Stage.Diagnostics.NoteSource(f.Source); }
+            if (s.Source.Peek() != f.Source) { s.Source.Value = f.Source; if (_ctx is { IsMini: false }) Stage.Diagnostics.NoteSource(f.Source); }
             if (_ribbons) { Copy(m.AuroraLow, s.AuroraLow); Copy(m.AuroraMid, s.AuroraMid); Copy(m.AuroraHigh, s.AuroraHigh); }
             if (_scopeFresh)
             {

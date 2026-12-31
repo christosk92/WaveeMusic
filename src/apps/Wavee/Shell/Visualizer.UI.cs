@@ -187,7 +187,7 @@ public static partial class Visualizer
 
     // ══ 2. THE CLOCK ═════════════════════════════════════════════════════════════════════════════════════════════════
 
-    /// <summary>Mounted ONCE by Stage.UI.cs's SurfaceCore (zero-size), inside its <c>Ctx.Provide(Stage.StageContext, …)</c>: the
+    /// <summary>Mounted ONCE per open player (zero-size), inside its <c>Ctx.Provide(Stage.StageContext, …)</c>: the
     /// component half of the clock. It owns the hooks (the effects, the ticker mount) and nothing else; the lease, the palette
     /// fade, the moments and every tick are <see cref="ClockCore"/> (<c>Shell/VisualizerClock.cs</c>).</summary>
     public sealed class Clock : Component
@@ -202,7 +202,7 @@ public static partial class Visualizer
             core.Bind(ctx, hooks, Context.Runtime is { } rt ? (Action<Action>)rt.Batch : null);
             bool playing = Playback.IsPlaying.Value;
             bool occluded = hooks.WindowOccluded?.Value ?? false;
-            bool stageUp = Shell.Ui.ImmersiveLyrics.Value, reduced = Design.Reduced, settled = core._settled.Value;
+            bool stageUp = ctx.Up.Value, reduced = Design.Reduced, settled = core._settled.Value;
             // under a picture it draws nothing of (the cover, a deck, the video) it runs only to land a fade
             bool shown = Demand.Shown(ctx.PictureNow.Value, ctx.Pane.Value, ctx.SpectrumPref.Value);
             bool run = Demand.Ticks(stageUp, playing, shown, settled, occluded, reduced);
@@ -214,7 +214,7 @@ public static partial class Visualizer
             UseEffect(core._demandEdges);
             UseEffect(core._onTimeline);
             // the accent TARGET: seed the slab on the first run; afterwards capture the fade's start colour and time (V-U17)
-            UseSignalEffect(() => core.OnAccentTarget(Stage.AccentSignal.Value));
+            UseSignalEffect(() => core.OnAccentTarget(ctx.Colours.Value.Accent));
             // the palette TARGET (the cover's base palette): snap on mount / while stopped, else a CrossFadeMs fade
             UseSignalEffect(core._onBasePalette);
             // the clock stopped mid-fade (settled / occluded / reduced): land both fades on their targets

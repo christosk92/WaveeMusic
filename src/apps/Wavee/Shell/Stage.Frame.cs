@@ -156,9 +156,9 @@ public static partial class Stage
     static readonly Signal<bool> s_neverUp = new(false);
 
     /// <summary>A record, a disc or a tape as a picture, in the middle of a square: the now-playing panel's player of that name, drawn at
-    /// <paramref name="side"/>. It moves while the stage is up; <paramref name="still"/> is its resting picture (a tile in the list of pictures).</summary>
-    internal static Element DeckPicture(PictureKind kind, float side, bool still = false)
-        => Ctx.Provide(Deck.SurfaceOpen, still ? s_neverUp : Shell.Ui.ImmersiveLyrics, new BoxEl
+    /// <paramref name="side"/>. It moves while its player is on screen; <paramref name="still"/> is its resting picture (a tile in the list of pictures).</summary>
+    internal static Element DeckPicture(StageCtx ctx, PictureKind kind, float side, bool still = false)
+        => Ctx.Provide(Deck.SurfaceOpen, still ? s_neverUp : ctx.Up, new BoxEl
         {
             Width = side, Height = side, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center, HitTestVisible = false,
             Children = [Deck.Face(DeckStyle(kind), side)],

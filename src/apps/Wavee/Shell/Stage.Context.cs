@@ -4,6 +4,9 @@
 // Role: CORE
 //
 // ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// TWO PLAYERS, ONE KIND OF BAG. The full screen and the mini player each own one: the pictures both can show (the visualizers and their clock, the
+// records) read it and never ask whose it is.
+//
 // TWO TREES, ONE BAG. The stage is drawn in two layers of the window: its BACK (the ground and the pictures that run under everything) in the
 // frame's own stage layer, its FRONT (the words, the cover, the title, the panel, the controls) in the video layer, after the one video presenter,
 // so nothing of it is ever erased by the video's hole. Both read this one object, so they can never disagree about what is on screen.
@@ -27,8 +30,15 @@ public static partial class Stage
     /// never on the surface's own renders. The verbs are set once in the surface's constructor.</summary>
     public sealed partial class StageCtx
     {
-        /// <param name="video">The stage opens on the playing music video.</param>
-        internal StageCtx(bool video) => WantVideo = new Signal<bool>(video);
+        /// <param name="up">The player is on screen: what moves in it moves only then.</param>
+        /// <param name="video">It opens on the playing music video.</param>
+        /// <param name="mini">It is the mini player's.</param>
+        internal StageCtx(IReadSignal<bool> up, bool video = false, bool mini = false) => (Up, WantVideo, IsMini) = (up, new Signal<bool>(video), mini);
+
+        /// <summary>The player is on screen.</summary>
+        public IReadSignal<bool> Up { get; }
+        /// <summary>The mini player's: only the full screen is written to the stage's log lines.</summary>
+        public bool IsMini { get; }
 
         // ── chosen (Prefs.Stage) ────────────────────────────────────────────────────────────────────────────────────
 
@@ -106,6 +116,8 @@ public static partial class Stage
         public readonly Visualizer.Slab Slab = new();
         /// <summary>The still tiles' slab: they bind it, nothing ticks it (the clock recolours it on a landing).</summary>
         public readonly Visualizer.Slab PosterSlab = Visualizer.Slab.CreatePoster();
+        /// <summary>The palette has its first value (<see cref="Stage.PublishColours"/>).</summary>
+        internal bool PaletteSeeded;
 
         // ── the end card (Playback.EndHold.cs): a music video ended and the next track waits for the countdown ──────
 

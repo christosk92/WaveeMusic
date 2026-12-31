@@ -1,0 +1,96 @@
+// ── Shell/Stage.Song.cs ────────────────────────────────────────────────────────────────
+// The half of a player's state that is the same in the full screen and in the mini player: what plays, how its pictures move, its colours
+//
+// Role: CORE
+//
+// Each player owns a `Stage.StageCtx` and calls these once in the render of the component that owns it (`SurfaceCore`, `MiniPlayer.Body`).
+
+using FluentGpu.Dsl;
+using FluentGpu.Hooks;
+using FluentGpu.Signals;
+
+using Wavee.Theming.Contracts;
+
+namespace Wavee;
+
+public static partial class Stage
+{
+    /// <summary>The playing song, into <paramref name="ctx"/>: its row, whether it has a Canvas, what is known of its lyrics.
+    /// <para>The playing ROW, narrowed: ONE subscription to Tracks.Changed, ONE write when the slot or its Version moved; every consumer reads
+    /// <c>ctx.TrackKey</c> and re-renders only then.</para></summary>
+    internal static void UseSong(RenderContext rc, StageCtx ctx)
+    {
+        rc.UseSignalEffect(() =>
+        {
+            _ = Entities.ScopeEpoch.Value;                    // FIRST (the rail's rule, Rail.UI.cs NowPlayingBody): a scope switch re-points the table read below
+            var r = Playback.Current.Value;
+            _ = Entities.Current.Tracks.Changed.Value;
+            long key = 0L;
+            if (r.Kind == EntityKind.Track && !r.IsNone)
+            {
+                var t = Entities.Current.Tracks;
+                uint version = (uint)r.Slot < (uint)t.Count ? t.Version[r.Slot] : 0u;
+                key = ((long)r.Slot << 32) | version;
+            }
+            ctx.TrackKey.SetIfChanged(key);
+        });
+        rc.UseSignalEffect(() => ctx.HasCanvas.SetIfChanged(CanvasVideo.Expected()));
+        rc.UseSignalEffect(() => ctx.Words.SetIfChanged(WordsOf(ctx.RowValue())));
+    }
+
+    /// <summary>How the visualizers move, into <paramref name="ctx"/>: one set of settings for both players.</summary>
+    internal static void UseMotionPrefs(RenderContext rc, StageCtx ctx) => rc.UseSignalEffect(() =>
+    {
+        ctx.Calm.SetIfChanged(Prefs.Stage.Calm());
+        ctx.Moments.SetIfChanged(Prefs.Stage.Moments());
+        ctx.Sensitivity.SetIfChanged(Prefs.Stage.Sensitivity());
+        ctx.SyncOffsetMs.SetIfChanged(Prefs.Stage.SyncOffsetMs());
+    });
+
+    /// <summary>The song's colours, into <paramref name="ctx"/>: the one set everything is drawn in, its accent as the controls take it and the visualizers'
+    /// palette, for the cover at <paramref name="url"/> ("" = none). Equality-gated, so a second call with the same inputs changes nothing.</summary>
+    internal static void PublishColours(StageCtx ctx, string url, bool dark)
+    {
+        var colours = PlayerPalette.Of(url, dark);
+        ctx.Colours.SetIfChanged(colours);
+        ctx.Accent.SetIfChanged(AccentSet.From(colours.Accent));
+        var palette = PlayerPalette.Visual(url, colours);
+        ctx.BasePalette.SetIfChanged(palette);
+        if (ctx.PaletteSeeded) return;
+        // the FIRST derivation seeds what the visualizers read, before any child mounts; from here on the clock owns the live palette (it fades to
+        // every later base and rotates it on the moments)
+        ctx.PaletteSeeded = true;
+        ctx.Palette.Value = palette;
+        ctx.Slab.SetPalette(palette);
+        ctx.PosterSlab.SetPalette(palette);
+    }
+
+    /// <summary>The photo of a song's first artist, "" while there is none. Subscribes to nothing: the row's artists come with <c>ctx.TrackKey</c>.</summary>
+    internal static string ArtistPhoto(Track track)
+        => track.IsValid && track.ArtistSlots is { Length: > 0 } slots ? Controls.ArtUrl(new Artist(slots[0]).ImageId) ?? "" : "";
+
+    /// <summary>What is known of a song's lyrics. The DJ's words are never "none"; an answer that could not be had offline is still
+    /// pending (the lyrics view says so and offers to retry).</summary>
+    static LyricState WordsOf(Track track)
+    {
+        _ = Lyrics.Store.Changed.Value;
+        if (Playback.Dj.CaptionNow().Length > 0) return LyricState.Timed;
+        if (!track.IsValid) return LyricState.None;
+        if (Lyrics.Store.Doc(track) is { Lines.Count: > 0 } doc) return Lyrics.IsTimed(doc) ? LyricState.Timed : LyricState.Plain;
+        string id = Lyrics.Store.IdOf(track);
+        return id.Length == 0 || Lyrics.Store.Answered(id) && !Lyrics.Store.AnsweredOffline(id) ? LyricState.None : LyricState.Pending;
+    }
+
+    /// <summary>Zero-size. Asks for the playing song's lyrics on its change (after the paint: the ask may read a cached file); what comes back is
+    /// <c>ctx.Words</c>.</summary>
+    sealed class LyricFacts : Component
+    {
+        public override Element Render()
+        {
+            var ctx = UseContext(StageContext)!;
+            var track = ctx.RowValue();
+            UseEffect(() => { if (track.IsValid) Lyrics.Store.Ensure(track); }, DepKey.From(track.Slot));
+            return new BoxEl { Width = 0f, Height = 0f, HitTestVisible = false };
+        }
+    }
+}

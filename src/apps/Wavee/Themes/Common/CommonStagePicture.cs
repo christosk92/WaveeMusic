@@ -56,7 +56,7 @@ internal static class CommonStagePicture
                             new BoxEl
                             {
                                 Key = "picture:" + (int)_kind + ":" + (int)spectrum, Width = _l.Picture.W, Height = _l.Picture.H, Enter = P.Faded, Exit = P.Faded, Transition = S.Swap,
-                                Children = [Stage.PictureRules.IsDeck(_kind) ? Stage.DeckPicture(_kind, _l.Picture.W) : Cover(in k, _l, spectrum, url, st.Slab)],
+                                Children = [Stage.PictureRules.IsDeck(_kind) ? Stage.DeckPicture(st, _kind, _l.Picture.W) : Cover(in k, _l, spectrum, url, st.Slab)],
                             },
                         ],
                     },

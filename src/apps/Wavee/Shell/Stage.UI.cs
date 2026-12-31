@@ -66,9 +66,6 @@ public static partial class Stage
     /// <summary>The now-playing context menu (<c>Actions.InstallUi</c> installs it); asked at OPEN time.</summary>
     public static Func<ContextMenuModel?>? NowPlayingMenu { get; set; }
 
-    /// <summary>The accent TARGET for the playing cover. The clock eases <c>Slab.Accent</c> toward it (Stage.Tone.CrossFadeMs).</summary>
-    public static readonly Signal<ColorF> AccentSignal = new(ColorF.FromRgba(0xff, 0x9e, 0xc4));
-
     /// <summary>The stage shows the LYRICS panel: what the lyrics view's visibility gate reads (<c>Lyrics.s_stageVisible</c>). SurfaceCore writes it
     /// and clears it when the stage closes.</summary>
     public static readonly Signal<bool> LyricsPaneShown = new(false);
@@ -128,7 +125,7 @@ public static partial class Stage
 
     internal sealed class SurfaceCore : Component
     {
-        readonly StageCtx _ctx = new(video: Picture.OfferedNow());
+        readonly StageCtx _ctx = new(Shell.Ui.ImmersiveLyrics, video: Picture.OfferedNow());
         // the entrance's beats, the page's cover and the two-step exit (Stage.Motion.cs); its timers are hooks below
         readonly Choreo.Machine _choreo;
         readonly Action _onWake;
@@ -154,7 +151,7 @@ public static partial class Stage
         InputHooks? _hooks;
         Action<string>? _begin;
         NodeHandle _root;
-        bool _cursorHidden, _paletteSeeded, _presenceWatch;
+        bool _cursorHidden, _presenceWatch;
         bool _held;             // the controls stay for the panel, or for good: one counted hold on the idle machine
         bool? _loggedVisible;   // the last chrome visibility the `[stage.chrome]` line reported
         Point2 _lastPointer = new(float.NaN, float.NaN);   // the window position the last move came from (a repeat is no move)
@@ -292,37 +289,18 @@ public static partial class Stage
                 ctx.LyricsOverlay.SetIfChanged(Prefs.Stage.LyricsOverlay());
                 ctx.LyricsSize.SetIfChanged(Prefs.Stage.LyricsSize());
                 ctx.KeepControls.SetIfChanged(Prefs.Stage.KeepControls());
-                ctx.Calm.SetIfChanged(Prefs.Stage.Calm());
-                ctx.Moments.SetIfChanged(Prefs.Stage.Moments());
-                ctx.Sensitivity.SetIfChanged(Prefs.Stage.Sensitivity());
-                ctx.SyncOffsetMs.SetIfChanged(Prefs.Stage.SyncOffsetMs());
                 ctx.HeroMotion.SetIfChanged(Prefs.Stage.HeroMotion());
                 ctx.HeroDim.SetIfChanged(Prefs.Stage.HeroDim());
             });
 
+            UseMotionPrefs(Context, ctx);
+
             // ── WHAT THE PLAYING SONG HAS ──
-            // the playing ROW, narrowed (§2 perf fix): ONE subscription to Tracks.Changed, ONE write when the slot or its Version moved; every
-            // consumer reads ctx.TrackKey and re-renders only then (V-U12: no hook inside a factory)
-            UseSignalEffect(() =>
-            {
-                _ = Entities.ScopeEpoch.Value;                    // FIRST (the rail's rule, Rail.UI.cs NowPlayingBody): a scope switch re-points the table read below
-                var r = Playback.Current.Value;
-                _ = Entities.Current.Tracks.Changed.Value;
-                long key = 0L;
-                if (r.Kind == EntityKind.Track && !r.IsNone)
-                {
-                    var t = Entities.Current.Tracks;
-                    uint version = (uint)r.Slot < (uint)t.Count ? t.Version[r.Slot] : 0u;
-                    key = ((long)r.Slot << 32) | version;
-                }
-                ctx.TrackKey.SetIfChanged(key);
-            });
+            UseSong(Context, ctx);
             UseSignalEffect(() => ctx.VideoOffered.SetIfChanged(Picture.Offered()));
             UseSignalEffect(() => ctx.HasVideo.SetIfChanged(ctx.VideoOffered.Value || Picture.Exists()));
             // the Up next panel's thumbnails: a song with a video plays as its video (the playing one, or the next one: the placement is sticky)
             UseSignalEffect(() => ctx.VideosPlay.SetIfChanged(ctx.VideoOffered.Value || Picture.VideoOn()));
-            UseSignalEffect(() => ctx.HasCanvas.SetIfChanged(CanvasVideo.Expected()));
-            UseSignalEffect(() => ctx.Words.SetIfChanged(WordsOf(ctx.RowValue())));
 
             // ── WHAT IS DRAWN: the picture, the panel beside it and where everything stands, three memos (equality-gated, pulled glitch-free by
             //    whoever reads them): a view that reads two of them reads two that belong together ──
@@ -471,18 +449,6 @@ public static partial class Stage
             ],
         };
 
-        /// <summary>What is known of the playing song's lyrics. The DJ's words are never "none"; an answer that could not be had offline is still
-        /// pending (the lyrics view says so and offers to retry).</summary>
-        static LyricState WordsOf(Track track)
-        {
-            _ = Lyrics.Store.Changed.Value;
-            if (Playback.Dj.CaptionNow().Length > 0) return LyricState.Timed;
-            if (!track.IsValid) return LyricState.None;
-            if (Lyrics.Store.Doc(track) is { Lines.Count: > 0 } doc) return Lyrics.IsTimed(doc) ? LyricState.Timed : LyricState.Plain;
-            string id = Lyrics.Store.IdOf(track);
-            return id.Length == 0 || Lyrics.Store.Answered(id) && !Lyrics.Store.AnsweredOffline(id) ? LyricState.None : LyricState.Pending;
-        }
-
         /// <summary>The front is up: Tab stays inside <paramref name="scope"/> and the keys go to the stage's root box, until the returned action hands
         /// focus back to whoever opened the stage (a remount while the stage is still wanted keeps it).
         /// <para>The scope is the front's component node (the context provider's, above the root box); FOCUS goes to the root box, which carries the key
@@ -532,30 +498,14 @@ public static partial class Stage
             _countdown.RestartIn(left - (seconds - 1) * 1000);
         }
 
-        /// <summary>The song's colours (one definition, two triggers): the one set everything is drawn in, its accent as the controls take it and the
-        /// visualizers' palette. Equality-gated, so the second trigger on the same inputs is a no-op.</summary>
+        /// <summary>The song's colours (one definition, two triggers). Over a film or a photograph that has the screen the stage is dark whatever the theme:
+        /// ink on it is read against the picture.</summary>
         void PublishColours()
         {
             var ctx = _ctx;
             var track = ctx.RowValue();
-            string url = track.IsValid ? Controls.ArtUrl(track.ImageId) ?? "" : "";
-            // over a film or a photograph that has the screen the stage is dark whatever the theme: ink on it is read against the picture
-            bool dark = !Theming.Roles.R.IsLight || PictureRules.DarkensStage(ctx.PictureNow.Value, ctx.Pane.Value);
-            var colours = PlayerPalette.Of(url, dark);
-            ctx.Colours.SetIfChanged(colours);
-            ctx.Accent.SetIfChanged(AccentSet.From(colours.Accent));
-            var palette = PlayerPalette.Visual(url, colours);
-            ctx.BasePalette.SetIfChanged(palette);
-            if (!_paletteSeeded)
-            {
-                // the FIRST derivation seeds what the visualizers read, before any child mounts; from here on the clock owns the live palette (it fades to
-                // every later base and rotates it on the moments)
-                _paletteSeeded = true;
-                ctx.Palette.Value = palette;
-                ctx.Slab.SetPalette(palette);
-                ctx.PosterSlab.SetPalette(palette);
-            }
-            AccentSignal.SetIfChanged(colours.Accent);
+            Stage.PublishColours(ctx, track.IsValid ? Controls.ArtUrl(track.ImageId) ?? "" : "",
+                dark: !Theming.Roles.R.IsLight || PictureRules.DarkensStage(ctx.PictureNow.Value, ctx.Pane.Value));
         }
 
         /// <summary>The stage's keys: Esc, F11 and F leave; L, Q and A press the panels' words, G the list of all pictures; N next, S save, M the mini
@@ -734,18 +684,5 @@ public static partial class Stage
                 PaneKind.Pictures => frame(ViewSlots.View(ViewKeys.StageGallery, _pictures ??= new StageGalleryProps { Stage = ctx, Verbs = StageSettingsVerbs.Gallery, VideoMenu = s_videoMenu })),
                 _ => empty(),
             });
-    }
-
-    /// <summary>Zero-size. Asks for the playing song's lyrics on its change (after the paint: the ask may read a cached file); what comes back is
-    /// <c>ctx.Words</c>, the surface's.</summary>
-    sealed class LyricFacts : Component
-    {
-        public override Element Render()
-        {
-            var ctx = UseContext(StageContext)!;
-            var track = ctx.RowValue();
-            UseEffect(() => { if (track.IsValid) Lyrics.Store.Ensure(track); }, DepKey.From(track.Slot));
-            return new BoxEl { Width = 0f, Height = 0f, HitTestVisible = false };
-        }
     }
 }
