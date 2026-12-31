@@ -83,6 +83,11 @@ public static class ZuneMotion
     /// <summary><see cref="RowsResize"/>'s damping: critical, so the height never overshoots its rows.</summary>
     const float RowsDamping = 1f;
 
+    /// <summary><see cref="HeightResize"/> for a block whose content lands answer by answer (the audiobook's place in the book, its buttons, its price): the
+    /// height can change again while it still eases, and a tween re-aims over the time it has left, a step where that is short. <see cref="RowsResize"/>'s
+    /// spring carries its speed into the new height; the window's drag it leaves alone.</summary>
+    public static readonly LayoutTransition AnswerResize = HeightResize with { Dynamics = RowsResize.Dynamics };
+
     /// <summary><see cref="HeightResize"/> that keeps easing while the window is dragged (same curve and time): a block whose height a TIER steps (the
     /// unavailable bar's 40 to 44 at Compact) and whose slot follows it, so a crossing glides it instead of landing it in the resize's frame.</summary>
     public static readonly LayoutTransition HeightResizeLive = HeightResize with { AnimateDuringResize = true };
