@@ -10,9 +10,7 @@ namespace Wavee.Theming.Contracts;
 public enum PlayerSeekForm : byte { Edge = 0, Row = 1, Stage = 2 }
 
 /// <summary>One render of the line.</summary>
-/// <param name="Rail">The seek host's side: its transforms, its input, whether it takes any.</param>
+/// <param name="Rail">The seek host's side: its transforms, its input and whether it takes any, whether the music moves (a wave ripples only then).</param>
 /// <param name="Colours">The song's colours: the played part is the accent, the rest a step of the ink.</param>
 /// <param name="Form">Where it stands.</param>
-/// <param name="Playing">The music moves (a wave ripples only then).</param>
-/// <param name="Hot">The pointer is over it, or it is being dragged.</param>
-public sealed record PlayerSeekRequest(SeekRailProps Rail, PlayerColours Colours, PlayerSeekForm Form, bool Playing, bool Hot);
+public sealed record PlayerSeekRequest(SeekRailProps Rail, PlayerColours Colours, PlayerSeekForm Form);

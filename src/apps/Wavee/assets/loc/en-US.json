@@ -5439,10 +5439,13 @@
       "overview": "Overview"
     },
     "exit": "Exit full screen",
+    "exitTip": "Exit full screen (Esc)",
+    "miniTip": "Mini player (M)",
     "pictures": {
       "$comment": "The picture of the full-screen player: the words over it are stage.mode.*, the names of the pictures player.style.*; here the list of all of them and the settings under it.",
       "title": "Picture",
       "all": "All pictures",
+      "allTip": "All pictures (G)",
       "artistPhoto": "Artist photo",
       "spectrum": "Music spectrum"
     },

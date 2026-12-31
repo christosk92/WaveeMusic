@@ -128,6 +128,9 @@ public static partial class Stage
         public bool DeviceIconOnly => Upright || W <= 900f || H <= 530f;
         /// <summary>The controls keep the heart, previous, play, next and the dots; the rest is behind the dots.</summary>
         public bool Narrow => W <= 560f;
+        /// <summary>The units a panel's lists and its reading text are set in: the stage's own, held where a small stage would squeeze them.</summary>
+        public float ListU => Narrow ? 12f : H <= 520f ? 9f : U;
+        public float TextU => Narrow || H <= 520f ? 9f : U;
 
         /// <summary>The lyrics' type over the 36 DIP the reading view is written at.</summary>
         public float LyricsTypeScale => LyricsType / LyricsBaseType;

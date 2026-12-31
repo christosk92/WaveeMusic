@@ -8,6 +8,7 @@
 // SIZES FOLLOW THE STAGE. A voice's size is a `StageSize` in units of the stage (`Stage.Layout.U`), with a floor for the smallest window and a
 // ceiling for a wall: no breakpoint, no step, and never an auto-fit (`MinSize`), so the type is as large as the theme says whatever the words.
 
+using FluentGpu.Controls;
 using FluentGpu.Dsl;
 using FluentGpu.Foundation;
 
@@ -115,6 +116,7 @@ public sealed record StageStyle
     /// <summary>The play button is a ring in the accent that fills under the pointer; else a filled disc.</summary>
     public bool PlayRing { get; init; }
 
-    /// <summary>The progress line.</summary>
+    /// <summary>The progress line, and the sliders of both players (the volume, a picture's settings) in the same track and thumb.</summary>
     public required Func<PlayerSeekRequest, Element> SeekRail { get; init; }
+    public required Func<PlayerColours, Slider.Style> Sliders { get; init; }
 }
