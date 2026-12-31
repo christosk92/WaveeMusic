@@ -78,11 +78,13 @@ internal static class WinUiAudiobookParts
         };
         var view = p.View;
         // Drawn to length once every length is known (the chapters land before their lengths: segments cut evenly would be re-cut under the eye).
-        // Until then the band stands empty, and the segments fade in where they belong. A region's own run can come before the page's re-render
-        // hands it new closures, so what it mounts reads the view as it is NOW.
+        // Until then the band stands empty, and the segments fade in where they belong. When a length will not come it stays empty, and the page stops
+        // saying that it loads. A region's own run can come before the page's re-render hands it new closures, so what it mounts reads the view
+        // as it is NOW.
         Element segments = new SkelRegionEl(
-            Pending: () => !view.Value.LineKnown, Failed: static () => false,
-            Content: () => SegmentsOf(view.Value, p, lay), ShimmerSource: static () => new BoxEl { Height = AB.SegBand }, OnFailed: null,
+            Pending: () => !view.Value.LineKnown, Failed: () => view.Value.LineStopped,
+            Content: () => SegmentsOf(view.Value, p, lay), ShimmerSource: static () => new BoxEl { Height = AB.SegBand },
+            OnFailed: static () => new BoxEl { Height = AB.SegBand },
             Reveal: SkelReveal.FadeOnly, Style: SkeletonStyle.Default, Group: null, SmoothResize: false);
         return Card(AB.LineKey, new Edges4(AB.LinePadX, AB.LinePadTop, AB.LinePadX, AB.LinePadBottom), AB.LineGap, [head, segments]);
     }

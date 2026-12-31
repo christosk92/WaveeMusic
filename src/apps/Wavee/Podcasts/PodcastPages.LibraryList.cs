@@ -12,7 +12,7 @@
 //   LibraryEpisodesScreen (keyed per show by `PodcastPages.RouteHost`, inside the column's `PaneHost`)
 //   ├─ the show page's model in its plain form (`ShowModel(subject, plain: true)`): every loaded episode, newest first, whatever the show's page
 //   │  remembers (its filter and its order are that page's); the same rows (`PodcastEpisodeVm`), the same verbs, the same demand
-//   ├─ demand   the show and its first page of episodes (Reopen revalidates on a return), the rows' facts; the next page as the list's end shows
+//   ├─ demand   the show and its first page of episodes (both again when the column comes back), the rows' facts; the next page as the list's end shows
 //   └─ Slots.View(ViewKeys.LibraryShowEpisodes, props built ONCE)
 //
 // What it does not do that the page does: "More like this", the chapter lease of a selection, the rate control and the title publication (the library
@@ -58,7 +58,7 @@ public sealed class LibraryEpisodesScreen : Component
         m.Playing = UseComputed(m.ComputePlaying);
         UseEffect(m.Demand, DepKey.From((int)epoch));
         UseEffect(m.DemandRows);
-        UseActivation(onActivated: m.Reopen);
+        UseActivation(onActivated: m.Demand);
         _leave ??= () =>
         {
             if (_m is { Subject.IsValid: true } model) PodcastPages.Leave(Entities.Show(model.Subject));
