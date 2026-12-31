@@ -196,6 +196,9 @@ internal static class CommonPlayerLyrics
 /// <summary>One line (see the file's header).</summary>
 internal sealed class CommonPlayerLyricsRow : Component
 {
+    /// <summary>The soft light under the line being sung: a copy of it, drawn as light, not words to read (the lint's decorative intent).</summary>
+    const string GlowKey = "deco:glow";
+
     readonly CommonPlayerLyricsLook _look;
     readonly ILyricsHost _host;
     readonly int _index;
@@ -298,7 +301,7 @@ internal sealed class CommonPlayerLyricsRow : Component
                 var bloom = ink.Bloom;
                 glow = new BoxEl
                 {
-                    Opacity = _glow, HitTestVisible = false,
+                    Key = GlowKey, Opacity = _glow, HitTestVisible = false,
                     Children = [near ? Text(bloom, new GlyphWipe(Before: bloom, After: bloom with { A = 0f }, Split: split, Softness: soft, Lift: lift), _onGlow)
                                      : new TextEl("") { OnRealized = _onGlow }],
                 };
@@ -308,7 +311,7 @@ internal sealed class CommonPlayerLyricsRow : Component
                 main = Text(active || over ? ink.Primary : ink.Secondary, null, _onLine) with { BrushTransitionMs = Design.Motion.Fast };
                 glow = new BoxEl
                 {
-                    Blur = active ? Lyrics.Surface.LineSyncedHaloSigma(host.Large) * host.HaloScale.Value : 0f, Opacity = _glow, HitTestVisible = false,
+                    Key = GlowKey, Blur = active ? Lyrics.Surface.LineSyncedHaloSigma(host.Large) * host.HaloScale.Value : 0f, Opacity = _glow, HitTestVisible = false,
                     Children = near ? [Text(ink.Bloom with { A = Lyrics.Surface.LineSyncedHaloTextAlpha }, null, null)] : [],
                 };
             }
