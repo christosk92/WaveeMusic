@@ -65,8 +65,6 @@ internal static partial class ClassicPlayerBar
         var facePrevious = rc.UseRef<EntityRef>(default);         // the identity that block last stated
         var videoAnchor = rc.UseRef<NodeHandle>(default);
         var videoMenu = rc.UseRef<OverlayHandle?>(null);
-        var viewAnchor = rc.UseRef<NodeHandle>(default);
-        var viewMenu = rc.UseRef<OverlayHandle?>(null);
         var overlay = rc.UseContext(Overlay.Service);
         var input = rc.UseContext(InputHooks.Current);
         var begin = rc.UseContext(SharedTransition.Begin);   // the view split's Full screen row opens the stage with the art's flight captured first (null headless)
@@ -467,7 +465,7 @@ internal static partial class ClassicPlayerBar
             return kids.ToArray();
         }
 
-        // ── RIGHT — shuffle/repeat · volume · lyrics · video · queue · devices · views · ⋯ ───────────────────────
+        // ── RIGHT — shuffle/repeat · volume · lyrics · video · queue · devices · ⋯ · views ───────────────────────
         // Every slot the LEVEL has is in the row at its fixed width (the core's `RightSlots`, in bit order), the video split's included:
         // a track without a video shows the split disabled in place (2026-11-07; from 2026-09-16 the split existed only with a video,
         // and every skip between a video and a plain track moved the cluster and the centre). Playback state only lights a face (the
@@ -486,22 +484,6 @@ internal static partial class ClassicPlayerBar
                 FlyoutPlacement.TopEdgeAlignedLeft,
                 new PopupOptions(FocusTrap: true, DismissBehavior: DismissBehavior.LightDismiss) { ConstrainToRootBounds = false });
             videoMenu.Value.ClosedAction = () => videoMenu.Value = null;
-        }
-
-        // The view split's menu: the two views its main half is not (the mini player, full screen), the core's rows.
-        void OpenViewMenu()
-        {
-            if (viewMenu.Value is { IsOpen: true } open) { open.Close(); return; }
-            ToolTip.CloseOpen();   // as the video split's: a bubble open on either half would sit over the menu's rows
-            var commands = v.ViewMenu;
-            var items = new List<MenuFlyoutItem>(commands.Length);
-            for (int i = 0; i < commands.Length; i++) items.Add(props.OverflowRow(commands[i], begin));
-            viewMenu.Value = overlay.Open(
-                () => viewAnchor.Value,
-                () => MenuFlyout.Create(items, () => viewMenu.Value?.Close(), size: OverlayFit.MenuSize),
-                FlyoutPlacement.TopEdgeAlignedRight,
-                new PopupOptions(FocusTrap: true, DismissBehavior: DismissBehavior.LightDismiss) { ConstrainToRootBounds = false });
-            viewMenu.Value.ClosedAction = () => viewMenu.Value = null;
         }
 
         Element RightSlotOf(RightSlot slot)
@@ -569,15 +551,12 @@ internal static partial class ClassicPlayerBar
                         ToolTip.Wrap(BarButton(SegoeGlyphs.Queue, props.OpenQueue, true, v.QueueOpen, box, glyph), Loc.Get(Strings.Player.Queue)));
                 case RightSlot.Devices:
                     return Slot("devices", w, box, lit, Embed.Comp(() => new DevicesButton(props, box, glyph)));
-                case RightSlot.View:
+                case RightSlot.NowPlaying:
                 {
-                    // The player's three views in one control, set apart by a rule from the panel toggles before it: the panel on now
-                    // playing (the main half, latched while it is open) and, behind the chevron, the mini player and full screen. Latched,
-                    // the split wears the one checked plate across both halves, as the video split does.
-                    bool canPanel = props.ToggleNowPlaying is not null;
-                    var (viewPlate, viewPlateHover) = CheckedPlate(v.NowPlayingOpen && canPanel);
+                    // The player's three views end the row, set apart by a rule from the panel toggles before them: the panel on now playing (latched while
+                    // it is open), the mini player and full screen.
                     float lead = m.ViewLeadW - ClassicPlayerBarLayout.ViewRuleW - ClassicPlayerBarLayout.ViewRuleInset;
-                    return Slot("view", w, box, lit, new BoxEl
+                    return Slot("now-playing", w, box, lit, new BoxEl
                     {
                         Direction = 0, AlignItems = FlexAlign.Center,
                         Children =
@@ -587,28 +566,20 @@ internal static partial class ClassicPlayerBar
                                 Width = ClassicPlayerBarLayout.ViewRuleW, Height = ClassicPlayerBarLayout.ViewRuleH, Shrink = 0f,
                                 Margin = new Edges4(ClassicPlayerBarLayout.ViewRuleInset, 0f, lead, 0f), Fill = Tok.StrokeDividerDefault,
                             },
-                            new BoxEl
-                            {
-                                Direction = 0, AlignItems = FlexAlign.Center,
-                                Corners = Radii.ControlAll, Fill = viewPlate, HoverFill = viewPlateHover, PressedFill = viewPlate,
-                                BrushTransitionMs = Design.Motion.Faster,
-                                OnRealized = h => viewAnchor.Value = h,
-                                OnContextRequested = _ => OpenViewMenu(),
-                                Children =
-                                [
-                                    ToolTip.Wrap(
-                                        BarButton(WaveeIcons.NowPlaying, props.ToggleNowPlaying ?? (static () => { }), canPanel, v.NowPlayingOpen, box, glyph,
-                                            font: WaveeIcons.Font, platedWhenLatched: false),
-                                        Loc.Get(Strings.Player.NowPlaying)),
-                                    ToolTip.Wrap(
-                                        BarButton(Icons.ChevronDownSmall, OpenViewMenu, true, v.NowPlayingOpen && canPanel, m.SplitChevronW,
-                                            ClassicPlayerBarLayout.SplitChevronGlyph, boxHeight: box, platedWhenLatched: false),
-                                        Loc.Get(Strings.Player.ViewOptions)),
-                                ],
-                            },
+                            ToolTip.Wrap(
+                                BarButton(WaveeIcons.NowPlaying, props.ToggleNowPlaying ?? (static () => { }), props.ToggleNowPlaying is not null, v.NowPlayingOpen, box, glyph,
+                                    font: WaveeIcons.Font),
+                                Loc.Get(Strings.Player.NowPlaying)),
                         ],
                     });
                 }
+                case RightSlot.Mini:
+                    return Slot("mini", w, box, lit,
+                        ToolTip.Wrap(BarButton(SegoeGlyphs.MiniPlayer, props.OpenMiniPlayer ?? (static () => { }), props.OpenMiniPlayer is not null, false, box, glyph),
+                            Loc.Get(Strings.Mini.Title)));
+                case RightSlot.Expand:
+                    return Slot("expand", w, box, lit,
+                        ToolTip.Wrap(BarButton(Icons.FullScreen, () => verbs.OpenStage(begin, "bar-expand"), true, false, box, glyph), Loc.Get(Strings.Player.Fullscreen)));
                 default:
                     // Reserved only where the idle menu is already non-empty, so the command set is never empty here.
                     return Slot("more", w, box, lit, MoreButton(props, v.Overflow, box, glyph));

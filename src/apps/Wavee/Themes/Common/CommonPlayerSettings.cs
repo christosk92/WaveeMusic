@@ -17,7 +17,7 @@ namespace Wavee.Themes.Common;
 
 /// <summary>How a set of rows stands: the player's colours, its type, a row's least height, its air at both ends and its corner, and the theme's
 /// sliders.</summary>
-internal sealed record PlayerSettingsFace(IReadSignal<PlayerColours> Colours, float Text, float Row, float Pad, float Corner, Func<PlayerColours, Slider.Style> Sliders);
+internal sealed record PlayerSettingsFace(IReadSignal<PlayerColours> Colours, float Text, float Row, float Pad, float Corner, Func<PlayerColours, PlayerSliderLook> Sliders);
 
 internal static class CommonPlayerSettings
 {
@@ -110,7 +110,8 @@ internal static class CommonPlayerSettings
             var p = _p = UseProps<SlideProps>();
             var c = p.Face.Colours.Value;
             UseSignalEffect(() => _value.SetIfChanged(_p!.Value()));
-            return Row(p.Face, in c, p.Label, Slider.Create(_value, v => _p!.Set(v), p.Range, length: p.Length, thickness: N.SliderBand, style: p.Face.Sliders(c)));
+            var look = p.Face.Sliders(c);
+            return Row(p.Face, in c, p.Label, Slider.Create(_value, v => _p!.Set(v), p.Range, length: p.Length, thickness: N.SliderBand, style: look.Style, parts: look.Parts));
         }
     }
 

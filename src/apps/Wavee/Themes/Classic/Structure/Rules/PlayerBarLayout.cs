@@ -131,10 +131,10 @@ internal static class ClassicPlayerBarLayout
     /// <summary>The air between the transport's buttons (prev · play · next), so the skips do not sit on the disc's edge.</summary>
     public const float TransportGap = 8f;
 
-    /// <summary>A split button's chevron glyph (the video split, the view split).</summary>
+    /// <summary>A split button's chevron glyph (the video split).</summary>
     public const float SplitChevronGlyph = 10f;
 
-    /// <summary>The rule ahead of the view split: a hairline of this height, this far inside the slot's lead (the rest of the lead is the
+    /// <summary>The rule ahead of the player's views: a hairline of this height, this far inside the slot's lead (the rest of the lead is the
     /// air between the rule and the button).</summary>
     public const float ViewRuleH = 16f, ViewRuleW = 1f, ViewRuleInset = 4f;
 

@@ -962,13 +962,12 @@ public static class SegoeGlyphs
     public static readonly string Queue = Of(0xE90B);
     /// <summary>A window with a pane on its right: the video docked in the panel.</summary>
     public static readonly string DockRight = Of(0xE90D);
-    /// <summary>A screen with a small filled picture in its corner: the video's mini player (picture in picture).</summary>
+    /// <summary>A window with a small filled one in its corner: a mini player, the app's (<see cref="MiniPlayer"/>) and the video's (picture in picture).</summary>
     public static readonly string PictureInPicture = Of(0xED73);
     /// <summary>A window with an arrow leaving a second one: the video in a window of its own.</summary>
     public static readonly string PopOut = Of(0xED6B);
-    /// <summary>A window folding down into its corner: the app's mini player (<c>BackToWindow</c>, the arrows pointing inward,
-    /// is Windows' "leave full screen").</summary>
-    public static readonly string MiniPlayer = Of(0xEE47);
+    /// <summary>The app's mini player. No arrows: those mean full screen (outward) and its way out (<c>BackToWindow</c>, inward).</summary>
+    public static readonly string MiniPlayer = PictureInPicture;
 
     /// <summary>The solid transport marks (Segoe "PlaySolid", "PauseBold", "PreviousSolid", "NextSolid"): what the full-screen and the mini player show,
     /// where they are the first thing to find; the player bar's are the outlined ones.</summary>

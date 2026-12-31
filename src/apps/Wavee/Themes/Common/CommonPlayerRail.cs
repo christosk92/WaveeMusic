@@ -37,6 +37,9 @@ internal sealed record PlayerRailLook
     /// <summary>The thumb is there only under the pointer, while it is dragged and with the keyboard's focus.</summary>
     public bool ThumbOnHot { get; init; }
 
+    /// <summary>A slider's handle where it is no disc (the parts of the stock <c>Slider</c>).</summary>
+    public TemplateParts? Handle { get; init; }
+
     /// <summary>The thumb's hairline ring and its shadow.</summary>
     public float ThumbRing { get; init; }
     public ColorF ThumbRingInk { get; init; }

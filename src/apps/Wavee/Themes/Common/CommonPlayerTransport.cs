@@ -182,7 +182,8 @@ internal static class CommonPlayerTransport
             var t = p.T;
             var k = StageLook.Of(t.Stage);
             UseSignalEffect(() => _level.SetIfChanged(t.Volume()));
-            return VolumeSlider.Create(_level, t.SetVolume, s_options, length: p.Length, thickness: k.L.B, style: k.Style.Sliders(k.C));
+            var look = k.Style.Sliders(k.C);
+            return VolumeSlider.Create(_level, t.SetVolume, s_options, length: p.Length, thickness: k.L.B, style: look.Style, parts: look.Parts);
         }
     }
 }

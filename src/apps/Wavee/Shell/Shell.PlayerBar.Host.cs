@@ -396,7 +396,6 @@ public static partial class Shell
                 LyricsOpen = railOpen && railMode == RailMode.Lyrics,
                 QueueOpen = railOpen && railMode == RailMode.Queue || PanelHost.Shared.SecondOpen(),
                 NowPlayingOpen = railOpen && railMode == RailMode.NowPlaying,
-                ViewMenu = PlayerBarRules.ViewMenu,
             };
         }
 

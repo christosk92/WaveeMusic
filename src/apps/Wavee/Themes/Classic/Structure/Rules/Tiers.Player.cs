@@ -11,10 +11,10 @@
 //             fixed parts alone are ~600 DIP), so 528-759 keeps the production Compact level: the board draws Small only at 800 (flagged).
 //   Standard  the production sub-ladder, which from 1008 is Comfortable (900) / Wide (1100) / Full (1240): "Full tier (production
 //             440/760/900/1100/1240)".
-//   Huge      the HUGE form (C-PlayerBar tier="huge", 2560 and 3840): the Full level's parts in three zones, a 360 identity zone (art 56,
-//             title, artist and the album line), the transport CENTRED in a column of at most 1040 (shuffle, previous, play, next,
-//             repeat, the times and the seek rail) and a 360 right zone (lyrics, video, queue, devices, volume, a 128 volume rail,
-//             expand, "⋯"); 16 padding and 16 between the zones.
+//   Huge      the HUGE form (C-PlayerBar tier="huge", 2560 and 3840): the Full level's parts in three zones, an identity zone (art 56, title,
+//             artist and the album line), the transport CENTRED in a column of at most 1040 (shuffle, previous, play, next, repeat, the times and
+//             the seek rail) and a right zone as wide as the first (volume, a 128 volume rail, lyrics, video, queue, devices, now playing, the
+//             mini player, full screen); 16 padding and 16 between the zones.
 //   Short     every tier keeps its own bar (C-Shell-Short: "player bar kept at 72" at 800 x 330; the mini bar is Compact's alone).
 //
 // THE SUB-LADDER (plan 3.2: production's finer ladders stay structure-internal). The six levels start at 0 / 440 / 760 / 900 / 1100 /
@@ -115,8 +115,8 @@ public static class ClassicPlayerTiers
 
     // ── the Huge bar's zones (C-PlayerBar tier="huge") ───────────────────────────────────────────────────────────────
 
-    /// <summary>The identity zone and the right zone: 360 each.</summary>
-    public const float HugeZoneW = 360f;
+    /// <summary>The identity zone and the right zone, as wide as the right one's buttons take, so the transport stands on the bar's centre line.</summary>
+    public const float HugeZoneW = 432f;
 
     /// <summary>The cover (56) and its gap to the text (12).</summary>
     public const float HugeArt = 56f, HugeLeftGap = 12f;
@@ -175,17 +175,17 @@ public static class ClassicPlayerTiers
                 PodcastSlots: PlayerBarSlots.Devices | PlayerBarSlots.LikeSlot | PlayerBarSlots.Subtitle | PlayerBarSlots.Title | PlayerBarSlots.TimesRemaining
                     | PlayerBarSlots.VolumeButton | PlayerBarSlots.Lyrics | PlayerBarSlots.TimesElapsed | PlayerBarSlots.PrevNext
                     | PlayerBarSlots.RemoteDeviceLine | PlayerBarSlots.Queue | PlayerBarSlots.VideoSplit),
-            // Full: the view split joins (now playing, with the mini player and full screen behind its chevron; the "..." has no row left
-            // here and goes); the widest identity block.
+            // Full: the player's views join (the panel on now playing, the mini player, full screen; the "..." has no row left here and goes);
+            // the widest identity block.
             new PlayerTier(1240f, PlayerBarSlots.Devices | PlayerBarSlots.LikeSlot | PlayerBarSlots.Subtitle | PlayerBarSlots.Title | PlayerBarSlots.TimesRemaining
                     | PlayerBarSlots.VolumeButton | PlayerBarSlots.Lyrics | PlayerBarSlots.TimesElapsed | PlayerBarSlots.PrevNext
                     | PlayerBarSlots.ShuffleRepeat | PlayerBarSlots.RemoteDeviceLine | PlayerBarSlots.Queue | PlayerBarSlots.VideoSplit | PlayerBarSlots.VolumeSlider
-                    | PlayerBarSlots.ViewSplit,
+                    | PlayerBarSlots.NowPlaying | PlayerBarSlots.Expand,
                 LeftW: 260f, ArtSize: 48f, RowGap: 8f, RowPad: 12f, ClusterGap: 4f, LeftGap: 8f, SeekGap: 6f, RightGap: 2f,
                 ButtonBox: 32f, ButtonGlyph: 16f, PrimaryBox: 40f, PrimaryGlyph: 20f,
                 PodcastSlots: PlayerBarSlots.Devices | PlayerBarSlots.LikeSlot | PlayerBarSlots.Subtitle | PlayerBarSlots.Title | PlayerBarSlots.TimesRemaining
                     | PlayerBarSlots.VolumeButton | PlayerBarSlots.Lyrics | PlayerBarSlots.TimesElapsed | PlayerBarSlots.PrevNext
-                    | PlayerBarSlots.RemoteDeviceLine | PlayerBarSlots.Queue | PlayerBarSlots.VideoSplit | PlayerBarSlots.ViewSplit)),
+                    | PlayerBarSlots.RemoteDeviceLine | PlayerBarSlots.Queue | PlayerBarSlots.VideoSplit | PlayerBarSlots.NowPlaying | PlayerBarSlots.Expand)),
         Hysteresis: 24f, Height: BarHeight)
     {
         // The levels each window tier may use, from the records above (Compact first).

@@ -30,11 +30,11 @@ internal static class CommonPlayerControls
     };
 
     /// <summary>A slider with the track and the thumb of <paramref name="look"/>.</summary>
-    public static Slider.Style Slide(in PlayerColours c, PlayerRailLook look)
+    public static PlayerSliderLook Slide(in PlayerColours c, PlayerRailLook look)
     {
         ColorF ring = look.ThumbFill(c), dot = look.ThumbDot > 0f ? c.Accent : ring, off = c.Ink with { A = DisabledA };
         float inner = look.ThumbDot > 0f ? look.ThumbDot : look.Thumb;
-        return Slider.DefaultStyle with
+        return new(Slider.DefaultStyle with
         {
             TrackHeight = look.Track, TrackCornerRadius = look.Corner,
             RailFill = c.Line, RailFillDisabled = c.Line,
@@ -44,6 +44,6 @@ internal static class CommonPlayerControls
             ThumbBorder = look.ThumbRing > 0f ? GradientSpec.Solid(look.ThumbRingInk) : null, ThumbBorderWidth = look.ThumbRing,
             InnerRestScale = 1f, InnerHoverScale = look.ThumbDot > 0f ? CommonPlayerRailRules.ThumbHot : 1f, InnerPressScale = 1f, InnerDisabledScale = 1f,
             TickFill = c.Line, InlineTickFill = c.Soft, TickFillDisabled = c.Line,
-        };
+        }, look.Handle);
     }
 }

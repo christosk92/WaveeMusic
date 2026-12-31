@@ -15,6 +15,7 @@ using FluentGpu.Dsl;
 using FluentGpu.Foundation;
 using FluentGpu.Hooks;
 using FluentGpu.Localization;
+using FluentGpu.Signals;
 using Wavee.Theming;
 using Wavee.Theming.Contracts;
 
@@ -37,6 +38,7 @@ internal static class CommonStageSheet
     {
         readonly Action<NodeHandle> _realized;
         readonly Action _toggle;
+        readonly Signal<bool> _up = new(false);   // the sheet is open: its button is lit
         NodeHandle _node;
         OverlayHandle? _open;
         IOverlayService? _overlay;
@@ -59,7 +61,7 @@ internal static class CommonStageSheet
             return P.Fades(() => Stage.PaneRules.HasSettings(st.Pane.Value), new BoxEl
             {
                 Width = k.L.B, Height = k.L.B, Shrink = 0f,
-                Children = [P.Button(in k, Icons.Equalizer, Loc.Get(Strings.Stage.Panel.Settings), _toggle, new StageButton { Soft = true, Realized = _realized })],
+                Children = [P.Button(in k, Icons.Equalizer, Loc.Get(Strings.Stage.Panel.Settings), _toggle, new StageButton { Soft = true, On = _up.Value, Realized = _realized })],
             });
         }
 
@@ -69,8 +71,9 @@ internal static class CommonStageSheet
             if (_overlay is not { } overlay || _p is not { } p) return;
             var opened = overlay.Open(() => _node, () => Embed.Comp(new Props(p), static () => new Settings()), FlyoutPlacement.BottomEdgeAlignedRight,
                 new PopupOptions(FocusTrap: true, DismissBehavior: DismissBehavior.LightDismiss, Chrome: PopupChrome.Raw) { ConstrainToRootBounds = true });
+            _up.Value = true;
             p.Stage.MenuOpen(true);
-            opened.ClosedAction = () => { _open = null; p.Stage.MenuOpen(false); };
+            opened.ClosedAction = () => { _open = null; _up.Value = false; p.Stage.MenuOpen(false); };
             _open = opened;
         }
     }
@@ -159,16 +162,18 @@ internal static class CommonStageSheet
 
     sealed class MoreButton : Component
     {
+        readonly Signal<bool> _up = new(false);
+
         public override Element Render()
         {
             var p = UseProps<Props>().P;
             var st = p.Stage;
             var k = StageLook.Of(st);
             var overlay = UseContext(Overlay.Service);
-            return ToolTip.Wrap((P.Plain(in k, Icons.More, null, new StageButton()) with { ClickRequestsContext = true })
-                .WithContextMenu(overlay, () => Menu(p), new ContextMenuOptions
+            return ToolTip.Wrap((P.Plain(in k, Icons.More, null, new StageButton { On = _up.Value }) with { ClickRequestsContext = true })
+                .WithContextMenu(overlay, () => { _up.Value = true; return Menu(p); }, new ContextMenuOptions
                 {
-                    PointerPlacement = FlyoutPlacement.TopEdgeAlignedLeft, KeyboardPlacement = FlyoutPlacement.TopEdgeAlignedLeft, OnClosed = _ => st.MenuOpen(false),
+                    PointerPlacement = FlyoutPlacement.TopEdgeAlignedLeft, KeyboardPlacement = FlyoutPlacement.TopEdgeAlignedLeft, OnClosed = _ => { _up.Value = false; st.MenuOpen(false); },
                 }), Loc.Get(Strings.Stage.Controls.More));
         }
 

@@ -121,5 +121,8 @@ public sealed record StageStyle
 
     /// <summary>The progress line, and the sliders of both players (the volume, a picture's settings) in the same track and thumb.</summary>
     public required Func<PlayerSeekRequest, Element> SeekRail { get; init; }
-    public required Func<PlayerColours, Slider.Style> Sliders { get; init; }
+    public required Func<PlayerColours, PlayerSliderLook> Sliders { get; init; }
 }
+
+/// <summary>The stock slider in a player's look: its colours and measures, and a handle of the theme's own shape where that is no disc.</summary>
+public readonly record struct PlayerSliderLook(Slider.Style Style, TemplateParts? Parts = null);

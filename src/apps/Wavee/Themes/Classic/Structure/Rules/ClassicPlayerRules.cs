@@ -2,6 +2,8 @@
 //
 // Both players are WinUI's (`CommonPlayerLook`) with Classic's corners, round buttons and its progress wave.
 
+using FluentGpu.Dsl;
+using FluentGpu.Foundation;
 using Wavee.Theming.Contracts;
 using Wavee.Themes.Common;
 
@@ -37,6 +39,14 @@ internal sealed record ClassicWaveLook
 
 internal static class ClassicPlayerRules
 {
+    /// <summary>A slider's handle: the wave's head, an upright pill of the accent, in place of the stock ring and its dot. (Before the looks that are made with it:
+    /// static fields are filled in the order they stand in.)</summary>
+    static readonly TemplateParts s_handle = new()
+    {
+        [FluentGpu.Controls.Slider.PartThumb] = static ring => ring with { Fill = ColorF.Transparent, HoverFill = ColorF.Transparent, PressedFill = ColorF.Transparent },
+        [FluentGpu.Controls.Slider.PartInnerDot] = static dot => dot with { Width = 4f, Height = 16f, Corners = CornerRadius4.All(2f) },
+    };
+
     /// <summary>The full screen: a picture's corners, a round button, a list row's plate, a menu's; a list hides its covers with the theme's option.</summary>
     public static readonly StageStyle Stage = CommonPlayerLook.Fluent(picture: 16f, button: static side => 0.5f * side, row: 10f, sheet: 12f, ClassicWaveRail.Draw, Slider) with
     {
@@ -45,8 +55,8 @@ internal static class ClassicPlayerRules
 
     public static readonly MiniPlayerStyle Mini = CommonPlayerLook.FluentMini(picture: 10f, slot: 0);
 
-    /// <summary>A slider has the wave's head: a rounded pill of the accent.</summary>
-    static PlayerRailLook Slider => new() { Track = 4f, Corner = 2f, Thumb = 14f, ThumbFill = static colours => colours.Accent };
+    /// <summary>The sliders' track and handle.</summary>
+    static PlayerRailLook Slider => new() { Track = 4f, Corner = 2f, Thumb = 14f, ThumbFill = static colours => colours.Accent, Handle = s_handle };
 
     /// <summary>Between the mini player's times.</summary>
     public static readonly ClassicWaveLook MiniWave = new()
