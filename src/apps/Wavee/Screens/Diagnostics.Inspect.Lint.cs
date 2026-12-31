@@ -554,7 +554,8 @@ public static partial class Diagnostics
             /// past the top of a clip.</summary>
             public IReadOnlyList<string> TopBleeds { get; init; } = [];
 
-            /// <summary>The boxes of press targets that paint nothing (opacity 0: an auto-hidden scroll bar) but still take hits: a slop beside one is cut by it.</summary>
+            /// <summary>The boxes of press targets that paint nothing (opacity 0: an auto-hidden scroll bar) but still take hits, from their
+            /// <see cref="Node.HitTop"/> down: a slop beside one is cut by it.</summary>
             public IReadOnlyList<RectF> HitBlockers { get; init; } = [];
 
             public string Theme { get; init; } = "";
