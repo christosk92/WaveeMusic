@@ -14,6 +14,7 @@ using FluentGpu.Hooks;
 using FluentGpu.Localization;
 using Wavee.Theming.Contracts;
 
+using P = Wavee.Themes.Common.CommonStageParts;
 using S = Wavee.Themes.Common.CommonStageRules;
 
 namespace Wavee.Themes.Common;
@@ -92,18 +93,7 @@ internal static class CommonStageTitle
         if (k.Style.TitleBleeds)
             return voice.Set(name, k.U, k.C.Ink) with { Wrap = TextWrap.NoWrap, MaxLines = 1, Margin = new Edges4(voice.Tracking * 0.001f * size, 0f, 0f, 0f) };
         if (marquee && name.Length * S.GlyphShare * size > S.TitleLines * width)
-        {
-            var face = voice.Set(name, k.U, k.C.Ink);
-            return new BoxEl
-            {
-                Direction = 0, Width = width, MinWidth = 0f,
-                Children = [Marquee.Of(name, new Marquee.Style
-                {
-                    FontSize = size, LineHeight = size * voice.Leading, Weight = voice.Weight, FontFamily = face.FontFamily, CharSpacing = voice.Tracking, Foreground = k.C.Ink,
-                    Speed = S.MarqueeEms * size, FadeBand = S.MarqueeFade,
-                })],
-            };
-        }
+            return P.Scrolling(voice.Set(name, k.U, k.C.Ink) with { Wrap = TextWrap.NoWrap, MaxLines = 1, Shrink = 0f }, name, size, voice.LineAt(k.U), S.MarqueeFade) with { Width = width };
         return voice.Set(name, k.U, k.C.Ink) with
         {
             Wrap = TextWrap.Wrap, MaxLines = S.TitleLines, Trim = TextTrim.CharacterEllipsis, TextAlign = centred ? TextAlign.Center : TextAlign.Start, MinWidth = 0f, MaxWidth = width,

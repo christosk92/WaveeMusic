@@ -84,8 +84,9 @@ internal static class CommonStageRules
     public const int TitleLines = 2;
     /// <summary>A name longer than its two lines hold: characters to a line of the block, by the type's width (a share of its size).</summary>
     public const float GlyphShare = 0.52f;
-    /// <summary>A name that scrolls (the marquee setting): its pace (ems a second) and the fade at its ends.</summary>
-    public const float MarqueeEms = 1.6f, MarqueeFade = 24f;
+    /// <summary>A name that scrolls (the marquee setting): its pace (ems a second), the fade at its ends, and the room above and under a tight line for the letters that
+    /// hang out of it (em).</summary>
+    public const float MarqueeEms = 1.6f, MarqueeFade = 24f, LineOver = 0.16f;
 
     // ── the controls ────────────────────────────────────────────────────────────────
 

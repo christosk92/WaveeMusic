@@ -72,7 +72,7 @@ internal static partial class CommonMini
                     drawn = P.At(new Stage.Box((p.W - side) / 2f, top, side, side)) with { Children = [Stage.DeckPicture(st, kind, side)] };
                     break;
                 }
-                case Stage.PictureKind.Artist when Stage.ArtistPhoto(st.RowValue()) is { Length: > 0 } photo:
+                case Stage.PictureKind.Artist when UseComputed(() => Stage.ArtistPhoto(st.RowValue())).Value is { Length: > 0 } photo:
                     key = "artist";
                     drawn = MiniPlayer.Cover(photo, p.W, p.H, p.Corner);
                     break;
@@ -99,17 +99,17 @@ internal static partial class CommonMini
 
     // ══ THE NAMES ════════════════════════════════════════════════════════════════════════════════════════════════════════
 
-    /// <summary>The song's name over its artists, in what the row leaves.</summary>
-    static BoxEl Named(in Look m, bool fades = true) => new()
+    /// <summary>The song's name over its artists, in what the row leaves. The window moves by them too, though a name that scrolls listens to the pointer.</summary>
+    static BoxEl Named(in Look m) => new()
     {
-        Key = "mini:names", Grow = 1f, Shrink = 1f, MinWidth = 0f, Direction = 1,
-        Children = [Embed.Comp(new NamesProps(m.P, m.Shape, fades, m.V.Marquee, m.V.Primary == PrimaryVerb.None), static () => new Names())],
+        Key = "mini:names", Grow = 1f, Shrink = 1f, MinWidth = 0f, Direction = 1, WindowDrag = WindowDragRole.Drag,
+        Children = [Embed.Comp(new NamesProps(m.P, m.Shape, m.V.Marquee, m.V.Primary == PrimaryVerb.None), static () => new Names())],
     };
 
-    sealed record NamesProps(MiniPlayerProps P, MiniShape Shape, bool Fades, bool Marquee, bool Idle);
+    sealed record NamesProps(MiniPlayerProps P, MiniShape Shape, bool Marquee, bool Idle);
 
-    /// <summary>The two lines. A line longer than its place runs out under a fade (the name scrolls where the app's titles do); a poster's name runs on, off the
-    /// window. The second line says where the music plays while that is another device, and what the DJ says while it talks.</summary>
+    /// <summary>The two lines. A line longer than its place runs out under a fade (the name scrolls where the app's titles do).
+    /// The second line says where the music plays while that is another device, and what the DJ says while it talks.</summary>
     sealed class Names : Component
     {
         public override Element Render()
@@ -126,14 +126,7 @@ internal static partial class CommonMini
             string under = away ? Strings.Player.PlayingOn(p.Bar.RemoteDeviceName() ?? "") : spoken.Length > 0 ? spoken : p.ArtistText();
             var voice = look.Title(n.Shape);
             var title = voice.Set(name, u, c.Ink) with { Wrap = TextWrap.NoWrap, MaxLines = 1, Shrink = 0f };
-            float size = voice.Size.At(u);
-            Element first = !n.Fades ? title
-                : !n.Marquee ? Cut(title)
-                : Marquee.Of(voice.Lower ? name.ToLowerInvariant() : name, new Marquee.Style
-                {
-                    FontSize = size, LineHeight = size * voice.Leading, Weight = voice.Weight, FontFamily = title.FontFamily, CharSpacing = voice.Tracking, Foreground = c.Ink,
-                    Speed = S.MarqueeEms * size, FadeBand = M.NameFade,
-                });
+            Element first = n.Marquee ? P.Scrolling(title, name, voice.Size.At(u), voice.LineAt(u), M.NameFade) : Cut(title);
             var second = look.Artist.Set(under, u, away || look.ArtistAccent ? c.Accent : c.Soft) with { Wrap = TextWrap.NoWrap, MaxLines = 1, Shrink = 0f };
             // nothing plays: the one line stands beside the middle of the buttons (the other two shapes have rows under it, which stay where they are)
             bool lone = n.Idle && under.Length == 0 && n.Shape is (MiniShape.Strip or MiniShape.Square);

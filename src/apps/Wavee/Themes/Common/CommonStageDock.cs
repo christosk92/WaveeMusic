@@ -67,13 +67,20 @@ internal static class CommonStageDock
                 Children =
                 [
                     P.WithControls(st, new BoxEl { Key = "dock:elapsed", Shrink = 0f, Direction = 0, Children = [p.Transport.TimeText(false, T.TimeLabel)] }),
-                    // the line stays when the controls go, except under a video that has the screen
-                    P.Fades(() => !P.Bare(st), new BoxEl
+                    // the line stays when the controls go, except under a video that has the screen: there it is taken away, so nothing of it runs behind the film
+                    new BoxEl
                     {
                         Key = "dock:seek", Grow = 1f, Shrink = 1f, MinWidth = 0f, Direction = 0, AlignItems = FlexAlign.Center,
                         OnPointerMoveWithin = _ => st.OverControls(true), OnPointerExit = () => st.OverControls(false),
-                        Children = [p.Transport.SeekBar(st.Scrubbing, T.StageLine)],
-                    }),
+                        Children =
+                        [
+                            Flow.Show(() => !P.Bare(st), new BoxEl
+                            {
+                                Key = "seek:line", Grow = 1f, Shrink = 1f, MinWidth = 0f, Direction = 0, AlignItems = FlexAlign.Center, Enter = P.Faded, Exit = P.Faded, Transition = S.Fade,
+                                Children = [p.Transport.SeekBar(st.Scrubbing, T.StageLine)],
+                            }),
+                        ],
+                    },
                     P.WithControls(st, new BoxEl { Key = "dock:remaining", Shrink = 0f, Direction = 0, Children = [p.Transport.TimeText(true, T.TimeLabel)] }),
                 ],
             };
@@ -190,7 +197,11 @@ internal static class CommonStageDock
             var opened = overlay.Open(() => _node, () => MenuFlyout.Create(t.DeviceItems(), () => _open?.Close(), size: OverlayFit.MenuSize),
                 FlyoutPlacement.TopEdgeAlignedRight, new PopupOptions(FocusTrap: true, DismissBehavior: DismissBehavior.LightDismiss) { ConstrainToRootBounds = true });
             t.Stage.MenuOpen(true);
-            opened.ClosedAction = () => { _open = null; t.Stage.MenuOpen(false); };
+            opened.ClosedAction = () =>
+            {
+                if (ReferenceEquals(_open, opened)) _open = null;   // not the next one, opened while this was fading out
+                t.Stage.MenuOpen(false);
+            };
             _open = opened;
         }
     }

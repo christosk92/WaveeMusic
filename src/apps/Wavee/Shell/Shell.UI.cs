@@ -84,7 +84,8 @@ public static partial class Shell
         // G-027: the shell's own three ActionServices verbs. Play/PlayNext/AddToQueue/StartRadio are the queue owner's;
         // IsSaved/SetSaved are User.cs's; every entity file's AppActions.Register call fills the context-menu table —
         // none of those seams live in this file, so they are left null here rather than guessed at.
-        Actions.Services.Go = static route => GoTo(route);
+        // a menu of the full screen ("Go to album") leaves it: the page is behind it
+        Actions.Services.Go = static route => { if (Ui.ImmersiveLyrics.Peek()) StageVerbs.NavigateClosingStage(null, route); else GoTo(route); };
         Actions.Services.CurrentRoute = static () => Current.Peek();
         Actions.Services.CurrentDestination = static () =>
         {
@@ -685,7 +686,7 @@ public static partial class Shell
             FileDropCue = DropAnywhere.Props,
             CommandPalette = s_paletteProps,
             CoverScrim = s_coverScrimProps,
-            DragChip = s_dragChipProps,
+            DragChip = DragChip,
             Fps = s_fpsProps,
         };
     }
@@ -891,7 +892,7 @@ public static partial class Shell
     static readonly CoverScrimProps s_coverScrimProps = new() { Dim = static () => Setup.Covering.Value == Setup.Cover.Dim };
 
     /// <summary>What the dragged payload is called and shows: the app's chip resolver (<c>Drag.Preview</c>).</summary>
-    static readonly DragChipProps s_dragChipProps = new() { Preview = static state => Drag.Preview(state) };
+    internal static readonly DragChipProps DragChip = new() { Preview = static state => Drag.Preview(state) };
 
     /// <summary>The FPS HUD's rule: developer mode AND the overlay toggle, never in presentation mode.</summary>
     static readonly FpsProps s_fpsProps = new() { Shown = static () => Diagnostics.FpsOverlayOn(), DriveCursor = static () => Diagnostics.DriveCursorLayer() };

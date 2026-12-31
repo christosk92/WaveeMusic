@@ -44,11 +44,10 @@ internal static class CommonPlayerPictures
     /// <summary>A row of tiles with its name line and the air under it.</summary>
     public static float RowOf(float tileH, float rowGap, float u, StageStyle style) => tileH + style.Label.LineAt(u) + rowGap;
 
-    /// <summary>What the tiles share: which one the pointer rests on, where the keys stand, and whether the keys are here.</summary>
+    /// <summary>What the tiles share: which one the pointer rests on, the one Tab stops at (the arrows move it), and the one that has the focus.</summary>
     sealed class Cells
     {
-        public readonly Signal<int> Hovered = new(-1), Cursor = new(-1);
-        public readonly Signal<bool> Focused = new(false);
+        public readonly Signal<int> Hovered = new(-1), Cursor = new(-1), Focused = new(-1);
         /// <summary><see cref="Hovered"/> once the pointer has rested (the grid installs it before a tile reads it).</summary>
         public IReadSignal<int> Resting;
         public readonly NodeHandle[] Nodes = new NodeHandle[PlayerPictures.Most];
@@ -56,12 +55,14 @@ internal static class CommonPlayerPictures
         public Cells() => Resting = Hovered;
 
         /// <summary>The tile that is looked at besides the chosen one.</summary>
-        public int Looked() => Resting.Value is >= 0 and int hovered ? hovered : Focused.Value ? Cursor.Value : -1;
+        public int Looked() => Resting.Value is >= 0 and int hovered ? hovered : Focused.Value;
     }
 
     public sealed class Grid : Component
     {
         readonly Cells _cells = new();
+        InputHooks? _hooks;
+        bool _open;   // the list was in sight already
 
         public override Element Render()
         {
@@ -69,6 +70,7 @@ internal static class CommonPlayerPictures
             var c = p.Stage.Colours.Value;
             var style = StageStyle.Active;
             var cells = _cells;
+            _hooks = UseContext(InputHooks.Current);
             cells.Resting = UseDebouncedValue((IReadSignal<int>)cells.Hovered, S.TileRestMs);
             var items = p.Items;
             float u = p.U, gap = p.Gap, rowGap = p.RowGap;
@@ -95,10 +97,16 @@ internal static class CommonPlayerPictures
                 }
             }
 
-            // the list opens on the chosen tile
+            // the list opens on the chosen tile, and keeps a tile that is picked in sight: its settings may take the room under it
             int chosen = Array.IndexOf(items, p.Source.Chosen());
             bool open = p.Open;
-            UseLayoutEffect(() => { if (open && chosen >= 0) Show(chosen, ScrollMove.Immediate); }, DepKey.From(open));
+            UseLayoutEffect(() =>
+            {
+                if (open && chosen >= 0) Show(chosen, _open && !Design.Reduced ? ScrollMove.Glide : ScrollMove.Immediate);
+                _open = open;
+            }, DepKey.From(chosen, open ? 1 : 0, 0, 0));
+            // and that tile is where Tab comes in, until the arrows have moved on from it
+            UseLayoutEffect(() => { if (cells.Focused.Peek() < 0) cells.Cursor.SetIfChanged(Math.Max(0, chosen)); }, DepKey.From(chosen, open ? 1 : 0, 0, 0));
 
             return new BoxEl
             {
@@ -115,13 +123,7 @@ internal static class CommonPlayerPictures
                             [
                                 new BoxEl
                                 {
-                                    Key = "pictures:tiles", Direction = 1, Gap = rowGap, Focusable = true, FocusVisualMargin = Edges4.All(-S.TileOutline),
-                                    OnFocusChanged = got =>
-                                    {
-                                        if (got && cells.Cursor.Peek() < 0) cells.Cursor.Value = Math.Max(0, chosen);
-                                        cells.Focused.SetIfChanged(got);
-                                    },
-                                    OnKeyDown = e => OnKey(e, p, sizes),
+                                    Key = "pictures:tiles", Direction = 1, Gap = rowGap, OnKeyDown = e => OnKey(e, p, sizes),
                                     Children = sections.ToArray(),
                                 },
                                 p.End ?? new BoxEl { Visible = false },
@@ -138,21 +140,15 @@ internal static class CommonPlayerPictures
                 scene.BringIntoView(node, float.NaN, move, S.TileInView);
         }
 
-        /// <summary>The arrows move among the tiles, Enter and Space pick; none of them reaches the player's own keys from here.</summary>
+        /// <summary>The arrows move the focus among the tiles and do not reach the player's own keys from here; Enter and Space press the tile.</summary>
         void OnKey(KeyEventArgs e, GridProps p, int[] sizes)
         {
             if (e.Handled || e.Ctrl || e.Alt) return;
-            int at = Math.Clamp(_cells.Cursor.Peek(), 0, p.Items.Length - 1);
-            if (e.KeyCode is Keys.Enter or Keys.Space)
-            {
-                if (!e.IsRepeat) p.Source.Pick(p.Items[at]);
-                e.Handled = true;
-                return;
-            }
-            int next = Stage.TileNav.Move(at, e.KeyCode, p.Cols, sizes);
+            int next = Stage.TileNav.Move(Math.Clamp(_cells.Cursor.Peek(), 0, p.Items.Length - 1), e.KeyCode, p.Cols, sizes);
             if (next < 0) return;
             e.Handled = true;
             _cells.Cursor.SetIfChanged(next);
+            if (_cells.Nodes[next] is { IsNull: false } tile) _hooks?.FocusNode?.Invoke(tile, true);
             Show(next, Design.Reduced ? ScrollMove.Immediate : ScrollMove.Glide);
         }
     }
@@ -185,25 +181,29 @@ internal static class CommonPlayerPictures
                 int looked = cells.Looked() - now.Index + now.FaceIndex;
                 _moves.SetIfChanged(item.IsFace && Visualizer.Catalog.LodFor(now.FaceIndex, picked.IsFace ? Visualizer.Catalog.IndexOf(picked.Face) : -1, looked) == Visualizer.Lod.Preview);
             });
-            bool moves = _moves.Value && here;
+            bool moves = _moves.Value && here, stop = UseComputed(() => _p!.Cells.Cursor.Value == _p.Index).Value;
             Visualizer.UseScopeReader(Context, st.Slab, moves && Visualizer.Catalog.UsesScope(item.Face));
 
             float w = p.W - 2f * Ring, h = p.H - 2f * Ring, corner = S.TileCorner * style.PictureCorner;
-            ColorF accent = c.Accent, keys = c.Ink;
             var tile = new BoxEl
             {
                 Width = p.W, Shrink = 0f, Direction = 1, OnRealized = _realized,
                 Fill = ColorF.Transparent, HoverFill = ColorF.Transparent, PressedFill = ColorF.Transparent,
-                Role = AutomationRole.RadioButton, Focusable = false, AllowFocusOnInteraction = false, Cursor = CursorId.Hand,
+                Role = AutomationRole.RadioButton, Focusable = true, TabStop = stop, AllowFocusOnInteraction = false, FocusVisualMargin = Edges4.All(-S.TileOutline), Cursor = CursorId.Hand,
                 OnClick = () => { cells.Cursor.SetIfChanged(index); p.Source.Pick(item); },
+                OnFocusChanged = got =>
+                {
+                    if (got) (cells.Cursor.Value, cells.Focused.Value) = (index, index);
+                    else if (cells.Focused.Peek() == index) cells.Focused.Value = -1;
+                },
                 OnHoverMove = _ => cells.Hovered.SetIfChanged(index),
                 OnPointerExit = () => { if (cells.Hovered.Peek() == index) cells.Hovered.Value = -1; },
                 Children =
                 [
                     new BoxEl
                     {
-                        Width = p.W, Height = p.H, ZStack = true, Corners = CornerRadius4.All(corner > 0f ? corner + Ring : 0f), HitTestVisible = false, BorderWidth = S.TileOutline,
-                        BorderColor = chosen ? accent : Prop.Of(() => cells.Focused.Value && cells.Cursor.Value == index ? keys : ColorF.Transparent),
+                        Width = p.W, Height = p.H, ZStack = true, Corners = CornerRadius4.All(corner > 0f ? corner + Ring : 0f), HitTestVisible = false, FocusRingHost = true,
+                        BorderWidth = S.TileOutline, BorderColor = chosen ? c.Accent : ColorF.Transparent,
                         Children =
                         [
                             new BoxEl

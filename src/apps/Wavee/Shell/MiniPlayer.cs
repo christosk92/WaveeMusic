@@ -234,7 +234,8 @@ public static partial class MiniPlayer
         s_prefsRead = true;
         int picture = Platform.Settings.Get(Platform.Keys.MiniPlayerFace), drawer = Platform.Settings.Get(Platform.Keys.MiniPlayerDrawer);
         s_picture.Value = PlayerPictures.FromStored(picture);
-        s_drawer.Value = drawer < 0 ? (PlayerPictures.WasLyrics(picture) ? MiniDrawer.Lyrics : MiniDrawer.None) : drawer <= (int)MiniDrawer.Queue ? (MiniDrawer)drawer : MiniDrawer.None;
+        if (drawer < 0) Platform.Settings.Set(Platform.Keys.MiniPlayerDrawer, drawer = (int)(PlayerPictures.WasLyrics(picture) ? MiniDrawer.Lyrics : MiniDrawer.None));   // the old Lyrics picture is a page now
+        s_drawer.Value = drawer <= (int)MiniDrawer.Queue ? (MiniDrawer)drawer : MiniDrawer.None;
         s_drawn.Value = s_drawer.Peek();
         s_onTop.Value = Platform.Settings.Get(Platform.Keys.MiniPlayerOnTop);
         s_artColour.Value = Platform.Settings.Get(Platform.Keys.MiniPlayerArtColour);
@@ -300,6 +301,8 @@ public static partial class MiniPlayer
     {
         Log.Info(LogCategory, "toggle cause=" + cause + " open=" + !IsOpen.Peek());
         EnsurePrefs();
+        // the full screen goes first, at once: this window hides it, and what plays is stood still for the bars under it
+        if (!IsOpen.Peek()) Stage.CloseNow(null, "mini");
         IsOpen.Value = !IsOpen.Peek();
     }
 
@@ -380,7 +383,7 @@ public static partial class MiniPlayer
         Transport = Wavee.Stage.TransportProps(body.Stage) with
         {
             SeekBar = static (_, draw) => Shell.SeekBarDrawn(draw),
-            TimeText = static (remaining, draw) => Shell.StageTimeText(remaining, s_windowUp, draw),
+            TimeText = static (remaining, draw) => Shell.StageTimeText(remaining, s_windowUp, draw, includeMix: false),
         },
         ArtistText = ArtistText,
         SpokenText = static () => Playback.Dj.CaptionNow(),
@@ -471,9 +474,9 @@ public static partial class MiniPlayer
             var ctx = _ctx;
             var hooks = _hooks = UseContext(InputHooks.Current);
             var vp = UseContextSignal(Viewport.Size);
-            float scale = UseContext(Viewport.Scale);
+            var scale = UseContextSignal(Viewport.Scale);
             int epoch = Tok.Epoch;
-            UseSignalEffect(() => Track(vp.Value, scale));
+            UseSignalEffect(() => Track(vp.Value, scale.Value));
             UseEffect(Arrange, DepKey.From(epoch, 0, 0, 0));   // another theme's card has other measures
 
             // The glides' clock: THIS window's frames (the owner sits in the main window's tree, which is hidden while the mini player shows, and a
@@ -500,7 +503,12 @@ public static partial class MiniPlayer
             Wavee.Stage.UseSong(Context, ctx);
             UseSignalEffect(() => { if (s_picture.Value is { IsFace: true } p) ctx.Kind.SetIfChanged(p.Face); });
             UseSignalEffect(static () => s_moves.SetIfChanged(s_windowUp.Value && (s_options.Value || s_drawer.Value == MiniDrawer.None || s_place.Value.Split)));
-            var picture = UseComputed<Stage.PictureKind>(() => Wavee.Stage.PictureRules.Shown(s_picture.Value.Kind, false, false, ctx.HasCanvas.Value, ctx.HeroFact.Value));
+            var picture = UseComputed<Stage.PictureKind>(() =>
+            {
+                var kind = s_picture.Value.Kind;
+                var photo = kind == Wavee.Stage.PictureKind.Artist ? Wavee.Stage.PortraitOf(ctx.RowValue()) : Wavee.Stage.HeroState.None;
+                return Wavee.Stage.PictureRules.Shown(kind, wantVideo: false, videoOffered: false, ctx.HasCanvas.Value, photo);
+            });
             var pane = UseComputed<Stage.PaneKind>(static () => s_options.Value ? Wavee.Stage.PaneKind.Pictures
                 : s_drawer.Value switch { MiniDrawer.Lyrics => Wavee.Stage.PaneKind.Lyrics, MiniDrawer.Queue => Wavee.Stage.PaneKind.Queue, _ => Wavee.Stage.PaneKind.None });
             var layout = UseComputed<Stage.Layout>(static () => s_place.Value is var p ? Wavee.Stage.Layout.Mini(p.Card.W, p.Card.H, p.Picture, p.Drawer, Rules.PlaySize(p.Shape)) : default);
@@ -512,7 +520,8 @@ public static partial class MiniPlayer
             return Ctx.Provide(Wavee.Stage.StageContext, ctx, new BoxEl
             {
                 Grow = 1f, AlignSelf = FlexAlign.Stretch, ZStack = true,
-                Children = [ViewSlots.View(ViewKeys.MiniPlayer, _props), Wavee.Stage.PictureMachinery(static () => s_picture.Value.Kind == Wavee.Stage.PictureKind.Artist)],
+                // the chip of a dragged row is this window's own, as its drag is
+                Children = [ViewSlots.View(ViewKeys.MiniPlayer, _props), ViewSlots.View(ViewKeys.ShellDragChip, Shell.DragChip), Wavee.Stage.PictureMachinery(static () => s_picture.Value.Kind == Wavee.Stage.PictureKind.Artist)],
             });
         }
     }

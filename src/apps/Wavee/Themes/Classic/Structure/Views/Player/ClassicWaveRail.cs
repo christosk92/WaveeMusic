@@ -229,7 +229,7 @@ internal static class ClassicWaveRail
             return new BoxEl
             {
                 Width = p.Look.HeadW, Height = p.Look.HeadH, Corners = CornerRadius4.All(0.5f * p.Look.HeadW), Fill = p.Ink, HitTestVisible = false,
-                TransformOriginX = 0.5f, TransformOriginY = 0.5f,
+                TransformOriginX = 0.5f, TransformOriginY = 0.5f, ScaleY = to,   // the size it rests at: a new song's colours draw it again
             };
         }
     }

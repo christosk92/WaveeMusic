@@ -222,35 +222,17 @@ internal static partial class CommonMini
         ];
     }
 
-    /// <summary>The names, and the heart on the name's line. In a theme whose name is a poster it runs off the window's edge, and goes under the heart in a
-    /// fade.</summary>
+    /// <summary>The names, and the heart on the name's line.</summary>
     static Element TallNames(in Look m)
     {
         var end = new List<Element>(2);
         if (m.V.Dj is { } dj) end.Add(T.DjPick(m.K, dj));
         end.Add(Save(in m));
-        float u = m.K.U, line = m.Style.Title(MiniShape.Tall).LineAt(u), box = m.K.L.B, rise = MathF.Round(0.5f * (line - box));
-        if (!m.Style.TitleBleeds)
-            return new BoxEl
-            {
-                Key = "tall:names", Direction = 0, Shrink = 0f, AlignItems = FlexAlign.Start, Gap = M.TallNameGap, Margin = new Edges4(0f, 0f, -M.Hang, 0f),
-                Children = [Named(in m), new BoxEl { Direction = 0, Shrink = 0f, Height = box, Margin = new Edges4(0f, rise, 0f, 0f), Children = end.ToArray() }],
-            };
-        var ground = m.Style.Ground(m.C);
-        float width = M.BleedFade + end.Count * box + M.BleedHeart;
+        float box = m.K.L.B, rise = MathF.Round(0.5f * (m.Style.Title(MiniShape.Tall).LineAt(m.K.U) - box));
         return new BoxEl
         {
-            Key = "tall:names", ZStack = true, Shrink = 0f, ClipToBounds = true, Margin = new Edges4(0f, 0f, -M.Pad, 0f),
-            Children =
-            [
-                Named(in m, fades: false),
-                new BoxEl
-                {
-                    AlignSelf = FlexAlign.Start, JustifySelf = FlexAlign.End, Width = width, Height = line, Direction = 0, Padding = new Edges4(M.BleedFade, rise, M.BleedHeart, 0f),
-                    Gradient = Ui.GradientRight(new GradientStop(0f, ground with { A = 0f }), new GradientStop(M.BleedFade / width, ground), new GradientStop(1f, ground)),
-                    Children = end.ToArray(),
-                },
-            ],
+            Key = "tall:names", Direction = 0, Shrink = 0f, AlignItems = FlexAlign.Start, Gap = M.TallNameGap, Margin = new Edges4(0f, 0f, -M.Hang, 0f),
+            Children = [Named(in m), new BoxEl { Direction = 0, Shrink = 0f, Height = box, Margin = new Edges4(0f, rise, 0f, 0f), Children = end.ToArray() }],
         };
     }
 

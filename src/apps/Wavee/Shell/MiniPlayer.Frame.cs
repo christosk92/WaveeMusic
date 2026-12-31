@@ -236,7 +236,7 @@ public static partial class MiniPlayer
         if (open) s_drawn.Value = page;
         Platform.Settings.Set(Platform.Keys.MiniPlayerDrawer, (int)page);
         if (open == was || s_place.Peek() is not { Split: true } place) return;   // another page in the same room, or a place over the picture
-        if (open) s_card = place.Card.H;
+        if (open) s_card = s_goal is { } goal ? Rules.SizeOf(goal).Height : place.Card.H;
         s_move.Value = s_move.Peek() + 1;
     }
 

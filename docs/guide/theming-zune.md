@@ -257,13 +257,15 @@ Z-NowPlaying*, Z-Lyrics and Z-Queue-Page draw an earlier stage and are no refere
 - **The title is the poster.** The song's name is one line at 11.6 units of the stage (60 to 330 DIP; 167 on a 1440 window), whatever its length:
   it runs off the edge of the screen (`TitleBleeds`) and is never shrunk or cut to fit. The artist stands over it in the accent
   (`ArtistAbove`). The plan gives the name the whole width under the picture and the panel (`TitleAcross`, a block of 14.3 units), a narrower
-  picture for it (`PictureColumn` 30, against the shared 36.4), and centres nothing.
+  picture for it (`PictureColumn` 30, against the shared 36.4), and centres nothing; the line being sung over a visualizer stands above the name, level with
+  the artist (`Layout.NameAcross`).
 - **No corners.** Every corner is 0; the play button is an accent ring that fills under the pointer (`PlayRing`); the progress line is a 2
   hairline whose thumb is there only under the pointer, in a drag and with the focus (`PlayerRailLook.ThumbOnHot`).
 - **Lyrics** at 300 and a little larger than the other themes' (3.1 units, 24 to 92): the words fill with the accent as they are sung, and
   nothing glows, rises or blurs (`CommonPlayerLyricsLook.Flat`).
-- **The mini player**: covers flush with the window's edges (`Flush`), the name at 26, 34, 28 and 46 in Strip, Wide, Square and Tall, running off
-  the edge in the tall one, the artist in the accent, lyrics at 25.
+- **The mini player**: covers flush with the window's edges (`Flush`), the name at 26, 34, 28 and 46 in Strip, Wide, Square and Tall, the artist in
+  the accent, lyrics at 25.
+- **Up next ends with "played before this"** (`PlayedBefore`): the last six songs and when; a press plays one again.
 
 **Lyrics view** (`Views\Lyrics\ZuneLyrics.cs`, numbers `Rules\ZuneLyricsRules.cs`): the same tree for the side pane, the full screen's panel and the
 mini player's drawer. The lines are the mount's: the pane's are Z3's (`ZuneLyricsLines`: the sung line in the accent), the players' the shared

@@ -155,6 +155,8 @@ public static partial class Stage
         public Func<bool> HasSecondLine = static () => false, SecondLineOn = static () => false;
         /// <summary>The idle machine's holds: the pointer over a control, a menu, tip or flyout open (counted), a scrub.</summary>
         public Action<bool> OverControls = static _ => { }, MenuOpen = static _ => { }, Scrubbing = static _ => { };
+        /// <summary>The keys go to the stage's root again: a part that goes had the focus.</summary>
+        public Action FocusRoot = static () => { };
         /// <summary>The All pictures button's node: what the first-time tip points at.</summary>
         public readonly Signal<NodeHandle> PicturesButton = new(default);
     }

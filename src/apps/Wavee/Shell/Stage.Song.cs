@@ -67,9 +67,17 @@ public static partial class Stage
         ctx.PosterSlab.SetPalette(palette);
     }
 
-    /// <summary>The photo of a song's first artist, "" while there is none. Subscribes to nothing: the row's artists come with <c>ctx.TrackKey</c>.</summary>
+    /// <summary>The portrait of a song's first artist, "" while there is none. Subscribes to the artists: it can land after the song.</summary>
     internal static string ArtistPhoto(Track track)
-        => track.IsValid && track.ArtistSlots is { Length: > 0 } slots ? Controls.ArtUrl(new Artist(slots[0]).ImageId) ?? "" : "";
+    {
+        _ = Entities.Current.Artists.Changed.Value;
+        return track.IsValid && track.ArtistSlots is { Length: > 0 } slots ? Controls.ArtUrl(new Artist(slots[0]).ImageId) ?? "" : "";
+    }
+
+    /// <summary>What is known of that portrait, for the player that draws it (the full screen draws the wide header: <see cref="StageCtx.HeroFact"/>).</summary>
+    internal static HeroState PortraitOf(Track track)
+        => ArtistPhoto(track).Length > 0 ? HeroState.Header
+         : track.IsValid && track.ArtistSlots is { Length: > 0 } slots && !new Artist(slots[0]).Knows(ArtistFields.Overview) ? HeroState.Pending : HeroState.None;
 
     /// <summary>What is known of a song's lyrics. The DJ's words are never "none"; an answer that could not be had offline is still
     /// pending (the lyrics view says so and offers to retry).</summary>

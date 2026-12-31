@@ -2,7 +2,8 @@
 //
 // One list in play order: what was queued by hand, what the playlist or album goes on with (its name is the heading), what autoplay adds. A press plays a
 // row, a drag moves it, the cross that takes the time's place under the pointer removes it, a right-click opens its menu. After the last song stands how
-// much is left and what happens then; the switches for it are in the panel's settings.
+// much is left and what happens then; the switches for it are in the panel's settings. In a theme that asks for it (`StageStyle.PlayedBefore`) the list ends
+// with what was played before.
 //
 // The list is virtual: only the rows in sight are built, each on props that carry data alone, so the next song moves the rows it keeps and draws none of
 // them again. Every height is stated as it is drawn (`Measure`): the drag counts in them.
@@ -59,6 +60,7 @@ internal static class CommonStageQueue
         Measure _m;
         PlayerColours _c;
         QueueSlot _lead;
+        int _past;   // the item that opens what was played before
         bool _stills, _art;
 
         public List()
@@ -84,7 +86,8 @@ internal static class CommonStageQueue
             int slots = lane.SlotCount;
             _lead = slots > 0 ? lane.SlotAt(0) : default;
             bool end = true;
-            if (_extents.Length <= slots) _extents = new float[2 * slots + 2];
+            var past = p.Queue.History;
+            if (_extents.Length < slots + 2 + past.Length) _extents = new float[2 * slots + 2 + past.Length];
             for (int i = 0; i < slots; i++)
             {
                 var slot = lane.SlotAt(lane.ItemAt(i));
@@ -93,13 +96,20 @@ internal static class CommonStageQueue
             }
             int n = slots + (end ? 1 : 0);
             if (end) _extents[slots] = p.Queue.Empty ? _m.HeadLine + _m.HeadGap + _m.TailLine : _m.Tail;
+            _past = n;
+            if (past.Length > 0)
+            {
+                _extents[n++] = _m.Head(false);
+                for (int i = 0; i < past.Length; i++) _extents[n++] = _m.Row;
+            }
             _layout.SetExtents(_extents.AsSpan(0, n));
             var list = Virtual.Custom(n, _layout, _item) with
             {
                 Grow = 1f, MinHeight = 0f, KeyedIdentity = true, AutoEdgeFade = true, ScrollKey = "stagequeue",
                 Margin = new Edges4(0f, 0f, -S.BarLane, 0f),   // the rows leave it free (s_lane)
             };
-            return lane.List(list, slots > 0 ? "stagelane:upcoming" : "stagelane:empty").As<BoxEl>() with { Grow = 1f, MinHeight = 0f };
+            // in the mini player whatever takes no press moves the window: not the list, whose scroll bar is grabbed
+            return lane.List(list, slots > 0 ? "stagelane:upcoming" : "stagelane:empty").As<BoxEl>() with { Grow = 1f, MinHeight = 0f, WindowDrag = WindowDragRole.NoDrag };
         }
 
         float ExtentOf(QueueSlot slot) => slot.Kind switch
@@ -114,6 +124,8 @@ internal static class CommonStageQueue
         Element Item(int i)
         {
             var lane = _p.Lane;
+            if (i > _past) return Past(_p.Queue.History[i - _past - 1]);
+            if (i == _past) return Heading("past", false, [_style.Heading.One(Loc.Get(Strings.Stage.Panel.PlayedBefore), _m.U, _c.Ink)]);
             if ((uint)i >= (uint)lane.SlotCount) return _p.Queue.Empty ? Nothing() : Tail();
             int item = lane.ItemAt(i);
             var slot = lane.SlotAt(item);
@@ -149,13 +161,46 @@ internal static class CommonStageQueue
                 });
             // the way into the next song ("Mixing ..."): it comes and goes with the pair that plays, so it stands where nothing makes room for it
             if (lead && mark.Length == 0) mark = _p.MixLine;
+            var parts = new List<Element>(3) { _style.Heading.One(title, _m.U, _c.Ink) };
+            if (mark.Length > 0) parts.Add(_style.RowMeta.One(mark, _m.U, _c.Soft));
+            if (slot.Section == QueueSection.Queue && !queue.Viewer) parts.Add(Clear());
+            return Heading(key, lead, parts.ToArray());
+        }
+
+        BoxEl Heading(string key, bool lead, Element[] parts) => new()
+        {
+            Key = "stagehdr:" + key, Margin = s_lane, Direction = 0, AlignItems = FlexAlign.End, Justify = FlexJustify.SpaceBetween, Gap = S.TailGap, Height = _m.Head(lead),
+            Padding = new Edges4(_m.Bleed, lead ? 0f : _m.Section, _m.Bleed, _m.HeadGap), Layout = LayoutTransition.Slide, BlocksDragArm = true, Children = parts,
+        };
+
+        /// <summary>Takes out what was queued by hand, beside its heading.</summary>
+        Element Clear()
+        {
+            var verbs = _p.Verbs;
+            float reach = 0.5f * MathF.Max(0f, S.Reach - _m.TailLine);
             return new BoxEl
             {
-                Key = "stagehdr:" + key, Margin = s_lane, Direction = 0, AlignItems = FlexAlign.End, Justify = FlexJustify.SpaceBetween, Gap = S.TailGap, Height = _m.Head(lead),
-                Padding = new Edges4(_m.Bleed, lead ? 0f : _m.Section, _m.Bleed, _m.HeadGap), Layout = LayoutTransition.Slide, BlocksDragArm = true,
-                Children = mark.Length == 0
-                    ? [_style.Heading.One(title, _m.U, _c.Ink)]
-                    : [_style.Heading.One(title, _m.U, _c.Ink), _style.RowMeta.One(mark, _m.U, _c.Soft)],
+                Key = "stagequeue:clear", Shrink = 0f, HitSlop = new Edges4(S.TailGap, reach, S.TailGap, reach), Fill = ColorF.Transparent, HoverFill = ColorF.Transparent, PressedFill = ColorF.Transparent,
+                Role = AutomationRole.Button, Focusable = true, AllowFocusOnInteraction = false, Cursor = CursorId.Hand, OnClick = verbs.Clear,
+                Children = [_style.RowMeta.One(Loc.Get(Strings.Player.Clear), _m.U, _c.Soft) with { HoverColor = _c.Ink }],
+            };
+        }
+
+        /// <summary>A song that was played before: when, in the place of its length.</summary>
+        Element Past(QueueHistoryRow past)
+        {
+            var (text, verbs) = (_p.Lane.TextOf(past.Ref), _p.Verbs);
+            string when = Wavee.HomeUi.WhenCaption.Of(past.PlayedAtMs, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), playingNow: false, TimeZoneInfo.Local, System.Globalization.CultureInfo.CurrentCulture);
+            var parts = new List<Element>(3);
+            if (_art) parts.Add(Controls.Artwork(text.Art, _m.Cover, _m.Cover, S.RowCoverCorner * _style.PictureCorner));
+            parts.Add(text.Thin ? Unknown(in _m, in _c) : Names(_style, in _m, in _c, in text, film: false));
+            parts.Add(Time(_style, in _m, in _c, when) with { Shrink = 0f });
+            return new BoxEl
+            {
+                Key = "stagepast:" + past.Uri, Margin = s_lane, Height = _m.Row, Direction = 0, AlignItems = FlexAlign.Center, Gap = MathF.Round(S.RowGap * _m.U), Padding = new Edges4(_m.Bleed, 0f, _m.Bleed, 0f),
+                Corners = CornerRadius4.All(_style.RowCorner), Fill = ColorF.Transparent, HoverFill = _c.Wash, PressedFill = _c.Press, BrushTransitionMs = S.AnswerMs,
+                Role = AutomationRole.Button, Focusable = true, AllowFocusOnInteraction = false, Cursor = CursorId.Hand, OnClick = () => verbs.PlayHistory(past),
+                Layout = LayoutTransition.Slide, BlocksDragArm = true, Children = parts.ToArray(),
             };
         }
 

@@ -1211,6 +1211,43 @@
       "video": "동영상"
     },
     "exit": "전체 화면 종료",
+    "exitTip": "전체 화면 종료 (Esc)",
+    "miniTip": "미니 플레이어 (M)",
+    "pictures": {
+      "title": "그림",
+      "allTip": "모든 그림 (G)",
+      "artistPhoto": "아티스트 사진",
+      "spectrum": "음악 스펙트럼",
+      "noneHere": "이 곡에는 없어서 커버로 대신합니다",
+      "finish": "마감",
+      "videoOptions": "동영상 옵션"
+    },
+    "panel": {
+      "title": "그림 옆",
+      "none": "없음",
+      "settings": "이 패널의 설정",
+      "textSize": "글자 크기",
+      "small": "작게",
+      "medium": "보통",
+      "large": "크게",
+      "translation": "번역",
+      "translationNone": "번역 (이 곡에는 없음)",
+      "romanization": "로마자 표기",
+      "timing": "타이밍",
+      "timingValue": "{seconds}초",
+      "timingEarlier": "앞당기기",
+      "timingLater": "늦추기",
+      "noLyrics": "이 곡에는 가사가 없습니다",
+      "left": "{songs}, {length}",
+      "thenAutoplay": "그다음에는 비슷한 곡을 자동 재생",
+      "thenStops": "그다음에는 멈춥니다",
+      "playedBefore": "이전에 재생한 곡",
+      "showMore": "더 보기 ({count})"
+    },
+    "controls": {
+      "more": "더 보기",
+      "keep": "컨트롤을 계속 표시"
+    },
     "endCard": {
       "upNextIn": "{seconds}초 후 다음 곡",
       "from": "{context}에서",
@@ -1332,8 +1369,10 @@
       "calmSub": "더 차분한 비주얼라이저: 움직임 축소, 부드러운 비트, 플래시 없음",
       "moments": "음악에 맞춰 변화",
       "momentsSub": "8마디마다 첫 박에서 비주얼라이저가 앨범 아트의 다음 색으로 바뀝니다",
-      "layout": "레이아웃",
-      "layoutSub": "전체 화면 비주얼라이저 보기의 구성 방식"
+      "pictureSub": "전체 화면 플레이어가 그림으로 보여 줄 항목",
+      "panelSub": "그림 옆에 가사, 다음 곡 또는 아티스트를 표시",
+      "lyricsSizeSub": "전체 화면 플레이어의 가사",
+      "keepControlsSub": "끄면 음악이 재생되는 동안 3초 후에 사라집니다"
     },
     "verse": {
       "noLyrics": "이 트랙에는 가사가 없습니다",
@@ -1354,8 +1393,8 @@
     },
     "diag": {
       "title": "전체 화면 및 비주얼라이저",
-      "mode": "모드",
-      "layout": "레이아웃",
+      "picture": "그림",
+      "panel": "패널",
       "fft": "게시당 FFT",
       "leases": "리스 단계",
       "delay": "출력 지연",

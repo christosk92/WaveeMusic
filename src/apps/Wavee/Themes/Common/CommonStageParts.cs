@@ -97,6 +97,8 @@ internal static class CommonStageParts
         public override Element Render()
         {
             var p = UseProps<Props>();
+            var st = UseContext(Stage.StageContext);
+            var hooks = UseContext(InputHooks.Current);
             _now = p.Shown;
             _shown ??= Reactive.Untrack(p.Shown);   // drawn as it is the first time
             UseEffect(() =>
@@ -105,9 +107,20 @@ internal static class CommonStageParts
                 if (on == _shown || Context.Anim is not { } anim || _node.IsNull) return;
                 _shown = on;
                 anim.SeedValue(_node, AnimChannel.Opacity, on ? 1f : 0f, S.Fade);
+                // a button nobody sees must not take the next Space
+                if (!on && Holds(hooks.GetFocus?.Invoke() ?? default)) st?.FocusRoot();
             });
             var shown = p.Shown;
             return p.Part with { Opacity = _shown.Value ? 1f : 0f, OnRealized = _realized, HitTestVisible = Prop.Of(shown), TabSkip = Prop.Of(() => !shown()) };
+        }
+
+        /// <summary>The part, or something in it, has the focus.</summary>
+        bool Holds(NodeHandle focus)
+        {
+            if (Context.Scene is not { } scene) return false;
+            for (var n = focus; !n.IsNull; n = scene.Parent(n))
+                if (n == _node) return true;
+            return false;
         }
     }
 
@@ -144,6 +157,18 @@ internal static class CommonStageParts
 
     /// <summary>A button of the stage.</summary>
     public static Element Button(in StageLook k, string glyph, string tip, Action? onClick, in StageButton b) => Tipped(Plain(in k, glyph, onClick, in b), tip);
+
+    /// <summary>A line that scrolls while it is longer than its place. It stands exactly where the same line stands still: its box is the line's own height, and
+    /// what hangs out of a tight line is not cut.</summary>
+    public static BoxEl Scrolling(TextEl line, string text, float size, float height, float fade)
+    {
+        float over = MathF.Round(S.LineOver * size);
+        return new BoxEl
+        {
+            Height = height, Shrink = 0f, MinWidth = 0f, Direction = 1,
+            Children = [Marquee.Content(line, text, new Marquee.Style { Speed = S.MarqueeEms * size, FadeBand = fade }) with { Margin = new Edges4(0f, -over, 0f, -over) }],
+        };
+    }
 
     /// <summary>A part with its tip. The tip has a key of its own after the part's, so a row that gains or loses a button keeps the others.</summary>
     public static Element Tipped(Element part, string tip) => ToolTip.Wrap(part, tip) with { Key = part.Key is { } key ? key + ":tip" : null };

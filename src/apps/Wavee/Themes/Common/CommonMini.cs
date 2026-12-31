@@ -96,7 +96,8 @@ internal static partial class CommonMini
                 [
                     new BoxEl
                     {
-                        Key = "mini:ground", AlignSelf = FlexAlign.Stretch, JustifySelf = FlexAlign.Stretch, HitTestVisible = false,
+                        // it lies under everything, so the window moves by whatever takes no press, and a right-click there comes to us, not to Windows' own menu
+                        Key = "mini:ground", AlignSelf = FlexAlign.Stretch, JustifySelf = FlexAlign.Stretch, WindowDrag = WindowDragRole.Drag,
                         Fill = ground with { A = ground.A * look.GroundAlpha }, BrushTransitionMs = S.GroundMs,
                     },
                     Embed.Comp(parts, static () => new Card()) with { Key = "mini:card" },

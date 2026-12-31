@@ -87,6 +87,9 @@ public sealed record StageStyle
     /// <summary>A list's rows show their covers (a theme may let its reader hide them).</summary>
     public Func<bool> RowArt { get; init; } = static () => true;
 
+    /// <summary>Up next ends with what was played before this song; a press plays it again.</summary>
+    public bool PlayedBefore { get; init; }
+
     // ── type ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
     /// <summary>The words of the top row; the air on both sides of a word (em); the chosen one is underlined in the accent, else its ink alone

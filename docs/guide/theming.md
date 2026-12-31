@@ -742,7 +742,7 @@ and a drawer for the lyrics and Up next.
 | What | It says | File |
 |---|---|---|
 | `StagePolicy`: `Plan` (`StagePlan`), `VideoStage` | where the parts stand: the picture's column beside a panel, whether the title runs under both, the height kept for it, the gaps, centred or not, the lyrics' type; and that a music video is a picture of the stage, so there is one full screen (every theme says so) | `Rules\<Theme>Policies.cs` |
-| `StageStyle` (`StyleKeys.Stage`) | the look: what becomes of a cover's colours, the corners, the voices of type (`StageText`), the play button, the progress line (`SeekRail`, asked with a `PlayerSeekRequest`), the sliders | `Rules\<Theme>PlayerRules.cs` (`Stage`) |
+| `StageStyle` (`StyleKeys.Stage`) | the look: what becomes of a cover's colours, the corners, the voices of type (`StageText`), the play button, the progress line (`SeekRail`, asked with a `PlayerSeekRequest`), the sliders, and whether Up next ends with what was played before (`PlayedBefore`) | `Rules\<Theme>PlayerRules.cs` (`Stage`) |
 | `MiniPlayerStyle` (`StyleKeys.MiniPlayer`) | where the small window differs: its ground and the window's backdrop, covers flush with the edge, the name in each shape, the lyrics' size, the slot and default of "Colour from the cover" | the same file (`Mini`) |
 | `CommonPlayerLyricsLook` (it becomes `StyleKeys.PlayerLyrics`) | the lyric rows of both players: the weight, the leading, and whether lines glow, rise and blur or fill flat with the accent | `CommonPlayerLyricsRules.Fluent` or `.Zune` |
 
@@ -776,7 +776,8 @@ Classic and WinUI wear one look, `CommonPlayerLook.Fluent` and `.FluentMini`, an
   `StageStyle.Colours` has the last word. It follows the app's light or dark, and is dark wherever a film, a photograph or a wall of covers fills the
   screen (`PictureRules.DarkensStage`). "Colour from the cover" is one switch per theme for both players (`MiniPlayer.ColourFromCover`).
 - **The controls fade in place** after three seconds of playing (`CommonStageParts.WithControls` over `StageCtx.Chrome`): they keep their room and take
-  neither the pointer nor Tab while away. What must keep them says so to the context: `OverControls`, `MenuOpen` (counted), `Scrubbing`. A panel one acts in
+  neither the pointer nor Tab while away, and a part that fades with the focus in it gives it back to the player (`StageCtx.FocusRoot`), or the next Space
+  would press what nobody sees. A closed panel is parked once it has faded: it keeps its state and does no work. What must keep them says so to the context: `OverControls`, `MenuOpen` (counted), `Scrubbing`. A panel one acts in
   holds them (`PaneRules.HoldsControls`), and so does the user's "Keep the controls on screen". The mini player's never leave.
 - **A press decides on what is drawn.** A word, a tile, a menu row and a key call one verb (`StageVerbs` over `StageState`, `Shell\StageModel.cs`); no song
   overwrites a stored choice: one without lyrics draws no panel while Lyrics stays chosen.
@@ -789,6 +790,10 @@ page stands over the picture and the window keeps its size. One glide (`GlideMs`
 laid out once at its full height and the window uncovers it. The rect that is stored is the card's. Where everything stands is one value, `MiniPlace`
 (`Rules.Arranged`), which the views read and never work out; what a narrow card has no room for goes in a fixed order (`CommonMiniRules.Row`) and stands in
 the options.
+
+**What moves the mini player's window.** Its ground (`mini:ground`) is the window's drag band (`WindowDrag`), under everything: whatever takes no press moves
+the window, and a right-click there reaches the player, which opens its options, instead of Windows' own menu. A part that listens to the pointer without
+taking a press says `WindowDragRole.Drag` itself (the names: a long one scrolls), and a list with a scroll bar says `NoDrag`.
 
 How to put either on screen in the inspector, and the node keys, is in `agent-inspect.md` (`mount`); the visualizers are `fullscreen-visualizers.md`.
 

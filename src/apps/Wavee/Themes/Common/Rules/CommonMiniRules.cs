@@ -65,8 +65,8 @@ internal static class CommonMiniRules
     public const float FootEnd = 6f, FootGap = 8f;
 
     /// <summary>The tall column's rows: the air over and under them, between the names and the heart, the volume's air at both ends and what its handle keeps of it.
-    /// In a theme whose name runs off the edge: closer to the picture; the heart's distance from the window's edge, and the fade in which the name goes under it.</summary>
-    public const float TallTop = 12f, TallFoot = 8f, TallNameGap = 8f, VolumeStart = 2f, VolumeEnd = 8f, VolumeHang = 7f, TallBleedTop = 2f, BleedHeart = 6f, BleedFade = 24f;
+    /// A name in the poster's size stands closer to the picture.</summary>
+    public const float TallTop = 12f, TallFoot = 8f, TallNameGap = 8f, VolumeStart = 2f, VolumeEnd = 8f, VolumeHang = 7f, TallBleedTop = 2f;
 
     // ── over the picture ─────────────────────────────────────────────────────────────────────────────────────────────
 

@@ -99,7 +99,7 @@ public static partial class Stage
 
     /// <summary>The close itself: the window first, then the page back under the stage, then the stage down (its ground fades, the picture flies
     /// home).</summary>
-    static void CloseNow(Action<string>? begin, string cause)
+    internal static void CloseNow(Action<string>? begin, string cause)
     {
         if (!Shell.Ui.ImmersiveLyrics.Peek()) return;
         begin?.Invoke(Entry.MorphKey);
@@ -152,6 +152,7 @@ public static partial class Stage
         Action<string>? _begin;
         NodeHandle _root;
         bool _cursorHidden, _presenceWatch;
+        bool _gone;             // unmounted: what still calls in (a sheet that closes after its stage, the hold's own release) starts no timer and takes no watch
         bool _held;             // the controls stay for the panel, or for good: one counted hold on the idle machine
         bool? _loggedVisible;   // the last chrome visibility the `[stage.chrome]` line reported
         Point2 _lastPointer = new(float.NaN, float.NaN);   // the window position the last move came from (a repeat is no move)
@@ -183,11 +184,7 @@ public static partial class Stage
             ctx.TogglePictures = _verbs.TogglePictures;
             ctx.Exit = _verbs.Exit;
             ctx.Activity = _verbs.Activity;
-            ctx.OpenMini = static () =>
-            {
-                CloseNow(null, "mini");   // at once: the mini player hides this window, and a two-step exit would play under it
-                if (!MiniPlayer.IsOpen.Peek()) MiniPlayer.Toggle("stage");
-            };
+            ctx.OpenMini = static () => { if (!MiniPlayer.IsOpen.Peek()) MiniPlayer.Toggle("stage"); };   // it closes this one, at once
             ctx.SwitchToAudio = () =>
             {
                 ctx.WantVideo.Value = false;
@@ -207,6 +204,7 @@ public static partial class Stage
                 if (hold.Phase == Playback.EndHold.Counting) Playback.ReleaseEndHold(hold.AtMs);
             };
             ctx.EndCancel = () => { FocusRoot(); Playback.CancelEndHold(); };
+            ctx.FocusRoot = FocusRoot;
             ctx.OverControls = over => { _idle.SetPointerOverControls(over, Now()); Sync(); };
             ctx.MenuOpen = open => { _idle.MenuOpen(open, Now()); Sync(); };
             ctx.Scrubbing = on => { _idle.SetScrubbing(on, Now()); Sync(); };
@@ -373,6 +371,7 @@ public static partial class Stage
             // ── unmount: release the cursor override and the hold, close the tip ──
             UseEffect(() => () =>
             {
+                _gone = true;
                 if (_cursorHidden) { hooks.SetCursorOverride?.Invoke(this, null); _cursorHidden = false; }
                 if (_presenceWatch) { hooks.WatchPointerPresence(false); _presenceWatch = false; }
                 Hold(false);                                      // the machine outlives this component on a remount: it must not keep our count
@@ -546,7 +545,7 @@ public static partial class Stage
         void Sync()
         {
             var vis = _idle;
-            if (!vis.Started) return;
+            if (_gone || !vis.Started) return;
             double now = _wake.NowMs;
             vis.Tick(now);
             _ctx.Chrome.SetIfChanged(vis.ChromeVisible);
@@ -647,20 +646,29 @@ public static partial class Stage
         StageArtistPaneProps? _artist;   // built once: the facts hold the bio's length cache
         StageGalleryProps? _pictures;
         StagePaneProps? _props;          // built once per stage context: the template re-renders on the context's signals it reads
-        PaneKind _last;                  // a closed panel keeps its body while the region fades out, and its state until the next opens
+        readonly Signal<PaneKind> _drawn = new(PaneKind.None);   // a closed panel keeps its body while the region fades out; then it is parked: no hover, no focus, no work
 
         public override Element Render()
         {
             var ctx = UseContext(StageContext)!;
             if (_props is null || !ReferenceEquals(_props.Stage, ctx))
                 _props = new StagePaneProps { Stage = ctx, Panes = (frame, empty) => Panes(ctx, frame, empty) };
+            var park = UseTimeout(() => { if (ctx.Pane.Peek() == PaneKind.None) _drawn.SetIfChanged(PaneKind.None); }, PaneParkMs, DepKey.Empty);
+            UseSignalEffect(() =>
+            {
+                var now = ctx.Pane.Value;
+                if (now == PaneKind.None) { park.RestartIn(PaneParkMs); return; }
+                park.Cancel();
+                _drawn.SetIfChanged(now);
+            });
             return ViewSlots.View(ViewKeys.StagePane, _props);
         }
 
-        PaneKind Held(PaneKind now) => now == PaneKind.None ? _last : _last = now;
+        /// <summary>A little more than the region takes to fade out.</summary>
+        const float PaneParkMs = 450f;
 
         Element Panes(StageCtx ctx, Func<Element, Element> frame, Func<Element> empty)
-            => Flow.KeepAlive(() => Held(ctx.Pane.Value), static p => "pane:" + (int)p, p => p switch
+            => Flow.KeepAlive(() => _drawn.Value, static p => "pane:" + (int)p, p => p switch
             {
                 PaneKind.Lyrics => frame(Lyrics.StagePane(ctx.Colours)),
                 PaneKind.Queue => frame(Queue.StagePane()),

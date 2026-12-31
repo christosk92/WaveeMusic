@@ -30,7 +30,7 @@ internal static class ZunePlayerRules
         Sliders = static colours => CommonPlayerControls.Slide(in colours, s_rail with { ThumbOnHot = false }),
 
         Word = Light(2.15f, 19f, 52f, -20f), WordPad = 0.38f, WordUnderline = false,
-        Title = static _ => s_title, TitleBleeds = true,
+        Title = static _ => s_title, TitleBleeds = true, PlayedBefore = true,
         Artist = new StageText { Face = Body, Size = new(1.45f, 15f, 36f), Weight = 600 }, ArtistAbove = true,
         Heading = Light(1.7f, 18f, 40f, -35f),
         Name = Light(4.2f, 30f, 120f, -35f) with { Leading = 1.08f },

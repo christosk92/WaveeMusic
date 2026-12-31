@@ -5441,6 +5441,7 @@
       "left": "{songs}, {length}",
       "thenAutoplay": "Then similar songs, by autoplay",
       "thenStops": "Then it stops",
+      "playedBefore": "Played before this",
       "showMore": "Show more ({count})"
     },
     "controls": {

@@ -148,9 +148,6 @@ public static partial class Shell
             ToggleNowPlaying = static () => PlayerVerbs.Default.OpenPanel(RailMode.NowPlaying),
         };
 
-        /// <summary>The view the last render drew: what the bar answers while the full-screen stage covers it (see <see cref="Use"/>).</summary>
-        PlayerBarView? _held;
-
         /// <summary><paramref name="read"/>, held under the full-screen stage: while the stage covers the page it answers what it answered last and
         /// subscribes to nothing but the cover (<see cref="PageShown"/>), so a bound channel of the bar does no work behind the stage; the close re-runs it.</summary>
         static Func<T> HeldUnderStage<T>(Func<T> read)
@@ -171,8 +168,10 @@ public static partial class Shell
         {
             // UNDER THE STAGE: the bar is the page's, and the full-screen stage covers it. While it does, the bar answers the view it drew last and
             // reads nothing but the cover, so a track change, a load or a video placement behind the stage re-renders no bar; the stage's close
-            // re-renders it on the close's first frame (the hooks this skips keep their state: they are keyed by call site).
-            if (_held is { } held && !PageShown.Value) return held;
+            // re-renders it on the close's first frame (the hooks this skips keep their state: they are keyed by call site). Each bar keeps its own: the
+            // mini player reads this host too, at its window's width.
+            var drawn = hooks.UseRef<PlayerBarView?>(null);
+            if (drawn.Value is { } held && !PageShown.Value) return held;
 
             // ── 1. the level machine (was PlayerBarRoot) ──
             // The window width walks the structure's level sub-ladder with its hold (the RAW level, kept apart so the hold never sees a
@@ -339,7 +338,7 @@ public static partial class Shell
             // device picker request, so a Settings "Also in: Devices" door is handed out only while one does.
             hooks.UseEffect(s_notePickerAnswerers);
 
-            return _held = new PlayerBarView
+            var view = new PlayerBarView
             {
                 Metrics = new PlayerBarMetrics
                 {
@@ -397,6 +396,8 @@ public static partial class Shell
                 QueueOpen = railOpen && railMode == RailMode.Queue || PanelHost.Shared.SecondOpen(),
                 NowPlayingOpen = railOpen && railMode == RailMode.NowPlaying,
             };
+            drawn.Value = view;
+            return view;
         }
 
         /// <summary>The bar's key map: Left / Right step the scrub ladder, Up / Down the volume, Space toggles play.

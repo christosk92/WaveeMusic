@@ -139,9 +139,9 @@ public static partial class Shell
         => Embed.Comp(() => new BarTimeText(remaining, ink, reveal, alone, door, includeMix));
 
     /// <summary>The same label drawn by its caller instead of the theme's <see cref="ViewKeys.TimeLabel"/> (the full-screen player sets it in the
-    /// stage's own type and ink). <paramref name="draw"/> is fixed for the label's life.</summary>
-    internal static Element StageTimeText(bool remaining, IReadSignal<bool> reveal, Func<TimeLabelProps, Element> draw)
-        => Embed.Comp(() => new BarTimeText(remaining, null, reveal, draw: draw));
+    /// stage's own type and ink). <paramref name="draw"/> is fixed for the label's life; <paramref name="includeMix"/>: the remaining time may say what a mixed playlist goes into.</summary>
+    internal static Element StageTimeText(bool remaining, IReadSignal<bool> reveal, Func<TimeLabelProps, Element> draw, bool includeMix = true)
+        => Embed.Comp(() => new BarTimeText(remaining, null, reveal, includeMix: includeMix, draw: draw));
 
     /// <summary>Which remaining-time label takes the Settings "Also in: Player bar" door: the bar's, else (none mounted) the now-playing panel's.</summary>
     public enum TimeDoor : byte { None, Bar, Panel }

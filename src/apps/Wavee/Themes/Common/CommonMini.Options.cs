@@ -55,6 +55,7 @@ internal static partial class CommonMini
             p.OptionsOpen(true);
             opened.ClosedAction = () =>
             {
+                if (_options is { } now && !ReferenceEquals(now, opened)) return;   // it was still fading out when the dots opened the next one
                 _options = null;
                 Open.Value = false;
                 p.OptionsOpen(false);

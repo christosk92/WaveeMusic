@@ -58,6 +58,7 @@ internal static class CommonStageSheet
             var k = StageLook.Of(st);
             var pane = st.Pane.Value;
             UseEffect(() => { if (!Stage.PaneRules.HasSettings(pane)) _open?.Close(); }, DepKey.From((int)pane));
+            UseEffect(() => () => _open?.Close(), DepKey.Empty);
             return P.Fades(() => Stage.PaneRules.HasSettings(st.Pane.Value), new BoxEl
             {
                 Width = k.L.B, Height = k.L.B, Shrink = 0f,
@@ -73,7 +74,13 @@ internal static class CommonStageSheet
                 new PopupOptions(FocusTrap: true, DismissBehavior: DismissBehavior.LightDismiss, Chrome: PopupChrome.Raw) { ConstrainToRootBounds = true });
             _up.Value = true;
             p.Stage.MenuOpen(true);
-            opened.ClosedAction = () => { _open = null; _up.Value = false; p.Stage.MenuOpen(false); };
+            opened.ClosedAction = () =>
+            {
+                p.Stage.MenuOpen(false);
+                if (_open is { } now && !ReferenceEquals(now, opened)) return;   // it was still fading out when the button opened the next one
+                _open = null;
+                _up.Value = false;
+            };
             _open = opened;
         }
     }
@@ -119,9 +126,9 @@ internal static class CommonStageSheet
             {
                 CommonPlayerSettings.Choice(face, "set:size", Loc.Get(Strings.Stage.Panel.TextSize),
                     [Loc.Get(Strings.Stage.Panel.Small), Loc.Get(Strings.Stage.Panel.Medium), Loc.Get(Strings.Stage.Panel.Large)], () => st.LyricsSize.Value, verbs.SetLyricsSize),
-                SecondLine(face, "set:translation", translated ? Strings.Stage.Panel.Translation : Strings.Stage.Panel.TranslationNone, Lyrics.Prefs.Translation, translated),
+                SecondLine(face, "set:translation", translated ? Strings.Stage.Panel.Translation : Strings.Stage.Panel.TranslationNone, Lyrics.Prefs.Translation, Lyrics.Prefs.HasTranslation),
             };
-            if (romanized) rows.Add(SecondLine(face, "set:romanization", Strings.Stage.Panel.Romanization, Lyrics.Prefs.Romanization, true));
+            if (romanized) rows.Add(SecondLine(face, "set:romanization", Strings.Stage.Panel.Romanization, Lyrics.Prefs.Romanization, Lyrics.Prefs.HasRomanization));
             rows.Add(CommonPlayerSettings.Step(face, "set:timing", Loc.Get(Strings.Stage.Panel.Timing), static () => TimingWords(Lyrics.Shift.OffsetMs()),
                 Loc.Get(Strings.Stage.Panel.TimingEarlier), Loc.Get(Strings.Stage.Panel.TimingLater), static step => Lyrics.Shift.Nudge(step * Lyrics.Shift.StepMs)));
             if (ThemeHost.Registry.TryGetStyle(StyleKeys.PlayerLyrics, out var lyrics) && lyrics!.Player?.Sigma is not null)
@@ -131,9 +138,11 @@ internal static class CommonStageSheet
             return rows.ToArray();
         }
 
-        /// <summary>One of the two texts a song may bring under its own words: turning one on turns the other off.</summary>
-        static Element SecondLine(PlayerSettingsFace face, string key, string label, int mode, bool offered)
-            => CommonPlayerSettings.Switch(face, key, Loc.Get(label), () => offered && Lyrics.Prefs.SecondaryLine() == mode, on => Lyrics.Prefs.SetSecondaryLine(on ? mode : Lyrics.Prefs.None), offered);
+        /// <summary>One of the two texts a song may bring under its own words: turning one on turns the other off. Whether it is on reads both facts every time, the
+        /// song's (<paramref name="bit"/>) and the choice: the sheet stays open into the next song.</summary>
+        static Element SecondLine(PlayerSettingsFace face, string key, string label, int mode, int bit)
+            => CommonPlayerSettings.Switch(face, key, Loc.Get(label), () => (Lyrics.Prefs.Available.Value & bit) != 0 & Lyrics.Prefs.SecondaryLine() == mode,
+                on => Lyrics.Prefs.SetSecondaryLine(on ? mode : Lyrics.Prefs.None), (Lyrics.Prefs.Available.Value & bit) != 0);
 
         static string TimingWords(int ms)
         {

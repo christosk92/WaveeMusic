@@ -239,6 +239,24 @@ public static partial class Queue
         finally { ArrayPool<int>.Shared.Return(tracks); ArrayPool<int>.Shared.Return(episodes); }
     }
 
+    /// <summary>Ask the catalog for the "played before this" rows' identities (their rows are not in the queue, so <see cref="EnsureRows"/> never asked).</summary>
+    static void EnsureHistory(QueueHistoryRow[] rows)
+    {
+        int[] tracks = ArrayPool<int>.Shared.Rent(rows.Length), episodes = ArrayPool<int>.Shared.Rent(rows.Length);
+        try
+        {
+            int nt = 0, ne = 0;
+            for (int i = 0; i < rows.Length; i++)
+            {
+                if (rows[i].Ref.Kind == EntityKind.Track) tracks[nt++] = rows[i].Ref.Slot;
+                else if (rows[i].Ref.Kind == EntityKind.Episode) episodes[ne++] = rows[i].Ref.Slot;
+            }
+            if (nt > 0) Entities.Ensure(Entities.Current.Tracks, tracks.AsSpan(0, nt), (uint)(TrackFields.Identity | TrackFields.Availability | TrackFields.Video), FetchPriority.Visible);
+            if (ne > 0) Entities.Ensure(Entities.Current.Episodes, episodes.AsSpan(0, ne), (uint)EpisodeFields.Row, FetchPriority.Visible);
+        }
+        finally { ArrayPool<int>.Shared.Return(tracks); ArrayPool<int>.Shared.Return(episodes); }
+    }
+
     static string RowKey(string prefix, ulong itemId, int index) => itemId != 0 ? prefix + "i" + itemId : prefix + "e" + index;
 
     // ══ 2. THE SURFACE BOTH HOSTS SHARE: the reads, the lane, the drop ════════════════════════════════════════════════
@@ -261,6 +279,8 @@ public static partial class Queue
         protected ContextWire Wire;
         /// <summary>This render's queue: the split, the counts, the listed rows.</summary>
         protected QueueProps Model = null!;
+        /// <summary>The window this list is in: the mini player's drags are its own.</summary>
+        InputHooks? Hooks;
 
         QueueSlot[] _slots = new QueueSlot[64];
         int _slotCount;
@@ -319,6 +339,7 @@ public static partial class Queue
         /// shuffle and repeat (its pills); the full screen's panel does not draw them.</summary>
         protected void Prologue(bool rail)
         {
+            Hooks = UseContext(InputHooks.Current);
             var overlay = UseContext(Overlay.Service);
             MenuHost = Controls.IsNullOverlay(overlay) ? null : overlay;
             // The version restarts per scope, so the key carries the scope epoch too: a rebind re-asks for the rows.
@@ -350,11 +371,15 @@ public static partial class Queue
             QueuePlayingFrom? playingFrom = Shell.QueueModel.PlayingFromOf(contextName, ContextTarget(ContextId, in Wire));
             Model = Shell.QueueModel.Project(Queue.Rows, static i => Queue.RefAt(i), viewer ? -1 : cursor, viewer,
                                              Autoplay, shuffle, repeat, Current, playingFrom);
+            if (ReadsHistory) Model = Model with { History = ReadHistory() };
             // The surfaces' own shuffle and repeat toggles wear the bar's locks (the DJ forbids them); an AI DJ continuation groups by segment.
             Model = Model with { ShuffleLock = PlayerVerbs.ShuffleLock(), RepeatLock = PlayerVerbs.RepeatLock() };
             if (!viewer && Playback.DjNow.Value.Active)
                 Model = Shell.QueueModel.WithSegments(Model, Playback.Dj.NextJumpTarget(Queue.Rows, cursor));
         }
+
+        /// <summary>The surface lists what was "played before this": the players' Up next, in a theme that shows it.</summary>
+        protected virtual bool ReadsHistory => false;
 
         static readonly Func<ulong> s_rowsDigest = RowsDigest;
         static readonly Func<int> s_cursor = static () =>
@@ -448,6 +473,23 @@ public static partial class Queue
             return h;
         }
 
+        // "Played before this": the play log's tail, read once per (log version, deck row), and its rows asked of the catalog (the queue's own rows are asked
+        // by EnsureRows; these are other rows).
+        int _historyVersion = -1;
+        EntityRef _historyNow;
+        QueueHistoryRow[] _history = [];
+
+        QueueHistoryRow[] ReadHistory()
+        {
+            int version = Shell.PlayLog.Version.Value;
+            if (version == _historyVersion && _historyNow == Current) return _history;
+            _historyVersion = version;
+            _historyNow = Current;
+            _history = Shell.QueueModel.ReadHistory(Current);
+            if (_history.Length > 0) EnsureHistory(_history);
+            return _history;
+        }
+
         /// <summary>Realize this render's slots: the headers, the rows of each section up to its page, and the "Show more" rows.</summary>
         protected void BuildSlots(int shownQueue, int shownNextUp, int shownAutoplay)
         {
@@ -466,7 +508,7 @@ public static partial class Queue
         protected void ConfigureReorder()
         {
             if (Reorder.IsLifted && !Reorder.IsKeyboardLifted
-                && !(FluentGpu.Hooks.InputHooks.Current.Default.GetDragState?.Invoke() ?? default).Active)
+                && !(Hooks?.GetDragState?.Invoke() ?? default).Active)
                 Reorder.Core.Cancel();
             Reorder.Scene = Context.Scene;
             Reorder.RequestRender = Context.RequestRerender;
@@ -702,6 +744,8 @@ public static partial class Queue
     sealed class StagePaneHost : QueueSurface
     {
         public StagePaneHost() : base(new Shell.QueuePages(unified: true), SettingsSurfaces.StageUpNext) { }
+
+        protected override bool ReadsHistory => StageStyle.Active.PlayedBefore;
 
         public override Element Render()
         {

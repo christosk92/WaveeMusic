@@ -102,6 +102,17 @@ public static partial class Shell
             Playback.PlayNow(Queue.RefAt(cursor), context, cursor);
         }
 
+        public void PlayHistory(QueueHistoryRow row)
+        {
+            if (row.Uri.Length == 0) return;
+            EntityId track = EntityId.Parse(row.Uri.AsSpan());
+            if (!track.IsPlayable) return;
+            // In the context it was played from (an album plays on from that track), else on its own. The queue's user rows stay, like any play.
+            EntityId context = row.Context.Length > 0 ? EntityId.Parse(row.Context.AsSpan()) : default;
+            if (context.IsEmpty || context.IsPlayable) Playback.PlayContext(track);
+            else Playback.PlayContext(context, track);
+        }
+
         public void Remove(ulong itemId, int index, EntityRef row)
         {
             int at = Locate(itemId, index, row);
@@ -163,9 +174,11 @@ public static partial class Shell
                 if (Actions.Menu.Command(verbs[v], in ctx) is { } command) strip.Add(command);
 
             var list = new List<MenuFlyoutItem>(10);
-            Actions.Menu.AddRows(list, in ctx, [ActionId.AddToPlaylist, ActionId.GoToAlbum, ActionId.GoToArtist]);
+            // these show something in the full window: asked for in the mini player, they bring it back
+            Action shown = static () => MiniPlayer.Close("queue-menu");
+            Actions.Menu.AddRows(list, in ctx, [ActionId.AddToPlaylist, ActionId.GoToAlbum, ActionId.GoToArtist], shown);
             if (Actions.Menu.Share(in ctx) is { } share) list.Add(share);
-            Actions.Menu.AddRows(list, in ctx, [ActionId.ViewCredits, ActionId.GoToSongRadio]);
+            Actions.Menu.AddRows(list, in ctx, [ActionId.ViewCredits, ActionId.GoToSongRadio], shown);
             bool editable = RowMenuEditable(viewer, id, pos);
             if (editable && (CanMoveUp(pos) || CanMoveDown(pos, count)))
             {
