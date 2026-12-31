@@ -50,6 +50,13 @@ internal static partial class ClassicDetailKit
         Key = key, Direction = 1, Layout = Shove, Enter = FadeUp, Children = [child],
     };
 
+    /// <summary>The words of an identity row that may still be on their way (null): until they land the row holds their line, empty (<paramref name="height"/>), so
+    /// nothing around it moves when they do. Then they fade up where they stand, if the page <paramref name="held"/> the line for them; words that came with their
+    /// row stand in it alone (the row's own entrance carries them).</summary>
+    public static Element RowWords(bool held, float height, Element? words)
+        => words is null ? new BoxEl { Key = "words:held", Height = height, Shrink = 0f, MinWidth = 0f }
+            : held ? LateRow("words", words) : words;
+
     /// <summary>The eyebrow: tertiary, one line.</summary>
     public static TextEl EyebrowRun(string text) => R.Type.Eyebrow(text) with
     {

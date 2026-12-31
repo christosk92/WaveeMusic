@@ -79,6 +79,9 @@ public static partial class Detail
         public uint CardAccent { get; init; }
         /// <summary><c>Detail.Text.Eyebrow(...)</c> — answered for every kind (the hero shows it unconditionally).</summary>
         public string Eyebrow { get; init; } = "";
+        /// <summary>The title is here and the eyebrow is still on its way (an album known from a mention, whose kind nobody has stated yet). A structure that draws it on
+        /// a line of its own holds that line, empty (<see cref="HeldLines"/>), so the title does not step down when the words fade in.</summary>
+        public bool EyebrowLoading { get; init; }
         /// <summary>Null + <see cref="MetaLoading"/> ⇒ a shimmer bar shaped "00 songs · 0 hr 00 min".</summary>
         public string? Meta { get; init; }
         public bool MetaLoading { get; init; }
@@ -95,6 +98,8 @@ public static partial class Detail
         public EntityUri Owner { get; init; }
         /// <summary>Billed artists (album).</summary>
         public IReadOnlyList<Controls.Face>? Artists { get; init; }
+        /// <summary>The title is here and the billing is still on its way: the artists' line is held as <see cref="EyebrowLoading"/>'s is.</summary>
+        public bool ArtistsLoading { get; init; }
         public IReadOnlyList<Controls.Face>? Collaborators { get; init; }
         public bool Collaborative { get; init; }
         /// <summary>The list's visibility is KNOWN and public (a playlist; false while unknown, private, or not a playlist). WinUI's eyebrow says "Playlist ·
@@ -125,13 +130,13 @@ public static partial class Detail
                 && string.Equals(CoverUrl, o.CoverUrl, StringComparison.Ordinal)
                 && string.Equals(PaletteUrl, o.PaletteUrl, StringComparison.Ordinal)
                 && CardAccent == o.CardAccent
-                && string.Equals(Eyebrow, o.Eyebrow, StringComparison.Ordinal)
+                && string.Equals(Eyebrow, o.Eyebrow, StringComparison.Ordinal) && EyebrowLoading == o.EyebrowLoading
                 && string.Equals(Meta, o.Meta, StringComparison.Ordinal) && MetaLoading == o.MetaLoading && MetaSettling == o.MetaSettling
                 && HeaderPending == o.HeaderPending
                 && string.Equals(OwnerName, o.OwnerName, StringComparison.Ordinal)
                 && string.Equals(OwnerImageUrl, o.OwnerImageUrl, StringComparison.Ordinal)
                 && Owner.Equals(o.Owner)
-                && FacesEqual(Artists, o.Artists) && FacesEqual(Collaborators, o.Collaborators)
+                && FacesEqual(Artists, o.Artists) && ArtistsLoading == o.ArtistsLoading && FacesEqual(Collaborators, o.Collaborators)
                 && Collaborative == o.Collaborative && IsPublic == o.IsPublic
                 && string.Equals(DescriptionHtml, o.DescriptionHtml, StringComparison.Ordinal)
                 && ChartNewEntries == o.ChartNewEntries && ChartUpdatedAtMs == o.ChartUpdatedAtMs
@@ -191,12 +196,13 @@ public static partial class Detail
             bool upcoming = a.IsPreRelease && a.PreReleaseEnd > Store.ToUnix(Entities.Now);
             var saveTarget = upcoming && !a.PreReleaseUriId.IsEmpty ? new EntityUri(a.PreReleaseId) : a.Uri;
 
+            bool titled = a.Knows(AlbumFields.Title);
             return new Identity
             {
                 Subject = a.Uri,
                 Kind = DetailKind.Album,
-                HeaderPending = !a.Knows(AlbumFields.Title),
-                Title = a.Knows(AlbumFields.Title) ? a.Title : "",
+                HeaderPending = !titled,
+                Title = titled ? a.Title : "",
                 CoverUrl = Controls.ArtUrl(a.ImageId),
                 CardAccent = a.Accent,
                 // A release whose KIND is unknown has no badge yet — the eyebrow cannot guess "SINGLE" off a zeroed cell.
@@ -204,9 +210,11 @@ public static partial class Detail
                     ? Text.Eyebrow(DetailKind.Album, BadgeStyle.TypeYear, a.Kind, a.Year,
                                    collaborative: false, isPublic: true, visibilityKnown: true)
                     : "",
+                EyebrowLoading = titled && a.Awaits(AlbumFields.Kind),
                 Meta = meta,
                 MetaLoading = metaLoading,
                 Artists = faces,
+                ArtistsLoading = titled && faces is null && a.Awaits(AlbumFields.Artists),
                 UpcomingAtUnixSeconds = upcoming ? a.PreReleaseEnd : 0,
                 SaveTarget = saveTarget,
                 ShareUrl = !a.ShareUrlId.IsEmpty ? Entities.Strings.Resolve(a.ShareUrlId) : WebUrlOf(a.Uri),
@@ -214,6 +222,22 @@ public static partial class Detail
                     ? DetailNotice.None
                     : NoticeRules.ForAlbum(MemoryMarshal.Cast<int, Track>(slots)),
             };
+        }
+    }
+
+    /// <summary>The lines a header has held empty for words still on their way (<see cref="Identity.EyebrowLoading"/>, <see cref="Identity.ArtistsLoading"/>): its host's
+    /// memory. A held line stays while the header shows this subject, words or none: closing it would move everything under it for nothing.</summary>
+    internal struct HeldLines
+    {
+        public bool Eyebrow, Artists;
+        EntityUri _of;
+
+        /// <summary>Once per render, before the lines are read.</summary>
+        public void Note(Identity id)
+        {
+            if (!_of.Equals(id.Subject)) this = new HeldLines { _of = id.Subject };
+            Eyebrow |= id.EyebrowLoading;
+            Artists |= id.ArtistsLoading;
         }
     }
 
@@ -307,6 +331,8 @@ public static partial class Detail
         public Func<Element>? PreRelease { get; init; }
         /// <summary>About this release (outerPadding).</summary>
         public Func<bool, Element>? ReleasePanel { get; init; }
+        /// <summary>Is the release panel still waiting for the facts it opens on (tracked)? What stands under it comes with it, or its opening would push that down.</summary>
+        public Func<bool>? ReleasePending { get; init; }
         /// <summary>The liked facts bento (rail).</summary>
         public Func<float, Element>? LikedFacts { get; init; }
         /// <summary>The album trailing body (HasTrailing).</summary>
@@ -332,7 +358,7 @@ public static partial class Detail
              | (Attribution is null ? 0 : 8) | (Description is null ? 0 : 16) | (Pulse is null ? 0 : 32)
              | (Chart is null ? 0 : 64) | (PreRelease is null ? 0 : 128) | (ReleasePanel is null ? 0 : 256)
              | (LikedFacts is null ? 0 : 512) | (Trailing is null ? 0 : 1024) | (Episodes is null ? 0 : 2048)
-             | (Aside is null ? 0 : 4096) | (Status is null ? 0 : 8192);
+             | (Aside is null ? 0 : 4096) | (Status is null ? 0 : 8192) | (ReleasePending is null ? 0 : 16384);
 
         public bool Equals(FrameSlots? o) => o is not null && Mask() == o.Mask();
         public override int GetHashCode() => Mask();
@@ -584,7 +610,7 @@ public static partial class Detail
 
         // trampolines into _latest
         readonly Action _tShuffle, _tCoverClick, _tGoLibrary, _tInvite, _tTune;
-        readonly Func<bool> _tTuneLit;
+        readonly Func<bool> _tTuneLit, _belowPending;
         readonly Func<ContextMenuModel?> _tMore;
         readonly Func<object?> _tCoverDrag;
         readonly Func<DragPayload, int?, bool> _tDeposit;
@@ -624,6 +650,7 @@ public static partial class Detail
             _republishAccent = RepublishAccent;
             _pageEstimate = PageEstimate;
             _railPending = () => _spec.Value?.Identity.HeaderPending ?? true;
+            _belowPending = () => _spec.Value is { } spec && ReleaseBelow(spec) && (spec.Slots.ReleasePending?.Invoke() ?? false);
             _headStateFn = ReadHead;
             _retryHead = () => { if (_latest is { } live) DetailHead.Reask(live.Identity.Subject); };
 
@@ -1050,6 +1077,7 @@ public static partial class Detail
                 Columns = columns,
                 MenuBridge = _menuBridge,
                 HeadPending = _railPending,
+                BelowPending = trailing is null ? null : _belowPending,
             };
             // A route is a new scroll/hero identity. A ONE-TREE page's table is the same at every width (audit B9): its key is the route alone, and
             // the form is a prop. Elsewhere the arm is in the key (a hero-system list must never reconcile against a standard one). The tier is NOT
@@ -1079,11 +1107,15 @@ public static partial class Detail
             if (spec is not null)
             {
                 if (!_columnsForm && spec.Identity.UpcomingAtUnixSeconds > 0 && spec.Slots.PreRelease is { } pre) preRelease = pre();
-                if (!_heroAside && !_columnsForm && spec.Config.Badges == BadgeStyle.TypeYear && spec.Slots.ReleasePanel is { } release) releasePanel = release(true);
+                if (ReleaseBelow(spec)) releasePanel = spec.Slots.ReleasePanel!(true);
                 if (spec.Config.HasTrailing && spec.Slots.Trailing is { } trailing) trailingBand = trailing();
             }
             return ViewSlots.View(Contracts.ViewKeys.DetailVerticalTrailing, new Contracts.DetailVerticalTrailingProps(preRelease, releasePanel, trailingBand));
         }
+
+        /// <summary>Does the release panel stand in the body under the rows, above the album trailing? Not where the identity column or the aside holds it.</summary>
+        bool ReleaseBelow(FrameSpec spec)
+            => !_heroAside && !_columnsForm && spec.Config.Badges == BadgeStyle.TypeYear && spec.Slots.ReleasePanel is not null;
 
         // ── trampolines ──
 

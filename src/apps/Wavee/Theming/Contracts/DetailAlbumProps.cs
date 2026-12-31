@@ -138,6 +138,19 @@ public readonly record struct AlbumCreditRun(string Text, bool Name = false, Act
 /// <param name="AllCredits">Opens every credit of the album; null = no such view.</param>
 public sealed record AlbumCredits(IReadOnlyList<AlbumCreditRun> Runs, Action? AllCredits);
 
+/// <summary>How an album's aside comes in (<see cref="AlbumAsideProps.Arrival"/>).</summary>
+public enum AsideArrival : byte
+{
+    /// <summary>What it opens on was known from its first frame: it stands.</summary>
+    Standing,
+
+    /// <summary>What it opens on (the release facts, who the album is by) is still on its way, and would push down what stood under it: it draws nothing.</summary>
+    Waiting,
+
+    /// <summary>It waited: it comes in as one piece.</summary>
+    Arriving,
+}
+
 /// <summary>The props of <see cref="ViewKeys.AlbumAside"/> (contract 1.21): the Huge aside's sections, each null or empty when absent. Compares by reference
 /// (the host is the gate, as <see cref="AlbumSectionsProps"/>).</summary>
 public sealed record AlbumAsideProps
@@ -169,6 +182,9 @@ public sealed record AlbumAsideProps
 
     /// <summary>The album's title (the "Featured on {title}" line of a non-lead artist). Appended (contract 1.53).</summary>
     public string AlbumTitle { get; init; } = "";
+
+    /// <summary>Whether the aside waits, or waited, for what it opens on. Appended.</summary>
+    public AsideArrival Arrival { get; init; }
 
     /// <inheritdoc />
     public bool Equals(AlbumAsideProps? other) => ReferenceEquals(this, other);

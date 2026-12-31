@@ -197,9 +197,11 @@ public readonly partial struct Album
         /// <summary>Exactly what <see cref="Detail.Identity.For"/> and the page's own FrameSpec fields read off the
         /// tables: the album row (title, cover, kind, year, count, the prerelease columns), the tracklist edge and every
         /// member's version (durations, availability, the notice rules), the billing edge and every billed artist's
-        /// version (the faces), and the two clock verdicts (the countdown instant, the heart's target).</summary>
+        /// version (the faces), the two clock verdicts (the countdown instant, the heart's target), and whether the kind and
+        /// the billing are still awaited (an ask that fails moves no version).</summary>
         readonly record struct IdentityInputs(int Slot, uint Album, EdgeState Tracks, uint TracksEdge, ulong Members,
-                                              uint ArtistsEdge, ulong Billed, int UpcomingAt, EntityId SaveTarget);
+                                              uint ArtistsEdge, ulong Billed, int UpcomingAt, EntityId SaveTarget,
+                                              bool AwaitsKind, bool AwaitsArtists);
 
         /// <summary>The page render's gate value (W2-A2). The five table counters are read INSIDE the memo that
         /// computes this, so a publication that leaves it equal never re-renders the page; <see cref="Readiness"/> is
@@ -222,10 +224,14 @@ public readonly partial struct Album
             Func<float, Element> attribution = w => FacePile(_display, w);
             Func<Element> preRelease = () => Countdown(_display.Uri, _upcomingAt, _accent);
             Func<bool, Element> release = outer => ReleasePanel(_display, outer);
+            Func<bool> releasePending = () => ReleasePending(_display);
             Func<Element> trailing = () => Trailing(_display);
             // The Huge aside (C-Album-Huge, contract 1.21): the release facts, the artist, Fans also like and "More by" leave the rail and the band for it.
             Func<Element> aside = () => Aside(_display);
-            _slots = new Detail.FrameSlots { Attribution = attribution, PreRelease = preRelease, ReleasePanel = release, Trailing = trailing, Aside = aside };
+            _slots = new Detail.FrameSlots
+            {
+                Attribution = attribution, PreRelease = preRelease, ReleasePanel = release, ReleasePending = releasePending, Trailing = trailing, Aside = aside,
+            };
             // Without a panel the rail must not hold an empty `rail:release` row — it would still take a 14-DIP gap.
             _slotsUnresolved = new Detail.FrameSlots { Episodes = static _ => ViewSlots.View(ViewKeys.AlbumUnresolved, AlbumUnresolvedProps.Instance) };   // Func<bool, Element> (Detail.UI.cs patch P-B1)
         }
@@ -398,7 +404,8 @@ public readonly partial struct Album
             var identity = new IdentityInputs(slot, a.Version, e.AlbumTracks.State(slot), e.AlbumTracks.Version(slot),
                                               RowFold.Rows(scope.Tracks, a.TrackSlots),
                                               e.AlbumArtists.Version(slot), RowFold.Rows(scope.Artists, a.ArtistSlots),
-                                              Upcoming.Of(a, now), Upcoming.SaveTarget(a, now).Id);
+                                              Upcoming.Of(a, now), Upcoming.SaveTarget(a, now).Id,
+                                              a.Awaits(AlbumFields.Kind), a.Awaits(AlbumFields.Artists));
             return new PageStamp(epoch, identity, e.AlbumTracks.Readiness(slot), resolving);
         }
 
@@ -517,6 +524,23 @@ public readonly partial struct Album
     static Element ReleasePanel(Album a, bool outerPadding)
         => Embed.Comp(new ReleaseProps(a.Slot, outerPadding), static () => new ReleasePanelHost());
 
+    /// <summary>What the panel opens on, whole or not at all.</summary>
+    const AlbumFields ReleasePanelFields = AlbumFields.Publishing | AlbumFields.Release;
+
+    /// <summary>Are some of these facts still on their way? Untracked, as <c>Knows</c> is. Facts that stopped coming (absent, failed) are not awaited, and nothing is
+    /// while the session cannot be reached (<see cref="Fetch.Unreachable"/>: the ask fails a frame later): no place is held for them.</summary>
+    internal bool Awaits(AlbumFields facts)
+        => IsValid && Entities.Current.Albums.StateOf(Slot, (uint)facts) is GroupState.Unasked or GroupState.Inflight
+           && Fetch.Unreachable?.Invoke(Uri.Provider) != true;
+
+    /// <summary>Are the panel's facts still on their way? TRACKED.</summary>
+    static bool ReleasePending(Album a)
+    {
+        _ = Entities.ScopeEpoch.Value;
+        _ = Entities.Current.Albums.Changed.Value;
+        return a.Awaits(ReleasePanelFields);
+    }
+
     sealed record ReleaseProps(int AlbumSlot, bool OuterPadding);
 
     /// <summary>ONE shape from its first paint (the `Album.ReleasePanel` view): an "About this release" title, a label/value facts list
@@ -566,7 +590,7 @@ public readonly partial struct Album
             if (!a.IsValid) return Mount(p.OuterPadding, null, "", null, [], []);
 
             long now = Store.ToUnix(Entities.Now);
-            var facts = a.Knows(AlbumFields.Publishing | AlbumFields.Release) ? ReleaseFactsRules.Of(a, now) : ReleaseFacts.Empty;
+            var facts = a.Knows(ReleasePanelFields) ? ReleaseFactsRules.Of(a, now) : ReleaseFacts.Empty;
             var versions = a.VersionSlots;
             // Songs and length never open the panel: the hero already prints both. A date, a label, the courtesy lines, or another edition do (the view
             // draws nothing otherwise).
@@ -686,6 +710,7 @@ public readonly partial struct Album
             var scope = Entities.Current;
             var e = scope.Edges;
             uint tracksPublished = e.AlbumTracks.Changed.Value;    // read unconditionally: these ARE the wake
+            _ = scope.Albums.Changed.Value;                        // who is billed no longer coming (an ask that failed)
             _ = scope.Tracks.Changed.Value;                        // a member's video group landing
             _ = scope.Artists.Changed.Value;                       // the lead artist's name landing
             _ = e.AlbumArtists.Changed.Value;                      // the billing landing (who the lead artist is)
@@ -698,9 +723,9 @@ public readonly partial struct Album
             var a = new Album(slot);
             var billed = a.IsValid ? a.ArtistSlots : default;
             // The two sections directly under the rows: About the artist (the lead's name is known, or nobody is billed
-            // and there is no card) and Featured on (the recommendations edge answered or failed — an EMPTY answer is
-            // ready too, the section simply does not mount).
-            bool aboutReady = billed.Length == 0 || new Artist(billed[0]).Knows(ArtistFields.Name);
+            // and there is no card; "nobody" only once that is answered) and Featured on (the recommendations edge answered
+            // or failed — an EMPTY answer is ready too, the section simply does not mount).
+            bool aboutReady = billed.Length == 0 ? !a.Awaits(AlbumFields.Artists) : new Artist(billed[0]).Knows(ArtistFields.Name);
             bool featuredReady = e.AlbumRecommendations.Readiness(slot) != EdgeState.Unknown;
             // The music-video section: every member's video verdict (asked with the rows in DemandTracked), at ANY
             // release length, so the section reveals with the band instead of landing a beat after it and shoving
@@ -887,6 +912,8 @@ public readonly partial struct Album
         static readonly Func<Track, bool> s_hasOverride = static t => (t.FlagBits & (uint)TrackFlags.LinkedVideo) != 0;
 
         int _slot;
+        // The aside arm: it waits once (AsideWaits), then comes in as one piece.
+        bool _aside, _asideWaited, _asideCame;
         readonly Func<SectionsStamp> _stamp;
         readonly Action _demandVideos;
 
@@ -907,7 +934,7 @@ public readonly partial struct Album
                                              ulong Videos,
                                              uint ArtistsEdge, int Lead, uint LeadVersion, int Fans, ulong FanRows,
                                              int MoreBy, uint MoreByEdge, int Featured, uint FeaturedEdge,
-                                             int Merch, uint MerchEdge, int Similar, uint SimilarEdge, ulong Credits);
+                                             int Merch, uint MerchEdge, int Similar, uint SimilarEdge, ulong Credits, bool AsideWaits);
 
         /// <summary>The fold over what the video section paints that the MEMBER fold does not already carry: each
         /// selected video's still id and its counterpart row's version. A counterpart's identity lands later (see
@@ -999,13 +1026,23 @@ public readonly partial struct Album
                                      e.AlbumMoreBy.Count(slot), e.AlbumMoreBy.Version(slot),
                                      e.AlbumRecommendations.Count(slot), e.AlbumRecommendations.Version(slot),
                                      e.AlbumMerch.Count(slot), e.AlbumMerch.Version(slot),
-                                     e.AlbumSimilar.Count(slot), e.AlbumSimilar.Version(slot), credits);
+                                     e.AlbumSimilar.Count(slot), e.AlbumSimilar.Version(slot), credits, AsideWaits(a));
+        }
+
+        /// <summary>Does the aside still wait? It opens on the release facts (unless the identity column keeps them) and on who the album is by, and all of that lands
+        /// late, in one answer: what stood under it already would be pushed down the column. Once it came it stays.</summary>
+        bool AsideWaits(Album a)
+        {
+            if (!_aside || _asideCame) return false;
+            bool release = !ShellPolicy.Tracked.DetailTiers.For(Wavee.Theming.ThemeHost.Facts.Value.Tiers).ReleaseInRail;
+            return a.Awaits(release ? ReleasePanelFields | AlbumFields.Artists : AlbumFields.Artists);
         }
 
         public override Element Render()
         {
             var p = UseProps<TrailingProps>();
             _slot = p.AlbumSlot;
+            _aside = p.Aside;
             var overlay = UseContext(Overlay.Service);               // the video hero's menu host (its shelf cards read their own)
             // The Huge aside (contract 1.21): its arm draws About, Fans also like and "More by" beside the release facts; while it is docked the band
             // under the rows leaves those three out, so nothing is shown twice.
@@ -1016,12 +1053,17 @@ public readonly partial struct Album
             bool fansStay = asideDocked && ShellPolicy.Tracked.DetailTiers.For(Wavee.Theming.ThemeHost.Facts.Value.Tiers).FansInBand;
             // The gate (W2-A2): the twelve counters are subscribed inside the memo; the section data below — seven sections, each a card or a keyed stack — is
             // rebuilt only when the stamp moved.
-            _ = UseComputed(_stamp).Value;
+            bool waits = UseComputed(_stamp).Value.AsideWaits;
             UseEffect(_demandVideos);
             var e = Entities.Current.Edges;
 
             var a = new Album(p.AlbumSlot);
             if (!a.IsValid) return asideArm ? MountAside(a, null, [], null, []) : Mount(false, [], false, null, null, [], []);
+            if (waits)
+            {
+                _asideWaited = true;
+                return MountAside(default, null, [], null, [], default, AsideArrival.Waiting);
+            }
             var memberSlots = a.TrackSlots;
             var members = MemoryMarshal.Cast<int, Track>(memberSlots);
             bool shortRelease = PageRules.IsShortRelease(a.Knows(AlbumFields.Kind) ? a.Kind : AlbumKind.Album, members.Length);
@@ -1058,7 +1100,9 @@ public readonly partial struct Album
                     var billedArtist = new Artist(billed[i]);
                     if (billedArtist.IsValid && billedArtist.Knows(ArtistFields.Name)) billedArtists.Add(billedArtist);
                 }
-                return MountAside(a, about ? lead : null, asideFans, moreByStack, billedArtists, credits);
+                _asideCame = true;
+                return MountAside(a, about ? lead : null, asideFans, moreByStack, billedArtists, credits,
+                                  _asideWaited ? AsideArrival.Arriving : AsideArrival.Standing);
             }
             if (leaveOut) { about = false; if (!fansStay) fanCount = 0; moreBy = 0; credits = default; }
             if (!PageRules.HasTrailingSections(videos.Length > 0, about, fanCount, featured, merch, similar, moreBy, billed.Length)
@@ -1097,12 +1141,12 @@ public readonly partial struct Album
         /// <summary>The aside arm's view: the release facts (always: the rail no longer carries them), then whichever of the artist, the fans, "More by"
         /// and the credits are present.</summary>
         static Element MountAside(Album a, Artist? about, IReadOnlyList<TrailCardData> fans, Element? moreBy, IReadOnlyList<Artist> artists,
-                                  PageRules.CreditsVerdict credits = default)
+                                  PageRules.CreditsVerdict credits = default, AsideArrival arrival = AsideArrival.Standing)
             => ViewSlots.View(ViewKeys.AlbumAside, new AlbumAsideProps
             {
                 Release = a.IsValid ? ReleasePanel(a, false) : null, About = about, Fans = fans, MoreBy = moreBy,
                 Artists = artists, AlbumTitle = a.IsValid && a.Knows(AlbumFields.Title) ? a.Title : "",
-                Credits = credits.Credits, CreditsPending = credits.Pending,
+                Credits = credits.Credits, CreditsPending = credits.Pending, Arrival = arrival,
             });
 
         static string Signature(string prefix, int count, ReadOnlySpan<int> targets)

@@ -711,7 +711,8 @@ public static partial class Diagnostics
                             string uri = a.Str("uri");
                             string keep = a.Str("keep");
                             if (keep.Length > 0 && keep != "card") return Inspect.Reply.Fail(id, name, "state kind=head keep= takes card (the title and the cover a card stages), not '" + keep + "'");
-                            if (!Entities.StageHead(uri, artistOverview: a.Has("answer"), keepCard: keep == "card")) return Inspect.Reply.Fail(id, name, "state kind=head wants uri=<an album, playlist, show, episode or artist the fake holds>, not '" + uri + "'");
+                            if (!Entities.StageHead(uri, artistOverview: a.Has("answer"), keepCard: keep == "card", rows: a.Bool("rows", false)))
+                                return Inspect.Reply.Fail(id, name, "state kind=head wants uri=<an album" + (a.Bool("rows", false) ? "" : ", playlist, show, episode or artist") + " the fake holds>, not '" + uri + "'");
                             InspectKit.ColdStaged = true;   // the next mount puts the header back
                             // answer=hold: the page's own ask for its head goes through the real fetch layer and is held by a scripted transport
                             // (Entities.Fake.Answer.cs), for `head-land answer=` to settle.
@@ -735,7 +736,7 @@ public static partial class Diagnostics
                                 return Inspect.Reply.Fail(id, name, "state kind=head-land answer= wants fill|omit|unfilled|fail|cancel, not '" + word + "'");
                             string partWord = a.Has("part") ? a.Str("part").ToLowerInvariant() : "";
                             if (Entities.HeadPartOf(partWord) is not { } part)
-                                return Inspect.Reply.Fail(id, name, "state kind=head-land part= wants all|overview|cards, not '" + partWord + "'");
+                                return Inspect.Reply.Fail(id, name, "state kind=head-land part= wants all|overview|cards|head|rows, not '" + partWord + "'");
                             // cards=N (with part=overview): the release cards land N frames after the overview, inside this verb's trace (or before its settle).
                             int cardsAfter = part == Entities.HeadPart.Overview && a.Has("cards") ? a.Int("cards", 3) : -1;
                             int settled = Entities.LandScripted(answer, part);

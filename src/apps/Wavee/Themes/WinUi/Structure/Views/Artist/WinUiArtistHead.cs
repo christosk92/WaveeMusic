@@ -30,11 +30,11 @@ internal static class WinUiArtistHead
         Artist a = p.Artist;
         var acts = new WinUiArtistHero.Acts(p.Play, p.Shuffle, p.Radio, latch.ArtistMenu(a));
         return CommonShyHead.Pin("artist-head", Embed.Comp(new HeadProps(a.Uri.Text, Artist.HeroText.For(a), p.HeroUrl, Controls.ArtUrl(a.ImageId), p.Width, tier, inset, acts,
-            latch, p.Scroll, p.ScrollToTop), static () => new HeadHost()));
+            latch, p.Scroll, p.ScrollToTop, p.Opening), static () => new HeadHost()));
     }
 
     sealed record HeadProps(string Uri, Artist.HeroText Text, string? Photo, string? Portrait, float Width, WidthTier Tier, float Inset, WinUiArtistHero.Acts Acts,
-        WinUiArtistLatch Latch, ScrollHandle Scroll, Action ToTop);
+        WinUiArtistLatch Latch, ScrollHandle Scroll, Action ToTop, int Opening);
 
     sealed class HeadHost : ShyHeadHost
     {
@@ -76,8 +76,8 @@ internal static class WinUiArtistHead
                     Direction = 1, Grow = 1f, Shrink = 1f, Basis = 0f, MinWidth = 0f,
                     Children =
                     [
-                        WinUiArtistHero.Card(_p.Text, _p.Uri, _p.Photo, MathF.Max(1f, _p.Width - 2f * _p.Inset), _p.Tier, _p.Acts, stage, _p.Latch),
-                        WinUiArtistHero.CompactActionsSlot(_p.Text.Name, _p.Uri, _p.Acts, _p.Tier == WidthTier.Compact, stage),
+                        WinUiArtistHero.Card(_p.Text, _p.Uri, _p.Photo, MathF.Max(1f, _p.Width - 2f * _p.Inset), _p.Tier, _p.Acts, stage, _p.Latch, _p.Opening),
+                        WinUiArtistHero.CompactActionsSlot(_p.Text.Name, _p.Uri, _p.Acts, _p.Tier == WidthTier.Compact, stage, _p.Latch),
                     ],
                 })),
             ],
