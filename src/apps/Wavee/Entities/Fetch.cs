@@ -1723,15 +1723,14 @@ public static partial class Fetch
         return true;
     }
 
-    /// <summary>Is what this row misses of <paramref name="groups"/> still unanswered? Yes while it is asked for or about to be, and after a server fault or an
-    /// outage: those say nothing about the row. No once the provider answered without it, left the row out until the retries ran out (that ask stands), or
-    /// refused it under the sign-in that stands. A number added up over rows waits while this is true for one of them.</summary>
+    /// <summary>Is what this row misses of <paramref name="groups"/> still unanswered? Yes while it is asked for or about to be, and after a server fault, an outage
+    /// or a refusal: those say nothing about the row, and what was refused is asked again when its page opens or the sign-in is renewed. No once the provider
+    /// answered without it, or left the row out until the retries ran out (that ask stands). A number added up over rows waits while this is true for one of
+    /// them: most chapters of a book refused, the few that are known made it "1 hr 46 min" long and "88%" heard for good.</summary>
     public static bool IsUnanswered(Table table, int slot, uint groups) => table.StateOf(slot, groups) switch
     {
         GroupState.Unasked or GroupState.Inflight => true,
-        GroupState.Failed => (table.Asked[slot] & groups & ~table.Known[slot]) == 0
-                             && !(s_refused.TryGetValue((table, slot, FetchEdge.None, 0), out RefusedAsk ask) && ask.Id == table.Id[slot]
-                                  && ask.Answered && (ask.Groups & groups) != 0),
+        GroupState.Failed => (table.Asked[slot] & groups & ~table.Known[slot]) == 0,
         _ => false,
     };
 
