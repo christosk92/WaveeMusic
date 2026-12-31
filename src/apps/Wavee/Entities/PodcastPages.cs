@@ -6,7 +6,7 @@
 // The pages lane draws from three snapshots, ShowPage / EpisodePage / AudiobookPage, built by ShowOf / EpisodeOf /
 // AudiobookOf. Each is a pure read of the show/episode tables (+ the return-only Spotify.Books store and the library
 // seam) that SUBSCRIBES to what it reads, so calling it in Render() or a Prop.Of thunk re-runs when an answer lands.
-// The asks live in Open / LoadMore / Leave: Open ensures the groups through the normal fetch (tickets, batching, store)
+// The asks live in Open / Ask / LoadMore / Leave: Ask ensures the groups through the normal fetch (tickets, batching, store)
 // and starts one watch per open show that ensures the member rows as the membership arrives (and pages a book's
 // chapter list to the end: the TOC and the book progress need every chapter). No render ever asks.
 //
@@ -287,28 +287,36 @@ public static partial class PodcastPages
     static bool s_flushPosted;
     static readonly Action s_flush = static () => { s_flushPosted = false; s_runtime?.Flush(); };
 
-    /// <summary>The page opened, or a kept one came back (UI thread). Ensures the page's groups, starts the member-row watch, the
-    /// book's GraphQL reads, and pins the PREVIOUS visit stamp for this page's life. What Spotify's servers failed on is asked for again.</summary>
-    public static void Open(Show show)
+    /// <summary>The page opened, or a kept one came back (UI thread). Asks for what it lacks (<see cref="Ask"/>), starts the
+    /// book's GraphQL reads, and pins the PREVIOUS visit stamp for this page's life.</summary>
+    /// <param name="trailer">See <see cref="Ask"/>.</param>
+    public static void Open(Show show, bool trailer = false)
     {
         if (!show.IsValid) return;
         string uri = show.Uri.Text;
         if (!s_openVisit.ContainsKey(uri)) s_openVisit[uri] = VisitStamps.Read(VisitStamps.Blob(), uri);
-        Entities.Ensure(show, PageGroups);
-        if (show.IsAudiobook)
-        {
-            Entities.Ensure(show, ShowFields.Book);
-            Spotify.Books.Ask(uri);
-        }
-        // The library's marks (`LibraryMarks`) may have asked for a book's chapters before its page does. A list that did not come is asked for again:
-        // an answer without one counts as an answer, and the page would say so without having tried. One the disk had is last time's: the page checks it,
-        // as it does one it brought itself.
+        Ask(show, trailer);
+        if (show.IsAudiobook) Spotify.Books.Ask(uri);
+        // A list that the library's marks (`LibraryMarks`) had from the disk is last time's: the page checks it, as it does one it brought itself.
         var list = Entities.Current.Edges.ShowEpisodes;
-        if (list.Readiness(show.Slot) == EdgeState.Failed)
-            Entities.RefreshEdge(FetchEdge.ShowEpisodes, show.Slot);
-        else if (list.State(show.Slot) == EdgeState.Unknown || list.WasDiskAsked(show.Slot) && !list.WasAsked(show.Slot, 0))
-            Entities.EnsureEdge(FetchEdge.ShowEpisodes, show.Slot);
-        Watch(show);
+        if (list.WasDiskAsked(show.Slot) && !list.WasAsked(show.Slot, 0)) Entities.EnsureEdge(FetchEdge.ShowEpisodes, show.Slot);
+    }
+
+    /// <summary>Asks once more for what the page lacks, what Spotify's servers failed on included: its groups, its list and, through the watch it
+    /// starts, its rows. A page that lacks nothing asks nothing.</summary>
+    /// <param name="trailer">With the row of a podcast's trailer, which its list may leave out (a book's sample is one of its chapters): the show's own
+    /// page has a line for it, the library's column does not.</param>
+    internal static void Ask(Show show, bool trailer)
+    {
+        if (!show.IsValid) return;
+        Entities.Ensure(show, PageGroups);
+        if (show.IsAudiobook) Entities.Ensure(show, ShowFields.Book);
+        // A list that did not come is asked for again, also when the library's marks (`LibraryMarks`) asked for it before the page did: an answer
+        // without one counts as an answer, and the page would say so without having tried.
+        var list = Entities.Current.Edges.ShowEpisodes;
+        if (list.Readiness(show.Slot) == EdgeState.Failed) Entities.RefreshEdge(FetchEdge.ShowEpisodes, show.Slot);
+        else if (list.State(show.Slot) == EdgeState.Unknown) Entities.EnsureEdge(FetchEdge.ShowEpisodes, show.Slot);
+        Watch(show, trailer);
     }
 
     public static void Open(Episode episode)
@@ -345,9 +353,9 @@ public static partial class PodcastPages
     /// <summary>The fixture loader's door: pin a visit stamp for <paramref name="uri"/> without persisting it.</summary>
     internal static void PinVisit(string uri, long unixMs) => s_openVisit[uri] = unixMs;
 
-    /// <summary>Follows the show's list while its page is open. Each opening starts afresh, and so asks once more for the rows Spotify's servers
-    /// failed on: nothing else does, since the list does not change when its rows fail.</summary>
-    static void Watch(Show show)
+    /// <summary>Follows the show's list while its page is open, and with <paramref name="trailer"/> the facts that name its trailer. Each start asks once
+    /// more for the rows Spotify's servers failed on: nothing else does, since neither the list nor the facts change when a row fails.</summary>
+    static void Watch(Show show, bool trailer)
     {
         if (s_watches.Remove(show.Slot, out var last)) last.Dispose();
         s_runtime ??= new ReactiveRuntime
@@ -356,29 +364,35 @@ public static partial class PodcastPages
         };
         int slot = show.Slot;
         var scope = Entities.Current;
-        (uint List, bool Book) asked = default;
-        s_watches[slot] = new Effect(s_runtime, () => DemandMembers(scope, slot, ref asked));
+        (uint List, bool Book, int Trailer) asked = default;
+        s_watches[slot] = new Effect(s_runtime, () => DemandMembers(scope, slot, trailer, ref asked));
     }
 
     /// <summary>The watch body: as the membership lands, ensure each member's row groups (and a book's chapter capping),
-    /// and page a book's chapter list to the end. Runs when any list or show changes, but asks only when this list did or its show turns out to be
-    /// a book (<paramref name="asked"/>: what it last asked for): facts that fail together with the rows would ask for those once more.</summary>
-    static void DemandMembers(Scope scope, int slot, ref (uint List, bool Book) asked)
+    /// and page a book's chapter list to the end; as the facts land, the row of the trailer they name. Runs when any list or show changes, but asks
+    /// only when this list did, its show turns out to be a book or its trailer is another one (<paramref name="asked"/>: what it last asked for): during
+    /// a fault every other change would ask for the rows that failed once more.</summary>
+    static void DemandMembers(Scope scope, int slot, bool trailer, ref (uint List, bool Book, int Trailer) asked)
     {
         if (!ReferenceEquals(scope, Entities.Current)) return;
         _ = scope.Edges.ShowEpisodes.Changed.Value;
         _ = scope.Shows.Changed.Value;
         var show = new Show(slot);
         if (!show.IsValid) return;
-        var now = (List: scope.Edges.ShowEpisodes.Version(slot), Book: (show.Flags & ShowFlags.Audiobook) != 0);
-        if (now == asked) return;
-        asked = now;
+        var last = asked;
+        bool book = (show.Flags & ShowFlags.Audiobook) != 0;
+        asked = (scope.Edges.ShowEpisodes.Version(slot), book,
+            trailer && !book && show.Knows(ShowFields.Facts) && !show.TrailerId.IsEmpty ? scope.Episodes.Slot(show.TrailerId) : Table.None);
         var members = scope.Edges.ShowEpisodes.Targets(slot);
-        if (members.IsEmpty) return;
-        var rows = new Episode[members.Length];
-        for (int i = 0; i < rows.Length; i++) rows[i] = new Episode(members[i]);
-        Entities.Ensure(rows, now.Book ? ChapterGroups : EpisodeGroups, FetchPriority.Visible);
-        if (now.Book) LoadMore(show);
+        if (!members.IsEmpty && (asked.List != last.List || book != last.Book))
+        {
+            var rows = new Episode[members.Length];
+            for (int i = 0; i < rows.Length; i++) rows[i] = new Episode(members[i]);
+            Entities.Ensure(rows, book ? ChapterGroups : EpisodeGroups, FetchPriority.Visible);
+            if (book) LoadMore(show);
+        }
+        // After the rows: a trailer the list has too is asked for with them.
+        if (asked.Trailer != last.Trailer && asked.Trailer != Table.None) Entities.Ensure(new Episode(asked.Trailer), EpisodeFields.Row | EpisodeFields.About);
     }
 
     // ══ 4. helpers ═════════════════════════════════════════════════════════════════════════════════════════════════

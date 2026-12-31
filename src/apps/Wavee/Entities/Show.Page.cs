@@ -16,7 +16,7 @@ public readonly partial struct Show
 /// per-show view prefs' key. Engine-free; <see cref="PrefsId"/> (once per page) allocates, nothing here runs per frame.</summary>
 public static class ShowListRules
 {
-    /// <summary>What a podcast page asks for every resident member it lists (<c>PodcastPages.Show.cs</c>, <c>PodcastPages.Episode.cs</c>):
+    /// <summary>What an episode's page asks for every member of its show it lists (<c>PodcastPages.Episode.cs</c>):
     /// what a row PAINTS (<see cref="EpisodeFields.Row"/>), its two-line blurb (<see cref="EpisodeFields.About"/>) and its progress
     /// (<see cref="EpisodeFields.Progress"/> — no route serves it per episode, so the plan seals it and the login hydrate fills it; asking is
     /// what keeps a later hydrate from being asked again). One constant, so the demand and the reveal (<c>Episode.RevealState</c>) cannot

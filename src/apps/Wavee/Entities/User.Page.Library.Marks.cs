@@ -361,7 +361,7 @@ internal static class LibraryMarks
     }
 
     /// <summary>The chapter list of one book somebody started, or the next page of a long one. A book's chapters do not change: a list the disk kept is the answer (its own page checks it,
-    /// <see cref="PodcastPages.Open(Show)"/>).</summary>
+    /// <see cref="PodcastPages.Open(Show, bool)"/>).</summary>
     static bool AskList(Scope scope, ReadOnlySpan<int> saved, bool free)
     {
         var lists = scope.Edges.ShowEpisodes;
