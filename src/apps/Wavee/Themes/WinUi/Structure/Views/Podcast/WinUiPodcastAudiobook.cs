@@ -380,7 +380,9 @@ internal static class WinUiPodcastAudiobook
                 Children = [stage.Holds(new BoxEl { Direction = 0, Gap = AB.CmdGap, MinWidth = 0f, Children = buttons }), label, tools],
             });
         }
-        var kids = sample is null ? new Element[] { primary, label, tools } : [primary, sample, label, tools];
+        // A place that lands on a page already up gives the words a third line. The row grows, and what is centred in it glides to the new middle.
+        Element play = Glides(primary, stage), beside = Glides(tools, stage);
+        var kids = sample is null ? new[] { play, label, beside } : [play, sample, label, beside];
         return stage.Holds(new BoxEl
         {
             Key = AB.UpKey, Direction = 0, Gap = AB.UpGap, AlignItems = FlexAlign.Center, MinHeight = AB.UpMinHeight, MinWidth = 0f, Layout = Under(stage), Children = kids,
