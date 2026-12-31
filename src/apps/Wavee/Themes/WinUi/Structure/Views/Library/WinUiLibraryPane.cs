@@ -37,8 +37,8 @@ internal abstract class WinUiLibraryPaneHost(string key) : Component
     // What every item reads beside its own words: written by this render, so a crossing re-pads the items in place.
     public readonly Signal<WinUiLibraryPaneLayout> Lay = new(WinUiLibraryPaneTiers.Of(default));
     public readonly Signal<float> Lead = new(0f), Trail = new(0f);
-    /// <summary>The loading state showed the head as itself, and the rows landed around it. What is new to the list then (the live head, a row decided after the others)
-    /// is not new to the eye: the page's entrance, if it still runs, must not bring it in from below. On the next visit the whole column comes in with the page.</summary>
+    /// <summary>The loading state showed the head as itself, and the rows landed around it. The live head is new to the list then, but not to the eye: the page's
+    /// entrance, if it still runs, must not bring it in from below. On the next visit the whole column comes in with the page.</summary>
     public readonly Signal<bool> Stood = new(false);
     public readonly ScrollHandle ScrollTo = new();
     WinUiLibraryRowReach? _reach;

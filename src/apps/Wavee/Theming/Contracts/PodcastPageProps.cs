@@ -432,6 +432,9 @@ public sealed record AudiobookChapterVm(int Index, string Number, string Name, b
     /// it is finished. The current chapter's are live: <see cref="AudiobookPlace.CurrentFill"/>, <see cref="AudiobookPlace.CurrentLeft"/>.</summary>
     public float Heard { get; init; }
     public string Left { get; init; } = "";
+    /// <summary>The listener has been in the chapter, but its length is not known yet, so nobody can say how far: <see cref="Done"/>, <see cref="Heard"/> and
+    /// <see cref="Left"/> say nothing until it is.</summary>
+    public bool Reached { get; init; }
 }
 
 /// <summary>A credited person (an author, a narrator). <see cref="Uri"/> empty: no page to open (the name is drawn, not linked).</summary>
