@@ -99,6 +99,8 @@ internal static class ClassicPodcastKit
                 new BoxEl
                 {
                     Key = "cp-over", Direction = 1, MinWidth = 0f, MinHeight = P.ColumnPadTop, Children = over,
+                    // Closed, it cuts what still fades in it: the head in the band, which would stand on the rows that come out from under it.
+                    ClipToBounds = !lay.Stacked,
                     Layout = trade == FormTrade.Seen ? ClassicTierMotion.Resize : null,
                 },
             ];
