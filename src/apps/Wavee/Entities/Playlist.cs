@@ -1203,7 +1203,8 @@ public sealed class PlaylistShape : KindShape
                 w.Text(1, row.Description);
                 w.Text(2, row.Image);
                 w.Text(3, row.ShareUrl);
-                w.Int(4, row.TrackCount);
+                // The commit's rule: a header with no length stated says nothing about the count, a stated 0 is an empty playlist.
+                w.Int(4, row.TrackCount, stated: row.TrackCount > 0 || (known & (uint)PlaylistFields.TrackCount) != 0);
                 w.Id(5, s, row.OwnerUri);
             }
             else { w.Null(0); w.Null(1); w.Null(2); w.Null(3); w.Null(4); w.Null(5); }

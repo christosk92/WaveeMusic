@@ -262,7 +262,7 @@ public static partial class Playback
                     case CardShape.Track:
                     {
                         var t = new Track(row.Slot);
-                        string title = t.Knows(TrackFields.Identity) ? t.Title : "";
+                        string title = t.Knows(TrackFields.Title) ? t.Title : "";
                         string artist = FirstArtist(t);                // the FIRST artist only, never a joined list
                         string? album = t.AlbumSlot > 0 ? NullIfEmpty(t.Album.Title) : null;
                         smtc.UpdateDisplay(title, artist, album, NullIfEmpty(ArtUrl(t.ImageId)));
@@ -279,7 +279,7 @@ public static partial class Playback
                     case CardShape.Episode:
                     {
                         var t = new Track(row.Slot);
-                        string title = t.Knows(TrackFields.Identity) ? t.Title : "";
+                        string title = t.Knows(TrackFields.Title) ? t.Title : "";
                         string show = t.AlbumSlot > 0 && new Show(t.AlbumSlot).IsValid ? new Show(t.AlbumSlot).Title : "";
                         smtc.UpdateDisplay(title, show, null, NullIfEmpty(ArtUrl(t.ImageId)));
                         return;

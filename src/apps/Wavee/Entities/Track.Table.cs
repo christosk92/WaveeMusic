@@ -773,11 +773,11 @@ public readonly partial struct Track
         static readonly Signal<bool> s_neverSelecting = new(false);
         Memo<bool>? _hotSettled;
         Memo<bool>? _rowsPending;
-        /// <summary>WHAT THIS TABLE HAS SHOWN of its list, where the structure reveals rows together (<see cref="RowsTogether"/>: there a request in flight
-        /// for a row's credits holds the row, and a hot row's holds the whole list). Once the list has opened with nothing more coming for its first page it
-        /// stays open (<see cref="_listShown"/>), and a row drawn without its credits stays drawn (<see cref="_drawnBare"/>, by track: a change of the list
-        /// rebinds the slots): what the returning connection asks for fills in place, it never puts a skeleton back over what the user is looking at. All of
-        /// it belongs to one list in one scope (<see cref="KeepShownOf"/>).</summary>
+        /// <summary>WHAT THIS TABLE HAS SHOWN of its list: what the returning connection asks for again fills in place, it never puts a skeleton back over what the
+        /// user is looking at. A song drawn with something missing stays drawn (<see cref="_drawnBare"/>, by song: a change of the list rebinds the slots). Where the
+        /// structure reveals rows together (<see cref="RowsTogether"/>: there a request in flight for a hot row's credits holds the whole list), a list that has opened
+        /// with nothing more coming for its first page stays open too (<see cref="_listShown"/>). All of it belongs to one list in one scope
+        /// (<see cref="KeepShownOf"/>).</summary>
         bool _listShown;
         readonly HashSet<EntityId> _drawnBare = new();
         Track.TableSource? _shownOf;
@@ -937,18 +937,14 @@ public readonly partial struct Track
             _ = Entities.Current.Tracks.Changed.Value;   // a row landing, and a settle or failure (a mark move publishes the table)
             int hot = TableRules.HotRows(src.Count);
             bool credits = RowsTogether();
-            if (credits)
-            {
-                KeepShownOf(src, src.State != EdgeState.Unknown);
-                if (_listShown) return true;
-            }
+            KeepShownOf(src, src.State != EdgeState.Unknown);
+            if (credits && _listShown) return true;
             bool final = credits && hot > 0;
             for (int i = 0; i < hot; i++)
             {
                 var t = src.At(i);
-                bool paints = TableRules.RowPaints(t.Knows(TrackFields.Face), t.Knows(TrackFields.Artists), t.InFlight, credits);
-                if (t.IsValid && TableRules.RowUnsettled(paints, t.InFlight, t.Answered)) return false;
-                final = final && (!t.IsValid || RowFinal(t));
+                if (t.IsValid && TableRules.RowUnsettled(Paints(t, credits), t.InFlight, t.Answered)) return false;
+                final = final && (!t.IsValid || RowFinal(t, credits));
             }
             _listShown = final && !TableRules.RowsPending(src.State, src.Count, src.Total);
             return true;
@@ -966,21 +962,27 @@ public readonly partial struct Track
             _drawnBare.Clear();
         }
 
-        /// <summary>Is nothing more coming for the face and the credits of this row (<see cref="TableRules.RowFinal"/>)?</summary>
-        static bool RowFinal(Track t) => TableRules.RowFinal(Entities.Current.Tracks.StateOf(t.Slot, (uint)(TrackFields.Face | TrackFields.Artists)));
+        /// <summary>What a row's placeholder waits for: its face, and its credits too where rows reveal together (<paramref name="credits"/>).</summary>
+        static TrackFields Held(bool credits) => credits ? TrackFields.Face | TrackFields.Artists : TrackFields.Face;
 
-        /// <summary>Does a mounted row draw its song, where rows reveal together (<see cref="TableRules.RowPaints"/>)? Asked once the table's gate is open, so a row
-        /// it answers for is on screen: one drawn with something missing and nothing coming for it is remembered, and stays drawn while the rest is asked again
-        /// (<see cref="_drawnBare"/>), as long as it can name its song. A row this list has not drawn yet waits as every row does.</summary>
+        /// <summary>Is nothing more coming for what this row's placeholder waits for (<see cref="TableRules.RowFinal"/>)?</summary>
+        static bool RowFinal(Track t, bool credits) => TableRules.RowFinal(Entities.Current.Tracks.StateOf(t.Slot, (uint)Held(credits)));
+
+        /// <summary>Does this song paint (<see cref="TableRules.RowPaints"/>)? Its face is ready (<c>Track.FaceReady</c>), or this list has drawn it without the rest
+        /// (<see cref="_drawnBare"/>) and it can still name its song.</summary>
+        bool Paints(Track t, bool credits) => TableRules.RowPaints(t.FaceReady, t.Knows(TrackFields.Artists), t.InFlight, credits,
+            drawn: t.Knows(TrackFields.Title) && _drawnBare.Contains(t.Id));
+
+        /// <summary>Does a mounted row draw its song? Asked for a row that is on screen (where rows reveal together, once the table's gate is open): one drawn with
+        /// something missing and nothing coming for it is remembered, and stays drawn while the rest is asked again (<see cref="_drawnBare"/>). A row this list has
+        /// not drawn yet waits as every row does.</summary>
         internal bool RowDraws(Track t)
         {
-            if (!t.IsValid) return false;
             KeepShownOf(_latest.Source, answered: true);
-            bool whole = t.Knows(TrackFields.Face | TrackFields.Artists);
-            bool drawn = !whole && t.Knows(TrackFields.Title) && _drawnBare.Contains(t.Id);
-            bool paints = TableRules.RowPaints(t.Knows(TrackFields.Face), t.Knows(TrackFields.Artists), t.InFlight, withCredits: true, drawn);
-            if (paints && !whole && RowFinal(t)) _drawnBare.Add(t.Id);
-            return paints;
+            bool credits = RowsTogether();
+            bool draws = TableRules.RowHasData(t.IsValid, Paints(t, credits));
+            if (draws && !t.Knows(Held(credits)) && RowFinal(t, credits)) _drawnBare.Add(t.Id);
+            return draws;
         }
 
         Shape ComputeShape()
@@ -3559,9 +3561,9 @@ public readonly partial struct Track
             // valid while its row has no data. The table's reveal gate holds the whole region until the first page knows its
             // face (TableRules.RowsPending), so this branch is for the rows PAST that band — a later batch's rows, a row
             // scrolled to before its page arrived: they keep the placeholder of the same extent until their own data lands
-            // (a real mount/unmount, rare). The rule is TableRules.RowHasData over TrackFields.Face, NOT the whole Identity
-            // group: a disk-restored row withholds Artists until the credits edge re-lands, and a warm open must not shimmer
-            // for a credit line that fills in place.
+            // (a real mount/unmount, rare). The rule is TableRules.RowHasData over Track.FaceReady, NOT the whole Identity
+            // group: a disk-restored row whose credits the disk could not name withholds Artists until its re-ask lands, and
+            // a warm open must not shimmer for a credit line that fills in place.
             // THE ROW'S OWN GATE, where the structure reveals the hero arm's rows together (ListPolicy.RowsRevealTogether; elsewhere the shipped per-row
             // placeholder above stays). The owner's recording: rows 1 and 4 alone, a hole where 2-3 belong, then single rows popping in. A row with no data, or
             // any row of the hero arm while the table's reveal gate is still closed (TableRules.RowsPending: the hero arm mounts its rows the moment the
@@ -3580,7 +3582,12 @@ public readonly partial struct Track
             // cases, so the gate opening never morphs the gated box into the grid root (its live fade then carried onto the dimmed node).
             var content = new BoxEl { Direction = 1, Grow = 1f, Shrink = 1f, MinWidth = 0f, Animate = gated, Children = [grid] };
             Element body = !TableHost.RowsTogether()
-                ? Flow.Show(() => { var t = row.Presentation.Value.Track; return TableRules.RowHasData(t.IsValid, t.Knows(TrackFields.Face)); }, grid,
+                ? Flow.Show(() =>
+                    {
+                        var t = row.Presentation.Value.Track;
+                        _ = Entities.Current.Tracks.Changed.Value;   // an ask that failed, or was answered without the rest, ends the wait too
+                        return host.RowDraws(t);
+                    }, grid,
                     _host.PlaceholderRow(in set, shape.Tracks, shape.RowH, RowMetrics.PadXFor(set.Tier)))
                 : new SkelRegionEl(
                 Pending: () =>

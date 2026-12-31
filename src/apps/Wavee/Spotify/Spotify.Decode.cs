@@ -463,7 +463,11 @@ public static partial class Spotify
             }
             if (id.IsEmpty) return default;
 
-            uint known = (uint)(AlbumFields.Title | AlbumFields.Image | AlbumFields.Year);
+            // A mention claims the facts it carried (`Stage`'s rule), never the ones it left out.
+            uint known = 0;
+            if (!title.IsEmpty) known |= (uint)AlbumFields.Title;
+            if (!cover.IsEmpty) known |= (uint)AlbumFields.Image;
+            if (year > 0) known |= (uint)AlbumFields.Year;
             if (at != 0) known |= (uint)AlbumFields.Release;
             ref var row = ref s.Albums.RowFor(id, Authority.Thin, known);
             row.Title = title;
@@ -839,10 +843,18 @@ public static partial class Spotify
             // the same derivation 0.2.9 made per track. Re-take the album row by INDEX rather than trust `row`: the
             // same defensive shape as the rootlist re-read (Spotify.Decode.Library.cs), for whichever future edit
             // grows `s.Albums` between the two.
+            //
+            // The album itself is handed down the same way: a disc entry never names it, because this answer IS it.
             ref var albumRow = ref s.Albums[albumIndex];
-            if (!albumRow.Image.IsEmpty)
-                for (int i = firstDiscRow; i < s.Tracks.Count; i++)
-                { ref var t = ref s.Tracks[i]; if (t.Image.IsEmpty) t.Image = albumRow.Image; }
+            for (int i = firstDiscRow; i < s.Tracks.Count; i++)
+            {
+                ref var t = ref s.Tracks[i];
+                if ((t.Known & (uint)TrackFields.Title) == 0) continue;      // an entry with no name of its own (S5) claims nothing
+                t.AlbumUri = id;
+                if (!albumRow.Title.IsEmpty) t.Known |= (uint)TrackFields.Album;
+                if (t.Image.IsEmpty) t.Image = albumRow.Image;
+                if (!t.Image.IsEmpty) t.Known |= (uint)TrackFields.Image;
+            }
 
             // `EndEvenIfEmpty`, not `End`: the row now claims `AlbumFields.Artists` off this very answer (the bit is
             // inside `Identity`, which AlbumV4 stages symbolically), so the edge must agree that the question was
@@ -871,7 +883,7 @@ public static partial class Spotify
             // Opened with NO group known: a region-substituted/linked disc entry can carry only `gid` (field 1) and
             // no `name` (S5), and declaring Identity unconditionally here sealed such a row with an empty title and
             // DurationMs 0 forever — `Album.Page.cs`'s `Ensure(… Identity …)` never re-asks a row that already
-            // Knows(Identity). Identity is granted below ONLY once a name was actually read.
+            // Knows(Identity). The bits are granted below, ONLY once a name was actually read.
             ref var row = ref s.Tracks.RowFor(default, Authority.Thin, (uint)TrackFields.None);
             ushort number = 0;
             s.ClearCredit();
@@ -891,7 +903,13 @@ public static partial class Spotify
             }
 
             row.ArtistLine = s.TakeCredit();
-            if (!row.Title.IsEmpty) row.Known |= (uint)TrackFields.Identity;
+            // A named entry states its title, its length and its rating (field 9 is simply absent on a clean track). Its artists
+            // are names here, not the run the `Artists` bit vouches for; its album and cover are `AlbumV4`'s to hand down.
+            if (!row.Title.IsEmpty)
+            {
+                row.Known |= (uint)(TrackFields.Title | TrackFields.Explicit);
+                if (row.DurationMs > 0) row.Known |= (uint)TrackFields.Duration;
+            }
             var id = row.Id;
             // The edge and its ordinal stand even when the row stays thin (Known == None): the `#` lane must not
             // shift, and the page's existing `Ensure` fetches `TrackV4` for a row that still doesn't Know(Identity).

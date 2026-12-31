@@ -497,7 +497,7 @@ public static partial class Entities
                 // `SetText` and never `Name[slot] = …`: the write AddRefs the incoming id and releases the one it
                 // overwrites, which is what stops a credit line, a card and a search hit re-answering the same artist
                 // from leaving three names in the interner (defect 1).
-                t.SetText(ref t.Name, slot, s.Intern(row.Name));
+                if (!row.Name.IsEmpty) t.SetText(ref t.Name, slot, s.Intern(row.Name));
                 // A name-only stub must not blank a portrait the overview already gave us (ch 07 G9).
                 if (!row.Image.IsEmpty)
                 {

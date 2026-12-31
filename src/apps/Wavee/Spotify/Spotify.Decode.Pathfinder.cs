@@ -221,16 +221,23 @@ public static partial class Spotify
             public ushort Year;
             public byte Precision, AlbumKind, Caps;
             public bool Explicit, Ruled, Unavailable;
+            /// <summary>What the wire SAID, for the facts whose default value is a real answer too: an unstated rating is not
+            /// "clean", and an unstated type is not "a single". <see cref="Stage"/> claims a bit from these, never from the
+            /// default.</summary>
+            public bool Rated, Typed;
+            /// <summary>The container (a track's album, an episode's show) came with its NAME. A row draws the name, off the
+            /// container's own row: an artist's top tracks state their album's uri and cover alone, and a uri is no name.</summary>
+            public bool ContainerNamed;
             /// <summary>The <c>playability.reason</c> a ruled-unavailable node named, as its <see cref="TrackFlags"/> reason bit
             /// (<c>COUNTRY_RESTRICTED</c> → <see cref="TrackFlags.RegionLocked"/>; <c>PREMIUM_REQUIRED</c> /
             /// <c>PAYMENT_REQUIRED</c> → <see cref="TrackFlags.PremiumOnly"/>); 0 for a reason it did not name.</summary>
             public uint Withheld;
             /// <summary>Whether <see cref="CloseArtists"/> actually closed a run for THIS node (not merely
             /// attempted — a node with no `artists` field in the JSON pushed nothing, so the call was a no-op and
-            /// this stays false). Read by <see cref="Stage"/>'s Album arm to decide <see cref="AlbumFields.Artists"/>:
-            /// the album variant of bug C needs the bit set ONLY by a decode that actually produced
-            /// <c>Edges.AlbumArtists</c>, never inferred from "this node looks like a full album" the way the old
-            /// TrackCount-gated <c>known</c> computation did.</summary>
+            /// this stays false). Read by <see cref="Stage"/>'s Track and Album arms to decide
+            /// <see cref="TrackFields.Artists"/> and <see cref="AlbumFields.Artists"/>: the bit is set ONLY by a decode that
+            /// actually produced the run behind it (<c>Edges.TrackArtists</c>, <c>Edges.AlbumArtists</c>), never inferred
+            /// from "this node looks complete" (bug C).</summary>
             public bool ArtistsClosed;
         }
 
@@ -283,16 +290,17 @@ public static partial class Spotify
             // `image`/`coverArt` of its own — only its album does — so the child's cover is captured while it is
             // still in hand and handed to the node under the same first-writer-wins rule as `coverArt` above.
             else if (r.ValueTextEquals("albumOfTrack"u8) || r.ValueTextEquals("albumOfEpisode"u8))
-            { r.Read(); n.AlbumUri = ChildNode(ref r, s, out var albumCover); if (n.Image.IsEmpty) n.Image = albumCover; }
-            else if (r.ValueTextEquals("podcastV2"u8) || r.ValueTextEquals("show"u8)) { r.Read(); n.ShowUri = ChildNode(ref r, s); }
+            { r.Read(); n.AlbumUri = ChildNode(ref r, s, out var albumCover, out n.ContainerNamed); if (n.Image.IsEmpty) n.Image = albumCover; }
+            else if (r.ValueTextEquals("podcastV2"u8) || r.ValueTextEquals("show"u8)) { r.Read(); n.ShowUri = ChildNode(ref r, s, out _, out n.ContainerNamed); }
             else if (r.ValueTextEquals("ownerV2"u8) || r.ValueTextEquals("owner"u8)) { r.Read(); n.OwnerUri = ChildNode(ref r, s); }
             else if (r.ValueTextEquals("artists"u8)) Artists(ref r, s, credit);
             else if (r.ValueTextEquals("duration"u8) || r.ValueTextEquals("trackDuration"u8))
                 n.DurationMs = (int)OneNumber(ref r, "totalMilliseconds"u8);
-            else if (r.ValueTextEquals("contentRating"u8)) n.Explicit |= Rated(ref r);
+            else if (r.ValueTextEquals("contentRating"u8)) Rated(ref r, ref n);
             else if (r.ValueTextEquals("playability"u8)) Playability(ref r, ref n);
             else if (r.ValueTextEquals("date"u8) || r.ValueTextEquals("releaseDate"u8)) Date(ref r, s, ref n);
-            else if (r.ValueTextEquals("type"u8) || r.ValueTextEquals("albumType"u8)) { r.Read(); n.AlbumKind = AlbumKindOf(ref r); }
+            else if (r.ValueTextEquals("type"u8) || r.ValueTextEquals("albumType"u8))
+            { r.Read(); n.Typed |= r.TokenType == JsonTokenType.String; n.AlbumKind = AlbumKindOf(ref r); }
             else if (r.ValueTextEquals("count"u8) || r.ValueTextEquals("totalCount"u8)) { r.Read(); n.TrackCount = (int)Num(ref r); }
             else if (r.ValueTextEquals("currentUserCapabilities"u8)) n.Caps |= Capabilities(ref r);
             else if (r.ValueTextEquals("copyright"u8)) Copyright(ref r, s, ref n);
@@ -320,15 +328,16 @@ public static partial class Spotify
                 }
             }
 
-            static bool Rated(ref Utf8JsonReader r)
+            // A label is the statement, whichever it is ("EXPLICIT" or "NONE"); a rating without one said nothing.
+            static void Rated(ref Utf8JsonReader r, ref Node n)
             {
-                bool hit = false;
                 for (int d = Fields(ref r); Next(ref r, d);)
                 {
-                    if (r.ValueTextEquals("label"u8)) { r.Read(); hit |= Says(ref r, "EXPLICIT"); }
-                    else SkipValue(ref r);
+                    if (!r.ValueTextEquals("label"u8)) { SkipValue(ref r); continue; }
+                    r.Read();
+                    n.Rated |= r.TokenType == JsonTokenType.String;
+                    n.Explicit |= Says(ref r, "EXPLICIT");
                 }
-                return hit;
             }
 
             // A RULED row and an unruled one render differently (ch 04 DATA GAPS), so both bits are recorded: the
@@ -430,8 +439,8 @@ public static partial class Spotify
         /// <summary>Close a node's own artist run, if it pushed one. An album's artists and a track's are different
         /// relations and the node cannot know which it is until its uri lands — which is why they sit on the stack.
         /// Returns whether a run was actually closed (there was something pending AND a uri to close it against) —
-        /// callers OR this into <see cref="Node.ArtistsClosed"/>, which is what <see cref="Stage"/>'s Album arm
-        /// gates <see cref="AlbumFields.Artists"/> on (bug C, album variant).</summary>
+        /// callers OR this into <see cref="Node.ArtistsClosed"/>, which is what <see cref="Stage"/>'s Track and Album arms
+        /// gate their Artists bit on (bug C).</summary>
         static bool CloseArtists(Staging s, in Node n, int mark)
         {
             if (s.Edges.Pending(mark) == 0) return false;
@@ -443,15 +452,17 @@ public static partial class Spotify
 
         /// <summary>A nested node staged in its own right: a track's album, an episode's show, a playlist's owner.
         /// Always <see cref="Authority.Thin"/> — it is a mention, not a fetch.</summary>
-        static StagedId ChildNode(ref Utf8JsonReader r, Staging s) => ChildNode(ref r, s, out _);
+        static StagedId ChildNode(ref Utf8JsonReader r, Staging s) => ChildNode(ref r, s, out _, out _);
 
-        /// <summary>The same, also handing back the child's own <see cref="Node.Image"/> before it is folded into the
-        /// staged row — the only way a caller can still see it once <see cref="Stage"/> has copied it away (S3).</summary>
-        static StagedId ChildNode(ref Utf8JsonReader r, Staging s, out TextRef image)
+        /// <summary>The same, also handing back what the caller's own row needs of the child before <see cref="Stage"/> folds it
+        /// away: its <see cref="Node.Image"/> (S3) and whether it was <paramref name="named"/>
+        /// (<see cref="Node.ContainerNamed"/>).</summary>
+        static StagedId ChildNode(ref Utf8JsonReader r, Staging s, out TextRef image, out bool named)
         {
             var child = default(Node);
             EntityNode(ref r, s, ref child);
             image = child.Image;
+            named = !child.Name.IsEmpty;
             return Stage(s, in child, Authority.Thin);
         }
 
@@ -482,7 +493,13 @@ public static partial class Spotify
 
         /// <summary>Copy a decoded node into the staged row its IDENTITY's kind names, and answer with that identity —
         /// the one place the shape-agnostic node meets the column model, and the reason a home card, a search hit and
-        /// a library row need no decoder of their own.</summary>
+        /// a library row need no decoder of their own.
+        /// <para><b>A node claims the facts it STATED, bit by bit, and nothing else.</b> Which facts a node carries depends on the
+        /// surface that asked: a Home preview track is a name and a cover, a music video names no length, an album card
+        /// gives no year. The arms used to take a name as proof of the whole Identity group, so a card sealed a length of
+        /// 0, "not explicit" and "no album" as ANSWERS: <c>Fetch.NeedOf = wanted &amp; ~Known</c> found no hole, nobody asked
+        /// again, and the disk kept the zeros over what a full answer had written (the "—" albums and lengths of a cached
+        /// list). A fact nobody stated is a hole, and a hole is asked for.</para></summary>
         public static StagedId Stage(Staging s, in Node n, Authority authority)
         {
             if (n.Uri.IsEmpty) return default;
@@ -490,18 +507,19 @@ public static partial class Spotify
             {
                 case EntityKind.Track:
                     {
-                        // A nameless hit (S4) must not seal Identity: the row still lands — it is a real edge target,
-                        // and its cold groups (PlayCount, Availability) may still be known — but a page that asks
-                        // `Ensure(… Identity …)` on it must be answered again rather than reading a permanent blank
-                        // title. Mirrors the Artist arm's Image-driven degrade below, keyed on Name instead.
-                        uint known = n.Name.IsEmpty ? 0 : (uint)TrackFields.Identity;
-                        // ...and a hit that carried NO COVER does not get to claim one either (bug C, the track
-                        // variant - `ArtistImageBitTests` is the artist twin of exactly this). `Identity` is a GROUP
-                        // (Title|Artists|Album|Duration|Explicit|Image), so sealing it whole on the strength of a name
-                        // marked `Image` known with nothing behind it; `Fetch.NeedOf = wanted & ~Known` then saw no
-                        // hole to fill and the artwork was never asked for by anyone. That is the blank cover on an
-                        // artist's top tracks past the first few rows, and on a playlist's thin rows.
-                        if (n.Image.IsEmpty) known &= ~(uint)TrackFields.Image;
+                        // A nameless hit (S4) claims nothing of Identity: the row still lands, it is a real edge target and
+                        // its cold groups (PlayCount, Availability) may be known, and a page that asks for its identity is
+                        // answered in full.
+                        uint known = 0;
+                        if (!n.Name.IsEmpty)
+                        {
+                            known = (uint)TrackFields.Title;
+                            if (n.ArtistsClosed) known |= (uint)TrackFields.Artists;
+                            if (n.ContainerNamed) known |= (uint)TrackFields.Album;
+                            if (n.DurationMs > 0) known |= (uint)TrackFields.Duration;
+                            if (n.Rated) known |= (uint)TrackFields.Explicit;
+                            if (!n.Image.IsEmpty) known |= (uint)TrackFields.Image;
+                        }
                         if (n.PlayCount > 0) known |= (uint)TrackFields.PlayCount;
                         // Only a RULED row speaks for availability: an unruled one must never be dimmed by omission.
                         if (n.Ruled) known |= (uint)TrackFields.Availability;
@@ -518,13 +536,18 @@ public static partial class Spotify
                     }
                 case EntityKind.Album:
                     {
-                        uint known = (uint)(AlbumFields.Title | AlbumFields.Image | AlbumFields.Year | AlbumFields.Kind);
+                        // `Kind` needs a stated type because its default is a real kind (0 is Single), and a year of 0 is
+                        // "no date given": both used to be claimed for every card, and both lay an album page out wrongly.
+                        uint known = 0;
+                        if (!n.Name.IsEmpty) known |= (uint)AlbumFields.Title;
+                        if (!n.Image.IsEmpty) known |= (uint)AlbumFields.Image;
+                        if (n.Year > 0) known |= (uint)AlbumFields.Year;
+                        if (n.Typed) known |= (uint)AlbumFields.Kind;
                         if (n.TrackCount > 0) known |= (uint)AlbumFields.TrackCount;
                         if (!n.DateIso.IsEmpty) known |= (uint)AlbumFields.Release;
                         // The panel is whole or not at all (ch 05 §7): one of the three arriving is the group.
                         if (!n.Label.IsEmpty || !n.Copyright.IsEmpty || !n.Courtesy.IsEmpty) known |= (uint)AlbumFields.Publishing;
-                        // Bug C, album variant: NEVER infer "billed artists known" from a full-looking card the way
-                        // Title/Image/Year/Kind are inferred from presence — gate on whether `CloseArtists` actually
+                        // Bug C, album variant: gate on whether `CloseArtists` actually
                         // closed `Relation.AlbumArtists` for THIS node (`n.ArtistsClosed`, set by every caller above:
                         // `EntityNode`, `Collect`, `GetAlbum`). A thin mention whose JSON carried no `artists` must
                         // not seal the bit — that is exactly what let a cached/thin album's credit line go blank
@@ -586,7 +609,12 @@ public static partial class Spotify
                     }
                 case EntityKind.Episode:
                     {
-                        uint known = (uint)EpisodeFields.Identity;
+                        uint known = 0;
+                        if (!n.Name.IsEmpty) known |= (uint)EpisodeFields.Title;
+                        if (!n.Image.IsEmpty) known |= (uint)EpisodeFields.Image;
+                        if (n.DurationMs > 0) known |= (uint)EpisodeFields.Duration;
+                        if (n.ReleaseAt != 0) known |= (uint)EpisodeFields.Published;
+                        if (n.ContainerNamed) known |= (uint)EpisodeFields.Show;
                         if (!n.Description.IsEmpty) known |= (uint)EpisodeFields.About;
                         ref var row = ref s.Episodes.RowFor(n.Uri, authority, known);
                         row.Title = n.Name;

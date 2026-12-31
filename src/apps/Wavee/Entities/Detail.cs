@@ -1026,13 +1026,15 @@ public static partial class Detail
         /// <para>Without this a second answer carrying a THINNER rendition of the art already on screen — a 64 from a
         /// card or a list row landing after a 640 the header asked for — overwrote it, and the cover went soft with no
         /// state change to explain it. The authority ladder cannot catch that: both answers are legitimate and often
-        /// carry the SAME authority; the difference is in the pixels, which only the image id knows.</para></summary>
-        public static bool AcceptsImage(StringId visible, StringId incoming)
+        /// carry the SAME authority; the difference is in the pixels, which only the image id knows.</para>
+        /// <para><paramref name="keepSameArt"/>: the file on screen stays even for a sharper one of the same art.</para></summary>
+        public static bool AcceptsImage(StringId visible, StringId incoming, bool keepSameArt = false)
         {
             if (visible.IsEmpty) return true;
             if (incoming.IsEmpty) return false;
             string? incUrl = Controls.ArtUrl(incoming);
             string? visUrl = Controls.ArtUrl(visible);
+            if (keepSameArt && SameArt(incUrl, visUrl)) return false;
             return PreferVisible(incUrl, visUrl) == incUrl;
         }
 
