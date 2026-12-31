@@ -66,7 +66,7 @@ internal static class WinUiVideoPip
             Height = props.Height,
             Transform = props.Transform,
             Fill = ColorF.Transparent,
-            Corners = floating ? Radii.OverlayAll : default,
+            Corners = floating ? Radii.OverlayAll : CornerRadius4.All(props.StagedCorner),
             BorderWidth = floating ? VR.RingWidth : 0f,
             BorderColor = floating ? Prop.Of(static () => Tok.StrokeSurfaceDefault) : ColorF.Transparent,
             Shadow = floating ? Elevation.Flyout : default,

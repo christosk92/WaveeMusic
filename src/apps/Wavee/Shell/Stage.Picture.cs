@@ -74,6 +74,10 @@ public static partial class Stage
         /// <summary><see cref="Shown"/> without subscribing (the engine's follow pass runs outside any reactive scope).</summary>
         public static bool ShownPeek() => Shell.Ui.ImmersiveLyrics.Peek() && s_video.Peek();
 
+        /// <summary>Reactive: the corner of the video's frame on the full screen (DIP): the theme's picture corner beside a panel, none where the video has the
+        /// screen.</summary>
+        public static float FrameCorner() => s_live.Value?.Bag.Layout.Value.Shape == PictureShape.Wide ? Theming.Contracts.StageStyle.Active.PictureCorner : 0f;
+
         /// <summary>The node the presenter follows while the video is staged (default: none realized).</summary>
         public static NodeHandle Reservation => s_reservationState.Value;
 

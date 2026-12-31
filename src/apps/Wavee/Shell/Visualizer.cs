@@ -195,13 +195,6 @@ public static partial class Visualizer
             return Default;
         }
 
-        public static int CountIn(Group g)
-        {
-            int c = 0;
-            foreach (var k in s_shown) if (GroupOf(k) == g) c++;
-            return c;
-        }
-
         /// <summary>The live-preview budget: at most this many gallery tiles bind the ticking slab at once.</summary>
         public const int MaxLivePreviews = 6;
         /// <summary>How far either side of the selected tile (in gallery order) previews stay live.</summary>

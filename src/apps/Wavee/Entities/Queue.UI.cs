@@ -123,8 +123,8 @@ public static partial class Queue
 
     /// <summary>A row's music video (<see cref="QueueRowVideo"/>), off the display row: whether it has one (the flag bits <see cref="EnsureRows"/>
     /// already asks for with <see cref="TrackFields.Video"/>) and its still by the album page's rule (<c>Album.SelectVideos</c>: the video's own
-    /// still, else the video counterpart's art, else the song's). Three column reads and the cached url resolve; asked only by the stage's
-    /// Video mode (the shelf and the Theatre list), never by an ordinary queue row.</summary>
+    /// still, else the video counterpart's art, else the song's). Three column reads and the cached url resolve; asked only by the full
+    /// screen's Up next, never by an ordinary queue row.</summary>
     static QueueRowVideo VideoOf(EntityRef r)
     {
         if (r.Kind != EntityKind.Track || new Track(r.Slot) is not { IsValid: true } t || t.Unplayable()) return default;

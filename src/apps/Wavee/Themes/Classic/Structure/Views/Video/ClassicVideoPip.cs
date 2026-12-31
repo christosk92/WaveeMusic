@@ -63,7 +63,7 @@ internal static class ClassicVideoPip
             Height = props.Height,
             Transform = props.Transform,
             Fill = ColorF.Transparent,
-            Corners = floating ? CornerRadius4.All(Radii.Card) : default,
+            Corners = floating ? CornerRadius4.All(Radii.Card) : CornerRadius4.All(props.StagedCorner),
             BorderWidth = floating ? 1f : 0f,
             BorderColor = floating ? Prop.Of(static () => Tok.StrokeCardDefault) : ColorF.Transparent,
             Shadow = floating ? Elevation.Flyout : default,

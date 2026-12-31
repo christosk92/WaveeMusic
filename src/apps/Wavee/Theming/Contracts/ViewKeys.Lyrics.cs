@@ -1,7 +1,7 @@
 // ── Theming/Contracts/ViewKeys.Lyrics.cs — the lyrics family's published keys (themes plan 6.0, T7b) ─────────────────────────
 //
-// T7b publishes the lyrics reading surface: ONE view key (`Lyrics.View`) for the surface both mounts share (the right panel's lyrics body
-// and the fullscreen stage's lyrics pane, and the podcast reader's transcript), and ONE style key (`StyleKeys.LyricsLines`) for the
+// T7b publishes the lyrics reading surface: ONE view key (`Lyrics.View`) for the surface every mount shares (the right panel's lyrics body,
+// the full-screen and the mini player's lyrics page, and the podcast reader's transcript), and ONE style key (`StyleKeys.LyricsLines`) for the
 // lines the surface lists. The lyrics MODEL (`LyricsModel`: state, document, the follow and resync machine, the second line, the AI
 // state, the verbs), the blur policy (`Lyrics.BlurPolicy`, `Lyrics.Prefs.BlurStrength`) and the frame driver (the media clock, the
 // active-line cascade and scroll spring, the depth-of-field ramp, the word wipe: `Lyrics.ViewCore`) stay core. The panel's lyrics

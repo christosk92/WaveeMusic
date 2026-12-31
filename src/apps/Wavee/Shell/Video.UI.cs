@@ -1291,6 +1291,7 @@ public static partial class Video
             // The full-screen stage shows the picture (its Video mode): the box follows the stage's reservation and draws the picture alone; so
             // does a picture gliding between its home and the stage (StageGlide).
             bool staged = (Stage.Picture.Shown() || StageGlide.Active.Value) && MainWindowHole.Stageable(resolved);
+            float corner = UseComputed(s_frameCorner).Value;
             // The presenter is mounted for EVERY reason the main window may need to pump the session: the immersive stage
             // covering a docked video HIDES it (the bound Visible below) rather than unmounting it, and a pop-out
             // hand-off keeps it mounted (hidden) until the pop-out presents. The Detached-only read keeps every other
@@ -1344,6 +1345,7 @@ public static partial class Video
                     {
                         Placement = resolved,
                         Staged = staged,
+                        StagedCorner = staged ? corner : 0f,
                         Realized = s_presenterRealized,
                         Visible = s_surfaceVisible,
                         FollowRect = s_followReservation,
@@ -1360,6 +1362,8 @@ public static partial class Video
                         ToSeparateWindow = (capable & PlacementSet.Detached) != 0 ? s_toSeparateWindow : null,
                     }));
         }
+
+        static readonly Func<float> s_frameCorner = Stage.Picture.FrameCorner;
 
         /// <summary>A BOUND Visible, so covering or releasing the picture re-renders and remounts nothing: the subtree goes inactive, the
         /// element hides its DComp visual and pumps with an inert binding (nothing is placed or shown from this slot; the player's own
