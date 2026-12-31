@@ -133,6 +133,8 @@ public static partial class Stage
         public float TextU => IsMini || !Narrow && H > 520f ? U : 9f;
         /// <summary>The mini player's card (<see cref="Mini"/>): everything on it is set in its own unit.</summary>
         public bool IsMini { get; init; }
+        /// <summary>A finger's reach around the time at the line's end stands this much higher than the time (DIP), where the buttons under it are close.</summary>
+        public float TimeLift { get; init; }
 
         /// <summary>The lyrics' type over the 36 DIP the reading view is written at.</summary>
         public float LyricsTypeScale => LyricsType / LyricsBaseType;
@@ -173,12 +175,12 @@ public static partial class Stage
         /// whatever the window's size. <paramref name="picture"/> stands on the card, <paramref name="drawer"/> is the panel.</summary>
         public static Layout Mini(float w, float h, Box picture, Box drawer, float play) => new()
         {
-            W = w, H = h, U = MiniUnit, IsMini = true, Panelled = true, Shape = PictureShape.Square, B = MiniButton, LineH = MiniLine, PlaySize = play,
+            W = w, H = h, U = MiniUnit, IsMini = true, Panelled = true, Shape = PictureShape.Square, B = MiniButton, LineH = MiniLine, PlaySize = play, TimeLift = MiniTimeLift,
             Picture = picture, Subject = picture, Title = new Box(0f, picture.H, w, 0f), Panel = drawer,
         };
 
         /// <summary>The mini player's unit, its buttons and the row its times stand in.</summary>
-        const float MiniUnit = 9f, MiniButton = 40f, MiniLine = 20f;
+        const float MiniUnit = 9f, MiniButton = 40f, MiniLine = 20f, MiniTimeLift = 4f;
 
         /// <summary>A stand-in before the stage knows its size.</summary>
         public static Layout Seed(float w, float h) => Resolve(w, h, StagePolicy.Default.Plan, PictureKind.Cover, PaneKind.None);

@@ -43,6 +43,8 @@ internal static class ClassicPlayerRules
         RowArt = static () => !ClassicOptions.HideTrackArt(),
     };
 
+    public static readonly MiniPlayerStyle Mini = CommonPlayerLook.FluentMini(picture: 10f, slot: 0);
+
     /// <summary>A slider has the wave's head: a rounded pill of the accent.</summary>
     static PlayerRailLook Slider => new() { Track = 4f, Corner = 2f, Thumb = 14f, ThumbFill = static colours => colours.Accent };
 

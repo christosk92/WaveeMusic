@@ -26,7 +26,7 @@ public static partial class Stage
     // ══ the controls ════════════════════════════════════════════════════════════════════════════════════════════════
 
     /// <summary>The controls' props for one stage context: the facts, the verbs and the bar's own seek and time pieces.</summary>
-    static StageTransportProps TransportProps(StageCtx ctx)
+    internal static StageTransportProps TransportProps(StageCtx ctx)
     {
         // while the controls are hidden the time labels hold their last state and drive no frames; their return brings them current first
         var reveal = Shell.Reveal(() => ctx.Chrome.Value, () => ctx.Chrome.Peek());

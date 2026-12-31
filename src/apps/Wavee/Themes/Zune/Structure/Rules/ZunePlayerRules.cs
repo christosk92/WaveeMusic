@@ -40,6 +40,23 @@ internal static class ZunePlayerRules
         Label = new StageText { Face = Body, Size = new(1.02f, 13f, 24f), Lower = true },
     };
 
+    /// <summary>The song's name in the mini player's four shapes (its size and its line, DIP).</summary>
+    static readonly StageText s_miniStrip = Name(26f, 29f, -40f), s_miniWide = Name(34f, 37f, -40f), s_miniSquare = Name(28f, 31f, -40f), s_miniTall = Name(46f, 51f, -55f);
+
+    /// <summary>The mini player: covers to the edge of the window, a large thin name that runs off the tall column, the artist in the accent.</summary>
+    public static readonly MiniPlayerStyle Mini = new()
+    {
+        Ground = static colours => colours.Dark ? ColorF.FromRgba(12, 12, 12) : ColorF.FromRgba(255, 255, 255),
+        PictureGround = static colours => colours.Dark ? ColorF.FromRgba(28, 28, 28) : ColorF.FromRgba(237, 237, 237),
+        Flush = true, Foot = 72f,
+        Title = static shape => shape switch { MiniShape.Strip => s_miniStrip, MiniShape.Wide => s_miniWide, MiniShape.Square => s_miniSquare, _ => s_miniTall }, TitleBleeds = true,
+        Artist = new StageText { Face = Body, Size = new(0f, 13f, 13f), Leading = 18f / 13f, Weight = 600 }, ArtistAccent = true,
+        Lyrics = 25f,
+        ArtColourSlot = 2, ArtColourDefault = false,
+    };
+
+    static StageText Name(float size, float line, float tracking) => Light(0f, size, size, tracking) with { Leading = line / size };
+
     /// <summary>Black or white and the one accent; the tiles of pictures are the grey between them.</summary>
     static PlayerColours Plain(bool dark) => CommonPlayerLook.Plain(dark) with
     {

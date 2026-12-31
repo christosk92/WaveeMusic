@@ -35,6 +35,20 @@ internal static class CommonPlayerLook
         Label = new StageText { Face = Body, Size = new(1.02f, 13f, 24f) },
     };
 
+    /// <summary>The mini player's look, the same in both themes but for the picture's corner. A theme that lets its window's backdrop through says how much.</summary>
+    /// <param name="slot">The theme's slot in the stored choices of "Colour from the cover": on until the user turns it off.</param>
+    public static MiniPlayerStyle FluentMini(float picture, int slot) => new()
+    {
+        PictureCorner = picture, Foot = 68f, FootAlpha = 0.9f, PlateCorner = 17f,
+        Title = static shape => shape == MiniShape.Tall ? s_miniTall : s_mini, Artist = s_miniArtist, Lyrics = 21f,
+        ArtColourSlot = slot, ArtColourDefault = true,
+    };
+
+    static readonly StageText s_mini = Fixed(15f, 20f, 600), s_miniTall = Fixed(17f, 23f, 600), s_miniArtist = Fixed(13f, 18f, 400);
+
+    /// <summary>A voice of one size: the mini player's type does not follow its window.</summary>
+    static StageText Fixed(float size, float line, ushort weight) => new() { Face = Body, Size = new(0f, size, size), Leading = line / size, Weight = weight };
+
     // ── type ─────────────────────────────────────────────────────────────
 
     /// <summary>A name shorter than this stands largest, one shorter than that a step smaller, a longer one smaller again.</summary>

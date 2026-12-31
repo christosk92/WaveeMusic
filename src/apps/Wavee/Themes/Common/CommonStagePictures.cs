@@ -57,12 +57,12 @@ internal static class CommonStagePictures
             // the outline of the chosen tile stands around its picture: every tile keeps the room for it, and the pictures keep the panel's edges
             const float ring = CommonPlayerPictures.Ring;
             float u = l.TextU, bleed = CommonStagePanel.Bleed(in l);
-            float room = MathF.Max(1f, l.Panel.W) + 2f * ring, gap = MathF.Max(0f, S.TileGap * u - 2f * ring), least = S.TileW.At(u) + 2f * ring;
+            float room = MathF.Max(1f, l.Panel.W) + 2f * ring, gap = MathF.Max(0f, S.TileGap * u - 2f * ring), rowGap = S.TileRowGap * u, least = S.TileW.At(u) + 2f * ring;
             int cols = Math.Max(2, (int)((room + gap) / (least + gap)));
             float w = MathF.Floor((room - gap * (cols - 1)) / cols), h = MathF.Floor((w - 2f * ring) / S.TileRatio) + 2f * ring;
 
             var foot = Embed.Comp(new Foot.Props(p, l.Panel.W, u, bleed), static () => new Foot());
-            bool keeps = l.Panel.H - Foot.HeightOf(Chosen(st).Kind, l.Panel.W, u, style) >= S.SettingsKeep * CommonPlayerPictures.RowOf(h, gap, u, style);
+            bool keeps = l.Panel.H - Foot.HeightOf(Chosen(st).Kind, l.Panel.W, u, style) >= S.SettingsKeep * CommonPlayerPictures.RowOf(h, rowGap, u, style);
             Element? end = keeps ? null : new BoxEl { Key = "pictures:end", Direction = 1, Margin = new Edges4(ring - bleed, 0f, ring - bleed, 0f), Children = [foot] };
             return new BoxEl
             {
@@ -70,7 +70,7 @@ internal static class CommonStagePictures
                 OnPointerMoveWithin = _ => st.OverControls(true), OnPointerExit = () => st.OverControls(false),
                 Children =
                 [
-                    Embed.Comp(new CommonPlayerPictures.GridProps(st, _source, PlayerPictures.List(video), PlayerPictures.Covers(video), cols, w, h, gap, bleed - ring, u, ScrollKey, st.PicturesOpen.Value, end),
+                    Embed.Comp(new CommonPlayerPictures.GridProps(st, _source, PlayerPictures.List(video), PlayerPictures.Covers(video), cols, w, h, gap, rowGap, bleed - ring, u, ScrollKey, st.PicturesOpen.Value, end),
                         static () => new CommonPlayerPictures.Grid()) with { Key = "pictures:grid" },
                     keeps ? new BoxEl { Key = "pictures:foot", Direction = 1, Shrink = 0f, Children = [foot] } : new BoxEl { Visible = false },
                 ],

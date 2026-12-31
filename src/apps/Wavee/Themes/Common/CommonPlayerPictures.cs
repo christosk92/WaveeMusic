@@ -34,14 +34,15 @@ internal static class CommonPlayerPictures
     /// <summary>The list's tiles in rows, scrolled.</summary>
     /// <param name="Covers">How many of <paramref name="Items"/> stand before the visualizers.</param>
     /// <param name="W">A tile's width with its outline's room, and <paramref name="H"/> its picture's height with it.</param>
+    /// <param name="Gap">Between two tiles; <paramref name="RowGap"/> is the air under a row's names, more than the names keep to their own pictures.</param>
     /// <param name="Side">The air beside the tiles.</param>
     /// <param name="U">The unit its words are set in.</param>
     /// <param name="Open">The list is in sight: it comes with the chosen tile in view.</param>
     /// <param name="End">What stands after the last tile.</param>
-    public sealed record GridProps(Stage.StageCtx Stage, Source Source, PlayerPicture[] Items, int Covers, int Cols, float W, float H, float Gap, float Side, float U, string ScrollKey, bool Open, Element? End);
+    public sealed record GridProps(Stage.StageCtx Stage, Source Source, PlayerPicture[] Items, int Covers, int Cols, float W, float H, float Gap, float RowGap, float Side, float U, string ScrollKey, bool Open, Element? End);
 
-    /// <summary>A row of tiles with its name line and the gap under it.</summary>
-    public static float RowOf(float tileH, float gap, float u, StageStyle style) => tileH + style.Label.LineAt(u) + S.TileNameGap * style.Label.Size.At(u) + gap;
+    /// <summary>A row of tiles with its name line and the air under it.</summary>
+    public static float RowOf(float tileH, float rowGap, float u, StageStyle style) => tileH + style.Label.LineAt(u) + rowGap;
 
     /// <summary>What the tiles share: which one the pointer rests on, where the keys stand, and whether the keys are here.</summary>
     sealed class Cells
@@ -70,7 +71,7 @@ internal static class CommonPlayerPictures
             var cells = _cells;
             cells.Resting = UseDebouncedValue((IReadSignal<int>)cells.Hovered, S.TileRestMs);
             var items = p.Items;
-            float u = p.U, gap = p.Gap;
+            float u = p.U, gap = p.Gap, rowGap = p.RowGap;
 
             // what stands for the cover, then the visualizers
             int[] sizes = [p.Covers, items.Length - p.Covers];
@@ -109,12 +110,12 @@ internal static class CommonPlayerPictures
                         Key = "pictures:list", Grow = 1f, MinHeight = 0f, AutoEdgeFade = true, SuppressScrollBar = false, ScrollKey = p.ScrollKey,
                         Content = new BoxEl
                         {
-                            Direction = 1, Gap = gap, Padding = new Edges4(p.Side, 0f, p.Side, gap),
+                            Direction = 1, Gap = rowGap, Padding = new Edges4(p.Side, 0f, p.Side, rowGap),
                             Children =
                             [
                                 new BoxEl
                                 {
-                                    Key = "pictures:tiles", Direction = 1, Gap = gap, Focusable = true, FocusVisualMargin = Edges4.All(-S.TileOutline),
+                                    Key = "pictures:tiles", Direction = 1, Gap = rowGap, Focusable = true, FocusVisualMargin = Edges4.All(-S.TileOutline),
                                     OnFocusChanged = got =>
                                     {
                                         if (got && cells.Cursor.Peek() < 0) cells.Cursor.Value = Math.Max(0, chosen);
@@ -191,7 +192,7 @@ internal static class CommonPlayerPictures
             ColorF accent = c.Accent, keys = c.Ink;
             var tile = new BoxEl
             {
-                Width = p.W, Shrink = 0f, Direction = 1, Gap = S.TileNameGap * style.Label.Size.At(p.U), OnRealized = _realized,
+                Width = p.W, Shrink = 0f, Direction = 1, OnRealized = _realized,
                 Fill = ColorF.Transparent, HoverFill = ColorF.Transparent, PressedFill = ColorF.Transparent,
                 Role = AutomationRole.RadioButton, Focusable = false, AllowFocusOnInteraction = false, Cursor = CursorId.Hand,
                 OnClick = () => { cells.Cursor.SetIfChanged(index); p.Source.Pick(item); },

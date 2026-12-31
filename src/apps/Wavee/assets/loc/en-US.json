@@ -2896,22 +2896,21 @@
     "browserFailed": "Browser sign-in failed: {error}"
   },
   "mini": {
-    "$comment": "The mini player window (#197): the always-on-top player in four shapes.",
+    "$comment": "The mini player window (#197): the always-on-top player in four shapes. The tips name the key that does the same.",
     "title": "Mini player",
-    "back": "Open Wavee",
+    "backTip": "Open Wavee (Esc)",
+    "lyricsTip": "Lyrics (L)",
+    "queueTip": "Up next (Q)",
     "options": "Options",
     "onTop": "Keep on top",
     "shape": "Shape",
-    "face": "Face",
+    "face": "Picture",
     "strip": "Strip",
     "wide": "Wide",
     "square": "Square",
     "tall": "Tall",
-    "lyrics": "Lyrics",
     "artColour": "Colour from the cover",
-    "playOn": "Play on",
-    "instrumental": "Instrumental · no lyrics",
-    "noLyrics": "No synced lyrics for this song"
+    "playOn": "Playing on"
   },
   "player": {
     "seekBack10": "Back 10 seconds",

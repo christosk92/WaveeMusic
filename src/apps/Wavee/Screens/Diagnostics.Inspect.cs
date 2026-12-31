@@ -1011,12 +1011,17 @@ public static partial class Diagnostics
             float dt = a.Float("dt", 16f);
             if (!(dt >= 1f && dt <= 100f)) { error = "dt is 1..100 ms"; return false; }
             _dtMs = dt;   // `perf`'s default budget (Diagnostics.Inspect.Perf.cs)
-            // `mini=1` (#197): the mini player window's content ALONE at w x h (its shape follows the size), `face=<0..7>` its face. The
-            // mini player reads as open, so its animated faces run as they do in the window.
-            // `deskW`/`deskH`: the window sits at the bottom-right corner of a screen that size, so its menus (which escape the window into
-            // popups over the screen) render where they open.
+            // `mini=1` (#197): the mini player window's content ALONE at w x h (its shape follows the size), `face=` its picture by its stored
+            // number (PlayerPictures.FromStored). The mini player reads as open, so its pictures run as they do in the window.
+            // `drawer=lyrics|queue` its open drawer. Nothing can move this window, so a strip or a wide card says how high it is with `card=`
+            // (`w=420 h=380 card=164`) and the drawer has the rest.
+            // `deskW`/`deskH`: the window sits at the bottom-right corner of a screen that size. It can move there (a picked shape, an opened
+            // drawer), and its menus (which escape the window into popups over the screen) render where they open.
             bool mini = a.Has("mini") && a.Str("mini") != "false";
-            MiniPlayer.InspectMount(mini, a.Has("face") ? (int)a.Float("face", 0f) : -1);
+            string page = a.Str("drawer", "none").ToLowerInvariant();
+            if (page is not ("none" or "lyrics" or "queue")) { error = "drawer is none, lyrics or queue"; return false; }
+            MiniPlayer.InspectMount(mini, a.Has("face") ? (int)a.Float("face", 0f) : -1,
+                (int)(page switch { "lyrics" => Theming.Contracts.MiniDrawer.Lyrics, "queue" => Theming.Contracts.MiniDrawer.Queue, _ => Theming.Contracts.MiniDrawer.None }), a.Float("card", 0f));
             float deskW = a.Float("deskW", 0f), deskH = a.Float("deskH", 0f);
             bool desk = mini && deskW >= w0 && deskH >= h0 && deskW > 0f;
             _shell = MountOn(desk ? deskW : w0, desk ? deskH : h0, scale, gpu, images == "real", dt,

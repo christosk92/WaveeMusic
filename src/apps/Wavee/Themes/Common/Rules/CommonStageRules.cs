@@ -109,7 +109,7 @@ internal static class CommonStageRules
 
     /// <summary>The heading inside the list of pictures and over its settings, as a share of a panel's.</summary>
     public const float GroupHead = 0.8f;
-    public static readonly StageSize RowCover = new(3.9f, 44f, 88f);
+    public static readonly StageSize RowCover = new(3.9f, 40f, 88f);
     /// <summary>A list's covers and the tiles of the pictures take this share of the picture's corner.</summary>
     public const float RowCoverCorner = 0.5f, TileCorner = 0.6f;
     /// <summary>The lyrics fade out toward the panel's two ends (shares of its height).</summary>
@@ -132,10 +132,10 @@ internal static class CommonStageRules
     public static readonly StageSize ActionH = new(2.6f, 40f, 60f), ActionText = new(1.1f, 14f, 26f), FanSide = new(6f, 64f, 132f);
     public const float ActionPad = 1.1f, ShareBar = 4f, ShareLeast = 0.02f;
 
-    /// <summary>The list of pictures: a tile's least width, the air between two, its shape, its name's distance (em), the outline of the chosen one and
-    /// the still in the middle of it.</summary>
+    /// <summary>The list of pictures: a tile's least width, the air between two and under a row's names (units), its shape, the outline of the chosen one (which
+    /// also keeps the name off the picture) and the still in the middle of it.</summary>
     public static readonly StageSize TileW = new(9.4f, 92f, 220f);
-    public const float TileGap = 1f, TileRatio = 4f / 3f, TileNameGap = 0.4f, TileOutline = 2f, TileOutlineGap = 2f, TileStill = 0.76f;
+    public const float TileGap = 1f, TileRowGap = 0.85f, TileRatio = 4f / 3f, TileOutline = 2f, TileOutlineGap = 2f, TileStill = 0.76f;
     /// <summary>A tile under the pointer for this long moves; the air kept around one brought into view; in the middle of a tile, a Canvas's still (its
     /// shape) and the sign on a video.</summary>
     public const float TileRestMs = 120f, TileInView = 12f, TileCanvas = 9f / 16f, TileSign = 0.3f;

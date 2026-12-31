@@ -5,6 +5,7 @@
 
 using FluentGpu.Dsl;
 using FluentGpu.Foundation;
+using FluentGpu.Pal;
 using Wavee.Theming.Contracts;
 using Wavee.Themes.Common;
 
@@ -28,6 +29,12 @@ internal static class WinUiPlayerRules
 
     /// <summary>The full screen: a picture's corners, a control's, a list row's plate, a menu's.</summary>
     public static readonly StageStyle Stage = CommonPlayerLook.Fluent(picture: 8f, button: static _ => 4f, row: 5f, sheet: 8f, Rail, s_stage);
+
+    /// <summary>The mini player lets a little of its acrylic window through.</summary>
+    public static readonly MiniPlayerStyle Mini = CommonPlayerLook.FluentMini(picture: 4f, slot: 1) with
+    {
+        GroundAlpha = 0.82f, MaterialLight = WindowMaterial.Acrylic, MaterialDark = WindowMaterial.Acrylic,
+    };
 
     static Element Rail(PlayerSeekRequest request) => CommonPlayerRail.Draw(request, request.Form == PlayerSeekForm.Stage ? s_stage : s_mini);
 }

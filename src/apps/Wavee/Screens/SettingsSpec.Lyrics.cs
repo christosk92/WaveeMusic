@@ -126,8 +126,8 @@ public static partial class SettingsSpec
         Group("miniPlayer", Strings.Settings.Groups.Lyrics.MiniPlayer, null,
             Make("lyrics.mini.face", K.Picker, Strings.Mini.Face,
                 SettingsWriter.OfChoice("mini.face", SettingsVerbs.SetMiniFace), glyph: "Picture",
-                value: s => MiniPlayer.ClampFaceIndex(s.Get(Platform.Keys.MiniPlayerFace)), contexts: [SettingsSurfaces.MiniPlayerOptions],
-                aliases: ["pip"], choices: MiniPlayer.FaceNameKeys()),
+                value: s => PlayerPictures.IndexOf(PlayerPictures.FromStored(s.Get(Platform.Keys.MiniPlayerFace))), contexts: [SettingsSurfaces.MiniPlayerOptions],
+                aliases: ["pip"], choices: PlayerPictures.NameKeys()),
             Make("lyrics.mini.onTop", K.Toggle, Strings.Mini.OnTop,
                 SettingsWriter.OfToggle("mini.onTop", SettingsVerbs.SetMiniOnTop), glyph: "Pin",
                 value: BoolOf(Platform.Keys.MiniPlayerOnTop), contexts: [SettingsSurfaces.MiniPlayerOptions], aliases: ["pip"]),
@@ -294,9 +294,10 @@ public static partial class SettingsVerbs
 
     // ── Mini player (its Options panel's writers) ────────────────────────────────────────────────────────────────────
 
+    /// <summary>The mini player's picture, by its place in the list both players offer.</summary>
     public static bool SetMiniFace(int index)
     {
-        MiniPlayer.ChooseFace(index);
+        MiniPlayer.ChoosePicture(PlayerPictures.List(video: false)[index]);
         return true;
     }
 

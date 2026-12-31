@@ -1,12 +1,11 @@
-// ── Shell/Lyrics.Mini.cs ─────────────────────────────────────────────────────────────────────────────────────────────
-// the mini player's lyrics face (#197): the ONE store document, a line clock, and the template's drawing
+// ── Shell/Lyrics.SungLine.cs ──────────────────────────────────────────────────────────────────────────────────────────────
+// the line being sung, as a small line of text (the Home board's now-playing tile): the ONE store document, a line clock, and the caller's drawing
 //
-// Role: CORE HOST (it builds no element of its own: the mini player's template draws every line through its theme)
+// Role: CORE HOST (it builds no element of its own: the theme's tile draws the line)
 //
-// The mini player's Lyrics face is a reading window, not the full view: the strip's ticker (the current line and the next, rolling up)
-// and a short scrolling column elsewhere, each theme marking the active line its own way. Like the now-playing panel's reel (`PeekReel`)
-// it plans no fetch of its own beyond `Store.Ensure`, reads the one document, and ticks a 100 ms line clock only while the face shows
-// (the mini player is open), so a hidden face costs nothing. The active line is a signal: the drawer re-renders once per line.
+// It is a reading window, not the full view. Like the now-playing panel's reel (`PeekReel`) it plans no fetch of its own beyond `Store.Ensure`, reads
+// the one document, and ticks a 100 ms line clock only while it shows, so a hidden one costs nothing. The active line is a signal: the drawer re-renders once
+// per line.
 
 using FluentGpu;
 using FluentGpu.Dsl;
@@ -19,19 +18,19 @@ namespace Wavee;
 
 public static partial class Lyrics
 {
-    /// <summary>The mini player's lyrics face: the playing track's document as lines and an active index, drawn by <paramref name="draw"/>
-    /// (re-pushed: the drawing follows the template's hover, accent and shape), ticking while <paramref name="visible"/> reads true.</summary>
-    public static Element Mini(Func<MiniLyricsFrame, Element> draw, Func<bool> visible)
-        => Embed.Comp(new MiniDraw(draw, visible), static () => new MiniHost());
+    /// <summary>The playing track's document as lines and an active index, drawn by <paramref name="draw"/> (re-pushed with the caller's render), ticking while
+    /// <paramref name="visible"/> reads true.</summary>
+    public static Element SungLine(Func<MiniLyricsFrame, Element> draw, Func<bool> visible)
+        => Embed.Comp(new SungLineDraw(draw, visible), static () => new SungLineHost());
 
-    sealed record MiniDraw(Func<MiniLyricsFrame, Element> Draw, Func<bool> Visible);
+    sealed record SungLineDraw(Func<MiniLyricsFrame, Element> Draw, Func<bool> Visible);
 
     /// <summary>The track switch: one reel per track (its clock and its active line start fresh), keyed under an unkeyed box so the key holds.</summary>
-    sealed class MiniHost : Component
+    sealed class SungLineHost : Component
     {
         public override Element Render()
         {
-            var d = UseProps<MiniDraw>();
+            var d = UseProps<SungLineDraw>();
             var current = Playback.Current.Value;
             string trackId = current.Kind == EntityKind.Track && !current.IsNone ? Store.IdOf(new Track(current.Slot)) : "";
             // AI DJ (plan-dj §2.8): a narration has no lyrics; while the DJ talks its words are the reel's one line, a reel per narration.
@@ -40,15 +39,15 @@ public static partial class Lyrics
             return new BoxEl
             {
                 Grow = 1f, Shrink = 1f, MinHeight = 0f, AlignSelf = FlexAlign.Stretch, Direction = 1, ClipToBounds = true, HitTestVisible = false,
-                Children = [Embed.Comp(new MiniReelProps(trackId, d.Draw, d.Visible, spoken), static () => new MiniReel()) with { Key = "mini-lyrics:" + key }],
+                Children = [Embed.Comp(new SungLineReelProps(trackId, d.Draw, d.Visible, spoken), static () => new SungLineReel()) with { Key = "sung-line:" + key }],
             };
         }
     }
 
-    sealed record MiniReelProps(string TrackId, Func<MiniLyricsFrame, Element> Draw, Func<bool> Visible, Doc? Spoken = null);
+    sealed record SungLineReelProps(string TrackId, Func<MiniLyricsFrame, Element> Draw, Func<bool> Visible, Doc? Spoken = null);
 
     /// <summary>One track's reel: the document, the state, the line clock.</summary>
-    sealed class MiniReel : Component
+    sealed class SungLineReel : Component
     {
         const float TickMs = 100f;
         static readonly string[] s_none = [];
@@ -60,7 +59,7 @@ public static partial class Lyrics
 
         public override Element Render()
         {
-            var p = UseProps<MiniReelProps>();
+            var p = UseProps<SungLineReelProps>();
             string trackId = p.TrackId;
             var tick = _tick ??= Tick;
             UseLayoutEffect(() => { if (trackId.Length > 0) Store.Ensure(trackId); }, DepKey.Empty);
@@ -78,7 +77,7 @@ public static partial class Lyrics
                 : MiniLyricsState.Unsynced;
             if (state == MiniLyricsState.Lines && !_seeded)
             {
-                // Seed once, before the drawer mounts (nothing reads the signal yet), so a face shown mid-song opens on the sung line.
+                // Seed once, before the drawer mounts (nothing reads the signal yet), so one shown mid-song opens on the sung line.
                 _seeded = true;
                 _active.SetIfChanged(Math.Max(0, PeekClock.ActiveAndPeek(doc, PositionNow()).Active));
             }
