@@ -162,6 +162,8 @@ public static partial class Platform
         // The seek rail's lyric tip: while the pointer hovers or scrubs a song's rail, the tip shows the line sung at that time
         // (PlayerBarFacts.Seek.LyricRail). On by default; the switch is Settings > Appearance > Lyrics.
         public static readonly SettingKey<bool> LyricsSeekTip = new("lyrics.seekTip", true);
+        /// <summary>The songs whose lyrics were moved by hand ("uri=ms uri=ms", the last one at the end): <c>Lyrics.Timing</c> reads and writes it.</summary>
+        public static readonly SettingKey<string> LyricsTiming = new("lyrics.timing", "");
         // On-device AI lyrics (AiLyrics, plan docs/plans/wavee/ai-lyrics-sync-implementation.md §4.1). Off by default:
         // nothing downloads until the user turns the master switch on and confirms the size.
         public static readonly SettingKey<bool> AiLyricsEnabled = new("lyrics.ai.enabled", false);

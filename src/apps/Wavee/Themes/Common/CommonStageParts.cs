@@ -71,6 +71,10 @@ internal static class CommonStageParts
         Key = key, HitTestVisible = false, HitTestPassThrough = false, Enter = Faded, Exit = Faded, Transition = S.Swap, Children = parts,
     };
 
+    /// <summary>A music video that has the screen is left alone once the controls are gone: the title, the shades and the progress line go with them, and
+    /// only a hair of progress stays on the window's edge. Every other picture keeps its title and its line.</summary>
+    public static bool Bare(Stage.StageCtx st) => !st.Chrome.Value && st.PictureNow.Value == Stage.PictureKind.Video && st.Pane.Value == Stage.PaneKind.None;
+
     /// <summary><paramref name="part"/> goes when the controls go (<see cref="Fades"/>).</summary>
     public static Element WithControls(Stage.StageCtx st, BoxEl part) => Fades(() => st.Chrome.Value, part);
 

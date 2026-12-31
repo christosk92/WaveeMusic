@@ -119,6 +119,7 @@ public static partial class Stage
             UseSignalEffect(() =>
             {
                 int pos = Playback.PositionMs.Value;
+                _ = Lyrics.Timing.OffsetMs();   // the song's lines were moved: time the wipe and the next edge again
                 bool advancing = Playback.IsPlaying.Value && !Playback.Buffering.Value;
                 // re-anchor on every report AND on a play/pause edge (Deck.PositionInterpolator.Anchor): a resume must not
                 // extrapolate across the paused gap for a tick
@@ -197,7 +198,8 @@ public static partial class Stage
         /// <summary>The caption's per-frame tick (<see cref="Controls.FrameTicker"/>), named for the <c>[wake]</c> census.</summary>
         sealed class CaptionFrames(Action tick) : Controls.FrameTicker(tick);
 
-        long Now() => _clock.Now(FrameTime.NowMs, Playback.DurationMs.Peek());
+        /// <summary>The lyrics' own time (<see cref="Lyrics.Timing"/>).</summary>
+        long Now() => Lyrics.Timing.Adjust(_clock.Now(FrameTime.NowMs, Playback.DurationMs.Peek()));
 
         /// <summary>The packed view at <paramref name="now"/> (<see cref="Caption.ViewAt"/>).</summary>
         static int ComputeView(Lyrics.Doc d, long now, out long gapStart, out long gapEnd) => Caption.ViewAt(d, now, out gapStart, out gapEnd);

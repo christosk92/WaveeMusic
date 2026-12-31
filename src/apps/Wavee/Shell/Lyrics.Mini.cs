@@ -95,7 +95,7 @@ public static partial class Lyrics
             return texts;
         }
 
-        static long PositionNow() => Playback.Snap().Position(Playback.FrameNowMs());
+        static long PositionNow() => Timing.Adjust(Playback.Snap().Position(Playback.FrameNowMs()));
 
         void Tick()
         {

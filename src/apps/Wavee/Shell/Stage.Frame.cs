@@ -150,6 +150,28 @@ public static partial class Stage
         StageVerbs.NavigateClosingStage(begin, route);
     }
 
+    // ══ the players a cover can stand in ═════════════════════════════════════════════════════
+
+    static readonly Signal<bool> s_neverUp = new(false);
+
+    /// <summary>A record, a disc or a tape as a picture, in the middle of a square: the now-playing panel's player of that name, drawn at
+    /// <paramref name="side"/>. It moves while the stage is up; <paramref name="still"/> is its resting picture (a tile in the list of pictures).</summary>
+    internal static Element DeckPicture(PictureKind kind, float side, bool still = false)
+        => Ctx.Provide(Deck.SurfaceOpen, still ? s_neverUp : Shell.Ui.ImmersiveLyrics, new BoxEl
+        {
+            Width = side, Height = side, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center, HitTestVisible = false,
+            Children = [Deck.Face(DeckStyle(kind), side)],
+        });
+
+    /// <summary>The player of the picture's name in the one catalogue of player styles.</summary>
+    public static int DeckStyle(PictureKind kind) => kind switch
+    {
+        PictureKind.Cd => Rail.PlayerCatalog.Cd,
+        PictureKind.Cassette => Rail.PlayerCatalog.Cassette,
+        PictureKind.Reel => Rail.PlayerCatalog.Reel,
+        _ => Rail.PlayerCatalog.Vinyl,
+    };
+
     // ══ the artist's photo ══════════════════════════════════════════════════════════════════════════════════════════
 
     /// <summary>The photo's props: the next song's is decoded hidden under it in the last seconds.</summary>

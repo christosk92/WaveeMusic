@@ -5447,7 +5447,10 @@
       "all": "All pictures",
       "allTip": "All pictures (G)",
       "artistPhoto": "Artist photo",
-      "spectrum": "Music spectrum"
+      "spectrum": "Music spectrum",
+      "noneHere": "None for this song, so the cover stands in",
+      "finish": "Finish",
+      "videoOptions": "Video options"
     },
     "panel": {
       "$comment": "What stands beside the picture, and the settings of the lyrics and of Up next.",
@@ -5461,6 +5464,10 @@
       "translation": "Translation",
       "translationNone": "Translation (none for this song)",
       "romanization": "Romanization",
+      "timing": "Timing",
+      "timingValue": "{seconds} s",
+      "timingEarlier": "Earlier",
+      "timingLater": "Later",
       "noLyrics": "No lyrics for this song",
       "left": "{songs}, {length}",
       "thenAutoplay": "Then similar songs, by autoplay",

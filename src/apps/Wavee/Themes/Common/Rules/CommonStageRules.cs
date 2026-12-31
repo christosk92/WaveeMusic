@@ -44,21 +44,36 @@ internal static class CommonStageRules
 
     /// <summary>The shadow under a square picture (units) on a dark and on a light stage.</summary>
     public const float ShadowDrop = 1.6f, ShadowBlur = 4.4f, ShadowDark = 0.42f, ShadowLight = 0.22f;
+    public static readonly ColorF ShadowInk = ColorF.FromRgba(0, 0, 0);
 
     /// <summary>A picture this small decodes its cover at half the size.</summary>
     public const float SmallPicture = 400f;
     public const int DecodeSmall = 512, DecodeLarge = 1024;
 
-    /// <summary>A spectrum with the cover: the strip on its foot and the air over it (shares of the square), and the strip over a photo's foot.</summary>
-    public const float SpectrumStrip = 0.16f, SpectrumGap = 0.035f, PhotoStrip = 0.22f;
+    /// <summary>A spectrum with the cover: the strip on its foot and the air over it (shares of the square). Over a photo it stands on the title: its
+    /// height (a share of the stage's).</summary>
+    public const float SpectrumStrip = 0.16f, SpectrumGap = 0.035f, PhotoStrip = 0.13f;
 
-    /// <summary>The shades behind the words on a picture that fills the stage. At the foot: the ground until <see cref="FootFull"/>, its middle step, and
+    /// <summary>An artist's photo: the shape Spotify's headers have, how far down its height the stage looks where it must cut (faces stand high), and
+    /// the blur of the cover that stands in while the photo is looked up (sigma, and the size it is baked at).</summary>
+    public const float PhotoRatio = 7f / 3f, PhotoFocusY = 0.3f, BehindBlur = 40f, BehindScale = 0.5f;
+
+    /// <summary>A visualizer takes another's place, and finds its middle again beside a panel.</summary>
+    public const float FaceMs = 550f, FaceScale = 0.97f;
+
+    /// <summary>The shades behind the words on a picture that fills the stage. At the foot: the ground rising to it, with a middle step, and
     /// clear at <see cref="FootClear"/> (shares of the height from the foot); taller where a panel stands under an upright picture. At the top: from its
     /// strength to clear.</summary>
     public const float FootMiddle = 0.20f, FootMiddleA = 0.74f, FootClear = 0.50f, TopA = 0.72f, TopClear = 0.17f;
     public const float UprightFull = 0.30f, UprightMiddle = 0.62f, UprightMiddleA = 0.80f, UprightClear = 0.80f;
     /// <summary>Under a panel beside such a picture: its strength at the panel, and how far before the panel it starts (units).</summary>
     public const float SideA = 0.78f, SideLead = 9f;
+
+    /// <summary>The line being sung comes up from this far below.</summary>
+    public const float CaptionRise = 12f;
+
+    /// <summary>A video left alone: the height of the progress on the window's edge.</summary>
+    public const float HairH = 3f;
 
     // ── the title ─────────────────────────────────────────────────────────────────�
 
@@ -95,21 +110,25 @@ internal static class CommonStageRules
     public static readonly StageSize RowCover = new(3.9f, 44f, 88f);
     /// <summary>A list's covers and the tiles of the pictures take this share of the picture's corner.</summary>
     public const float RowCoverCorner = 0.5f, TileCorner = 0.6f;
-    /// <summary>A list fades out over this much at its two ends.</summary>
-    public const float ListFade = 28f;
+    /// <summary>The lyrics fade out toward the panel's two ends (shares of its height).</summary>
+    public const float LyricsFadeTop = 0.11f, LyricsFadeFoot = 0.16f;
 
     /// <summary>The list of pictures: a tile's least width, the air between two, its shape, its name's distance (em), the outline of the chosen one and
     /// the still in the middle of it.</summary>
     public static readonly StageSize TileW = new(9.4f, 92f, 220f);
     public const float TileGap = 1f, TileRatio = 4f / 3f, TileNameGap = 0.4f, TileOutline = 2f, TileOutlineGap = 2f, TileStill = 0.76f;
-    /// <summary>The settings under the list: the air over them, between two and between a name and its control (units), a row's least height, a line's
-    /// length.</summary>
-    public const float SettingsTop = 1.6f, SettingsGap = 0.8f, SettingsBetween = 2.4f, SettingsRow = 40f;
-    public static readonly StageSize SettingsLine = new(9f, 110f, 200f);
+    /// <summary>A tile under the pointer for this long moves; the air kept around one brought into view; in the middle of a tile, a Canvas's still (its
+    /// shape) and the sign on a video.</summary>
+    public const float TileRestMs = 120f, TileInView = 12f, TileCanvas = 9f / 16f, TileSign = 0.3f;
+
+    /// <summary>The settings under the list, for the picture that is chosen: the air over them and between two (units), their type, a row's least height and
+    /// width, a line's length. They stay in view under the scrolling list while it keeps this many rows of tiles; else they are its end.</summary>
+    public const float SettingsTop = 1f, SettingsBetween = 2.4f, SettingsRow = 40f, SettingsLeast = 230f, SettingsKeep = 2.1f;
+    public static readonly StageSize SettingsText = new(1.05f, 14f, 24f), SettingsLine = new(9f, 110f, 200f);
 
     // ── the menus ───────────────────────────────────────────────────────────────────
 
-    /// <summary>A panel's settings: the sheet's least width and its air, a row, its type, its stepper and size buttons, and how far under its button it
-    /// opens.</summary>
-    public const float SheetW = 300f, SheetPad = 8f, SheetRow = 44f, SheetRowPad = 12f, SheetText = 15f, SheetStep = 40f, SheetGap = 6f, SheetFoot = 3f;
+    /// <summary>A panel's settings: the sheet's width, its air, the air between it and its button, and a slider's length in it. Its rows are
+    /// `CommonPlayerSettings`.</summary>
+    public const float SheetW = 340f, SheetPad = 8f, SheetGap = 6f, SheetLine = 120f;
 }

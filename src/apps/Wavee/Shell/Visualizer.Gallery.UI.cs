@@ -1,17 +1,11 @@
-// ── Shell/Visualizer.Gallery.UI.cs ─────────────────────────────────────────────────────────────────────────────────
-// The visualizer gallery's words: the face names, blurbs, tips and group labels
+// ── Shell/Visualizer.Gallery.UI.cs ──────────────────────────────────────────────────────
+// the visualizers' words: their names, blurbs, tips and group labels
 //
-// Role: UI (the words; the pane, its tiles and the settings rows are the structure's `Stage.Gallery` view, T7a1)
+// Role: UI (the words; the list of pictures and its tiles are the `Stage.Gallery` view)
 // Owner: K
-// Wave: 7
-// Spec: viz-app-plan §4.1-§4.5
 //
-// ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-// The gallery pane (grouped sections of tiles with live or frozen previews, keyboard navigation, the settings rows) is drawn by
-// the active structure: Classic's is `Themes\Classic\Structure\Views\Stage\ClassicStageGallery.cs` (+ `ClassicStageGalleryTiles.cs`),
-// numbers in `Rules\StageGeometry.Gallery.cs`. What stays here is vocabulary every structure shares: `NameKey` (also the options
-// popover's), `SubKey`, `TipKey` and `GroupKey`. The tile subtitle rule (`SubtitleOf`) and the grid's pure keyboard rule
-// (`GalleryNav`) are in `Stage.Rules.cs`.
+// ───────────────────────────────────────────────────────────────�
+// The line under a name that says where the motion comes from (`SubtitleOf`) is in `Stage.Rules.cs`.
 
 namespace Wavee;
 

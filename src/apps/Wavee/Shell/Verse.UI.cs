@@ -175,7 +175,7 @@ public static partial class Verse
         readonly Signal<Lyrics.MotionWake> _wake = new(new Lyrics.MotionWake(0, -1f));
         int _wakeSeq;
         float _beatMs;
-        int _lastBeat = int.MinValue;
+        int _lastBeat = int.MinValue, _timing;
         long _lastBeatWallMs;
         readonly Action _tick, _tickCore, _onBeat, _onPausedSeek, _rearm, _settle;
         /// <summary>Bumped by every <see cref="BuildRig"/>: the key of the one post-layout settle a new rig gets.</summary>
@@ -287,7 +287,7 @@ public static partial class Verse
         }
 
         /// <summary>The host's authoritative (position, stamp) sample, fed only when it changes and mapped onto QPC through its
-        /// age; then queried at THIS frame's present time. Paused: the authoritative position.</summary>
+        /// age; then queried at THIS frame's present time. Paused: the authoritative position. In the lyrics' own time (<see cref="Lyrics.Timing"/>).</summary>
         long ClockNow()
         {
             var snap = Playback.Snap();
@@ -301,7 +301,7 @@ public static partial class Verse
             }
             else if (playing != _clock.Playing)
                 _ = _clock.OnSample(Playback.PositionMs.Peek(), Stopwatch.GetTimestamp(), playing, snap.ContentRate);
-            return playing ? _clock.At(FrameTime.NowQpc) : Playback.PositionMs.Peek();
+            return Lyrics.Timing.Adjust(playing ? _clock.At(FrameTime.NowQpc) : Playback.PositionMs.Peek());
         }
 
         /// <summary>The packed view (line + break edge) from the lyrics view's OWN resolves — the stage caption's rule
@@ -1153,6 +1153,7 @@ public static partial class Verse
         void OnPausedSeek()
         {
             _ = Playback.PositionMs.Value;
+            _ = Lyrics.Timing.OffsetMs();
             if (!_timed.Value || Playback.IsPlaying.Value) return;
             _tick();
         }

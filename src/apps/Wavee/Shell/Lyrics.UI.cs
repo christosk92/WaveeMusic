@@ -719,7 +719,7 @@ public static partial class Lyrics
 
             // SEEDED at the document's TRUE opening state (through the same interlude advance the frame lane uses), so
             // the PushEmphasis below is a silent no-op instead of fanning the whole document out on every load.
-            int seedActive = M.SeedActive(doc, posMs);
+            int seedActive = M.SeedActive(doc, Timing.Adjust(posMs));
             if (!keepRows)
             {
                 _interludeReserveLine = -1;
@@ -1953,6 +1953,7 @@ public static partial class Lyrics
                 _ = Playback.EpisodeSpeed.Value;
                 _ = Playback.CurrentId.Value;
                 _ = Playback.VideoActive.Value;   // a video starting or ending flips the sync suppression: step on the edge, no polling
+                _ = Timing.OffsetMs();            // the song's lines were moved
                 if (!_edgeSubscribed) { _edgeSubscribed = true; return; }
                 if (ViewCore.ProbeSyncMode && playing) return;
                 owner.OnFrame(forceVisual: !playing);
@@ -2226,7 +2227,7 @@ public static partial class Lyrics
 
         /// <summary>The playback position at the host's frame clock: the last authoritative sample extrapolated (the
         /// reducer's own <c>State.Position</c>), so the reel does not wait on the ~1 Hz position publication.</summary>
-        static long PositionNow() => Playback.Snap().Position(Playback.FrameNowMs());
+        static long PositionNow() => Timing.Adjust(Playback.Snap().Position(Playback.FrameNowMs()));
 
         void Tick()
         {

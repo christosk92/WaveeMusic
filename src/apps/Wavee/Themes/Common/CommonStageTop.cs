@@ -86,7 +86,6 @@ internal static class CommonStageTop
             var k = StageLook.Of(st);
             var chosen = st.PicturesOpen.Value ? Stage.PaneKind.None : st.PictureNow.Value == Stage.PictureKind.Video ? st.VideoPanelPicked.Value : st.PanelPicked.Value;
             bool wordless = st.Words.Value == Stage.LyricState.None;
-            var settings = P.Button(in k, Icons.Equalizer, Loc.Get(Strings.Stage.Panel.Settings), null, new StageButton { Soft = true });
             return Group(in k, k.L.PanelWordsTop, k.L.Left - WordAir(in k), k.L.Upright ? k.L.W : k.L.PanelWordsRight, fromRight: !k.L.Upright, WordGap(in k),
                 Word(in k, "top:lyrics", Strings.Stage.Mode.Lyrics, chosen == Stage.PaneKind.Lyrics, () => st.TogglePanel(Stage.PaneKind.Lyrics), faint: wordless),
                 Word(in k, "top:queue", Strings.Stage.Mode.Queue, chosen == Stage.PaneKind.Queue, () => st.TogglePanel(Stage.PaneKind.Queue)),
