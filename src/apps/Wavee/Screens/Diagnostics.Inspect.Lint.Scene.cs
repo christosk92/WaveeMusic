@@ -490,8 +490,10 @@ public static partial class Diagnostics
             return Wavee.Shell.NameOf(r) + (arg is null ? "" : " " + arg);
         }
 
-        /// <summary>The press targets under an invisible (opacity 0) <paramref name="root"/>: hit-testable, so their real hits still beat a neighbour's slop.</summary>
-        static void CollectHitBlockers(SceneStore scene, NodeHandle root, List<RectF> into)
+        /// <summary>The press targets under an invisible (opacity 0) <paramref name="root"/>: hit-testable, so their real hits still beat a neighbour's slop.
+        /// Each counts from <paramref name="hitTop"/> down, the line above which the root takes no hits (<see cref="InspectLint.Node.HitTop"/>: the hidden
+        /// heart of a row scrolled under the pinned bar is out of the pointer's reach there).</summary>
+        static void CollectHitBlockers(SceneStore scene, NodeHandle root, float hitTop, List<RectF> into)
         {
             const uint press = InteractionInfo.ClickBit | InteractionInfo.PointerBit | InteractionInfo.PressedBit | InteractionInfo.DragBit | InteractionInfo.GestureBit;
             var stack = new Stack<NodeHandle>();
@@ -503,6 +505,7 @@ public static partial class Diagnostics
                 NodeFlags flags = scene.Flags(node);
                 if ((flags & (NodeFlags.Visible | NodeFlags.HitTestVisible)) != (NodeFlags.Visible | NodeFlags.HitTestVisible) || (flags & NodeFlags.Parked) != 0) continue;
                 RectF rect = scene.PresentedAbsoluteRect(node);
+                if (hitTop > rect.Y) rect = new RectF(rect.X, hitTop, rect.W, rect.Bottom - hitTop);
                 if (rect.W > 0f && rect.H > 0f && (scene.Interaction(node).HandlerMask & press) != 0 && (flags & NodeFlags.Disabled) == 0) into.Add(rect);
                 for (var c = scene.FirstChild(node); !c.IsNull; c = scene.NextSibling(c)) stack.Push(c);
             }
@@ -594,7 +597,7 @@ public static partial class Diagnostics
                 if (paint.Opacity <= 0f)
                 {
                     // Paints nothing, but the hit test is box and clip, never paint: its targets (an auto-hidden scroll bar) still take presses.
-                    CollectHitBlockers(scene, node, blockers);
+                    CollectHitBlockers(scene, node, hitTop, blockers);
                     continue;
                 }
                 // A spring mid-flight can overshoot: a presented width below 0, an opacity above 1. The snapshot keeps what the reader accepts
