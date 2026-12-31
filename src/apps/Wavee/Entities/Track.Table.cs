@@ -773,6 +773,8 @@ public readonly partial struct Track
         static readonly Signal<bool> s_neverSelecting = new(false);
         Memo<bool>? _hotSettled;
         Memo<bool>? _rowsPending;
+        /// <summary>The songs this list has drawn with part of their face missing (<see cref="RowDraws"/>), by song: a change of the list rebinds the slots.</summary>
+        readonly HashSet<EntityId> _drawnBare = new();
         BoundItemsSource<Track>? _rowItems;
         /// <summary>B2 (plan §3.2): the parallel episode-row projection over the SAME view/index space as
         /// <see cref="_rowItems"/> — invalid (<c>default</c>) at every index that isn't an episode row.</summary>
@@ -930,10 +932,23 @@ public readonly partial struct Track
             for (int i = 0; i < hot; i++)
             {
                 var t = src.At(i);
-                bool paints = TableRules.RowPaints(t.FaceReady, t.Knows(TrackFields.Artists), t.InFlight, credits);
+                bool paints = TableRules.RowPaints(t.FaceReady || StandsBare(t), t.Knows(TrackFields.Artists), t.InFlight, credits);
                 if (t.IsValid && TableRules.RowUnsettled(paints, t.InFlight, t.Answered)) return false;
             }
             return true;
+        }
+
+        /// <summary>Does this song stand on screen without the rest of its face (<see cref="_drawnBare"/>)?</summary>
+        bool StandsBare(Track t) => _drawnBare.Contains(t.Id) && t.Knows(TrackFields.Title);
+
+        /// <summary>Does a mounted row draw its song, where every row holds its own placeholder (<see cref="RowsTogether"/> false)? Its face is ready
+        /// (<c>Track.FaceReady</c>), or the list has drawn the song without the rest before: what is asked for again (the connection is back) fills in
+        /// place, and the placeholder never returns over a song the user is looking at.</summary>
+        internal bool RowDraws(Track t)
+        {
+            bool draws = TableRules.RowHasData(t.IsValid, t.FaceReady || StandsBare(t));
+            if (draws && !t.Knows(TrackFields.Face)) _drawnBare.Add(t.Id);
+            return draws;
         }
 
         Shape ComputeShape()
@@ -1470,6 +1485,7 @@ public readonly partial struct Track
                 _resetEpoch++;
                 _rampDecided = false;
                 _sawUnknown = false;
+                _drawnBare.Clear();
             }
             // "This context shimmered": the edge was unanswered, or it answered before its first page knew its face (the
             // hot-row half of TableRules.RowsPending). Either way the release is a cold reveal and the ramp must run.
@@ -3531,7 +3547,7 @@ public readonly partial struct Track
                     {
                         var t = row.Presentation.Value.Track;
                         _ = Entities.Current.Tracks.Changed.Value;   // an ask that failed, or was answered without the rest, ends the wait too
-                        return TableRules.RowHasData(t.IsValid, t.FaceReady);
+                        return host.RowDraws(t);
                     }, grid,
                     _host.PlaceholderRow(in set, shape.Tracks, shape.RowH, RowMetrics.PadXFor(set.Tier)))
                 : new SkelRegionEl(
