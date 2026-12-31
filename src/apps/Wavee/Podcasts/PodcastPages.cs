@@ -6,11 +6,12 @@
 //
 // Each host is a `[CoreHost]` in its own file: `PodcastPages.Show.cs`, `PodcastPages.Episode.cs`, `PodcastPages.Audiobook.cs`.
 //
-// THE LIBRARY'S COLUMN (`LibraryPane`). A book picked in the library is the page its route opens (owner, 2026-11-18: one screen per subject). A podcast
-// picked there is a plain list of its episodes and nothing more (owner, 2026-11-29: "its great for the detail page but here just a simple list"):
-// `LibraryEpisodesScreen` (`PodcastPages.LibraryList.cs`); the show's own page stays its route's, reached by "Open show" where the structure heads the
-// column and by the list row's menu (Open). Either is drawn in the tiers of the COLUMN (`PaneHost`): the content tier and the content-line rungs resolved
-// from the column's own width through the active policy, the window's and the height's tiers kept.
+// THE LIBRARY'S COLUMN (`LibraryPane`). A podcast picked in the library is a plain list of its episodes (owner, 2026-11-29: "its great for the detail page
+// but here just a simple list"): `LibraryEpisodesScreen` (`PodcastPages.LibraryList.cs`). A book picked there is `AudiobookScreen`, as on its route, under the
+// column's own key (`ViewKeys.LibraryBookChapters`): Classic and Zune draw the book's page (owner, 2026-11-18: one screen per subject), WinUI its chapters
+// under a small head, as it draws a podcast (owner, 2026-12-30). The subject's own page stays its route's, reached by "Open show" / "Open book" where the
+// structure heads the column and by the list row's menu (Open). Either is drawn in the tiers of the COLUMN (`PaneHost`): the content tier and the
+// content-line rungs resolved from the column's own width through the active policy, the window's and the height's tiers kept.
 
 using FluentGpu.Dsl;
 using FluentGpu.Foundation;
@@ -31,7 +32,7 @@ public static partial class PodcastPages
         return Embed.Comp(new RouteProps(route.Subject, routeKey, false), static () => new RouteHost()) with { Key = "show-page:" + routeKey };
     }
 
-    /// <summary>The library's detail column for the show or book <paramref name="show"/>: a podcast's plain episode list, or the book's own page, in the
+    /// <summary>The library's detail column for the show or book <paramref name="show"/>: a podcast's plain episode list, or the book, in the
     /// column's tiers. NO key: the host stays mounted across a selection change (it keeps the column's measured width, so the next list mounts in its
     /// tier at once); what it holds is keyed per subject, as a route's page is.</summary>
     public static Element LibraryPane(Show show)
@@ -132,7 +133,7 @@ public static partial class PodcastPages
     /// <summary>The measured-width step of the library's column: a resize re-resolves the column's tiers once per step, never per pixel.</summary>
     const float PaneWidthQuantum = 8f;
 
-    /// <summary>The library's detail column around a podcast's list or a book's page. It measures the column, resolves the tiers a column that wide is
+    /// <summary>The library's detail column around a podcast's list or a book. It measures the column, resolves the tiers a column that wide is
     /// drawn in and provides them in place of the window's (<see cref="ThemeFactsContext.Signal"/>); a page's row-2 publications are dropped (the
     /// library is the route, <see cref="PageChromeSink.None"/>). What it holds mounts once the column has a width: it is never drawn a frame in the
     /// window's tiers first. Like <see cref="RouteHost"/> it builds no look: two bare boxes that hold the column's place.</summary>

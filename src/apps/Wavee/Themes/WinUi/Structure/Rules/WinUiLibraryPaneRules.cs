@@ -1,7 +1,7 @@
-// ── Themes/WinUi/Structure/Rules/WinUiLibraryPaneRules.cs — the numbers of the library's podcast column ("album head", owner 2026-12-30) ───────────
+// ── Themes/WinUi/Structure/Rules/WinUiLibraryPaneRules.cs — the numbers of the library's podcast and book column ("album head", owner 2026-12-30) ──
 //
-// Library > Podcasts with a show picked: the column beside the list is headed as a library album is (the cover, the name, the way to the page), says
-// what is next and lists the episodes under it. Your Episodes is the same rows, grouped, across the whole page.
+// Library > Podcasts and Audiobooks with a subject picked: the column beside the list is headed as a library album is (the cover, the name, the way to
+// the page), says what is next and lists the episodes or chapters under it. Your Episodes is the same rows, grouped, across the whole page.
 // `Views\Library\WinUiLibrary*.cs` read their numbers here (WVTH003); what depends on the tier is `WinUiLibraryPaneLayout` (`Tiers.Library.cs`).
 //
 // ONE LINE DOWN THE COLUMN: the cover, the play button and every row's disc stand on the column's lead; every plate (the head's, a row's) reaches Hang
@@ -11,7 +11,7 @@ using FluentGpu.Foundation;
 
 namespace Wavee.Themes.WinUi;
 
-/// <summary>The fixed numbers of the library's podcast column.</summary>
+/// <summary>The fixed numbers of the library's podcast and book column.</summary>
 internal static class WinUiLibraryPaneRules
 {
     // ── the column ──
@@ -51,6 +51,9 @@ internal static class WinUiLibraryPaneRules
     public const float MarkGap = 6f, MarkGlyph = 12f;
     /// <summary>The least of a show's name a narrow row shows (a few letters); with less room the line leaves it to the cover.</summary>
     public const float NameLeast = 32f;
+    /// <summary>A book's played chapters fold into one row from this many; the fold's chevron, in the place of a row's "...".</summary>
+    public const int FoldFrom = 2;
+    public const float FoldGlyph = 12f;
 
     // ── Your Episodes: the filter and the order over the list, the groups in it ──
     /// <summary>The air over the filter (the pivot above brings its own) and under it; the gap from it to the order; the filter's rim around its cells, and the
@@ -84,8 +87,10 @@ internal static class WinUiLibraryPaneRules
     /// <summary>How many rows before the end the next page is asked for; the loading state's rows.</summary>
     public const int LoadAhead = 12, SeedRows = 8;
 
-    /// <summary>What joins the parts of a line, and the sign before an episode's number.</summary>
-    public const string Dot = " · ", NumberSign = WinUiPodcastKitRules.NumberSign;
+    /// <summary>What joins the parts of a line, the sign before an episode's number and the one before a rating.</summary>
+    public const string Dot = " · ", NumberSign = WinUiPodcastKitRules.NumberSign, Star = "★ ";
+    /// <summary>A line whose words are on their way: one U+2007 FIGURE SPACE (it measures and draws nothing), so what is above it does not move when they land.</summary>
+    public const string HeldLine = "\u2007";
 
     /// <summary>A title's weight: semibold until the episode is played.</summary>
     public const ushort Strong = 600, Quiet = 400;

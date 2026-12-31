@@ -1417,6 +1417,7 @@
     "selectAlbumTracks": "Select a release",
     "openAlbum": "Open album",
     "openShow": "Open show",
+    "openBook": "Open book",
     "continueListening": "Continue listening",
     "viewDetails": "View details",
     "openPlaylist": "Open playlist",
@@ -4311,7 +4312,10 @@
         "filterShows": "Filter shows",
         "toGo": "{count} to go",
         "allPlayed": "all played",
-        "nextAround": "Next one around {date}"
+        "nextAround": "Next one around {date}",
+        "chaptersRange": "Chapters {from} to {to}",
+        "expand": "Expand",
+        "collapse": "Collapse"
       },
       "lists": {
         "$comment": "W3 (the lists). WinUI's track table, rows, chrome, eager row, episode row, surface, lyrics lines, artist chart and drawer read the shared words (detail.column.*, detail.filter.*, theme.winui.style.density* for the Row size menu); the family adds none."

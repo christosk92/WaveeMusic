@@ -1,4 +1,4 @@
-// ── Themes/WinUi/Structure/Views/Library/WinUiLibraryPaneKit.cs — the parts of the library's podcast column ("album head") ────────────────────────
+// ── Themes/WinUi/Structure/Views/Library/WinUiLibraryPaneKit.cs — the parts of the library's podcast and book column ("album head") ───────────────
 //
 // The owner (2026-12-30): "podcasts here is too ugly. just a plain list sure but its ugly. i would expect also a clear way to go to the Podcast show
 // page". Of three concepts the album head was picked: the column is headed as a library album is, and the list under it stays a simple list.
@@ -12,8 +12,8 @@
 // THE WAY INTO THE BAR is every page head's: the cover, the name and the buttons travel, the rest leaves. The plate under them goes up with the page. Where the bar has
 // no room for the play button beside the name, a disc stands for it, and the link docks as the bar's own on the same words (`WinUiLibraryBarEnd`).
 //
-// Values over their arguments: no hooks and no signals of their own beside the leaves that follow the deck (`WinUiPodcastPlayLeaf`). The numbers
-// are `WinUiLibraryPaneRules`; what the tier decides is `WinUiLibraryPaneLayout`.
+// Values over their arguments: no hooks and no signals of their own beside the leaves that follow the deck (`WinUiPodcastPlayLeaf`), so the show's
+// column and the book's draw the same parts. The numbers are `WinUiLibraryPaneRules`; what the tier decides is `WinUiLibraryPaneLayout`.
 
 using System.Globalization;
 using FluentGpu.Controls;
@@ -30,28 +30,34 @@ using P = Wavee.Themes.WinUi.WinUiLibraryPaneRules;
 
 namespace Wavee.Themes.WinUi;
 
-/// <summary>What the column's head says about the show.</summary>
+/// <summary>What the column's head says about the show or the book.</summary>
 /// <param name="Uri">The subject (its cover's flight key).</param>
 /// <param name="ArtUrl">The cover; null while it is unknown.</param>
-/// <param name="Eyebrow">"Podcast · Weekly".</param>
+/// <param name="Eyebrow">"Podcast · Weekly" / "Audiobook".</param>
 /// <param name="Name">The name, one line.</param>
-/// <param name="By">The publisher.</param>
-/// <param name="Meta">"19 episodes · 7 to go".</param>
+/// <param name="By">The publisher / "By the author".</param>
+/// <param name="Meta">"19 episodes · 7 to go" / "12 hr 30 min · 24 chapters".</param>
 internal sealed record WinUiLibraryPaneHead(string Uri, string? ArtUrl, string Eyebrow, string Name, string By, string Meta);
 
 /// <summary>What the play button plays, and where the listener is in it.</summary>
 /// <param name="Label">The button's word at rest ("Resume").</param>
 /// <param name="Accent">The accent button; a standard one when there is nothing new to play.</param>
-/// <param name="Lead">"Up next", before the title; "" where the title stands alone ("You're all caught up").</param>
-/// <param name="Title">The episode.</param>
+/// <param name="Lead">"Up next" or "Chapter 9", before the title; "" where the title stands alone ("You're all caught up").</param>
+/// <param name="Title">The episode or chapter.</param>
 /// <param name="Sub">"2 hr 22 min left" beside the bar, or "14 Nov · 1 hr 17 min"; "" where there is nothing to add.</param>
 /// <param name="Progress">0..1 with a bar; below 0 none.</param>
 internal sealed record WinUiLibraryPaneUp(string Label, bool Accent, string Lead, string Title, string Sub, float Progress)
 {
-    /// <summary>What a disc for it shows: a ring while it is in progress.</summary>
-    public PodcastRowState State => Progress >= 0f ? PodcastRowState.InProgress : PodcastRowState.Unplayed;
+    /// <summary>The lead names what plays ("Chapter 9"), so it stands while it does; "Up next" reads "Now playing" then.</summary>
+    public bool LeadStands { get; init; }
+    /// <summary>The button starts something over that is finished: it has the repeat sign.</summary>
+    public bool Again { get; init; }
+    /// <summary>Nothing here can be played, it can be bought: the button opens the shop, and beside it stands the price.</summary>
+    public bool Buys { get; init; }
+    /// <summary>What a disc for it shows: a ring while it is in progress, the repeat sign where the button has it.</summary>
+    public PodcastRowState State => Again ? PodcastRowState.Played : Progress >= 0f ? PodcastRowState.InProgress : PodcastRowState.Unplayed;
 
-    public string LeadOf(bool playing) => Lead.Length == 0 || !playing ? Lead : Loc.Get(Strings.Player.NowPlaying);
+    public string LeadOf(bool playing) => Lead.Length == 0 || LeadStands || !playing ? Lead : Loc.Get(Strings.Player.NowPlaying);
 }
 
 /// <summary>The column's verbs. ONE per column, its delegates stable: they read what they act on when they run.</summary>
@@ -60,16 +66,16 @@ internal sealed class WinUiLibraryPaneVerbs
     /// <summary>The play button's press, and whether what it plays is on the deck and playing (tracked).</summary>
     public required Action Play { get; init; }
     public required Func<bool> Pausing { get; init; }
-    /// <summary>Opens the show's own page, under <see cref="OpenLabel"/>'s word.</summary>
+    /// <summary>Opens the show's or the book's own page, under <see cref="OpenLabel"/>'s word.</summary>
     public required Action Open { get; init; }
     public required Func<string> OpenLabel { get; init; }
     /// <summary>The "..." and a right-click on the head.</summary>
     public required Func<ContextMenuModel?> Menu { get; init; }
-    /// <summary>The head drags as the show. Null: it does not drag.</summary>
+    /// <summary>The head drags as the show or the book. Null: it does not drag.</summary>
     public DragSource? Drag { get; init; }
 }
 
-/// <summary>The parts of the library's podcast column.</summary>
+/// <summary>The parts of the library's podcast and book column.</summary>
 internal static class WinUiLibraryPaneKit
 {
     // ══ 1. THE HEAD ═════════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -179,7 +185,7 @@ internal static class WinUiLibraryPaneKit
         {
             Element play = live ? WinUiPodcastPlayLeaf.Of("lib-head:play:leaf", v.Pausing, pausing => PlayButton("lib-head:play", up, v, lay, pausing))
                 : PlayButton("lib-head:play", up, v, lay, false).Skel(Plate(P.PlayMinW, lay.Target, Radii.ControlAll));
-            BoxEl way = stage.Play("lib-head:play:way", play);
+            BoxEl way = BarPlays(up, end) ? stage.Play("lib-head:play:way", play) : stage.Other("lib-head:play:way", play);
             row.Add(stage.At is { } at ? way with { OnRealized = at.At(ShyPiece.Play) } : way);
         }
         row.Add(stage.Holds(new BoxEl
@@ -206,6 +212,9 @@ internal static class WinUiLibraryPaneKit
             ],
         });
     }
+
+    /// <summary>The bar has the play button, or a disc for it. (It has none for the way to buy a book, where the button itself does not come along.)</summary>
+    static bool BarPlays(WinUiLibraryPaneUp up, WinUiLibraryBarEnd end) => end == WinUiLibraryBarEnd.Row || !up.Buys;
 
     /// <summary>The link's way into the bar: beside the play button, or as the bar's own. One box, measured as either, so a crossing never mounts it anew.</summary>
     static BoxEl Way(Element link, ShyStage stage, WinUiLibraryBarEnd end)
@@ -255,7 +264,7 @@ internal static class WinUiLibraryPaneKit
 
     static Element PlayButton(string key, WinUiLibraryPaneUp up, WinUiLibraryPaneVerbs v, WinUiLibraryPaneLayout lay, bool pausing)
         => Button.Create(pausing ? Loc.Get(Strings.Podcast.Pages.Pause) : up.Label, v.Play, up.Accent ? ButtonAppearance.Accent : ButtonAppearance.Standard,
-            glyph: pausing ? WinUiDetailRules.PauseSolid : WinUiDetailRules.PlaySolid) with
+            glyph: pausing ? WinUiDetailRules.PauseSolid : up.Buys ? Icons.OpenInNewWindow : up.Again ? Icons.Refresh : WinUiDetailRules.PlaySolid) with
         {
             Key = key, Shrink = 0f, MinHeight = lay.Target, Height = lay.Target, Layout = WinUiDiscoveryMotion.HeightReflow, MinWidth = PlayWidth(up),
         };
@@ -380,6 +389,14 @@ internal static class WinUiLibraryPaneKit
         }, name);
     }
 
+    /// <summary>A played row's disc where there is nothing to press (a fold's): the check on its outline, or the outline alone while not all of it is played.</summary>
+    public static Element Mark(string key, bool played, float size) => new BoxEl
+    {
+        Key = key, Direction = 0, Width = size, Height = size, Shrink = 0f, Corners = CornerRadius4.All(size / 2f), Layout = WinUiDiscoveryMotion.SizeReflow,
+        AlignItems = FlexAlign.Center, Justify = FlexJustify.Center, BorderWidth = 1f, BorderBrush = Tok.ControlElevationBorder, HitTestVisible = false,
+        Children = played ? [Icon(Icons.Check, P.DiscGlyph, Tok.TextTertiary)] : [],
+    };
+
     // ══ 4. THE LIST'S HEAD, AND THE BAR IT GOES INTO ════════════════════════════════════════════════════════════════════════
 
     /// <summary>A part between the column's two lines: spacers that ease as a crossing moves them (a padding snaps). <paramref name="hang"/>: the part is
@@ -431,7 +448,7 @@ internal static class WinUiLibraryPaneKit
         float room = bar.Width - bar.TextX - bar.Gap - bar.Inset, link = DoorWidth(v);
         // With nothing to play there is no row to take along: the link stands alone.
         return WinUiLibraryPaneTiers.BarEnd(room, up is null ? float.PositiveInfinity : PlayWidth(up) + bar.Gap + link,
-            up is null ? link : lay.Disc + bar.Gap + link, now);
+            up is null or { Buys: true } ? link : lay.Disc + bar.Gap + link, now);
     }
 
     /// <summary>What the bar says under the name: what is next.</summary>
@@ -444,12 +461,13 @@ internal static class WinUiLibraryPaneKit
             HasActions = end == WinUiLibraryBarEnd.Row, OwnButtons = end != WinUiLibraryBarEnd.Row,
         };
 
-    /// <summary>The bar: the cover, the name over what is next (<paramref name="line"/>), and at its end what the head brings, or its own.</summary>
+    /// <summary>The bar: the cover, the name over what is next (<paramref name="line"/>), and at its end what the head brings, or its own. Its disc always says what a
+    /// press does, as a hovered row's: that a book is finished, the line says.</summary>
     public static Element Bar(ShyStage stage, WinUiLibraryPaneHead h, WinUiLibraryPaneUp? up, WinUiLibraryPaneVerbs v, WinUiLibraryPaneLayout lay, string line,
         WinUiLibraryBarEnd end)
     {
-        Func<Element>? play = up is null ? null : () => WinUiPodcastPlayLeaf.Of("lib-bar:play:leaf", v.Pausing, pausing => end == WinUiLibraryBarEnd.Row
-            ? PlayButton("lib-bar:play", up, v, lay, pausing) : Disc("lib-bar:play", up.State, up.Progress, pausing, off: false, lay.Disc, lay.DiscSlop, hover: false, v.Play));
+        Func<Element>? play = up is null || !BarPlays(up, end) ? null : () => WinUiPodcastPlayLeaf.Of("lib-bar:play:leaf", v.Pausing, pausing => end == WinUiLibraryBarEnd.Row
+            ? PlayButton("lib-bar:play", up, v, lay, pausing) : Disc("lib-bar:play", up.State, up.Progress, pausing, off: false, lay.Disc, lay.DiscSlop, hover: true, v.Play));
         Func<Element> link = () => Door("lib-bar:open", v, lay.Target, word: end != WinUiLibraryBarEnd.Glyph);
         return WinUiShyBar.Of(stage, WinUiPodcastKit.BarContent(stage.Bar, h.ArtUrl, h.Name, line, () => new BoxEl
         {

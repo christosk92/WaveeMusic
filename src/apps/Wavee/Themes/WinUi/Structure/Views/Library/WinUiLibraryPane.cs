@@ -1,6 +1,6 @@
-// ── Themes/WinUi/Structure/Views/Library/WinUiLibraryPane.cs — the column of a picked podcast around its list (owner, 2026-12-30: "album head") ──────────
+// ── Themes/WinUi/Structure/Views/Library/WinUiLibraryPane.cs — the column of a picked podcast or book around its list (owner, 2026-12-30: "album head") ──
 //
-// What stands around the list of Library > Podcasts (`WinUiLibraryShow.cs`), which brings the words, the verbs and the list.
+// What Library > Podcasts (`WinUiLibraryShow.cs`) and Library > Audiobooks (`WinUiLibraryBook.cs`) share; each brings its words, its verbs and its list.
 //
 //   SkelRegionEl (pending until the rows land; the shimmer is the list over placeholder rows, the parts already known as themselves)
 //   └─ ONE virtualised list, whose first item is the head: pinned to the list's top, it folds into WinUI's 48 bar as the list scrolls, as every page's head does
@@ -21,8 +21,8 @@ using P = Wavee.Themes.WinUi.WinUiLibraryPaneRules;
 
 namespace Wavee.Themes.WinUi;
 
-/// <summary>The library's column for a picked podcast. The subject's own class reads its props in <c>Render</c> and returns <see cref="Column"/>.</summary>
-/// <param name="key">The column's key family ("lib-eps").</param>
+/// <summary>The library's column for a picked podcast or book. A subject's own class reads its props in <c>Render</c> and returns <see cref="Column"/>.</summary>
+/// <param name="key">The column's key family ("lib-eps", "lib-book").</param>
 internal abstract class WinUiLibraryPaneHost(string key) : Component
 {
     Action? _openFull;

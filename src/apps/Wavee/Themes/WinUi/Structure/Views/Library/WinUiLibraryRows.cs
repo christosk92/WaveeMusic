@@ -1,6 +1,6 @@
-// ── Themes/WinUi/Structure/Views/Library/WinUiLibraryRows.cs — the row of the library's episode lists (owner, 2026-12-30: "album head") ───────────────
+// ── Themes/WinUi/Structure/Views/Library/WinUiLibraryRows.cs — the row of the library's podcast and book lists (owner, 2026-12-30: "album head") ──────
 //
-// A show's episodes and Your Episodes are one row: the disc · the title over one line of words · the columns at its end · "...".
+// A show's episodes, Your Episodes and a book's chapters are one row: the disc · the title over one line of words · the columns at its end · "...".
 //
 //   words  (`WinUiLibraryRowWords`)  what a row says of an episode: the same words in every list
 //   parts  (`WinUiLibraryRow`)       the title, the narrow line, a column
@@ -107,6 +107,9 @@ internal static class WinUiLibraryRow
     public static Element[] Meta(Func<string> fresh, Func<string> name, Func<string> facts, Func<string> left)
         => [Words(fresh, Tok.AccentTextPrimary, 0f), Words(name, Tok.TextSecondary, 1f), Words(facts, Tok.TextSecondary, 0f), Words(left, Tok.AccentTextPrimary, 0f)];
 
+    /// <summary>A chapter's: its length or "Played", or in the accent the time left.</summary>
+    public static Element[] Meta(Func<string> length, Func<string> left) => [Words(length, Tok.TextSecondary, 1f), Words(left, Tok.AccentTextPrimary, 0f)];
+
     static TextEl Words(Func<string> text, ColorF color, float shrink) => Line(Caption("")) with { Text = Prop.Of(text), Color = color, Shrink = shrink };
 
     /// <summary>The line under a title: the "E" before its words, the transcript mark after them; the words give way, the marks never.</summary>
@@ -137,7 +140,7 @@ internal sealed class WinUiLibraryRowInput
     IOverlayService? _overlay;
     string? _shown;
 
-    /// <param name="id">The episode the slot shows now ("" while it shows none): what the verbs are handed.</param>
+    /// <param name="id">The episode or chapter the slot shows now ("" while it shows none): what the verbs are handed.</param>
     /// <param name="drag">What the row drags as, by its episode; null: it does not drag.</param>
     public WinUiLibraryRowInput(Func<string> id, Action<string> open, Action<string> play, Func<string, ContextMenuModel?> menu, Func<string, object?>? drag)
     {
@@ -176,8 +179,9 @@ internal sealed class WinUiLibraryRowInput
         };
     }
 
-    /// <summary>The row's plate between the column's lines, reaching Hang past both.</summary>
-    public Element Plate(string key, float lead, float trail, IOverlayService? overlay, Element[] cells)
+    /// <summary>The row's plate between the column's lines, reaching Hang past both. <paramref name="inert"/>: a press on it would do nothing, and it does not
+    /// look as if it did (its menu stands).</summary>
+    public Element Plate(string key, float lead, float trail, IOverlayService? overlay, Element[] cells, bool inert = false)
     {
         if (!ReferenceEquals(overlay, _overlay))
         {
@@ -192,9 +196,9 @@ internal sealed class WinUiLibraryRowInput
         {
             Key = key, Direction = 0, Gap = P.RowGap, AlignItems = FlexAlign.Center, Height = P.RowH, MinWidth = 0f, Shrink = 0f,
             Padding = new Edges4(P.Hang, 0f, P.Hang, 0f), Corners = Radii.ControlAll, FocusRingHost = true,
-            Fill = Tok.FillSubtleTransparent, HoverFill = Tok.FillSubtleSecondary,
-            PressedFill = Tok.FillSubtleTertiary, BrushTransitionMs = rebound ? 0f : Design.Motion.Faster,
-            Cursor = CursorId.Hand, TabStop = false, OnClick = Open,
+            Fill = Tok.FillSubtleTransparent, HoverFill = inert ? Tok.FillSubtleTransparent : Tok.FillSubtleSecondary,
+            PressedFill = inert ? Tok.FillSubtleTransparent : Tok.FillSubtleTertiary, BrushTransitionMs = rebound ? 0f : Design.Motion.Faster,
+            Cursor = inert ? CursorId.Arrow : CursorId.Hand, TabStop = false, OnClick = inert ? null : Open,
             OnHoverMove = _move, OnPointerExit = _exit, Draggable = _drag, Children = cells,
         };
         return WinUiLibraryPaneKit.Guttered(key, lead, trail, plate, P.RowAir, hang: true) with { Grow = 1f, Basis = 0f };

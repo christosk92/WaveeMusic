@@ -1,4 +1,4 @@
-// ── Themes/WinUi/Structure/Rules/Tiers.Library.cs — the library's podcast column per tier (owner, 2026-12-30: "album head") ────────────────────────
+// ── Themes/WinUi/Structure/Rules/Tiers.Library.cs — the library's podcast and book column per tier (owner, 2026-12-30: "album head") ───────────────
 //
 // Two things decide its form: whether the WINDOW is Compact (a phone-narrow page: 40 targets, the smaller name) and whether the COLUMN is (its own
 // width, `PodcastPages.PaneHost` resolves it: 510 of a 914 window is Compact, 790 of a 1440 one is Small):
@@ -23,7 +23,7 @@ using Wavee.Themes.Common;
 
 namespace Wavee.Themes.WinUi;
 
-/// <summary>The library's podcast column in one form.</summary>
+/// <summary>The library's podcast and book column in one form.</summary>
 public sealed record WinUiLibraryPaneLayout
 {
     /// <summary>A Compact window: 40 targets.</summary>

@@ -14,9 +14,10 @@ using FluentGpu.Signals;
 
 namespace Wavee.Theming.Contracts;
 
-/// <summary>Where a podcast page is drawn. <see cref="Embedded"/> is true inside another page's column (the library's detail column mounts the book
-/// page, <c>PodcastPages.LibraryPane</c>; a podcast there is its plain episode list, <see cref="ViewKeys.LibraryShowEpisodes"/>): the page there is not
-/// the route's page, so its head is not the page's title (a structure that keys its head as the page title for the lint guide keys it as itself there).</summary>
+/// <summary>Where a podcast page is drawn. <see cref="Embedded"/> is true inside another page's column (the library's, <c>PodcastPages.LibraryPane</c>: a
+/// podcast there is <see cref="ViewKeys.LibraryShowEpisodes"/>, a book <see cref="ViewKeys.LibraryBookChapters"/>, which a structure may draw as the book's
+/// whole page): what stands there is not the route's page, so its head is not the page's title (a structure that keys its head as the page title for the lint
+/// guide keys it as itself there).</summary>
 public static class PodcastPagePlace
 {
     public static readonly FluentGpu.Hooks.Context<bool> Embedded = new(false);
@@ -415,7 +416,19 @@ public sealed record PodcastEpisodePageProps
 /// <see cref="Matter"/> marks front and back matter (credits, introduction, epilogue, acknowledgements), set quieter. <see cref="StartsAt"/> is where the
 /// chapter starts in the book (the contents page's "page number"); <see cref="Done"/> the chapter is finished (at rest).</summary>
 public sealed record AudiobookChapterVm(int Index, string Number, string Name, bool Matter, int StartMs, int LengthMs, string StartsAt, string Length,
-    bool Done, string Label);
+    bool Done, string Label)
+{
+    readonly string _numbered = "";
+    /// <summary>The name with the chapter's number before it ("9. A Frozen Survey"), for a list that keeps no column of numbers. <see cref="Name"/> as it is
+    /// where that says a number itself ("Chapter 9", "9: A Frozen Survey") and for matter, which nobody counts.</summary>
+    public string NumberedName { get => _numbered.Length > 0 ? _numbered : Name; init => _numbered = value; }
+    /// <summary>False: the chapter cannot be played (a book this account has no access to): its play button is off.</summary>
+    public bool Playable { get; init; } = true;
+    /// <summary>How far into the chapter the listener got (0..1) and what is left of it ("18 min left"), at rest; 0 and "" while it is not started and once
+    /// it is finished. The current chapter's are live: <see cref="AudiobookPlace.CurrentFill"/>, <see cref="AudiobookPlace.CurrentLeft"/>.</summary>
+    public float Heard { get; init; }
+    public string Left { get; init; } = "";
+}
 
 /// <summary>A credited person (an author, a narrator). <see cref="Uri"/> empty: no page to open (the name is drawn, not linked).</summary>
 public sealed record AudiobookPersonVm(string Name, string Uri);
@@ -459,6 +472,8 @@ public sealed record AudiobookView(
 
     /// <summary>The chapter the primary continues (in progress), else -1.</summary>
     public int Current { get; init; } = -1;
+    /// <summary>The chapter the primary would play can be played. A book the account does not have yet has no such chapter: it can only be bought.</summary>
+    public bool CanPlay => Math.Max(0, Current) is var at && at < Chapters.Length && Chapters[at].Playable;
     /// <summary>The chapters are still on their way (the book's membership has not answered whole; a book pages itself to the end). The page does
     /// not wait for them: a theme holds their place with the rows of <see cref="HeldChapters"/> as a placeholder, and the rows arrive in it.</summary>
     public bool ChaptersPending { get; init; }
@@ -488,6 +503,9 @@ public sealed record AudiobookView(
     /// <summary>About this book as the provider's HTML (paragraphs, bold, links), or plain text; rendered by the house rich-text renderer.</summary>
     public string AboutHtml { get; init; } = "";
 
+    /// <summary>The day the listener finished the book, alone ("12 Nov"; "" = not finished, or the day is not known).</summary>
+    public string FinishedOn { get; init; } = "";
+
     /// <summary>The listener's own rating, 0..5 (0 = not rated), and whether the account may rate this book.</summary>
     public int MyRating { get; init; }
     public bool CanRate { get; init; }
@@ -507,7 +525,7 @@ public sealed record AudiobookView(
     };
 }
 
-/// <summary>The props of <see cref="ViewKeys.AudiobookPage"/>.</summary>
+/// <summary>The props of <see cref="ViewKeys.AudiobookPage"/> and of <see cref="ViewKeys.LibraryBookChapters"/>.</summary>
 public sealed record AudiobookPageProps
 {
     public required string RouteKey { get; init; }
@@ -554,4 +572,14 @@ public sealed record AudiobookPageProps
     /// <summary>The hero cover's drag source (ONE per page, made by the host: the book as the house's show payload, as
     /// <see cref="PodcastShowPageProps.CoverDrag"/>). Null: the cover carries no drag.</summary>
     public DragSource? CoverDrag { get; init; }
+    /// <summary>The chapter on the deck and playing, by its index, live (-1 = none): the row that shows Pause, also in a finished book that is listened to
+    /// again (<see cref="Place"/> names no chapter there). Null: only <see cref="Playing"/> is known.</summary>
+    public IReadSignal<int>? PlayingChapter { get; init; }
+    /// <summary>A chapter's own menu, by its index: play next, play after, mark as played, share. Null: the rows have none.</summary>
+    public Func<int, ContextMenuModel?>? ChapterMenu { get; init; }
+    /// <summary>The book's menu where the page's other controls are not drawn (the library's column): <see cref="Menu"/>'s rows, and the speed, the sleep
+    /// timer, the sample, the library, the hours or the purchase as rows of it. Null: none.</summary>
+    public Func<ContextMenuModel?>? ColumnMenu { get; init; }
+    /// <summary>Asks again for a book whose chapters did not come. Null: the failed state offers no way to.</summary>
+    public Action? Retry { get; init; }
 }
