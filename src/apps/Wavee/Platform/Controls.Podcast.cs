@@ -311,9 +311,10 @@ public static partial class Controls
                 : new BoxEl { Width = rowW, Direction = 0, MinWidth = 0f, Children = [wordsBox] };
             return new BoxEl
             {
-                // Two layers: the sizer asks the row for the natural width; the words and the tags lay out in the width the row gave.
+                // Two layers: the sizer asks the row for the natural width; the words and the tags lay out in the width the row gave. The sizer is
+                // room, not content: a loading page draws the words as bars, never the sizer behind them.
                 ZStack = true, Shrink = 1f, MinWidth = 0f, Height = h, Margin = new Edges4(0f, -p.Slop, 0f, -p.Slop), OnBoundsChanged = _arranged,
-                Children = [new BoxEl { Width = full, Height = h, HitTestVisible = false }, row],
+                Children = [new BoxEl { Width = full, Height = h, HitTestVisible = false, SkeletonMode = SkeletonMode.Off }, row],
             };
         }
     }
