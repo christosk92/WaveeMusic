@@ -41,12 +41,45 @@ internal static class ClassicPodcastAudiobook
     sealed class PageHost : Component
     {
         readonly ScrollHandle _scroll = new();
+        readonly Signal<int> _traded = new(0);
+        readonly Func<float> _formSeed;
+        readonly Action _tradeOver;
+        IReadSignal<ThemeFacts> _facts = null!;
+        ClassicPodcastKit.FormTrade _trade;
+        int _form = -1;
+
+        public PageHost()
+        {
+            _formSeed = () => ClassicPodcastTiers.FormSeed(_facts.Peek().Tiers);
+            _tradeOver = () =>
+            {
+                if (_trade == ClassicPodcastKit.FormTrade.None) return;
+                _trade = ClassicPodcastKit.FormTrade.None;
+                _traded.Value++;
+            };
+        }
 
         public override Element Render()
         {
             var p = UseProps<AudiobookPageProps>();
-            var facts = TierContext.DrawnIn(UseContext(ThemeFactsContext.Signal)).Value.Tiers;
+            _facts = TierContext.DrawnIn(UseContext(ThemeFactsContext.Signal));
+            var facts = _facts.Value.Tiers;
             var lay = ClassicPodcastTiers.Of(in facts);
+            if (UseContext(PodcastPagePlace.Embedded))
+            {
+                // Its own width, not the facts' rung: a panel sliding open beside it changes the form once, at the width it lands on, and a crossing commits with its
+                // "before" captured, so the parts glide.
+                var room = UseStructureWidth(P.RoomStep);
+                int form = UseTier(ClassicPodcastTiers.Form, TierSource.Measured(room, _formSeed)).Value;
+                lay = ClassicPodcastTiers.InColumn(in facts, form);
+                // The forms are trading places from the render that finds a new one until their glide is over. Changed back before that, they glide back.
+                _ = _traded.Value;
+                if (form != _form && _form >= 0)
+                    _trade = lay.Stacked && _trade == ClassicPodcastKit.FormTrade.None && _scroll.Offset.Peek() > P.ColumnPadTop
+                        ? ClassicPodcastKit.FormTrade.Unseen : ClassicPodcastKit.FormTrade.Seen;
+                _form = form;
+                UseTimeout(_tradeOver, P.TradeMs, DepKey.From(form));
+            }
             Action? openFull = UseContext(PodcastPagePlace.OpenFull);
             var live = p.View.Value;
             // Nothing of the book is here to stand beside the error: it has the whole page (the library's column).
@@ -75,7 +108,7 @@ internal static class ClassicPodcastAudiobook
                 Pending: () => p.View.Value.Load == PodcastLoad.Pending, Failed: static () => false,
                 Content: () => MainColumn(a), ShimmerSource: () => MainColumn(seed), OnFailed: null, Reveal: SkelReveal.Soft,
                 Style: SkeletonStyle.Default with { DeriveComponents = true }, Group: null, SmoothResize: true);
-            return ClassicPodcastKit.Page(p.RouteKey, lay, tone, column, head, rest, main, _scroll);
+            return ClassicPodcastKit.Page(p.RouteKey, lay, tone, column, head, rest, main, _scroll, _trade);
         }
     }
 
@@ -84,7 +117,7 @@ internal static class ClassicPodcastAudiobook
     /// <summary>The whole column, beside the contents.</summary>
     static Element Column(Args a) => ClassicPodcastKit.Column([.. Identity(a, ShyStage.AtRest), ClassicPodcastKit.Up("cpa-up", [Primary(a), .. Under(a)]), After(a)]);
 
-    /// <summary>The open head of the column that stands over the contents (Compact): down to the primary, in the stage's boxes.</summary>
+    /// <summary>The open head of the column that stands over the contents: down to the primary, in the stage's boxes.</summary>
     static Element OpenHead(Args a, ShyStage stage) => ClassicPodcastHead.Column(stage, true, [.. Identity(a, stage), stage.Play("cp-head:play", Primary(a))]);
 
     /// <summary>What the head's band says: the book over its facts, and the primary's word.</summary>
@@ -340,7 +373,7 @@ internal static class ClassicPodcastAudiobook
             Style: SkeletonStyle.Default with { DeriveComponents = true }, Group: null, SmoothResize: true);
         return new BoxEl
         {
-            Key = "cpa-main", Direction = 1, Gap = 0f, MinWidth = 0f, Padding = new Edges4(0f, a.Lay.Stacked ? 0f : P.ColumnPadTop, 0f, 0f),
+            Key = "cpa-main", Direction = 1, Gap = 0f, MinWidth = 0f, Padding = new Edges4(0f, a.Lay.Stacked || a.Lay.Slides ? 0f : P.ColumnPadTop, 0f, 0f),
             Children = [Line(a), Contents(a), tail],
         };
     }
@@ -397,7 +430,7 @@ internal static class ClassicPodcastAudiobook
         var place = a.P.Place;
         var play = a.P.PlayChapter;
         bool progress = v.State == AudiobookState.InProgress, finished = v.State == AudiobookState.Finished;
-        bool seek = !a.Lay.Stacked;
+        bool seek = a.Lay.SegmentsPlay;
         ColorF accent = a.Accent;
         return Responsive.Of(w => Segments(w, chapters, place, play, progress, finished, seek, accent));
     }
@@ -540,7 +573,7 @@ internal static class ClassicPodcastAudiobook
         };
         return new BoxEl
         {
-            Key = "cpa-ch:" + c.Index, Direction = 0, AlignItems = FlexAlign.Center, Gap = P.TocGap, MinHeight = a.Lay.Stacked ? P.TocRowHCompact : P.TocRowH, MinWidth = 0f,
+            Key = "cpa-ch:" + c.Index, Direction = 0, AlignItems = FlexAlign.Center, Gap = P.TocGap, MinHeight = a.Lay.TocRowH, MinWidth = 0f,
             Padding = new Edges4(P.ChPadX, 0f, P.ChPadX, 0f), Corners = Radii.ControlAll,
             Fill = cur ? Tok.FillSubtleSecondary : Tok.FillSubtleTransparent, HoverFill = Tok.FillSubtleSecondary, PressedFill = Tok.FillSubtleTertiary,
             Cursor = CursorId.Hand, Role = AutomationRole.Button, Focusable = true, OnClick = () => a.P.PlayChapter(index), BrushTransitionMs = Design.Motion.Faster,
