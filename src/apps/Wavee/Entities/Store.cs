@@ -439,9 +439,12 @@ public sealed partial class RowReader
     /// text key has to meet.</para></summary>
     public TextRef Uri => Utf8(0);
 
+    /// <summary>The groups this read restores (<see cref="Store.Read"/>).</summary>
+    internal uint Restore = uint.MaxValue;
+
     /// <summary>The field-group bits this row carried when it was written — the whole point of persisting: a cold
     /// start knows what it knows without asking a provider.</summary>
-    public uint Known => R.IsDBNull(1) ? 0u : (uint)R.GetInt64(1);
+    public uint Known => R.IsDBNull(1) ? 0u : (uint)R.GetInt64(1) & Restore;
 
     /// <summary>App seconds (P7), converted back from the unix seconds on disk. NEGATIVE for a row written by an
     /// earlier launch, which is correct: it is older than this process's epoch.</summary>
@@ -1902,16 +1905,21 @@ public static partial class Store
     /// (<c>--fake</c>, every unit test, and the app's whole first second before the store opens) allocated an
     /// 80-byte display class to be told there is no database — a "no-op that returns false" that was not one.
     /// <c>FetchTests</c> measures both halves: this door costs 0 B closed, and 144 B — that display class plus the
-    /// one delegate — per CALL when it is open, never a byte per row.</para></summary>
-    public static bool Read(Scope scope, Table table, ReadOnlySpan<int> slots, uint wanted, FetchPriority priority)
+    /// one delegate — per CALL when it is open, never a byte per row.</para>
+    ///
+    /// <para><paramref name="wanted"/> is what the provider is asked for of the rows the disk could not fill
+    /// (<c>Fetch.Continue</c>), <paramref name="restore"/> what the read restores: all a row kept, or only some of it, where
+    /// somebody has answered about the row and memory's copy of the rest is newer.</para></summary>
+    public static bool Read(Scope scope, Table table, ReadOnlySpan<int> slots, uint wanted, FetchPriority priority,
+                            uint restore = uint.MaxValue)
     {
         if (!s_open || slots.IsEmpty) return false;
         if (s_shapes[(byte)table.Kind] is not { } sql) return false;   // nobody taught the store this kind's columns
-        return ReadJob(scope, table, sql, slots, wanted, priority);
+        return ReadJob(scope, table, sql, slots, wanted, priority, restore);
     }
 
     static bool ReadJob(Scope scope, Table table, ShapeSql sql, ReadOnlySpan<int> slots, uint wanted,
-                        FetchPriority priority)
+                        FetchPriority priority, uint restore)
     {
         // Snapshot on the UI thread: a span cannot cross a thread and a live column must not be read off one (C1).
         // Three pooled arrays and NO string per row — the gid keys are formatted on the store thread (file header).
@@ -1921,7 +1929,7 @@ public static partial class Store
         string?[] text = ArrayPool<string?>.Shared.Rent(n);
         SnapshotKeys(table, slots, slotCopy, ids, text);
         uint epoch = scope.Epoch;
-        if (!Enqueue(() => ReadCore(scope, table, sql, slotCopy, ids, text, n, epoch, wanted, priority)))
+        if (!Enqueue(() => ReadCore(scope, table, sql, slotCopy, ids, text, n, epoch, wanted, priority, restore)))
         {
             ArrayPool<int>.Shared.Return(slotCopy);
             ArrayPool<EntityId>.Shared.Return(ids);
@@ -1932,7 +1940,7 @@ public static partial class Store
     }
 
     static void ReadCore(Scope scope, Table table, ShapeSql sql, int[] slots, EntityId[] ids, string?[] text, int n,
-                         uint epoch, uint wanted, FetchPriority priority)
+                         uint epoch, uint wanted, FetchPriority priority, uint restore)
     {
         Db? db = s_db;
         Staging staging = Staging.Rent();
@@ -1943,7 +1951,7 @@ public static partial class Store
         {
             if (db is not null)
             {
-                var reader = new RowReader { S = staging };
+                var reader = new RowReader { S = staging, Restore = restore };
                 for (int from = 0; from < n; from += ReadChunk)
                 {
                     int take = Math.Min(ReadChunk, n - from);

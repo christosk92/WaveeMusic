@@ -70,6 +70,15 @@ public sealed record LibraryTierPolicy
     /// Classic's) leaves the two mode words and their swap as they were. Contract addition after 1.34.</summary>
     public bool PodcastsEpisodesFirst { get; init; }
 
+    /// <summary>The structure marks a followed podcast with a new episode in the podcasts list (<c>LibraryMarks.HasNew</c>). The host then asks, while that list is on screen, for what
+    /// the mark is made of: when each podcast's newest episode came out (one request for all of them, again after an hour away) and the facts of the episodes played lately (once, kept on
+    /// disk). False (the default, Classic's): no marks, and nothing is asked. Contract addition (0.4.5).</summary>
+    public bool NewEpisodeMarks { get; init; }
+
+    /// <summary>The structure says how far each book is in the audiobooks list (<c>LibraryMarks.BookOf</c>). The host then asks for the chapters of the books somebody started (once, kept on
+    /// disk). False (the default, Classic's): no marks, and nothing is asked. Contract addition (0.4.5).</summary>
+    public bool BookProgressMarks { get; init; }
+
     /// <summary>The structure draws the PLAYLISTS library as the board does: the rootlist grouped (made by you, made for you, followed) beside the picked playlist's pane (cover, verbs, songs).
     /// False (the default, Classic's) keeps the flat list page. Contract addition after 1.34.</summary>
     public bool PlaylistsMasterDetail { get; init; }

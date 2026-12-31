@@ -8,6 +8,7 @@
 //
 // The core keeps every signal (they are the persisted library prefs); a template reads and writes them and builds nothing else.
 
+using FluentGpu.Controls;
 using FluentGpu.Dsl;
 using FluentGpu.Foundation;
 using FluentGpu.Signals;
@@ -58,6 +59,14 @@ public sealed record LibraryNavMetrics(Element LeadAir, float ItemLead, float Ro
     /// <summary>How far Your Episodes ends in from the card's right edge, where the structure draws its own list there: 0, and its rows inset themselves, so its
     /// scrollbar stands on the card's edge as the panes' do. Null: <see cref="PaneTrail"/>, which the track table ends on. Contract addition (0.4.5).</summary>
     public float? EpisodeTrail { get; init; }
+
+    /// <summary>What marks a podcast with a new episode in the shows list, drawn for the row it is given: an element of ONE size, marked or not, in a column of its own at the row's end
+    /// (null: the rows have none). Comes with <see cref="LibraryTierPolicy.NewEpisodeMarks"/>. Contract addition (0.4.5).</summary>
+    public Func<BoundItemScope<LibraryNavItem>, Element>? NewMark { get; init; }
+
+    /// <summary>What says how far a book is in the audiobooks list, drawn for the row it is given: at the end of the author's line, which gives way to it (a compact row's one line is its
+    /// title), no taller than that line (null: the rows have none). Comes with <see cref="LibraryTierPolicy.BookProgressMarks"/>. Contract addition (0.4.5).</summary>
+    public Func<BoundItemScope<LibraryNavItem>, Element>? BookMark { get; init; }
 
     /// <summary>The bound list row's chrome pads its content this far in from the plate (the engine's WinUI ListViewItem: Padding 16,0,12,0), so a row's art
     /// stands <see cref="RowArtLead"/> in when its content sits <c>RowArtLead - ChromeContentPad</c> from the chrome's content edge.</summary>

@@ -1669,9 +1669,11 @@ public static partial class Spotify
         /// D16 says that in one word — a Thin write fills a group nobody has filled and never overwrites a Full one —
         /// so a getAlbum answer always wins whichever order the two land in, and 183 can never blank the label.</para>
         /// <para>Its `Date` is proto3 and spells its numbers as plain <c>int32</c>, which is the whole reason
-        /// <see cref="Date"/> takes a <c>zigzag</c> flag.</para></summary>
+        /// <see cref="Date"/> takes a <c>zigzag</c> flag.</para>
+        /// <para>A SHOW answers the same kind with another field, <see cref="ShowLatest"/>.</para></summary>
         public static void Publishing(ReadOnlySpan<byte> proto, ReadOnlySpan<byte> entityUri, Staging s)
         {
+            if (entityUri.StartsWith("spotify:show:"u8)) { ShowLatest(proto, entityUri, s); return; }
             var id = Identity(s, entityUri);
             if (id.IsEmpty) return;
             var r = new ProtoReader(proto);
@@ -1708,6 +1710,24 @@ public static partial class Spotify
             row.DatePrecision = precision;
             row.Copyright = copyright;
             row.Courtesy = courtesy;
+        }
+
+        /// <summary>Kind 183 of a podcast → <see cref="ShowFields.Latest"/>: field 3 <c>{ 1: unix seconds }</c>, the publish time of its
+        /// newest episode (the official client 1.2.96.518, captured 2026-09-19: equal to the newest listed episode's for 6 of 6
+        /// podcasts). An answer without it settles the group at 0, "not said", so nobody asks again.</summary>
+        static void ShowLatest(ReadOnlySpan<byte> proto, ReadOnlySpan<byte> showUri, Staging s)
+        {
+            var id = Identity(s, showUri);
+            if (id.IsEmpty) return;
+            long seconds = 0;
+            for (var r = new ProtoReader(proto); r.Next();)
+            {
+                if (r.Field == 3 && r.Wire == 2) seconds = r.Message().Varint(1);
+                else r.Skip();
+            }
+            ref var row = ref s.Shows.RowFor(id, Authority.Full, (uint)ShowFields.Latest);
+            row.LatestAt = (int)Math.Clamp(seconds, 0L, int.MaxValue);
+            s.Shows.Settle();
         }
 
         /// <summary>Kind 99 → <see cref="TrackFields.Video"/>: the music-video counterpart's uri and its 16:9 still

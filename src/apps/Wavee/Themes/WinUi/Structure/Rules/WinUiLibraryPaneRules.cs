@@ -73,6 +73,10 @@ internal static class WinUiLibraryPaneRules
     /// <summary>The faded edge of the list of Your Episodes with more past it: a row that a key reaches stands clear of it.</summary>
     public const float EdgeBand = ScrollEdgeCueResolver.DefaultBandDip;
 
+    // ── the list beside the column: its marks ──
+    /// <summary>The dot of a podcast with a new episode, and the air between a book's author and how far the book is.</summary>
+    public const float NewDot = 7f, BookMarkGap = 8f;
+
     // ── the bar the head goes into as the list scrolls (WinUI's: `WinUiShyBar`) ──
     /// <summary>Its height: the rows end at its foot.</summary>
     public const float BarH = WinUiDetailRules.BandHeight;

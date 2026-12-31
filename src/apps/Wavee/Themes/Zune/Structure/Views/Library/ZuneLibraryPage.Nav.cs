@@ -170,7 +170,7 @@ internal static partial class ZuneLibraryPage
             kids.Add(new BoxEl
             {
                 Width = LR.NewDot, Height = LR.NewDot, Shrink = 0f, Corners = Radii.Circle(LR.NewDot), HitTestVisible = false,
-                Fill = Prop.Of(() => User.ShowHasNew(scope.Item.Value.Slot) ? Tok.AccentDefault : ColorF.Transparent),
+                Fill = Prop.Of(() => LibraryMarks.HasNew(scope.Item.Value.Slot) ? Tok.AccentDefault : ColorF.Transparent),
             });
         Element content = new BoxEl
         {

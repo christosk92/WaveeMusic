@@ -47,7 +47,10 @@ internal static class WinUiLibraryControls
         if (s_nav[at] is { } known) return known;
         float g = WinUiDetailRules.InsetOf(tier);
         return s_nav[at] = new LibraryNavMetrics(WinUiDiscoveryMotion.AirH("lib:nav:lead", g - WinUiChoiceRules.LibraryItemLead),
-            WinUiChoiceRules.LibraryItemLead, WinUiChoiceRules.LibraryRowArtLead, PaneTrail: g) { EpisodeArtLead = WinUiLibraryPaneRules.Hang, EpisodeTrail = 0f };
+            WinUiChoiceRules.LibraryItemLead, WinUiChoiceRules.LibraryRowArtLead, PaneTrail: g)
+        {
+            EpisodeArtLead = WinUiLibraryPaneRules.Hang, EpisodeTrail = 0f, NewMark = WinUiLibraryMarks.New, BookMark = WinUiLibraryMarks.Book,
+        };
     }
 
     // ══ THE SORT ═════════════════════════════════════════════════════════════════════════════════════════════════════

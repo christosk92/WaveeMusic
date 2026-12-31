@@ -400,7 +400,7 @@ public sealed class AudiobookScreen : Component
             if (current >= 0)
             {
                 var live = Episode.PlaybackProgressOf(s.Chapters[current]);   // the deck chapter's clock; the resting value otherwise
-                curPos = live.Completed ? s.Lengths[current] : Math.Clamp(live.PositionMs, 0, s.Lengths[current]);
+                curPos = live.Completed ? s.Lengths[current] : live.Known ? Math.Clamp(live.PositionMs, 0, s.Lengths[current]) : s.Rest[current];
                 listened += curPos - s.Rest[current];
                 fill = s.Lengths[current] > 0 ? curPos / (float)s.Lengths[current] : 0f;
             }

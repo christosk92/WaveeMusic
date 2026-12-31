@@ -163,8 +163,8 @@ internal static partial class ClassicLibraryPage
 
     /// <summary>The list slot: the template runs ONCE per recycled slot and branches at BUILD time on the pooled content type (Recents' `ClassicRecentsRowSlot` idiom) — a header plate and a row
     /// never share a pool.</summary>
-    static Element NavSlot(BoundItemScope<LibraryNavItem> scope, EntityKind kind, bool compact, LibraryNavMetrics? nav, IOverlayService? overlay)
-        => scope.Item.Peek().Slot < Table.None ? LetterHeader(scope, nav) : NavRow(scope, kind, compact, nav, overlay);
+    static Element NavSlot(BoundItemScope<LibraryNavItem> scope, EntityKind kind, bool podcasts, bool compact, LibraryNavMetrics? nav, IOverlayService? overlay)
+        => scope.Item.Peek().Slot < Table.None ? LetterHeader(scope, nav) : NavRow(scope, kind, podcasts, compact, nav, overlay);
 
     /// <summary>The inline header item (the flat projection's <c>ContentType 1</c>, extent <see cref="LibraryLetters.HeaderExtent"/>): the letter on a small card plate. A header row
     /// carries <c>Slot = -(letter + 1)</c>, so the plate reads its letter out of the slot and nothing else.</summary>
@@ -179,25 +179,32 @@ internal static partial class ClassicLibraryPage
 
     /// <summary>A navigator LIST row (plate 40 compact / 56, outer extent 44 / 60): 40×40 art (r 20 artist / 5 album, show) + title 14/20/600 + subtitle 12/16 — compact drops both the art
     /// and the subtitle. Wears the bound AccentPill chrome.</summary>
-    static Element NavRow(BoundItemScope<LibraryNavItem> scope, EntityKind kind, bool compact, LibraryNavMetrics? nav, IOverlayService? overlay)
+    static Element NavRow(BoundItemScope<LibraryNavItem> scope, EntityKind kind, bool podcasts, bool compact, LibraryNavMetrics? nav, IOverlayService? overlay)
     {
         bool circular = kind == EntityKind.Artist;
+        // A borrowing structure's marks (contract addition 0.4.5; Classic: none): a podcast's has its own column at the row's end, a book's ends the last line.
+        var newMark = kind == EntityKind.Show && podcasts ? nav?.NewMark : null;
+        var bookMark = kind == EntityKind.Show && !podcasts ? nav?.BookMark : null;
+        Element title = TitleText(scope, ClassicLibraryRules.RowTitleSize, ClassicLibraryRules.RowTitleLine);
         Element text = new BoxEl
         {
             Direction = 1, Grow = 1f, Basis = 0f, Gap = 1f, MinWidth = 0f,
-            Children = compact
-                ? [TitleText(scope, ClassicLibraryRules.RowTitleSize, ClassicLibraryRules.RowTitleLine), new BoxEl()]
-                : [TitleText(scope, ClassicLibraryRules.RowTitleSize, ClassicLibraryRules.RowTitleLine), NavSubtitle(scope, kind)],
+            Children = compact ? [Marked(title), new BoxEl()] : [title, Marked(NavSubtitle(scope, kind))],
         };
+        Element Marked(Element line) => bookMark is null ? line : new BoxEl
+        {
+            Direction = 0, AlignItems = FlexAlign.Center,
+            Children = [new BoxEl { Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, Children = [line] }, bookMark(scope)],
+        };
+        Element[] parts = compact ? [text] : [ArtBox(scope, ClassicLibraryRules.RowArt, circular ? ClassicLibraryRules.RowArt / 2f : ClassicLibraryRules.RowArtCorner), text];
         Element content = new BoxEl
         {
-            Direction = 0, Grow = 1f, AlignItems = FlexAlign.Center, Gap = Spacing.M, Padding = new Edges4(nav is null ? Spacing.S : 0f, 0f, Spacing.S, 0f),
+            Direction = 0, Grow = 1f, AlignItems = FlexAlign.Center, Gap = Spacing.M,
+            Padding = new Edges4(nav is null ? Spacing.S : 0f, 0f, newMark is null && bookMark is null ? Spacing.S : 0f, 0f),   // a mark ends on the chrome's own padding
             // A borrowing structure's art lead from the plate (contract 1.109): the chrome pads its content 16 in, so the art stands RowArtLead in.
             Margin = nav is null ? default : new Edges4(nav.RowArtLead - LibraryNavMetrics.ChromeContentPad, 0f, 0f, 0f), Key = nav is null ? null : "lib:row",
             Draggable = User.DragOf(scope),
-            Children = compact
-                ? [text]
-                : [ArtBox(scope, ClassicLibraryRules.RowArt, circular ? ClassicLibraryRules.RowArt / 2f : ClassicLibraryRules.RowArtCorner), text],
+            Children = newMark is null ? parts : [.. parts, newMark(scope)],
         };
         // The PLATE height, not the row extent: the chrome's own 2+2 margin is what makes the outer extent the seed (`User.NavRowExtent`). Setting the extent here would measure 60 + 4 and
         // drift the letters by 4 DIP a row.

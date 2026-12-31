@@ -396,7 +396,7 @@ public readonly partial struct User
         readonly Func<bool> _isSearching;
         readonly Func<string> _filterText;
         readonly Func<uint> _runSearch;
-        readonly Action _demandEdge, _demandRows, _syncNav, _onArrive, _syncLetters, _syncLoad, _saveState, _resetDepth, _autoTop, _autoAlbum, _applyNavPlace, _holdNavPlace;
+        readonly Action _demandEdge, _demandRows, _demandMarks, _syncNav, _onArrive, _syncLetters, _syncLoad, _saveState, _resetDepth, _autoTop, _autoAlbum, _applyNavPlace, _holdNavPlace;
         readonly Action _onNavSel, _commitLeft, _commitMid, _restLeft;
         /// <summary>The user has set the navigator's width (contract 1.21): no tier re-rests it from here on.</summary>
         bool _leftCustomized;
@@ -502,6 +502,7 @@ public readonly partial struct User
             _runSearch = RunSearch;
             _demandEdge = DemandEdge;
             _demandRows = DemandRows;
+            _demandMarks = DemandMarks;
             _syncNav = SyncNav;
             _onArrive = OnArrive;
             _endArrive = () => _revealOnArrive = false;
@@ -599,6 +600,8 @@ public readonly partial struct User
             uint hitsGeneration = UseComputed(_runSearch).Value;
             UseEffect(_demandEdge, DepKey.From((int)epoch, Entities.Current.MeSlot));   // once per scope; a failed ask never re-arms here
             UseEffect(_demandRows);                                                     // re-runs as the relation lands
+            _onScreen = UseIsActive();
+            UseEffect(_demandMarks);                                                    // the rows' marks (`LibraryMarks`), after the rows themselves
             UseEffect(_restLeft);                                                       // auto-tracked: a content-tier crossing re-rests an undragged navigator
             UseSignalEffect(_watchLetters);                                             // the sticky letter off the nav scroll
             _post = UsePost();
