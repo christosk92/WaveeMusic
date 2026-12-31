@@ -58,7 +58,7 @@ internal static class WinUiPodcastEpisode
             var region = new SkelRegionEl(
                 Pending: () => p.View.Value.Load == PodcastLoad.Pending, Failed: () => p.View.Value.Load == PodcastLoad.Failed,
                 Content: () => Column(p, lay, inset, verbs, _scroll), ShimmerSource: () => Column(seed, lay, inset, verbs, null),
-                OnFailed: () => Controls.Vacancy(Controls.VacancyVoice.Error), Reveal: SkelReveal.Soft,
+                OnFailed: () => Controls.Vacancy(Controls.VacancyVoice.Error, onAction: p.Retry), Reveal: SkelReveal.Soft,
                 Style: SkeletonStyle.Default with { DeriveComponents = true }, Group: null, SmoothResize: false);
             Element content = new BoxEl { Key = "pe-body", Direction = 1, MinWidth = 0f, Children = [region] };
             return WinUiPodcastKit.Page(p.RouteKey, tone, content, _scroll);

@@ -88,7 +88,7 @@ internal static class ZunePodcastEpisode
             var region = new SkelRegionEl(
                 Pending: () => p.View.Value.Load == PodcastLoad.Pending, Failed: () => p.View.Value.Load == PodcastLoad.Failed,
                 Content: () => Column(a), ShimmerSource: () => Column(seed),
-                OnFailed: () => Controls.Vacancy(Controls.VacancyVoice.Error), Reveal: SkelReveal.Soft,
+                OnFailed: () => Controls.Vacancy(Controls.VacancyVoice.Error, onAction: p.Retry), Reveal: SkelReveal.Soft,
                 Style: SkeletonStyle.Default with { DeriveComponents = true }, Group: null, SmoothResize: false);
             var column = new BoxEl
             {
