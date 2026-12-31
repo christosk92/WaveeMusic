@@ -383,10 +383,12 @@ internal static class ClassicPodcastAudiobook
         };
         var view = p.View;
         // Drawn to length once no length is still to come (the chapters land before their lengths: segments cut evenly would be re-cut under the eye).
-        // Until then the band stands empty, and the segments fade in where they belong.
+        // Until then the band stands empty, and the segments fade in where they belong. After a refusal or a server fault it stays empty, and the page
+        // stops saying that it loads.
         Element segments = new SkelRegionEl(
-            Pending: () => !view.Value.LineKnown, Failed: static () => false,
-            Content: () => SegmentsOf(a with { V = view.Value }), ShimmerSource: static () => new BoxEl { Height = P.BookSegBand }, OnFailed: null,
+            Pending: () => !view.Value.LineKnown, Failed: () => view.Value.LineStopped,
+            Content: () => SegmentsOf(a with { V = view.Value }), ShimmerSource: static () => new BoxEl { Height = P.BookSegBand },
+            OnFailed: static () => new BoxEl { Height = P.BookSegBand },
             Reveal: SkelReveal.FadeOnly, Style: SkeletonStyle.Default, Group: null, SmoothResize: false);
         return ClassicPodcastEpisodeParts.Card("cpa-line", [head, segments], P.MapGap, new Edges4(P.MapPadX, P.MapPadTop, P.MapPadX, P.MapPadBottom));
     }

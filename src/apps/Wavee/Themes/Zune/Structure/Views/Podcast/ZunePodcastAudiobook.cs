@@ -375,11 +375,13 @@ internal static class ZunePodcastAudiobook
         };
         var view = p.View;
         // Drawn to length once no length is still to come (the chapters land before their lengths: segments cut evenly would be re-cut under the eye).
-        // Until then the band stands empty, and the segments fade in where they belong. A region's own run can come before the page's re-render
-        // hands it new closures, so what it mounts reads the view as it is NOW.
+        // Until then the band stands empty, and the segments fade in where they belong. After a refusal or a server fault it stays empty, and the page
+        // stops saying that it loads. A region's own run can come before the page's re-render hands it new closures, so what it mounts reads the view as it
+        // is NOW.
         Element segments = new SkelRegionEl(
-            Pending: () => !view.Value.LineKnown, Failed: static () => false,
-            Content: () => SegmentsOf(view.Value, p, lay), ShimmerSource: static () => new BoxEl { Height = Z.MapBand }, OnFailed: null,
+            Pending: () => !view.Value.LineKnown, Failed: () => view.Value.LineStopped,
+            Content: () => SegmentsOf(view.Value, p, lay), ShimmerSource: static () => new BoxEl { Height = Z.MapBand },
+            OnFailed: static () => new BoxEl { Height = Z.MapBand },
             Reveal: SkelReveal.FadeOnly, Style: SkeletonStyle.Default, Group: null, SmoothResize: false);
         return new BoxEl { Key = "zb-line", Direction = 1, Gap = Z.LineGap, MinWidth = 0f, Children = [head, segments] };
     }

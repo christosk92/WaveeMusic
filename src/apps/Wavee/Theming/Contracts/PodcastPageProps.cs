@@ -489,8 +489,11 @@ public sealed record AudiobookView(
     /// holds it back (a placeholder) and draws it when the count is known, where it will stay: content a listener can read never moves.</summary>
     public bool ChaptersUnsized => ChaptersPending && ChapterCount == 0;
     /// <summary>Every chapter is here and no length is still to come: the line can be drawn to length (before that it would be re-cut as the lengths land).
-    /// It leaves out a chapter that has none (<see cref="AudiobookChapterVm.LengthMs"/> 0): Spotify refused it, or answered without one.</summary>
+    /// It leaves out a chapter that has none (<see cref="AudiobookChapterVm.LengthMs"/> 0): Spotify answered without one, or left the chapter out.</summary>
     public bool LineKnown { get; init; }
+    /// <summary>The line will not come by itself: lengths are missing and none is on its way (Spotify refused them, its servers failed, or it has none at all).
+    /// A theme leaves the line's place empty then and stops saying that it loads. False while <see cref="LineKnown"/>.</summary>
+    public bool LineStopped { get; init; }
 
     /// <summary>How many placeholder rows stand for the chapters while nothing has said how many (the loading page's own count).</summary>
     public const int HeldRows = 12;

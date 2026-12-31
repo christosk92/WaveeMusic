@@ -327,6 +327,12 @@ public sealed class AudiobookScreen : Component
             foreach (var g in book.Genres) if (!genres.Contains(g.Name)) genres.Add(g.Name);
             if (genres.Count > 0) factRows.Add(new(Loc.Get(PP.Genres), string.Join(", ", genres)) { IsName = true });
 
+            // ── the line ──
+            // It waits for the lengths that are still to come. After a refusal or a server fault none is on its way, and the page stops saying that it loads.
+            bool lineKnown = total > 0;
+            bool lineStopped = !lineKnown && !chaptersPending && !toc.Any(c => c.DurationMs <= 0 && c.Chapter.IsValid
+                && scope.Episodes.StateOf(c.Chapter.Slot, (uint)EpisodeFields.Duration) is GroupState.Unasked or GroupState.Inflight);
+
             // ── more by the author and similar books ──
             string firstAuthor = authors.Length > 0 ? authors[0].Name : "";
             var similar = SimilarCards(scope, book.MoreLikeThis, firstAuthor);
@@ -363,7 +369,7 @@ public sealed class AudiobookScreen : Component
                 Similar: similar, SimilarTitle: firstAuthor.Length > 0 ? PP.MoreByAuthor(firstAuthor) : Loc.Get(PP.SimilarBooks),
                 SeeAllLabel: Loc.Get(PP.SeeAll))
             {
-                Current = current, ChaptersPending = chaptersPending, ChapterCount = chapterCount, LineKnown = total > 0,
+                Current = current, ChaptersPending = chaptersPending, ChapterCount = chapterCount, LineKnown = lineKnown, LineStopped = lineStopped,
                 KindRoute = "browse:" + AudiobookRules.AudiobooksCategory,   // the Browse category route (Browse.CategoryPageFor)
                 AboutHtml = AudiobookRules.TidyHtml(book.AboutHtml.Length > 0 ? book.AboutHtml : book.About),
                 MyRating = rated?.Mine ?? (show.Knows(ShowFields.Rating) ? show.MyRating : 0),
