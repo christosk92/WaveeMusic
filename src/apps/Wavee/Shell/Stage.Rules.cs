@@ -1,14 +1,12 @@
 // ── Shell/Stage.Rules.cs ───────────────────────────────────────────────────────────────────────────────────────────
 // the stage's DECISIONS that used to sit in view files (themes plan C4, X14): the Artist pane's arithmetic (`ArtistRules`),
-// the caption's karaoke wipe rows (`CaptionWipeRows`), the gallery's keyboard arithmetic (`Visualizer.GalleryNav`) and the
-// tile subtitle rule (`Visualizer.SubtitleOf`)
+// the caption's karaoke wipe rows (`CaptionWipeRows`), the picture tiles' keyboard arithmetic (`TileNav`) and the
+// line under a visualizer's name (`Visualizer.SubtitleOf`)
 //
 // Role: CORE
 // Spec: docs/plans/wavee/fullscreen-flagship-implementation.md §4.10, ch 21
 //
-// MOVED VERBATIM from `Stage.Artist.UI.cs`, `Stage.UI.cs` and `Visualizer.Gallery.UI.cs`: the same types under the same names
-// (so `Wavee.Tests/StageArtistRulesTests.cs` and the gallery / caption suites pin them unchanged), now in a file that holds
-// no tree. A theme's stage view calls them; it does not own them.
+// None of it holds a tree: a view calls these rules, it does not own them.
 
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
@@ -19,50 +17,22 @@ using FluentGpu.Localization;
 using FluentGpu.Scene;
 using static FluentGpu.Dsl.Ui;
 
-using Ink = Wavee.Theming.Roles.StageInk;
 
 namespace Wavee;
 
 public static partial class Stage
 {
-    // ══ THE ARTIST PANE'S RULES (Wavee.Tests/StageArtistRulesTests.cs) ══════════════════════════════════════════════
+    // ══ THE ARTIST PANE'S RULES ══════════════════════════════════════════════
 
-    /// <summary>Every Artist-pane decision that is not a tree: the column split, the header height, the reading measure,
-    /// the listener line, credits grouped by person, how many avatars / tiles fit. System-only (no Element, no signal, no
-    /// entity read) so the tests drive the real arithmetic. Public: this assembly has no <c>InternalsVisibleTo</c>.</summary>
+    /// <summary>Every Artist-pane decision that is not a tree: the listener line, whether a bio is cut, credits grouped by person, how many avatars / tiles
+    /// fit. System-only (no Element, no signal, no entity read).</summary>
     public static class ArtistRules
     {
-        /// <summary>Two columns from this pane width; one column under it.</summary>
-        public const float TwoColumnMinW = 1100f;
-        /// <summary>The header band's share of the pane height and its clamp (the floor grows with the type scale, so a
-        /// 72-DIP name never overflows its band).</summary>
-        public const float HeaderFrac = 0.3f, HeaderMin = 200f, HeaderMax = 480f;
-        /// <summary>The left column's share of the two-column row: at least / at most this much of it.</summary>
-        public const float LeftMinFrac = 0.45f, LeftMaxFrac = 0.6f;
-        /// <summary>The reading measure in ems: 68 characters at Segoe's ~0.5 em average advance.</summary>
-        public const float MeasureEms = 34f;
         public const int PopularCount = 5, CityCount = 5, GalleryCount = 4, FansMax = 8, CreditPeopleMax = 10, BioLines = 6;
 
         /// <summary>One contributor: the name, its distinct roles ", " joined in wire order, and the artist it links to
         /// (0 = an unlinked contributor).</summary>
         public readonly record struct CreditPerson(string Name, string Roles, int ArtistSlot);
-
-        public static bool TwoColumns(float paneW) => paneW >= TwoColumnMinW;
-
-        /// <summary>0.3 · the pane height, rounded, clamped to [HeaderMin · scale, HeaderMax].</summary>
-        public static float HeaderHeight(float paneH, float scale)
-            => Math.Clamp(MathF.Round(paneH * HeaderFrac), MathF.Min(HeaderMin * MathF.Max(1f, scale), HeaderMax), HeaderMax);
-
-        /// <summary>~68 characters of <paramref name="typeSize"/> type.</summary>
-        public static float ReadingMeasure(float typeSize) => MathF.Round(typeSize * MeasureEms);
-
-        /// <summary>The left (About) column: the reading measure, held between 45 % and 60 % of the row; the right column
-        /// takes the rest.</summary>
-        public static float LeftColumnW(float paneW, float gap, float measure)
-        {
-            float row = MathF.Max(0f, paneW - gap);
-            return MathF.Floor(Math.Clamp(measure, row * LeftMinFrac, row * LeftMaxFrac));
-        }
 
         /// <summary>"7.9M" — the compact count the rest of the app uses (Detail.Text.CompactCount, current culture).</summary>
         public static string ListenerCount(long n) => Detail.Text.CompactCount(n);
@@ -289,16 +259,19 @@ public static partial class Stage
 
 }
 
-public static partial class Visualizer
+public static partial class Stage
 {
-    /// <summary>The gallery's keyboard arithmetic over the grouped grid: the shown faces in order, each group starting a
-    /// fresh row of <c>cols</c>. ↑ / ↓ keep the column across a group boundary (clamped to the shorter row).</summary>
-    public static class GalleryNav
+    /// <summary>The keyboard arithmetic of tiles in groups, each group starting a fresh row of <c>cols</c>. ↑ / ↓ keep the column across a group
+    /// boundary (clamped to the shorter row).</summary>
+    public static class TileNav
     {
-        /// <summary>The index the key moves to from <paramref name="index"/>; −1 for a key the grid does not take.</summary>
-        public static int Move(int index, int keyCode, int cols)
+        /// <summary>The tile the key moves to from <paramref name="index"/> over groups of the given <paramref name="sizes"/>; −1 for a key the tiles
+        /// do not take.</summary>
+        public static int Move(int index, int keyCode, int cols, ReadOnlySpan<int> sizes)
         {
-            int n = Catalog.ShownCount;
+            int n = 0;
+            foreach (int size in sizes) n += size;
+            if (n == 0) return -1;
             cols = Math.Max(1, cols);
             index = Math.Clamp(index, 0, n - 1);
             switch (keyCode)
@@ -310,43 +283,31 @@ public static partial class Visualizer
                 case Keys.Up:
                 case Keys.Down:
                 {
-                    var (start, count) = GroupSpan(index);
-                    int row = (index - start) / cols, col = (index - start) % cols, rows = (count + cols - 1) / cols;
+                    int group = 0, start = 0;
+                    while (index >= start + sizes[group]) start += sizes[group++];
+                    int row = (index - start) / cols, col = (index - start) % cols, count = sizes[group], lastRow = (count - 1) / cols;
                     if (keyCode == Keys.Down)
                     {
-                        if (row + 1 < rows) return Math.Min(start + count - 1, start + (row + 1) * cols + col);
-                        if (start + count >= n) return index;
-                        var (ns, nc) = GroupSpan(start + count);
-                        return ns + Math.Min(col, nc - 1);
+                        if (row < lastRow) return Math.Min(start + count - 1, start + (row + 1) * cols + col);
+                        return group + 1 == sizes.Length ? index : start + count + Math.Min(col, sizes[group + 1] - 1);
                     }
                     if (row > 0) return start + (row - 1) * cols + col;
-                    if (start == 0) return index;
-                    var (ps, pc) = GroupSpan(start - 1);
-                    int lastRow = (pc - 1) / cols;
-                    return ps + Math.Min(lastRow * cols + col, pc - 1);
+                    if (group == 0) return index;
+                    int before = sizes[group - 1];
+                    return start - before + Math.Min((before - 1) / cols * cols + col, before - 1);
                 }
                 default: return -1;
             }
         }
-
-        /// <summary>The first index and the size of the group <paramref name="index"/> belongs to (groups are contiguous in
-        /// <see cref="Catalog.Shown"/>).</summary>
-        public static (int Start, int Count) GroupSpan(int index)
-        {
-            var shown = Catalog.Shown;
-            var g = Catalog.GroupOf(shown[index]);
-            int start = index, end = index;
-            while (start > 0 && Catalog.GroupOf(shown[start - 1]) == g) start--;
-            while (end + 1 < shown.Length && Catalog.GroupOf(shown[end + 1]) == g) end++;
-            return (start, end - start + 1);
-        }
     }
+}
 
-    /// <summary>The tile's second line: the face's blurb, or — while it is the active kind falling back — where its motion comes from.
-    /// <paramref name="current"/> is the context's kind SIGNAL value (never a registry read — O8).</summary>
-    internal static string SubtitleOf(Kind k, Kind current, Source live)
+public static partial class Visualizer
+{
+    /// <summary>The line after a playing visualizer's name: what it is, or, while it cannot hear the music, where its motion comes from.</summary>
+    internal static string SubtitleOf(Kind k, Source live)
     {
-        if (current != k || live == Source.Live) return Loc.Get(SubKey(k));
+        if (live == Source.Live) return Loc.Get(SubKey(k));
         return Loc.Get(live switch { Source.Precomputed => Strings.Stage.Source.Precomputed, Source.TempoGrid => Strings.Stage.Source.Tempo, _ => Strings.Stage.Source.Breath });
     }
 }

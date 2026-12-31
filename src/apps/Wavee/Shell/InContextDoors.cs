@@ -101,7 +101,7 @@ internal static class InContextDoors
 
     static readonly Action s_stageUpNext = static () =>
     {
-        Prefs.Stage.SetMode((int)Stage.Mode.Queue);
+        Prefs.Stage.SetPanel(Stage.PaneKind.Queue, video: Stage.Picture.OfferedNow());
         PlayerVerbs.Default.OpenStage(null, "settings-also-in");
     };
 

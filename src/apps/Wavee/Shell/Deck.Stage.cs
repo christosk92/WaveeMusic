@@ -218,7 +218,7 @@ public static partial class Deck
                         {
                             Width = side, Shrink = 0f, Direction = 1, AlignSelf = FlexAlign.Start, Children = [_props.Cover()],
                         }, side) with { AlignSelf = FlexAlign.Start, Visible = center && _bleed ? false : center ? s_coverUncovered : true },
-                        CanvasVideo.Layer(CanvasVideo.Surface.Deck, _props.Corners, default, on: center && !_bleed),
+                        CanvasVideo.Layer(CanvasVideo.Surface.Deck, _props.Corners, on: center && !_bleed),
                     ],
                 },
                 _ => new BoxEl { Width = side, Shrink = 0f, Direction = 0, Justify = FlexJustify.Center, Children = [Face(id, deckSide)] },

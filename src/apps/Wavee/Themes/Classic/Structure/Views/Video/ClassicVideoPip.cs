@@ -42,7 +42,7 @@ internal static class ClassicVideoPip
         bool staged = props.Staged;
         bool floating = !staged && props.Placement == Video.SurfacePlacement.Floating;
         // The chrome's targets are the window tier's: a Compact window (C-Video-Compact) shows 40 x 40 buttons at rest on a 40 strip.
-        var tier = ClassicStageTiers.PanelOf(ctx.Tier());
+        var tier = ClassicPanelContentTiers.Of(ctx.Tier());
         var kids = new List<Element>(4) { props.Area() };
         if (!staged && props.Placement == Video.SurfacePlacement.Docked) kids.Add(DockedStrip(props, tier));
         if (floating) { kids.Add(Chrome(props, tier)); kids.Add(ResizeBands(props.Gestures, tier)); }
@@ -63,7 +63,7 @@ internal static class ClassicVideoPip
             Height = props.Height,
             Transform = props.Transform,
             Fill = ColorF.Transparent,
-            Corners = floating ? CornerRadius4.All(Radii.Card) : default,
+            Corners = floating ? CornerRadius4.All(Radii.Card) : CornerRadius4.All(props.StagedCorner),
             BorderWidth = floating ? 1f : 0f,
             BorderColor = floating ? Prop.Of(static () => Tok.StrokeCardDefault) : ColorF.Transparent,
             Shadow = floating ? Elevation.Flyout : default,

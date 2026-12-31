@@ -15,11 +15,10 @@
 // child; rows Enter / Exit / Slide.
 //
 // The panel is a component (as `RailPanel` was): the swipe group, the scroll handle, the chip accent and its hold are the picture's state.
-// The stage's column is `ClassicQueueStagePane` (its own file).
 //
 // TIERS (TC3). The rows are fluid, so the panel lays out at whatever width the frame gives it (200-500). On a Compact window the panel is a
 // sheet (C-Queue-Compact) and every target is at least 40 x 40: the hearts, the remove buttons, the mode toggles, "Clear" (its header grows
-// to hold it, and the lane's slot maths with it) and "Playing from" (`ClassicStageTiers.PanelOf`).
+// to hold it, and the lane's slot maths with it) and "Playing from" (`ClassicPanelContentTiers.Of`).
 
 using FluentGpu.Animation;
 using FluentGpu.Controls;
@@ -42,12 +41,6 @@ internal static class ClassicQueue
     /// <summary>The registered template of <see cref="ViewKeys.QueuePanel"/>.</summary>
     public static Element PanelTemplate(QueuePanelProps props, in ViewContext ctx)
         => Embed.Comp(props, static () => new ClassicQueuePanel());
-
-    /// <summary>The registered template of <see cref="ViewKeys.QueueStagePane"/>.</summary>
-    public static Element StagePaneTemplate(QueueStagePaneProps props, in ViewContext ctx)
-        => Embed.Comp(props, static () => new ClassicQueueStagePane());
-
-    // ── what the panel and the stage share ──────────────────────────────────────────────────────────────────────────────
 
     internal static string SectionTitle(QueueSection section) => Loc.Get(section switch
     {
@@ -86,7 +79,7 @@ internal sealed class ClassicQueuePanel : Component
     NodeHandle _crossfadeNode, _panelNode;
     readonly Action<NodeHandle> _onCrossfade, _onPanel;
     readonly Func<NodeHandle> _crossfadeTarget, _panel;   // the line stays inside the panel
-    ClassicPanelContentLayout _tier = ClassicStageTiers.Panel(WidthTier.Standard);   // this render's: the window tier's targets
+    ClassicPanelContentLayout _tier = ClassicPanelContentTiers.For(WidthTier.Standard);   // this render's: the window tier's targets
 
     // The body is ONE virtualized list (only the rows the viewport shows, and its overscan, are built): the lead ("Playing from", the
     // playing card), the lane's slots, then the vacancy. The slots' extents are stated EXACTLY (the lane's drag maths reads the same
@@ -140,7 +133,7 @@ internal sealed class ClassicQueuePanel : Component
     {
         var props = UseProps<QueuePanelProps>();
         var facts = UseContext(ThemeFactsContext.Signal);
-        _tier = ClassicStageTiers.PanelOf(facts is null ? TierFacts.Unknown : facts.Value.Tiers);
+        _tier = ClassicPanelContentTiers.Of(facts is null ? TierFacts.Unknown : facts.Value.Tiers);
         var queue = props.Queue;
         var lane = props.Lane;
         _toggleShuffle ??= props.Player.ToggleShuffle;
@@ -660,7 +653,7 @@ internal sealed class ClassicQueuePanel : Component
         Fill = Prop.Of(static () => Tok.StrokeDividerDefault), HitTestVisible = false,
     };
 
-    /// <summary>The rail's ✕ is painted AT REST (no hover-opacity — that is the stage's row, ch 21 §11 #1).</summary>
+    /// <summary>The rail's ✕ is painted AT REST (no hover-opacity, ch 21 §11 #1).</summary>
     static Element CloseGlyph(Action remove, bool hairline, ClassicPanelContentLayout tier) => new BoxEl
     {
         Width = tier.CloseBox, Height = tier.CloseBox, Shrink = 0f, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center,

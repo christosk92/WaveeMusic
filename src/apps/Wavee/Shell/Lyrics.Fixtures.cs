@@ -9,7 +9,7 @@
 // Each line lasts 3.0–4.3 s (varied, never uniform), carries 5–8 words timed in reading order with short gaps, and the
 // gap after line 12 is 6 s (an interlude past Lyrics.InterludeGapMs). Built from the track index alone: no Random.
 // An acoustic counterpart (`tr<n>a`, al2/al3's versions) gets the same words UNSYNCED (no timing), the provider's other shape: the
-// surfaces' reading block (the mini player's Lyrics face renders it).
+// surfaces' reading block (the mini player's drawer renders it).
 // `LineSynced` (the headless inspector's `mount lyrics=line`) answers every synced track LINE-synced instead: the same lines and times
 // with no word timing, the provider's third shape (a song with no word timing; what the AI lyrics dial times word by word).
 // ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────

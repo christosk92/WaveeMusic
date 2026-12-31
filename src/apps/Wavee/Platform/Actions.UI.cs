@@ -215,11 +215,11 @@ public static partial class Actions
         public static AppBarCommand? Command(ActionId id, in ActionContext ctx, Action? after = null)
             => AppActions.Find(id) is { } action ? action.ToBarCommand(in ctx, after) : null;
 
-        /// <summary>Append the registered verbs, in the order given, skipping any not yet registered.</summary>
-        public static void AddRows(List<MenuFlyoutItem> rows, in ActionContext ctx, ReadOnlySpan<ActionId> ids)
+        /// <summary>Append the registered verbs, in the order given, skipping any not yet registered. <paramref name="after"/> runs after each.</summary>
+        public static void AddRows(List<MenuFlyoutItem> rows, in ActionContext ctx, ReadOnlySpan<ActionId> ids, Action? after = null)
         {
             for (int i = 0; i < ids.Length; i++)
-                if (AppActions.Find(ids[i]) is { } action) rows.Add(action.ToMenuItem(in ctx));
+                if (AppActions.Find(ids[i]) is { } action) rows.Add(action.ToMenuItem(in ctx, after));
         }
 
         /// <summary>The labeled command strip (the Win11 Explorer body) over the given verbs, in order.</summary>

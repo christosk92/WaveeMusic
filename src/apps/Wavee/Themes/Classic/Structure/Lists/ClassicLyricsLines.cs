@@ -39,7 +39,7 @@ namespace Wavee.Themes.Classic;
 /// <summary>Wavee Classic's lyrics lines: the state line, the loading bars, the unsynced block and the synced list with its rows.</summary>
 internal static class ClassicLyricsLines
 {
-    /// <summary>The style Classic registers under <c>StyleKeys.LyricsLines</c>. Stateless: the rail, the stage and the reader share it.</summary>
+    /// <summary>The style Classic registers under <c>StyleKeys.LyricsLines</c>: the side pane's lines. Stateless.</summary>
     public static LyricsLinesStyle Style { get; } = new(Message, Shimmer, Skeleton, Unsynced, Lines) { Offline = Offline };
 
     // ── the state line and the loading bars ─────────────────────────────────────────────────────────────────────────
@@ -61,7 +61,7 @@ internal static class ClassicLyricsLines
     };
 
     /// <summary>The OFFLINE voice (tuned R2, board C-Rail state=offline): "Lyrics need a connection", the one-sentence reason and a quiet
-    /// Retry, centred in the reading surface on the surface's own ink (the rail's theme rungs, the stage's ladder). The vacancy grammar:
+    /// Retry, centred in the reading surface on the surface's own ink (the theme's rungs). The vacancy grammar:
     /// headline, caption, at most one Standard action.</summary>
     static Element Offline(ILyricsHost host, Action retry) => new BoxEl
     {
@@ -114,9 +114,7 @@ internal static class ClassicLyricsLines
     /// highlight, no follow, no wipe, no blur ladder.</summary>
     static Element Unsynced(ILyricsHost host, Lyrics.Doc doc)
     {
-        // A mount in a small box (the mini player's: ILyricsHost.Gutter) reads its unsynced lines at the timed rows' type on its own gutter, so
-        // the face keeps one column and one size whether or not the song is timed.
-        var m = host.Gutter is not null ? host.Metrics : Lyrics.Surface.Unsynced(host.Large, host.IsPodcast).Scaled(host.TypeScale);
+        var m = Lyrics.Surface.Unsynced(host.Large, host.IsPodcast);
         var ink = host.Ink.Primary with { A = Lyrics.Surface.UnsyncedAlpha };   // an ABSOLUTE alpha, as 0.2.9 set it
         var rows = new Element[doc.Lines.Count];
         for (int i = 0; i < rows.Length; i++)
@@ -138,8 +136,7 @@ internal static class ClassicLyricsLines
         float pad = Lyrics.Surface.UnsyncedBlockPad(host.Large);
         return new ScrollEl
         {
-            Grow = 1f, MinHeight = 0f, AutoEdgeFade = !host.BoxFades, SuppressScrollBar = true,
-            AutoEdgeFadeBand = Lyrics.Surface.StageEdgeFade(host.OnStage, host.Large, host.IsPodcast, host.TypeScale),
+            Grow = 1f, MinHeight = 0f, AutoEdgeFade = true, SuppressScrollBar = true,
             ScrollKey = "lyrics:unsynced:" + doc.TrackId,
             Content = new BoxEl { Direction = 1, Padding = new Edges4(0f, pad, 0f, pad), Children = rows },
         };
@@ -169,8 +166,7 @@ internal static class ClassicLyricsLines
             MinHeight = 0f,
             // Realize the WHOLE document: every row must be measured before follow geometry is trusted.
             MeasureAll = lines.Count <= Lyrics.Surface.MeasureAllCap,
-            AutoEdgeFade = !host.BoxFades,
-            AutoEdgeFadeBand = Lyrics.Surface.StageEdgeFade(host.OnStage, host.Large, host.IsPodcast, host.TypeScale),
+            AutoEdgeFade = true,
             SuppressScrollBar = true,
             Handle = host.Scroll,
             OnRealized = host.SetViewport,
@@ -224,23 +220,10 @@ internal sealed class ClassicLyricsRow : Component
     /// from that seed (velocity-continuous on a live track).</summary>
     void RetargetOpacity()
     {
-        float to = RowOpacity(_host, _emphasis.Value);
+        float to = Lyrics.Emphasis.OpacityOf(_emphasis.Value);
         var ctx = Context;
         if (ctx.Anim is not { } anim || ctx.HostNode.IsNull) return;
         anim.Spring(ctx.HostNode, AnimChannel.Opacity, to, s_opacitySpring);
-    }
-
-    /// <summary>The row's opacity rung: the distance ladder, or in the picture's place (<see cref="ILyricsHost.OnPicture"/>) no ladder: an
-    /// upcoming row at <see cref="ClassicLyricsRules.PictureRowOpacity"/> (its own ink is the unsung or the secondary one), a word-synced row already
-    /// sung (its glyphs are the full ink) at <see cref="ClassicLyricsRules.PicturePastOpacity"/>, so every line but the active one reads alike.</summary>
-    float RowOpacity(ILyricsHost host, int emphasis)
-    {
-        float flat = Lyrics.MiniRows.Opacity(host, emphasis, Lyrics.MiniRows.RowInk(_line, emphasis, host.Ink.Secondary.A));
-        if (!float.IsNaN(flat)) return flat;   // the mini player's picture of the song (ILyricsHost.FlatRows)
-        float rung = Lyrics.Emphasis.OpacityOf(emphasis);
-        if (!host.OnPicture || rung >= 1f) return rung;
-        bool sung = (emphasis & Lyrics.Emphasis.PastBit) != 0 && _line.IsWordByWord && _line.Syllables.Count > 0;
-        return sung ? ClassicLyricsRules.PicturePastOpacity : ClassicLyricsRules.PictureRowOpacity;
     }
 
     public override Element Render()
@@ -264,7 +247,7 @@ internal sealed class ClassicLyricsRow : Component
         // spring key, so the first render after an OS flip retargets.
         bool reduce = Design.Reduced;
         float scale = Lyrics.Surface.ScaleFor(isActive, reduce);
-        if (float.IsNaN(_seedOpacity)) _seedOpacity = RowOpacity(host, e);
+        if (float.IsNaN(_seedOpacity)) _seedOpacity = Lyrics.Emphasis.OpacityOf(e);
         float blur = host.Follow.Peek() == Lyrics.FollowMode.Following ? host.DofShownFor(index) : 0f;
 
         // The scale springs retarget on the active flip (the only input of the scale rest), never per rung.
@@ -329,37 +312,11 @@ internal sealed class ClassicLyricsRow : Component
 
         // Own DoF on a persistent INNER wrapper, separate from the scale/opacity track owner - the σ ramp and the cascade write THIS
         // node. The secondary line sits INSIDE it, so it blurs, fades and travels with its lyric.
-        var textColumn = new BoxEl { Direction = 1, Children = secondaryText is null ? [textEl] : [textEl, SecondaryText(secondaryText)] };
-        // THE STAGE adds the ListView-style accent PILL as a ZStack layer INSIDE dofContent (it travels with the row's σ/cascade
-        // owner). The accent is a mount-time signal INSTANCE on the host (null on the rail/reader, or no marker on the mini player's mount
-        // (ILyricsHost.ActiveMarker) => the plain column, unchanged),
-        // so the tree shape never flips for a mounted row.
-        Element dofContent = host.Accent is { } accentSig && host.ActiveMarker
-            ? new BoxEl
-            {
-                ZStack = true,
-                Blur = blur,
-                OnRealized = _onDof,
-                Children =
-                [
-                    textColumn,
-                    // THE PILL (ListView accent bar): in the gutter, vertically centred on the row (V-U9: vertical = AlignSelf,
-                    // horizontal = JustifySelf); accent on the active line, else clear, cross-faded through BrushTransitionMs like
-                    // the ink flip above. `accentSig.Value` is evaluated ONLY on the active row - the conditional
-                    // short-circuits before the read on every other row - so exactly ONE row subscribes to the slab's cross-fade
-                    // and re-renders at 30 Hz for 600 ms per track change (V-U51).
-                    new BoxEl
-                    {
-                        Width = ClassicLyricsRules.PillWidth, Height = ClassicLyricsRules.PillHeight,
-                        Corners = Radii.Circle(ClassicLyricsRules.PillRadius), HitTestVisible = false,
-                        AlignSelf = FlexAlign.Center, JustifySelf = FlexAlign.Start,
-                        OffsetX = -(m.SidePad - Spacing.S),
-                        Fill = isActive ? accentSig.Value : ColorF.Transparent,
-                        BrushTransitionMs = Design.Motion.Fast,
-                    },
-                ],
-            }
-            : new BoxEl { Direction = 1, Blur = blur, OnRealized = _onDof, Children = textColumn.Children };
+        var content = new BoxEl
+        {
+            Direction = 1, Blur = blur, OnRealized = _onDof,
+            Children = secondaryText is null ? [textEl] : [textEl, SecondaryText(secondaryText)],
+        };
 
         return new BoxEl
         {
@@ -376,16 +333,15 @@ internal sealed class ClassicLyricsRow : Component
             AlignItems = FlexAlign.Stretch,
             TransformOriginX = 0f,
             TransformOriginY = 0.5f,
-            // A mount whose lines are a picture (the mini player's, ILyricsHost.Inert) takes no click: the window's click and wheel are its own.
-            Cursor = _host.Inert ? null : CursorId.Hand,
-            OnClick = _host.Inert ? null : _onClick,
-            Role = _host.Inert ? AutomationRole.None : AutomationRole.Button,
-            Focusable = !_host.Inert,
+            Cursor = CursorId.Hand,
+            OnClick = _onClick,
+            Role = AutomationRole.Button,
+            Focusable = true,
             AllowFocusOnInteraction = false,
-            Children = [dofContent],
+            Children = [content],
         };
 
-        // Wrapped, unbounded, never trimmed on BOTH surfaces; built ONCE with its wipe and its realization report (no `with` clone
+        // Wrapped, unbounded, never trimmed; built ONCE with its wipe and its realization report (no `with` clone
         // per layer). `ViewCore` measures the wipe on this node's own laid style (`Lyrics.Wipe.DrawnLayout`).
         TextEl LineText(string text, ColorF color, GlyphWipe? wipe, Action<NodeHandle>? onRealized) => new(text)
         {
@@ -394,7 +350,7 @@ internal sealed class ClassicLyricsRow : Component
             Wipe = wipe, OnRealized = onRealized,
         };
 
-        // No wipe, no glow, no lift (a translation is not sung); everything else inherited from dofContent.
+        // No wipe, no glow, no lift (a translation is not sung); everything else inherited from the content box.
         TextEl SecondaryText(string text) => new(text)
         {
             Size = m.FontSize * Lyrics.Surface.SecondaryFontRatio, Weight = podcast ? m.Weight : ClassicLyricsRules.SecondaryWeight, Wrap = TextWrap.Wrap,

@@ -258,15 +258,16 @@ public static partial class Diagnostics
             Arg("chrome", ArgType.Enum, "shown: the chrome at rest with no auto-hide (Zune's hover band, the video presenter's transport, the fullscreen stage's controls)", null, "shown|hidden"),
             Arg("join", ArgType.Enum, "the video join poster's state: poster (the artwork alone: a player bound, no picture yet), working (the ring and Loading..., the default offline), failed (the fault line)", null, "poster|working|failed", requires: "video"),
             Arg("fromMs", ArgType.Int, "the fake video track's position", "74000", requires: "video"),
-            Arg("stage", ArgType.Enum, "the fullscreen stage's mode (key f11 opens it); video: open the stage at the mount, on the picture (Video mode, Cinema) when a video is up (with video=docked|floating) and the theme draws it", null, "lyrics|visualizer|queue|artist|video"),
-            Arg("layout", ArgType.Enum, "the fullscreen stage's layout", null, "card|large|centered|artist"),
-            Arg("gallery", ArgType.Enum, "the fullscreen stage's gallery", null, "on|off|true|false"),
-            Arg("heroLyrics", ArgType.Enum, "the Artist layout's lyrics over the photo", null, "on|off|true|false"),
+            Arg("stage", ArgType.Enum, "what the full-screen player opens on (key f11 opens it): the cover alone, the cover with that panel, or the visualizer alone; video: open it at the mount, on the music video when one is up (with video=docked|floating) and the theme draws it", null, "cover|lyrics|queue|artist|visualizer|video"),
+            Arg("picture", ArgType.Enum, "the full-screen player's picture (over what stage= says)", null, "cover|vinyl|cd|cassette|reel|canvas|artist|visualizer"),
+            Arg("panel", ArgType.Enum, "the panel beside the full-screen player's picture, a music video included (over what stage= says)", null, "none|lyrics|queue|artist"),
             Arg("grade", ArgType.Enum, "cover grading: a hue per uri, all grey, the playing one grey, or every cover one test colour (dark navy, teal, near-white, saturated yellow)", null, "hue|grey|gray|greynow|dark|teal|white|yellow"),
             Arg("images", ArgType.Enum, "fake: a gradient per image; real: the app's own decoder paints the bundled photographs", "fake", "fake|real"),
             Arg("materials", ArgType.Enum, "off: no acrylic runs, every frosted surface draws its fallback plate (what Energy saver and Transparency effects off show)", "on", "on|off"),
-            Arg("mini", ArgType.Bool, "mount the mini player window's content alone (#197): its shape follows w x h (Strip 6:1, Wide 12:5, Square, Tall 9:16)", null, "true|false"),
-            Arg("face", ArgType.Int, "with mini: the face (0 Cover, 1 Lyrics, 2 Canvas, 3 Visualizer, 4 Vinyl, 5 CD, 6 Cassette, 7 Reel)", "0", "0..7"),
+            Arg("mini", ArgType.Bool, "mount the mini player window's content alone (#197): its shape follows w x h (460x64 a strip, 420x164 wide, 300x300 a square, 300x480 tall)", null, "true|false"),
+            Arg("face", ArgType.Int, "with mini: its picture by its stored number (0 cover, 2 canvas, 4 vinyl, 5 CD, 6 cassette, 7 reel, 8 artist photo, 16 + a visualizer's number)", null, requires: "mini"),
+            Arg("drawer", ArgType.Enum, "with mini: its open drawer. A strip or a wide card shares its window with it: without a screen (deskW) say how high the card is", "none", "none|lyrics|queue", requires: "mini"),
+            Arg("card", ArgType.Float, "with drawer, in a window without a screen: the height of the player itself (w=420 h=380 card=164); the drawer has the rest", null, requires: "drawer"),
             Arg("deskW", ArgType.Float, "with mini: draw a screen of deskW x deskH around the w x h window (snapped to its bottom-right corner), so its menus show where they escape to"),
             Arg("deskH", ArgType.Float, "with mini: the screen's height (see deskW)"),
             Arg("motion", ArgType.Enum, "reduced: Windows' Animation effects off for this mount (page swaps fade, nothing slides, zooms or staggers)", "full", "full|reduced"),
@@ -1079,7 +1080,7 @@ public static partial class Diagnostics
                 case ArgType.Enum:
                     {
                         if (arg.Choices.Length == 0) return true;
-                        // An enum with a yes and a no among its choices (setup's true|false|signin, gallery's on|off) takes a bool's spellings for them too.
+                        // An enum with a yes and a no among its choices (setup's true|false|signin, materials' on|off) takes a bool's spellings for them too.
                         string? choice = value.Kind == ValueKind.Json ? null : ChoiceOf(arg, value.ToString());
                         if (choice is null && BoolOf(value) is { } yes) choice = ChoiceOf(arg, yes ? "true" : "false") ?? ChoiceOf(arg, yes ? "on" : "off");
                         if (choice is not null)

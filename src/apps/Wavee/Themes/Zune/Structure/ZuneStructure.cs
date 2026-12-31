@@ -81,7 +81,6 @@ public sealed partial class ZuneStructure : IStandInStructure
         RegisterLists(views);
         RegisterPlayer(views);
         RegisterStage(views);
-        RegisterStageMore(views);
         RegisterDiscovery(views);
         RegisterDetail(views);
         RegisterArtist(views);
@@ -118,11 +117,8 @@ public sealed partial class ZuneStructure : IStandInStructure
     /// <summary>Z4a: the player bar and its parts, the device picker, the now-playing hero, the friends panel, the lyrics header, next up, the queue panel.</summary>
     static partial void RegisterPlayer(ViewRegistryBuilder views);
 
-    /// <summary>Z4b: the stage's frame, the Card and LargeArt layouts.</summary>
+    /// <summary>The full-screen player (the parts of every theme in Zune's look), the lyrics view, video.</summary>
     static partial void RegisterStage(ViewRegistryBuilder views);
-
-    /// <summary>Z4c: the rest of the stage (hero, artist name and pane, the queue's stage pane, the lyrics view, video).</summary>
-    static partial void RegisterStageMore(ViewRegistryBuilder views);
 
     /// <summary>Z5: Home and its zones, Home.Quickplay, Browse, a category, Search.</summary>
     static partial void RegisterDiscovery(ViewRegistryBuilder views);

@@ -84,7 +84,6 @@ public static partial class WinUiTiers
         RungsNav(rungs);
         RungsLists(rungs);
         RungsPlayer(rungs);
-        RungsStage(rungs);
         RungsDiscovery(rungs);
         RungsDetail(rungs);
         RungsEntities(rungs);
@@ -101,7 +100,6 @@ public static partial class WinUiTiers
         LaddersNav(ladders);
         LaddersLists(ladders);
         LaddersPlayer(ladders);
-        LaddersStage(ladders);
         LaddersDiscovery(ladders);
         LaddersDetail(ladders);
         LaddersEntities(ladders);
@@ -116,7 +114,6 @@ public static partial class WinUiTiers
     static partial void RungsNav(ImmutableArray<NamedRung>.Builder rungs);
     static partial void RungsLists(ImmutableArray<NamedRung>.Builder rungs);
     static partial void RungsPlayer(ImmutableArray<NamedRung>.Builder rungs);
-    static partial void RungsStage(ImmutableArray<NamedRung>.Builder rungs);
     static partial void RungsDiscovery(ImmutableArray<NamedRung>.Builder rungs);
     static partial void RungsDetail(ImmutableArray<NamedRung>.Builder rungs);
     static partial void RungsEntities(ImmutableArray<NamedRung>.Builder rungs);
@@ -128,7 +125,6 @@ public static partial class WinUiTiers
     static partial void LaddersNav(ImmutableArray<NamedLadder>.Builder ladders);
     static partial void LaddersLists(ImmutableArray<NamedLadder>.Builder ladders);
     static partial void LaddersPlayer(ImmutableArray<NamedLadder>.Builder ladders);
-    static partial void LaddersStage(ImmutableArray<NamedLadder>.Builder ladders);
     static partial void LaddersDiscovery(ImmutableArray<NamedLadder>.Builder ladders);
     static partial void LaddersDetail(ImmutableArray<NamedLadder>.Builder ladders);
     static partial void LaddersEntities(ImmutableArray<NamedLadder>.Builder ladders);

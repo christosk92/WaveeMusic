@@ -66,16 +66,9 @@ public static partial class Verse
     /// face is the host component, re-pushed (slab, size) props.</summary>
     public static Element Face(Visualizer.Slab slab, in Visualizer.Palette pal, in Visualizer.FaceSpec spec)
         => spec.Preview ? Preview(in pal, in spec)
-            : Embed.Comp(new HostProps(slab, spec.W, spec.H, SafeHead(in spec), SafeFoot(in spec),
-                spec.HasSide ? new Geometry.Side(spec.SideLeft, spec.SideTop, spec.SideRight, spec.SideBottom) : default), static () => new Host());
+            : Embed.Comp(new HostProps(slab, spec.W, spec.H), static () => new Host());
 
-    /// <summary>The foot of the face-safe rect the structure handed the face (0 = none): what a card over the face leaves free.</summary>
-    static float SafeFoot(in Visualizer.FaceSpec spec) => spec.SafeBottom > spec.SafeTop ? spec.SafeBottom : 0f;
-
-    /// <summary>The head of that rect (0 = none): under a title the structure draws over the face (Zune's display line in its Card arrangement).</summary>
-    static float SafeHead(in Visualizer.FaceSpec spec) => spec.SafeBottom > spec.SafeTop ? spec.SafeTop : 0f;
-
-    sealed record HostProps(Visualizer.Slab Slab, float W, float H, float SafeTop, float SafeBottom, Geometry.Side Side);
+    sealed record HostProps(Visualizer.Slab Slab, float W, float H);
 
     /// <summary>The gallery tile: the face's name set as a sung word — the wipe two-thirds through it in the cover's
     /// accent, the rest faint ink — over a hairline at the same point. Three nodes, nothing bound.</summary>
@@ -204,8 +197,6 @@ public static partial class Verse
             _slab = p.Slab;
             var ctx = UseContext(Stage.StageContext);
             var L = ctx?.Layout.Value ?? Stage.Layout.Seed(p.W, p.H);
-            bool galleryOpen = ctx?.GalleryShown.Value ?? false;   // what is on screen (a Compact sheet that was never asked for is not)
-            bool chrome = ctx?.Chrome.Value ?? true;
             _calm = ctx?.Calm.Value ?? false;
             _ = ctx?.Palette.Value;                       // the cover / theme epoch: a flip re-renders with the arm's inks
             var track = ctx?.RowValue() ?? default;
@@ -254,10 +245,8 @@ public static partial class Verse
             UseEffect(() => _timed.SetIfChanged(timedNow), DepKey.From(timedNow ? 1 : 0));
             UseEffect(_rearm, DepKey.From(epoch, _gen, playing ? 1 : 0, view));   // every built view re-decides the lanes
 
-            // what the structure reserves over the face beyond the core's own face-safe rect (whose top Verse already follows, chrome-aware)
-            float extraTop = p.SafeTop > 0f ? MathF.Max(0f, p.SafeTop - L.FaceSafe(galleryOpen, false).Y) : 0f;
-            var region = Geometry.For(in L, p.W, p.H, galleryOpen, chrome, p.SafeBottom, extraTop, p.Side);
-            bool blurOn = region.LandBlur && Lyrics.Prefs.BlurStrength(onStage: false) >= Land.BlurMinStrength;
+            var region = Geometry.For(in L, p.H);
+            bool blurOn = region.LandBlur && Lyrics.Prefs.BlurStrength() >= Land.BlurMinStrength;
             Element[] body;
             if (song is null)
             {
@@ -298,7 +287,7 @@ public static partial class Verse
         }
 
         /// <summary>The host's authoritative (position, stamp) sample, fed only when it changes and mapped onto QPC through its
-        /// age; then queried at THIS frame's present time. Paused: the authoritative position.</summary>
+        /// age; then queried at THIS frame's present time. Paused: the authoritative position. In the lyrics' own time (<see cref="Lyrics.Shift"/>).</summary>
         long ClockNow()
         {
             var snap = Playback.Snap();
@@ -312,7 +301,7 @@ public static partial class Verse
             }
             else if (playing != _clock.Playing)
                 _ = _clock.OnSample(Playback.PositionMs.Peek(), Stopwatch.GetTimestamp(), playing, snap.ContentRate);
-            return playing ? _clock.At(FrameTime.NowQpc) : Playback.PositionMs.Peek();
+            return Lyrics.Shift.Adjust(playing ? _clock.At(FrameTime.NowQpc) : Playback.PositionMs.Peek());
         }
 
         /// <summary>The packed view (line + break edge) from the lyrics view's OWN resolves — the stage caption's rule
@@ -342,7 +331,7 @@ public static partial class Verse
             int next = anchor + 1 < count ? Math.Max(0, anchor + 1) : -1;
 
             // the rig freezes the blur choice, the arm's inks and the reduced-motion values: a flip of any rebuilds it
-            string key = _gen + ":" + view + ":" + (int)r.Base + ":" + (int)r.ColumnW + ":" + (int)r.Aspect + ":"
+            string key = _gen + ":" + view + ":" + (int)r.Base + ":" + (int)r.ColumnW + ":"
                          + (blurOn ? "b" : "-") + (dark ? "d" : "l") + (_reduced ? "r" : "-");
             var rig = _rig is { } kept && kept.Key == key ? kept : (_rig = BuildRig(song, key, live, next, dots, in r, now, blurOn));
 
@@ -1164,6 +1153,7 @@ public static partial class Verse
         void OnPausedSeek()
         {
             _ = Playback.PositionMs.Value;
+            _ = Lyrics.Shift.OffsetMs();
             if (!_timed.Value || Playback.IsPlaying.Value) return;
             _tick();
         }

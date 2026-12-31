@@ -41,8 +41,8 @@ internal static class WinUiVideoPip
     /// <summary>The registered template of <see cref="ViewKeys.VideoPip"/>.</summary>
     public static Element Template(VideoPipProps props, in ViewContext ctx)
     {
-        // Staged in the full-screen stage (its Video mode): the picture alone, following the stage's reservation; the stage draws its chrome
-        // (`WinUiStagePictureChrome`), so no card, strip or zones of the placement's own
+        // On the full screen: the picture alone, in the place the full-screen player keeps for it; that draws the controls, so no card, strip or zones of
+        // the placement's own
         bool staged = props.Staged;
         bool floating = !staged && props.Placement == Video.SurfacePlacement.Floating;
         var tier = VR.OfFacts(ctx.Tier());
@@ -66,7 +66,7 @@ internal static class WinUiVideoPip
             Height = props.Height,
             Transform = props.Transform,
             Fill = ColorF.Transparent,
-            Corners = floating ? Radii.OverlayAll : default,
+            Corners = floating ? Radii.OverlayAll : CornerRadius4.All(props.StagedCorner),
             BorderWidth = floating ? VR.RingWidth : 0f,
             BorderColor = floating ? Prop.Of(static () => Tok.StrokeSurfaceDefault) : ColorF.Transparent,
             Shadow = floating ? Elevation.Flyout : default,

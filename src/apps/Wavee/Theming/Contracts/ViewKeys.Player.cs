@@ -2,7 +2,7 @@
 //
 // T6a publishes the first key of the Player family: the player bar. The rest of the family (device picker, on-media transport,
 // now-playing hero, deck flyout) and the right panel are T6b's, in `ViewKeys.Panel.cs`. The leftovers lane (P3) adds the transport
-// pieces the bar, the stage's transport card and the on-media strip share: the seek rail, its chapter layer and the two bubbles, the
+// pieces the bar, the full screen's controls and the on-media strip share: the seek rail, its chapter layer and the two bubbles, the
 // time label.
 
 using FluentGpu.Theming;
@@ -15,7 +15,7 @@ public static partial class ViewKeys
     /// right cluster. Mounted by the frame. Props: <see cref="PlayerBarProps"/>.</summary>
     public static readonly ViewKey<PlayerBarProps> PlayerBar = new("Player.Bar");
 
-    // The transport pieces the bar, the stage's transport card and the on-media strip share (leftovers P3; props in PlayerTransportProps.cs).
+    // The transport pieces the bar, the full screen's controls and the on-media strip share (leftovers P3; props in PlayerTransportProps.cs).
 
     /// <summary>The seek rail (or, with nothing to rewind, the live line), drawn over its core host's binds and handlers.</summary>
     public static readonly ViewKey<SeekRailProps> SeekRail = new("Player.SeekRail");

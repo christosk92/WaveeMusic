@@ -129,10 +129,10 @@ public static partial class Diagnostics
         Fact(Loc.Get(Strings.Diagnostics.Runtime.RuntimePath), s.Location),
         Fact(Loc.Get(Strings.Diagnostics.Runtime.SignatureTrust), s.Trust.ToString()));
 
-    /// <summary>"Fullscreen &amp; visualizer" (fullscreen-flagship-implementation.md §4.14): the stage's mode/kind, the lease
+    /// <summary>"Fullscreen &amp; visualizer" (fullscreen-flagship-implementation.md §4.14): the stage's picture and panel, the lease
     /// tier, the FFT cost per publish, the alignment applied to the last window (frames behind the newest rendered sample)
     /// and the endpoint's queue depth (diagnostic only — §2.7), the data source, and the publish count. A snapshot taken at
-    /// render: <c>Stage.Diagnostics.Version</c> re-renders the page on every enter/exit/mode/pick/lease/source note, and
+    /// render: <c>Stage.Diagnostics.Version</c> re-renders the page on every enter/exit/picture/panel/pick/lease/source note, and
     /// Refresh re-reads the FFT figures.</summary>
     static DiagNode StageCard()
     {
@@ -143,8 +143,8 @@ public static partial class Diagnostics
         string delay = n == 0 ? queueFrames.ToString(CultureInfo.InvariantCulture) + " frames queued"
             : info.AlignFrames.ToString(CultureInfo.InvariantCulture) + " frames behind newest · " + queueFrames.ToString(CultureInfo.InvariantCulture) + " queued";
         return Card(Loc.Get(Strings.Stage.Diag.Title),
-            Fact(Loc.Get(Strings.Stage.Diag.Mode), Stage.Diagnostics.IsOpen ? Stage.Diagnostics.LastMode + " · " + Stage.Diagnostics.LastKind : null),
-            Fact(Loc.Get(Strings.Stage.Diag.Layout), Stage.Diagnostics.IsOpen ? Stage.Diagnostics.LastLayout.ToString() : null),
+            Fact(Loc.Get(Strings.Stage.Diag.Picture), Stage.Diagnostics.IsOpen ? Stage.Diagnostics.LastPicture + " · " + Stage.Diagnostics.LastKind : null),
+            Fact(Loc.Get(Strings.Stage.Diag.Panel), Stage.Diagnostics.IsOpen ? Stage.Diagnostics.LastPane.ToString() : null),
             Fact(Loc.Get(Strings.Stage.Diag.Leases), Stage.Diagnostics.LastTier.ToString()),
             Fact(Loc.Get(Strings.Stage.Diag.Fft), n == 0 ? null : info.FftMs.ToString("0.000", CultureInfo.InvariantCulture) + " ms"),
             Fact(Loc.Get(Strings.Stage.Diag.Delay), delay),

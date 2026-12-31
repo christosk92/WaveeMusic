@@ -84,8 +84,8 @@ public static class ClassicPolicies
         Huge = RowBudget with { SearchMaxW = 480f, TabMaxW = 240f },
     };
 
-    /// <summary>The stage: its class ladders and per-tier metrics are the stage family's (`Tiers.Stage.cs`, TC3).</summary>
-    public static StagePolicy Stage => ClassicStageTiers.Policy;
+    /// <summary>The full-screen player: the shared plan, with a music video as its picture.</summary>
+    public static StagePolicy Stage { get; } = new() { VideoStage = true };
 
     /// <summary>The whole bundle, with Classic's window tiers. One instance, so republishing the facts is not a change. Declared
     /// LAST: static properties initialise in textual order and it reads the five above (`ClassicTiers` builds its policy in its

@@ -1011,12 +1011,17 @@ public static partial class Diagnostics
             float dt = a.Float("dt", 16f);
             if (!(dt >= 1f && dt <= 100f)) { error = "dt is 1..100 ms"; return false; }
             _dtMs = dt;   // `perf`'s default budget (Diagnostics.Inspect.Perf.cs)
-            // `mini=1` (#197): the mini player window's content ALONE at w x h (its shape follows the size), `face=<0..7>` its face. The
-            // mini player reads as open, so its animated faces run as they do in the window.
-            // `deskW`/`deskH`: the window sits at the bottom-right corner of a screen that size, so its menus (which escape the window into
-            // popups over the screen) render where they open.
+            // `mini=1` (#197): the mini player window's content ALONE at w x h (its shape follows the size), `face=` its picture by its stored
+            // number (PlayerPictures.FromStored). The mini player reads as open, so its pictures run as they do in the window.
+            // `drawer=lyrics|queue` its open drawer. Nothing can move this window, so a strip or a wide card says how high it is with `card=`
+            // (`w=420 h=380 card=164`) and the drawer has the rest.
+            // `deskW`/`deskH`: the window sits at the bottom-right corner of a screen that size. It can move there (a picked shape, an opened
+            // drawer), and its menus (which escape the window into popups over the screen) render where they open.
             bool mini = a.Has("mini") && a.Str("mini") != "false";
-            MiniPlayer.InspectMount(mini, a.Has("face") ? (int)a.Float("face", 0f) : -1);
+            string page = a.Str("drawer", "none").ToLowerInvariant();
+            if (page is not ("none" or "lyrics" or "queue")) { error = "drawer is none, lyrics or queue"; return false; }
+            MiniPlayer.InspectMount(mini, a.Has("face") ? (int)a.Float("face", 0f) : -1,
+                (int)(page switch { "lyrics" => Theming.Contracts.MiniDrawer.Lyrics, "queue" => Theming.Contracts.MiniDrawer.Queue, _ => Theming.Contracts.MiniDrawer.None }), a.Float("card", 0f));
             float deskW = a.Float("deskW", 0f), deskH = a.Float("deskH", 0f);
             bool desk = mini && deskW >= w0 && deskH >= h0 && deskW > 0f;
             _shell = MountOn(desk ? deskW : w0, desk ? deskH : h0, scale, gpu, images == "real", dt,
@@ -1177,53 +1182,62 @@ public static partial class Diagnostics
             return true;
         }
 
-        /// <summary>`mount stage=lyrics|visualizer|queue|artist layout=card|large|centered|artist gallery=on|off heroLyrics=on|off`: the fullscreen stage's
-        /// preferences (heroLyrics: the Artist layout's "lyrics over the photo"), set before the mount (the stage reads them as it opens: `key f11` then opens it on that mode, layout and gallery, with the first-run tip already seen).</summary>
+        /// <summary>`mount stage=cover|lyrics|queue|artist|visualizer picture=... panel=...`: what the full-screen player opens on, set before the mount (the
+        /// stage reads it as it opens: `key f11`), with the first-time tip already seen. `stage` is the short form: the cover alone, the cover with that
+        /// panel, or the visualizer alone; `picture` and `panel` say each part (the panel beside a music video too).</summary>
         static bool StagePrefs(Inspect.Args a, out string error)
         {
             error = "";
-            if (!(a.Has("stage") || a.Has("layout") || a.Has("gallery") || a.Has("heroLyrics"))) return true;
+            if (!(a.Has("stage") || a.Has("picture") || a.Has("panel"))) return true;
             if (a.Has("stage") && !IsStageVideo(a))
             {
-                int mode = a.Str("stage").ToLowerInvariant() switch { "lyrics" => 0, "visualizer" => 1, "queue" => 2, "artist" => 3, _ => -1 };
-                if (mode < 0) { error = "stage is lyrics, visualizer, queue, artist or video"; return false; }
-                Prefs.Stage.SetMode(mode);
+                string stage = a.Str("stage");
+                bool visualizer = string.Equals(stage, "visualizer", StringComparison.OrdinalIgnoreCase);
+                var pane = visualizer || string.Equals(stage, "cover", StringComparison.OrdinalIgnoreCase) ? Stage.PaneKind.None : StagePanel(stage);
+                if (pane is not { } p) { error = "stage is cover, lyrics, queue, artist, visualizer or video"; return false; }
+                Prefs.Stage.SetPicture(visualizer ? Stage.PictureKind.Visualizer : Stage.PictureKind.Cover);
+                Prefs.Stage.SetPanel(p, video: false);
             }
-            if (a.Has("layout"))
+            if (a.Has("picture"))
             {
-                int layout = a.Str("layout").ToLowerInvariant() switch { "card" => 0, "large" => 1, "centered" => 2, "artist" => 3, _ => -1 };
-                if (layout < 0) { error = "layout is card, large, centered or artist"; return false; }
-                Prefs.Stage.SetLayout(layout);
+                if (!Enum.TryParse(a.Str("picture"), ignoreCase: true, out Stage.PictureKind picture) || (int)picture >= Stage.PictureRules.Stored)
+                { error = "picture is cover, vinyl, cd, cassette, reel, canvas, artist or visualizer"; return false; }
+                Prefs.Stage.SetPicture(picture);
             }
-            if (a.Has("gallery")) Prefs.Stage.SetGalleryOpen(a.Str("gallery").ToLowerInvariant() is "on" or "true" or "1");
-            if (a.Has("heroLyrics")) Prefs.Stage.SetHeroLyrics(a.Str("heroLyrics").ToLowerInvariant() is "on" or "true" or "1");
+            if (a.Has("panel"))
+            {
+                if (StagePanel(a.Str("panel")) is not { } p) { error = "panel is none, lyrics, queue or artist"; return false; }
+                Prefs.Stage.SetPanel(p, video: false);
+                Prefs.Stage.SetPanel(p, video: true);
+            }
             Prefs.Stage.SetTipSeen();
             return true;
         }
 
-        /// <summary>`stage=video`: the mount opens the stage itself (Video mode is never a stored preference: the stage opens on the picture
+        static Stage.PaneKind? StagePanel(string name)
+            => Enum.TryParse(name, ignoreCase: true, out Stage.PaneKind pane) && (int)pane < Stage.PaneRules.Stored ? pane : null;
+
+        /// <summary>`stage=video`: the mount opens the stage itself (the music video is never a stored choice: the stage opens on it
         /// whenever a video is up in the main window and the theme draws it).</summary>
         static bool IsStageVideo(Inspect.Args a) => string.Equals(a.Str("stage"), "video", StringComparison.OrdinalIgnoreCase);
 
-        /// <summary>`stage{open, mode, offered, picture, face?, theatre, panel?, follows, hold{phase, remainingMs, card}, chrome{visible, cause, holds, menus, cursorHidden, region, pointerOutside}?}`: the fullscreen stage (open, the mode it shows, whether it offers
-        /// its Video mode), the picture (the stage shows it: Video mode; its face, the video or the audio face over an audio-only track; in Theatre with which panel beside it) and what the one video presenter
-        /// follows right now (glide: the box it glides on; stage: the stage's reservation; docked: the docked card's; none: its own geometry).</summary>
+        /// <summary>`stage{open, offered, video, picture?, panel?, videosPlay?, follows, hold{phase, remainingMs, card}, chrome{visible, cause, holds, menus,
+        /// cursorHidden}?}`: the full-screen player: open, whether the playing song's video is offered to it and shown by it, the picture and the panel on
+        /// screen, whether the lists show the videos' stills, and what the one video presenter follows right now (glide: the box it glides on; stage: the
+        /// stage's reservation; docked: the docked card's; none: its own geometry).</summary>
         static void WriteStageFacts(Utf8JsonWriter w)
         {
             w.WriteStartObject("stage");
             bool open = Shell.Ui.ImmersiveLyrics.Peek();
             w.WriteBoolean("open", open);
-            if (open) w.WriteString("mode", Stage.Diagnostics.LastMode.ToString());
             w.WriteBoolean("offered", Stage.Picture.OfferedNow());
-            w.WriteBoolean("picture", Stage.Picture.ShownPeek());
-            // Video mode over an audio-only track: the frame stays, the picture's place shows the cover and the lyrics
-            if (Stage.Picture.ShownPeek()) w.WriteString("face", Stage.Picture.AudioFacePeek() ? "audio" : "video");
-            // the first tab (none / video / overview) and whether the Up next lists show the videos' stills (contract 1.105)
-            if (open) w.WriteString("tab", Stage.Picture.TabPeek().ToString().ToLowerInvariant());
-            if (open) w.WriteBoolean("videosPlay", Stage.Picture.VideosPlayPeek());
-            bool theatre = Stage.Picture.TheatrePeek();
-            w.WriteBoolean("theatre", theatre);
-            if (theatre) w.WriteString("panel", Stage.Picture.TheatrePanePeek().ToString());
+            w.WriteBoolean("video", Stage.Picture.ShownPeek());
+            if (open)
+            {
+                w.WriteString("picture", Stage.Picture.NowPeek().ToString().ToLowerInvariant());
+                w.WriteString("panel", Stage.Picture.PanePeek().ToString().ToLowerInvariant());
+                w.WriteBoolean("videosPlay", Stage.Picture.VideosPlayPeek());
+            }
             w.WriteString("follows", Video.PresenterFollows());
             // the end hold (Playback.EndHold.cs): none / counting (the card is up, what is left of the countdown) / waiting (cancelled, at the end)
             var hold = Playback.EndHoldNow.Peek();
@@ -1242,9 +1256,6 @@ public static partial class Diagnostics
                 w.WriteString("holds", Stage.ChromeHoldsText(idle.Holds));
                 w.WriteNumber("menus", idle.MenuHolds);
                 w.WriteBoolean("cursorHidden", idle.CursorHidden);
-                // what counts for the pointer (Theatre: the picture alone) and whether the pointer was last seen outside it
-                w.WriteString("region", idle.Region);
-                w.WriteBoolean("pointerOutside", idle.PointerOutsideRegion);
                 w.WriteEndObject();
             }
             w.WriteEndObject();

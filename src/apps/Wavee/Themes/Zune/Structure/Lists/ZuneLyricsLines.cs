@@ -1,11 +1,10 @@
 // ── Themes/Zune/Structure/Lists/ZuneLyricsLines.cs — Zune's lyrics lines style (themes plan 6.3; P5 Z3) ───────────────────────────
 //
-// The `LyricsLinesStyle` Zune registers under `StyleKeys.LyricsLines` (Z-Lyrics and its -Compact / -Small / -Huge twins):
+// The `LyricsLinesStyle` Zune registers under `StyleKeys.LyricsLines`, the side pane's lines (the players' are `CommonPlayerLyrics`):
 //
 //   LINE LEVEL   every line is one line of type: Zune never wipes word by word (a word-synced document is drawn as its lines; no glyph
 //                wipe is set, so the core's frame driver, which writes a wipe only where one exists, leaves the lines alone).
-//   ACCENT       the line being sung is the accent (`R.Ink.AccentAction` on the theme surfaces, the stage's accent signal where the stage
-//                hands one); every other line is the surface's ink.
+//   ACCENT       the line being sung is the accent (`R.Ink.AccentAction`); every other line is the surface's ink.
 //   RAMP         the distance is OPACITY (the board's 1 · .45 · .24 · .14 · .11 ramp is the core's `Lyrics.Emphasis.OpacityOf`
 //                springing on each line's emphasis); no scale, no blur ladder beyond the core's depth of field.
 //   TRANSLATION  the secondary line (translation or romanization, the user's choice) under its lyric at 0.625 of the line in the 300 weight,
@@ -93,11 +92,7 @@ internal static class ZuneLyricsLines
     /// <summary>An untimed (or suppressed) document: a reading block, left-aligned, wrapped, never cut; no highlight, no follow.</summary>
     static Element Unsynced(ILyricsHost host, Lyrics.Doc doc)
     {
-        // A mount in a small box (the mini player's: ILyricsHost.Gutter) reads its unsynced lines at the timed rows' type on its own gutter, so
-        // the face keeps one column, one size and the timed rows' light weight whether or not the song is timed.
-        var m = host.Gutter is not null
-            ? host.Metrics with { Weight = R.Type.LyricsLine("").ResolvedWeight }
-            : Lyrics.Surface.Unsynced(host.Large, host.IsPodcast).Scaled(host.TypeScale);
+        var m = Lyrics.Surface.Unsynced(host.Large, host.IsPodcast);
         var ink = host.Ink.Primary with { A = Lyrics.Surface.UnsyncedAlpha };
         var rows = new Element[doc.Lines.Count];
         for (int i = 0; i < rows.Length; i++)
@@ -117,8 +112,7 @@ internal static class ZuneLyricsLines
         float pad = Lyrics.Surface.UnsyncedBlockPad(host.Large);
         return new ScrollEl
         {
-            Grow = 1f, MinHeight = 0f, AutoEdgeFade = !host.BoxFades, SuppressScrollBar = true,
-            AutoEdgeFadeBand = Lyrics.Surface.StageEdgeFade(host.OnStage, host.Large, host.IsPodcast, host.TypeScale),
+            Grow = 1f, MinHeight = 0f, AutoEdgeFade = true, SuppressScrollBar = true,
             ScrollKey = "lyrics:unsynced:" + doc.TrackId,
             Content = new BoxEl { Direction = 1, Padding = new Edges4(0f, pad, 0f, pad), Children = rows },
         };
@@ -152,8 +146,7 @@ internal static class ZuneLyricsLines
             Grow = 1f,
             MinHeight = 0f,
             MeasureAll = lines.Count <= Lyrics.Surface.MeasureAllCap,
-            AutoEdgeFade = !host.BoxFades,
-            AutoEdgeFadeBand = Lyrics.Surface.StageEdgeFade(host.OnStage, host.Large, host.IsPodcast, host.TypeScale),
+            AutoEdgeFade = true,
             SuppressScrollBar = true,
             Handle = host.Scroll,
             OnRealized = host.SetViewport,
@@ -181,8 +174,6 @@ internal sealed class ZuneLyricsRow : Component
 
     static readonly SpringParams s_opacitySpring = SpringParams.FromResponse(0.18f, 1.0f);
 
-    static readonly SpringParams s_scaleSpring = SpringParams.FromResponse(0.30f, 0.90f);
-
     public ZuneLyricsRow(ILyricsHost host, int index, Lyrics.Line line, Signal<int> emphasis, long nextStart)
     {
         _host = host;
@@ -196,19 +187,12 @@ internal sealed class ZuneLyricsRow : Component
         _onDof = h => host.ReportDofNode(index, h);
         _onClick = () => host.SeekToLine(index);
         // The line just left (see Render): the accent until the next line starts on the lyrics clock, then the surface's ink.
-        _justLeftInk = () => host.Now.Value < _nextStart ? host.Accent?.Value ?? R.Ink.AccentAction : host.Ink.Primary;
+        _justLeftInk = () => host.Now.Value < _nextStart ? R.Ink.AccentAction : host.Ink.Primary;
     }
-
-    /// <summary>The row's opacity rung: the mini player's flat picture (<see cref="Lyrics.MiniRows"/>: Zune's rows not sung draw the full ink), else
-    /// the theme's ladder.</summary>
-    static float RowOpacity(ILyricsHost host, int emphasis)
-        => Lyrics.MiniRows.Opacity(host, emphasis, 1f) is var flat && !float.IsNaN(flat)
-            ? flat
-            : ZuneListRules.LyricRowOpacity(emphasis, R.IsLight);
 
     void RetargetOpacity()
     {
-        float to = RowOpacity(_host, _emphasis.Value);
+        float to = ZuneListRules.LyricRowOpacity(_emphasis.Value, R.IsLight);
         var ctx = Context;
         if (ctx.Anim is not { } anim || ctx.HostNode.IsNull) return;
         anim.Spring(ctx.HostNode, AnimChannel.Opacity, to, s_opacitySpring);
@@ -226,25 +210,18 @@ internal sealed class ZuneLyricsRow : Component
         bool isActive = Lyrics.Emphasis.DistOf(e) == 0;
         var ink = host.Ink;
         var m = host.Metrics;
-        // the stage's lines in the board's rhythm (Z-Lyrics: the display face at 300, the line a ratio of the type, a tier's gap); the rail keeps the core's
-        var facts = UseContext(ThemeFactsContext.Signal);
-        var rhythm = host.OnStage && facts is not null && !host.IsPodcast ? ZuneStageTiers.StageOf(facts.Value.Tiers).LyricsRhythm : null;
-        float laid = rhythm is null ? m.FontSize : MathF.Round(m.FontSize * rhythm.ActiveScale);
-        if (rhythm is not null)
-            m = m with { FontSize = laid, LineHeight = MathF.Round(laid * rhythm.LineRatio), RowPad = rhythm.RowPad, Weight = rhythm.Weight, SidePad = rhythm.ActiveScale > 1f ? 0f : m.SidePad };
         float reserve = Lyrics.RowRender.HasReserve(shape) ? Lyrics.Interlude.ReserveDip(host.Large) : 0f;
-        if (float.IsNaN(_seedOpacity)) _seedOpacity = RowOpacity(host, e);
+        if (float.IsNaN(_seedOpacity)) _seedOpacity = ZuneListRules.LyricRowOpacity(e, R.IsLight);
         float blur = host.Follow.Peek() == Lyrics.FollowMode.Following ? host.DofShownFor(index) : 0f;
 
-        // The active line is the accent: the stage's own accent signal where it hands one, else the style's.
-        ColorF accent = host.Accent is { } stageAccent && isActive ? stageAccent.Value : R.Ink.AccentAction;
+        ColorF accent = R.Ink.AccentAction;
         ColorF lineInk = ZuneListRules.LyricsLineInk(isActive, accent, ink.Primary);
         // THE LINE STILL SUNG: the emphasis hands off on the LEAD-shifted clock (Lyrics.LeadMs before the next line starts), so the line the singer is still on
         // lost its accent early while the next one waited for its first word: for a moment no line was lit (owner video 2026-10-25). The line just left
         // keeps the accent on TRUE time, until the next line starts, then rests; a bound ink over the lyrics clock, so the flip costs no render.
         bool justLeft = !isActive && (e & Lyrics.Emphasis.PastBit) != 0 && Lyrics.Emphasis.DistOf(e) == 1 && _nextStart != long.MaxValue;
         Prop<ColorF> boundInk = justLeft ? Prop.Of(_justLeftInk) : lineInk;
-        var weight = rhythm is null ? R.Type.LyricsLine("").ResolvedWeight : rhythm.Weight;
+        var weight = R.Type.LyricsLine("").ResolvedWeight;
 
         // WORD TIMING (Z-Lyrics): on a word-synced line the sung line's words FILL as they are sung: the accent sweeps across the line over the dimmed ink, on the
         // core's glyph wipe (the frame driver finds it on this node and drives the split from the lyrics clock). No halo and no per-word rise: Zune is flat. A line
@@ -262,7 +239,6 @@ internal sealed class ZuneLyricsRow : Component
             Color = boundInk, MaxLines = 0, Trim = TextTrim.None, OnRealized = _onLine, Wipe = wipe,
             BrushTransitionMs = Design.Motion.Fast,   // the rest <-> accent flip never snaps in one frame
         };
-        if (rhythm is not null) main = main.As<TextEl>() with { FontFamily = R.Type.DisplayFace, CharSpacing = rhythm.Tracking };
 
         string? secondaryText = host.SecondaryLine.Value switch
         {
@@ -280,26 +256,18 @@ internal sealed class ZuneLyricsRow : Component
                   Margin = new Edges4(0f, Lyrics.Surface.SecondaryGapDip, 0f, 0f),
               }];
 
-        // a row that is not sung rests at the core's size: its scale springs 1 / ActiveScale <-> 1 from the left edge, the layout never moves (the row has no side padding while it scales, so its left edge is the text's)
-        float rest = rhythm is null || rhythm.ActiveScale <= 1f || isActive ? 1f : 1f / rhythm.ActiveScale;
-        var scaleKey = DepKey.From(isActive ? 2 : 0);
-        UseSpring(AnimChannel.ScaleX, rest, s_scaleSpring, scaleKey);
-        UseSpring(AnimChannel.ScaleY, rest, s_scaleSpring, scaleKey);
-
         return new BoxEl
         {
             Direction = 1,
-            ScaleX = rest, ScaleY = rest, TransformOriginX = 0f, TransformOriginY = 0.5f,
             Opacity = _seedOpacity,
             Shrink = 0f,
             Padding = new Edges4(m.SidePad, m.RowPad + reserve, m.SidePad, m.RowPad),
             Justify = FlexJustify.Center,
             AlignItems = FlexAlign.Stretch,
-            // A mount whose lines are a picture (the mini player's, ILyricsHost.Inert) takes no click: the window's click and wheel are its own.
-            Cursor = _host.Inert ? null : CursorId.Hand,
-            OnClick = _host.Inert ? null : _onClick,
-            Role = _host.Inert ? AutomationRole.None : AutomationRole.Button,
-            Focusable = !_host.Inert,
+            Cursor = CursorId.Hand,
+            OnClick = _onClick,
+            Role = AutomationRole.Button,
+            Focusable = true,
             AllowFocusOnInteraction = false,
             Children = [new BoxEl { Direction = 1, Blur = blur, OnRealized = _onDof, Children = column }],
         };

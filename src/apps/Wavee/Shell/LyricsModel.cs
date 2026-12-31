@@ -34,12 +34,8 @@ namespace Wavee;
 public enum LyricsState : byte { Nothing, Loading, NoLyrics, Failed, Unsynced, Synced, Offline }
 
 /// <summary>Which surface a model belongs to (mount config, frozen for the model's life).</summary>
-/// <param name="Large">Stage metrics (type, gutter, band, σ ladder) rather than the rail's.</param>
-/// <param name="OnMedia">Painted on media ink (the stage, or the rail's on-media mode) rather than theme ink.</param>
-/// <param name="OnStage">The fullscreen stage's view — an EXPLICIT flag: <see cref="OnMedia"/> is also true for the rail's
-/// on-media mode, which keeps its blur. The stage resolves blur strength 0.</param>
-/// <param name="TypeScale">The stage's type scale over the authored metrics (1 on the rail and the reader).</param>
-public readonly record struct LyricsSurface(bool Large, bool OnMedia, bool OnStage, float TypeScale = 1f);
+/// <param name="Large">The full screen's metrics (the dots, the halo) rather than the side pane's.</param>
+public readonly record struct LyricsSurface(bool Large);
 
 /// <summary>What a document offered mid-song should do: nothing (not richer), land now, or wait for the next hand-off.</summary>
 public enum UpgradeVerdict : byte { Ignore, Apply, Hold }
@@ -211,6 +207,7 @@ public sealed class LyricsModel
 
     long _lastSampleStamp = long.MinValue;   // the host sample (PosQpc ms stamp) already fed to the clock
     int _lastSamplePos = int.MinValue;
+    int _lastTimingMs;                       // the song's correction (`Lyrics.Shift`) the last frame was read with
     long _lastClockLogMs;                    // FrameTime.NowMs of the last `lyrics.clock` line (0 = not baselined)
 
     /// <summary>Seed the media clock from an authoritative position, and absorb the host's CURRENT sample so the next step
@@ -236,7 +233,8 @@ public sealed class LyricsModel
     /// and mapped onto QPC through its AGE; then the clock is queried at the frame's present time. A paused or unowned
     /// surface reads the authoritative position. <paramref name="probeNowMs"/> (the advance probe) drives the clock
     /// synchronously instead. <paramref name="jumped"/> is true when the sample SNAPPED the clock (the first sample, a real
-    /// seek / transfer / track change): the view then treats the next follow as a fresh landing.</summary>
+    /// seek / transfer / track change) or the reader moved the song's lines: the view then treats the next follow as a fresh landing.
+    /// The time returned is the lyrics' own (<see cref="Lyrics.Shift"/>).</summary>
     public long ReadMediaTime(long probeNowMs, out bool playing, out bool jumped)
     {
         jumped = false;
@@ -261,7 +259,10 @@ public sealed class LyricsModel
             // The play state flipped with no fresh sample: feed the EDGE at the authoritative position NOW.
             if (Clock.OnSample(auth, Lyrics.SampleClock.NowQpc(), playing, snap.ContentRate)) jumped = true;
         }
-        return playing ? Clock.At(FrameTime.NowQpc) : auth;
+        int timing = OwnsPlayback ? Lyrics.Shift.Now() : 0;
+        if (timing != _lastTimingMs) { _lastTimingMs = timing; jumped = true; }
+        long at = playing ? Clock.At(FrameTime.NowQpc) : auth;
+        return OwnsPlayback ? Lyrics.Shift.Adjust(at) : at;
     }
 
     /// <summary>Always-on (never an env switch): one line per 30 s of wall time while a timed document plays.</summary>
@@ -465,7 +466,7 @@ public sealed class LyricsModel
         var doc = Doc;
         if (doc is null || (uint)index >= (uint)doc.Lines.Count) return;
         Sink?.ResetFollow();
-        long ms = doc.Lines[index].StartMs;
+        long ms = Lyrics.Shift.SeekTo(doc.Lines[index].StartMs);
         Playback.SeekTo((int)Math.Clamp(ms, 0L, int.MaxValue));
         RebaseClock(ms);
         Sink?.SeekLanded();

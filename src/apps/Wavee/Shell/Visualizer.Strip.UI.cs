@@ -1,16 +1,11 @@
-// ── Shell/Visualizer.Strip.UI.cs ───────────────────────────────────────────────────────────────────────────────────────
-// The spectrum the visualizer LAYOUTS draw (Stage.Layouts.cs): StripBars (the Main board's 72 accent bars), StripLine (the hero
-// boards' 120 / 140 ink bars) and RingAround (the Centered board's ring of 96 radial capsules about the cover)
+// ── Shell/Visualizer.Strip.UI.cs ────────────────────────────────────────────────────────
+// the spectrum the full-screen player draws with the cover or the artist's photo: StripBars (72 accent bars), StripLine (120 ink bars) and
+// RingAround (96 radial capsules about a round cover)
 //
 // Role: UI
 // Owner: K
-// Wave: 7
-// Budget: 220 lines
-// Spec: Main.dc.html (72 bars · gap 4 · top radius 3 · height 10 + 104·env·(1 − 0.5x) of 120 · alpha 0.22 + 0.38·env),
-//       Hero.dc.html (120 bars · gap 3 · 4 + 44·env of 56 · ink at 0.12 + 0.33·env), HeroLyrics.dc.html (140 bars · 36 tall),
-//       Centered.dc.html (96 capsules · r = 232 of a 320 cover · len 6 + 38·env · width 4 · alpha 0.3 + 0.5·env)
 //
-// ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────────────�
 // ONE small RepaintBoundary per strip, ONE SpriteFieldEl in it, refilled by a Prop.Of thunk over the slab's band signals — the
 // Bars / Ring faces' contract (Visualizer.Fluent.UI.cs): the thunk fires at most once per clock batch, so a settled stage costs
 // nothing, and a step re-rasters only this box (the strip's rect or the ring's square), never the lyrics or the photo around it.
@@ -21,14 +16,13 @@ using FluentGpu.Foundation;
 using FluentGpu.Signals;
 
 using Geo = Wavee.Visualizer.FluentGeometry;
-using Ink = Wavee.Theming.Roles.StageInk;
 
 namespace Wavee;
 
 public static partial class Visualizer
 {
-    /// <summary>The Main board's bar count and the hero boards' line counts.</summary>
-    public const int StripBarCount = 72, StripLineCount = 120, StripLineLyricsCount = 140, StripRingCount = 96;
+    /// <summary>How many bars, line bars and capsules.</summary>
+    public const int StripBarCount = 72, StripLineCount = 120, StripRingCount = 96;
 
     /// <summary>The strip box: a clipped, hit-transparent, repainting-on-its-own box of exactly the strip's rect.</summary>
     static Element StripFrame(float w, float h, SpriteFieldEl field) => new BoxEl
@@ -78,14 +72,13 @@ public static partial class Visualizer
         });
     }
 
-    /// <summary>The hero boards' strip: <see cref="StripLineCount"/> (<see cref="StripLineLyricsCount"/> under the lyrics pane) ink
-    /// bars on a 3-DIP gap, centred on the strip's midline, height 7 % + 80 % of the strip, ink at alpha 0.12 + 0.33·v.</summary>
-    public static Element StripLine(Slab slab, float w, float h, bool lyrics)
+    /// <summary>The line: <see cref="StripLineCount"/> bars on a 3-DIP gap, centred on the strip's midline, height 7 % + 80 % of the strip, in
+    /// <paramref name="ink"/> at alpha 0.12 + 0.33·v.</summary>
+    public static Element StripLine(Slab slab, float w, float h, ColorF ink)
     {
-        int n = lyrics ? StripLineLyricsCount : StripLineCount;
+        int n = StripLineCount;
         float motion = FluentMotion;
         float gap = 3f, bw = MathF.Max(1.5f, (w - gap * (n - 1)) / n), mid = 0.5f * h;
-        ColorF ink = Ink.Ink;
         var buf = new FluentSpriteBuffer(n);
         var bands = slab.Bands;
         return StripFrame(w, h, new SpriteFieldEl
@@ -108,14 +101,14 @@ public static partial class Visualizer
     }
 
     /// <summary>The Centered board's ring: <see cref="StripRingCount"/> radial capsules about the centre of a square box of
-    /// <see cref="Stage.Layout.RingBoxRatio"/> × <paramref name="cover"/>, inner radius 0.725 × cover, width 1.25 % of the cover, length
+    /// <see cref="Stage.Ring.BoxRatio"/> × <paramref name="cover"/>, inner radius 0.725 × cover, width 1.25 % of the cover, length
     /// 1.9 % + 12 % × v (the board's 6 + 38 of a 320 cover), the accent at alpha 0.3 + 0.5·v. The cover itself is the Hero's node.</summary>
     public static Element RingAround(Slab slab, float cover)
     {
         int n = StripRingCount;
         float motion = FluentMotion;
-        float box = Stage.Layout.RingBoxRatio * cover, c0 = 0.5f * box;
-        var (radius, bw, len0, gain) = Stage.Layout.RingMetrics(cover);
+        float box = Stage.Ring.BoxRatio * cover, c0 = 0.5f * box;
+        var (radius, bw, len0, gain) = Stage.Ring.Metrics(cover);
         var angle = new float[n]; var cos = new float[n]; var sin = new float[n]; var map = new int[n];
         for (int k = 0; k < n; k++) { angle[k] = Geo.RingAngle(k, n); cos[k] = MathF.Cos(angle[k]); sin[k] = MathF.Sin(angle[k]); map[k] = Geo.RingBand(k, n); }
         var buf = new FluentSpriteBuffer(n);

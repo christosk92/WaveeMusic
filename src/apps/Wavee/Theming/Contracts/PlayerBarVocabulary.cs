@@ -28,22 +28,20 @@ public enum RightSlot : ushort
     Devices = 1 << 7,
     Expand = 1 << 8,
     More = 1 << 9,
-    /// <summary>The mini player (#197): between the queue / devices and full screen, wherever full screen is.</summary>
+    /// <summary>The mini player (#197): before full screen at the row's end, wherever full screen is.</summary>
     Mini = 1 << 10,
-    /// <summary>The view split (contract 1.93): the panel on now playing, with the mini player and full screen behind its chevron. It
-    /// follows the devices, set apart from the panel toggles before it; a level has it INSTEAD of <see cref="Mini"/> and
-    /// <see cref="Expand"/>.</summary>
-    View = 1 << 11,
+    /// <summary>The panel on now playing: a level that has it sets it apart from the panel toggles before it.</summary>
+    NowPlaying = 1 << 11,
 }
 
-/// <summary>The right cluster's ROW order (the bits are presence, not order: <see cref="RightSlot.Mini"/> is the newest bit and sits
-/// before full screen).</summary>
+/// <summary>The right cluster's ROW order (the bits are presence, not order). The two other players end it, in every theme: the mini player, then full
+/// screen.</summary>
 public static class RightSlotOrder
 {
     public static readonly RightSlot[] All =
     [
         RightSlot.Shuffle, RightSlot.Repeat, RightSlot.Volume, RightSlot.VolumeSlider, RightSlot.Lyrics, RightSlot.Video, RightSlot.Queue,
-        RightSlot.Devices, RightSlot.View, RightSlot.Mini, RightSlot.Expand, RightSlot.More,
+        RightSlot.Devices, RightSlot.NowPlaying, RightSlot.More, RightSlot.Mini, RightSlot.Expand,
     ];
 }
 

@@ -479,7 +479,7 @@ public static partial class Diagnostics
             Playback.PlayContext(canvas ? "spotify:track:tr" + Entities.FakeCanvasTracks[0] : "spotify:track:tr0");
             if (s_options.StageDemo)
             {
-                if (s_options.StageViz) Prefs.Stage.SetMode((int)Stage.Mode.Visualizer);
+                if (s_options.StageViz) { Prefs.Stage.SetPicture(Stage.PictureKind.Visualizer); Prefs.Stage.SetPanel(Stage.PaneKind.None, video: false); }
                 if (s_options.StageWindowed) ImmersiveService.Shared.KeepWindowed = true;
                 Stage.Open(null, "probe");
             }

@@ -4,11 +4,10 @@
 // sizes it: the surface's layout is exactly what it is without Canvas, with or without a canvas, before and after it lands (no jump, no
 // empty frame). Without a canvas (none, unknown yet, the setting off, a music video on the video host) the layer draws NOTHING.
 //
-// WITH ONE, three layers fade in over the art (MotionTok.StandardEnter):
+// WITH ONE, two layers fade in over the art (MotionTok.StandardEnter):
 //   · the poster: the canvas's own still (the .thmb jpg), cropped to the box, shown until the first video frame;
 //   · the video: a decorative MediaPlayerElement (no chrome, no poster, transparent until its first frame) over the poster, cropped to the
-//     box (UniformToFill) — mounted only on the surface that OWNS the one player (Canvas.cs) once the previous presenter let go;
-//   · the surface's scrim, when it has one (the stage's veil), so its text reads over the video as it reads over the art.
+//     box (UniformToFill) — mounted only on the surface that OWNS the one player (Canvas.cs) once the previous presenter let go.
 // A track change keys the stack per track: the old one fades out, the new one fades in from its poster.
 //
 // A FADING FOOT (`Ramp`, provided by a surface that fades its canvas into what is under it: Classic's edge-to-edge canvas). The video fades
@@ -32,24 +31,14 @@ public static partial class CanvasVideo
     /// everywhere else, where the canvas is opaque. A stable signal: the surface writes it when its geometry changes, never per frame at rest.</summary>
     public static readonly Context<IReadSignal<VideoAlphaRamp>?> Ramp = new(null);
 
-    /// <summary>The surface's canvas layer: a ZStack child that fills its box. <paramref name="scrim"/> (alpha &gt; 0) is drawn over the
-    /// video, for a surface whose own scrim sits under it.</summary>
-    public static Element Layer(Surface surface, CornerRadius4 corners = default, ColorF scrim = default, bool on = true)
-        => Embed.Comp(new LayerProps(surface, corners, scrim, on), static () => new LayerView());
+    /// <summary>The surface's canvas layer: a ZStack child that fills its box.</summary>
+    public static Element Layer(Surface surface, CornerRadius4 corners = default, bool on = true)
+        => Embed.Comp(new LayerProps(surface, corners, on), static () => new LayerView());
 
-    /// <summary>The full-screen stage's canvas layer, over its backdrop and under its face: shown in the modes whose picture IS the backdrop
-    /// (Lyrics, Queue) when the player style is Canvas. Under the visualizer and the artist photo the face covers the backdrop, so no canvas
-    /// decodes there. <paramref name="scrim"/> is the stage's own veil, repeated over the video so the lyrics read as they read over the art.</summary>
-    public static Element StageLayer(Stage.Mode mode, ColorF scrim)
-        => Layer(Surface.Stage, default, scrim, on: StageShows(mode));
-
-    /// <summary>Does the stage show a canvas in <paramref name="mode"/>? Only in the modes whose picture is the backdrop, and only while the
-    /// player style is Canvas: Canvas is a player style, never a separate switch (owner, 2026-11-08), so the full-screen background follows the
-    /// one choice the now-playing panel and Settings › Now playing make. Any other style keeps the blurred cover behind the lyrics (0.3.8 put
-    /// the canvas there whatever the style, with no way to turn it off but the global Show Canvas setting). Reactive: reads the style's epoch,
-    /// so the stage swaps its background the moment the style changes.</summary>
-    public static bool StageShows(Stage.Mode mode)
-        => mode is Stage.Mode.Lyrics or Stage.Mode.Queue && Rail.PlayerPrefs.Style() == Rail.PlayerCatalog.Canvas;
+    /// <summary>The full-screen player's canvas layer. Mounted for the stage's life and <paramref name="on"/> while Canvas is the picture it shows
+    /// (<c>Stage.PictureKind.Canvas</c>, chosen there: the full screen's picture is its own choice, the now-playing panel's player style is the panel's), so
+    /// the canvas that leaves for another picture leaves through its own still.</summary>
+    public static Element StageLayer(bool on) => Layer(Surface.Stage, on: on);
 
     /// <summary>A box that fills a ZStack it is placed in, also as a COMPONENT ROOT (the anchor mirrors the root's participation:
     /// Stretch fills the width, Grow + Basis 0 the height — <c>Stage.Layer</c>'s shape).</summary>
@@ -62,7 +51,7 @@ public static partial class CanvasVideo
     /// <summary>The poster's decode size: the tallest .thmb rendition (512).</summary>
     const float PosterDecodePx = 512f;
 
-    internal sealed record LayerProps(Surface Surface, CornerRadius4 Corners, ColorF Scrim, bool On);
+    internal sealed record LayerProps(Surface Surface, CornerRadius4 Corners, bool On);
 
     sealed class LayerView : Component
     {
@@ -119,8 +108,8 @@ public static partial class CanvasVideo
             return FillBox with { HitTestVisible = false, Children = stacks.ToArray() };
         }
 
-        /// <summary>One canvas's stack (keyed by its uri, fading in on entry and out on exit): its poster, its video when it presents, the
-        /// surface's scrim. Without the video the poster always draws (the leaving frame); with it, the hole erases it, so it stops drawing
+        /// <summary>One canvas's stack (keyed by its uri, fading in on entry and out on exit): its poster, and its video when it
+        /// presents. Without the video the poster always draws (the leaving frame); with it, the hole erases it, so it stops drawing
         /// once a frame is presented. Under a <see cref="Ramp"/> (<paramref name="ramp"/>, down the layer) the poster's box stops at the ramp's
         /// end, its top held where the full box puts it, and its own band fades it from the ramp's start, as the video fades.</summary>
         static Element Stack(string uri, string poster, LayerProps p, bool video, IReadSignal<VideoAlphaRamp>? rampSig, VideoAlphaRamp ramp)
@@ -146,8 +135,6 @@ public static partial class CanvasVideo
                 });
             if (video)
                 kids.Add(Embed.Comp(new VideoProps(surface, p.Corners.TopLeft, rampSig), static () => new VideoView()) with { Key = "canvas-video" });
-            if (p.Scrim.A > 0f)
-                kids.Add(new BoxEl { AlignSelf = FlexAlign.Stretch, JustifySelf = FlexAlign.Stretch, HitTestVisible = false, Fill = p.Scrim, BrushTransitionMs = Stage.Tone.CrossFadeMs });
             return FillBox with
             {
                 Key = "canvas:" + uri,
