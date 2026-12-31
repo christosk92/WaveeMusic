@@ -30,6 +30,7 @@ using FluentGpu.Signals;
 using FluentGpu.Theming;
 using Wavee.Theming;
 using Wavee.Theming.Contracts;
+using Wavee.Themes.Common;
 using static FluentGpu.Dsl.Ui;
 using ViewSlots = FluentGpu.Theming.Slots;
 
@@ -271,7 +272,7 @@ internal static class WinUiTitleBar
     }
 
 
-    /// <summary>The Wavee mark (tabs off, Shell-Top `appMark`): a 16 accent square and the app's name in Caption, 8 after Forward.</summary>
+    /// <summary>The Wavee mark (tabs off, Shell-Top `appMark`): the app's own icon at 16 and the app's name in Caption, 8 after Forward.</summary>
     private static Element Mark() => new BoxEl
     {
         Key = WinUiFrameRules.MarkKey, Direction = 0, AlignItems = FlexAlign.Center, Gap = WinUiFrameRules.MarkGap,
@@ -281,7 +282,7 @@ internal static class WinUiTitleBar
             new BoxEl
             {
                 Width = WinUiFrameRules.MarkSize, Height = WinUiFrameRules.MarkSize, Shrink = 0f,
-                Corners = CornerRadius4.All(WinUiFrameRules.MarkRadius), Fill = Prop.Of(static () => Tok.AccentDefault),
+                Children = [AppIconMark.Image(WinUiFrameRules.MarkSize, CornerRadius4.All(WinUiFrameRules.MarkRadius))],
             },
             R.Type.Wordmark(Loc.Get(Strings.Theme.Winui.Frame.AppName)),
         ],
