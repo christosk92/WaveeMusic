@@ -81,6 +81,14 @@ public static partial class Stage
         return id.Length == 0 || Lyrics.Store.Answered(id) && !Lyrics.Store.AnsweredOffline(id) ? LyricState.None : LyricState.Pending;
     }
 
+    /// <summary>What a player's pictures need and nobody sees: the artist's photo, looked up only while <paramref name="photo"/> holds, and the
+    /// visualizers' clock.</summary>
+    internal static Element PictureMachinery(Func<bool> photo) => new BoxEl
+    {
+        Width = 0f, Height = 0f, HitTestVisible = false,
+        Children = [Flow.Show(photo, Embed.Comp(static () => new HeroFacts())), Embed.Comp(static () => new Visualizer.Clock())],
+    };
+
     /// <summary>Zero-size. Asks for the playing song's lyrics on its change (after the paint: the ask may read a cached file); what comes back is
     /// <c>ctx.Words</c>.</summary>
     sealed class LyricFacts : Component

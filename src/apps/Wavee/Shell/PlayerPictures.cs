@@ -37,6 +37,32 @@ public static class PlayerPictures
     /// <summary>Every picture in its order; with <paramref name="video"/> the song's music video stands after the photo. The caller only reads it.</summary>
     public static PlayerPicture[] List(bool video) => video ? s_withVideo : s_all;
 
+    /// <summary>Where <paramref name="picture"/> stands in the list without a video; -1 = not in it.</summary>
+    public static int IndexOf(PlayerPicture picture) => Array.IndexOf(s_all, picture.IsFace ? new PlayerPicture(picture.Kind, Visualizer.Catalog.Successor(picture.Face)) : picture);
+
+    /// <summary>The names as word keys, in the list's order: the Settings page's choices.</summary>
+    public static string[] NameKeys() => Array.ConvertAll(s_all, static p => p.NameKey);
+
+    // ── the mini player's stored number (`Platform.Keys.MiniPlayerFace`) ───────────────────────────────────────────
+    // The first eight are the pictures the mini player had of its own; 1 was the lyrics, which have the drawer now, and 3 its own spectrum, which is the
+    // Bars visualizer. An older version reads a number it does not know as the cover.
+
+    const int StoredLyrics = 1, StoredSpectrum = 3, StoredArtist = 8, StoredFaces = 16;
+
+    static readonly Stage.PictureKind[] s_stored =
+        [Stage.PictureKind.Cover, Stage.PictureKind.Cover, Stage.PictureKind.Canvas, Stage.PictureKind.Visualizer, Stage.PictureKind.Vinyl, Stage.PictureKind.Cd, Stage.PictureKind.Cassette, Stage.PictureKind.Reel, Stage.PictureKind.Artist];
+
+    /// <summary>The stored number was the lyrics picture: they open in the drawer.</summary>
+    public static bool WasLyrics(int stored) => stored == StoredLyrics;
+
+    public static PlayerPicture FromStored(int stored)
+        => stored >= StoredFaces ? new PlayerPicture(Stage.PictureKind.Visualizer, (Visualizer.Kind)Visualizer.Catalog.Coerce(stored - StoredFaces))
+            : stored == StoredSpectrum ? new PlayerPicture(Stage.PictureKind.Visualizer, Visualizer.Kind.Bars)
+            : new PlayerPicture((uint)stored < (uint)s_stored.Length ? s_stored[stored] : Stage.PictureKind.Cover);
+
+    public static int ToStored(PlayerPicture picture)
+        => picture.IsFace ? StoredFaces + (int)picture.Face : picture.Kind == Stage.PictureKind.Artist ? StoredArtist : Math.Max(0, Array.IndexOf(s_stored, picture.Kind));
+
     static PlayerPicture[] Build(bool video)
     {
         var list = new List<PlayerPicture>(s_covers.Length + 1 + Visualizer.Catalog.ShownCount);

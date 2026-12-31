@@ -403,22 +403,6 @@ public static partial class Shell
         /// <summary>The bar's key map: Left / Right step the scrub ladder, Up / Down the volume, Space toggles play.
         /// <paramref name="focusedContainer"/> is whether the bar itself holds the focus (the keys are the container's, never a
         /// child's).</summary>
-        static void OnPlayerKey(KeyEventArgs e, bool focusedContainer)
-        {
-            var intent = PlayerKey(e.KeyCode, focusedContainer, e.Handled, e.Ctrl || e.Alt, e.Shift);
-            if (intent == PlayerKeyIntent.None) return;
-            e.Handled = true;
-            switch (intent)
-            {
-                // The keyboard scrub ladder (D4): 5 s, 15 s, 30 s while held, Shift = 1 s; one seek commits when the key goes quiet.
-                case PlayerKeyIntent.SeekBack: ScrubController.KeyStep(-1, fine: false); break;
-                case PlayerKeyIntent.SeekForward: ScrubController.KeyStep(1, fine: false); break;
-                case PlayerKeyIntent.SeekBackFine: ScrubController.KeyStep(-1, fine: true); break;
-                case PlayerKeyIntent.SeekForwardFine: ScrubController.KeyStep(1, fine: true); break;
-                case PlayerKeyIntent.VolumeDown: Playback.SetVolume(Math.Clamp(Playback.Volume.Peek() - .05f, 0f, 1f)); break;
-                case PlayerKeyIntent.VolumeUp: Playback.SetVolume(Math.Clamp(Playback.Volume.Peek() + .05f, 0f, 1f)); break;
-                case PlayerKeyIntent.Toggle: if (!e.IsRepeat) PlayerVerbs.Default.TogglePlay("playerbar.space"); break;
-            }
-        }
+        static void OnPlayerKey(KeyEventArgs e, bool focusedContainer) => RunPlayerKey(e, focusedContainer, "playerbar.space");
     }
 }

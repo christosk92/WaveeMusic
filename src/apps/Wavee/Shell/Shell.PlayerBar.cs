@@ -18,6 +18,7 @@
 using System.Globalization;
 
 using FluentGpu.Controls;
+using FluentGpu.Foundation;
 
 using Wavee.Theming.Contracts;
 
@@ -506,6 +507,27 @@ public static partial class Shell
             FluentGpu.Foundation.Keys.Space when !shift => PlayerKeyIntent.Toggle,
             _ => PlayerKeyIntent.None,
         };
+
+    /// <summary>Runs a key of the player's own map (<see cref="PlayerKey"/>) for the surface that holds the focus: the bar, the full screen, the mini
+    /// player. A step of the position needs that surface's own progress line mounted (it commits the step when the key goes quiet).
+    /// <paramref name="toggleCause"/> names Space in the log.</summary>
+    internal static void RunPlayerKey(KeyEventArgs e, bool focusedContainer, string toggleCause)
+    {
+        var intent = PlayerKey(e.KeyCode, focusedContainer, e.Handled, e.Ctrl || e.Alt, e.Shift);
+        if (intent == PlayerKeyIntent.None) return;
+        e.Handled = true;
+        switch (intent)
+        {
+            // The keyboard scrub ladder (D4): 5 s, 15 s, 30 s while held, Shift = 1 s; one seek commits when the key goes quiet.
+            case PlayerKeyIntent.SeekBack: ScrubController.KeyStep(-1, fine: false); break;
+            case PlayerKeyIntent.SeekForward: ScrubController.KeyStep(1, fine: false); break;
+            case PlayerKeyIntent.SeekBackFine: ScrubController.KeyStep(-1, fine: true); break;
+            case PlayerKeyIntent.SeekForwardFine: ScrubController.KeyStep(1, fine: true); break;
+            case PlayerKeyIntent.VolumeDown: Playback.SetVolume(Math.Clamp(Playback.Volume.Peek() - .05f, 0f, 1f)); break;
+            case PlayerKeyIntent.VolumeUp: Playback.SetVolume(Math.Clamp(Playback.Volume.Peek() + .05f, 0f, 1f)); break;
+            case PlayerKeyIntent.Toggle: if (!e.IsRepeat) PlayerVerbs.Default.TogglePlay(toggleCause); break;
+        }
+    }
 
     /// <summary>The podcast pressure map prioritizes its time-step and speed controls over secondary commands. WHAT the podcast bar
     /// carries at a level is the level's (<c>PlayerTier.PodcastSet</c>, <c>PodcastLeftW</c>: the structure's policy), not a

@@ -435,17 +435,14 @@ public static partial class Stage
             });
         }
 
-        /// <summary>The parts that draw nothing: the lyrics' demand, the artist's photo (looked up only while the photo is the picture asked for), the
-        /// visualizers' clock.</summary>
+        /// <summary>The parts that draw nothing: the lyrics' demand, and what the pictures need.</summary>
         static Element Machinery(StageCtx ctx) => new BoxEl
         {
             Width = 0f, Height = 0f, HitTestVisible = false,
             Children =
             [
                 Embed.Comp(static () => new LyricFacts()),
-                Flow.Show(() => PictureRules.Asked(ctx.Picked.Value, ctx.CoverPicked.Value, ctx.WantVideo.Value) == PictureKind.Artist,
-                    Embed.Comp(static () => new HeroFacts())),
-                Embed.Comp(static () => new Visualizer.Clock()),
+                PictureMachinery(() => PictureRules.Asked(ctx.Picked.Value, ctx.CoverPicked.Value, ctx.WantVideo.Value) == PictureKind.Artist),
             ],
         };
 
@@ -525,20 +522,7 @@ public static partial class Stage
             int step = e.Ctrl || e.Alt || _ctx.PictureNow.Peek() != PictureKind.Visualizer ? 0 : PictureRules.FaceStep(e.KeyCode);
             if (step != 0) { e.Handled = true; _verbs.StepFace(step, e.Shift); return; }
             if (e.Mods == KeyModifiers.None && !e.IsRepeat && Letter(e.KeyCode)) { e.Handled = true; return; }
-            var intent = Shell.PlayerKey(e.KeyCode, true, e.Handled, e.Ctrl || e.Alt, e.Shift);
-            if (intent == Shell.PlayerKeyIntent.None) return;
-            e.Handled = true;
-            switch (intent)
-            {
-                // The bar's keyboard scrub ladder (5 s → 15 s → 30 s while held, Shift = 1 s): the stage's own seek rail mounts its commit tick.
-                case Shell.PlayerKeyIntent.SeekBack: Shell.ScrubController.KeyStep(-1, fine: false); break;
-                case Shell.PlayerKeyIntent.SeekForward: Shell.ScrubController.KeyStep(1, fine: false); break;
-                case Shell.PlayerKeyIntent.SeekBackFine: Shell.ScrubController.KeyStep(-1, fine: true); break;
-                case Shell.PlayerKeyIntent.SeekForwardFine: Shell.ScrubController.KeyStep(1, fine: true); break;
-                case Shell.PlayerKeyIntent.VolumeDown: Playback.SetVolume(Math.Clamp(Playback.Volume.Peek() - .05f, 0f, 1f)); break;
-                case Shell.PlayerKeyIntent.VolumeUp: Playback.SetVolume(Math.Clamp(Playback.Volume.Peek() + .05f, 0f, 1f)); break;
-                case Shell.PlayerKeyIntent.Toggle: if (!e.IsRepeat) PlayerVerbs.Default.TogglePlay("stage.space"); break;
-            }
+            Shell.RunPlayerKey(e, true, "stage.space");
         }
 
         /// <summary>A letter's verb; false for a letter that has none.</summary>

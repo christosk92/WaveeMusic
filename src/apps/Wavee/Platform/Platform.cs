@@ -232,12 +232,14 @@ public static partial class Platform
         public static readonly SettingKey<string> VideoAspectMode = new("video.aspect.mode", "fit");
         public static readonly SettingKey<double> VideoCustomAspectRatio = new("video.aspect.customRatio", 16.0 / 9.0);
         public static readonly SettingKey<bool> VideoWindowAlwaysOnTop = new("video.window.ontop", true);
-        /// <summary>The mini player window (#197): where it was (screen-px "x,y,w,h", outer rect), its face, and whether it stays on top.</summary>
+        /// <summary>The mini player window (#197): where it was (screen-px "x,y,w,h", the outer rect without its open drawer), its picture
+        /// (<c>PlayerPictures.FromStored</c>), what its drawer shows (<c>MiniDrawer</c>; -1 = never chosen), and whether it stays on top.</summary>
         public static readonly SettingKey<string> MiniPlayerRect = new("mini.window.rect", "");
         public static readonly SettingKey<int> MiniPlayerFace = new("mini.face", 0);
+        public static readonly SettingKey<int> MiniPlayerDrawer = new("mini.drawer", -1);
         public static readonly SettingKey<bool> MiniPlayerOnTop = new("mini.window.ontop", true);
-        /// <summary>The mini player's "Colour from album art" per theme slot (#197): bit <c>slot</c> set = chosen on, bit <c>slot + 8</c> set =
-        /// chosen off, neither = the theme's default (Classic on, WinUI and Zune off).</summary>
+        /// <summary>"Colour from the cover" of both players per theme slot (#197): bit <c>slot</c> set = chosen on, bit <c>slot + 8</c> set =
+        /// chosen off, neither = the theme's default (Classic and WinUI on, Zune off).</summary>
         public static readonly SettingKey<int> MiniPlayerArtColour = new("mini.artcolour", 0);
 
         // ── local playback runtime (the provisioning card; RuntimePhase below). Path, pack and catalog are read and written by the
