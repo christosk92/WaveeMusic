@@ -18,6 +18,8 @@ internal static class CommonStageRules
 
     /// <summary>A part comes or goes (a panel, a picture taking another's place).</summary>
     public static readonly MotionTokenDef Swap = MotionTokenDef.Eased(250f, Easing.FluentStandard, ReducedMotionPolicy.KeepFade);
+    /// <summary>The dots stand at the row's other end on a narrow stage: they fade there (a declared swap), they do not run across the row.</summary>
+    public static readonly EnterExit SideSwap = SwapFamilies.Declare("stage.side", CommonStageParts.Faded);
 
     /// <summary>The picture, the title and the panel go to their new places as a panel opens or closes.</summary>
     public const float GlideMs = 380f;
@@ -95,7 +97,11 @@ internal static class CommonStageRules
     /// <summary>The device's name; the air around it and before it (em), and the most of the row it takes (units).</summary>
     public static readonly StageSize Device = new(1.05f, 14f, 24f);
     public const float DevicePad = 0.8f, DeviceGap = 0.6f, DeviceMax = 17f;
+    /// <summary>The volume's line; it gives way where the row is tight, down to its least.</summary>
     public static readonly StageSize VolumeW = new(8f, 72f, 180f);
+    public const float VolumeLeast = 36f;
+    /// <summary>What the end of the row has left for that line, with <paramref name="beside"/> buttons before it: the play button keeps the middle.</summary>
+    public static float VolumeRoom(Stage.Layout l, int beside) => (l.Dock.W - 4f * (l.B + ClusterGap * l.U) - l.PlaySize) / 2f - beside * (l.B + EndGap * l.U);
     /// <summary>A finger's reach: what a smaller target is widened to, and how far the time at the line's end reaches past its digits.</summary>
     public const float Reach = 40f, TimeReach = 5f;
 

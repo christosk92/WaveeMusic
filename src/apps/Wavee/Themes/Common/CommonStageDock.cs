@@ -97,7 +97,7 @@ internal static class CommonStageDock
             var cluster = new StageButton { Glyph = S.ClusterGlyph };
 
             var heart = T.Heart(in k, f.Episode, f.Saved, f.Like);
-            var more = CommonStageSheet.More(p, in k);
+            var more = CommonStageSheet.More(p, in k) with { Enter = S.SideSwap, Exit = S.SideSwap, Transition = S.Swap };
             var previous = P.Button(in k, SegoeGlyphs.PreviousSolid, Loc.Get(Strings.Player.Previous), v.Previous, cluster with { Key = "dock:previous", Enabled = f.PrevEnabled });
             var play = T.Play(in k, "dock:play", in S.PlayGlyph, f.Playing, f.PrimaryEnabled, f.Retry ? v.Retry : () => v.TogglePlay("stage.button"));
             var next = P.Button(in k, SegoeGlyphs.NextSolid, Loc.Get(Strings.Player.Next), v.Next, cluster with { Key = "dock:next", Enabled = f.NextEnabled });
@@ -118,7 +118,7 @@ internal static class CommonStageDock
             {
                 right.Add(new BoxEl { Key = "dock:device", Direction = 0, Shrink = 1f, MinWidth = k.L.B, Children = [Embed.Comp(new Props(p), static () => new Device())] });
                 right.Add(T.Mute(t));
-                right.Add(T.Volume(t, S.VolumeW.At(k.U)));
+                if (S.VolumeRoom(k.L, right.Count) is >= S.VolumeLeast and var room) right.Add(T.Volume(t, MathF.Min(S.VolumeW.At(k.U), room)));
             }
 
             return P.WithControls(st, new BoxEl

@@ -143,5 +143,8 @@ internal static class CommonStageParts
     }
 
     /// <summary>A button of the stage.</summary>
-    public static Element Button(in StageLook k, string glyph, string tip, Action? onClick, in StageButton b) => ToolTip.Wrap(Plain(in k, glyph, onClick, in b), tip);
+    public static Element Button(in StageLook k, string glyph, string tip, Action? onClick, in StageButton b) => Tipped(Plain(in k, glyph, onClick, in b), tip);
+
+    /// <summary>A part with its tip. The tip has a key of its own after the part's, so a row that gains or loses a button keeps the others.</summary>
+    public static Element Tipped(Element part, string tip) => ToolTip.Wrap(part, tip) with { Key = part.Key is { } key ? key + ":tip" : null };
 }

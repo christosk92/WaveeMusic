@@ -117,7 +117,7 @@ internal static class CommonPlayerTransport
 
     /// <summary>The heart: filled in the accent once the song is saved.</summary>
     public static Element Heart(in StageLook k, bool episode, bool saved, Action? like)
-        => ToolTip.Wrap(P.Plain(in k, HeartGlyph(episode, saved), like, new StageButton { Key = "dock:heart", On = saved, Enabled = like is not null, Glyph = S.ClusterGlyph })
+        => P.Tipped(P.Plain(in k, HeartGlyph(episode, saved), like, new StageButton { Key = "dock:heart", On = saved, Enabled = like is not null, Glyph = S.ClusterGlyph })
             with { BlocksDragArm = true }, HeartTip(saved));
 
     /// <summary>The play button: a disc in the accent, or in a theme that draws no plates a ring that fills under the pointer.</summary>
@@ -146,7 +146,7 @@ internal static class CommonPlayerTransport
         bool plated = dj.CanPick && dj.PickFill != 0;
         ColorF fill = plated ? ColorScience.ToColor(dj.PickFill) : ColorF.Transparent;
         ColorF ink = !dj.CanPick ? k.C.Ink with { A = S.DisabledAlpha } : dj.PickInk != 0 ? ColorScience.ToColor(dj.PickInk) : plated ? ColorContrast.PickContrast(fill) : k.C.Accent;
-        return ToolTip.Wrap(P.Plain(in k, Icons.RefineSparkle, dj.Jump, new StageButton { Key = "dock:dj", Enabled = dj.CanPick }) with
+        return P.Tipped(P.Plain(in k, Icons.RefineSparkle, dj.Jump, new StageButton { Key = "dock:dj", Enabled = dj.CanPick }) with
         {
             Fill = fill, HoverFill = plated ? ColorF.Lerp(fill, ink, S.PlayHover - 1f) : k.C.Wash, Enter = P.Faded, Exit = P.Faded, Transition = S.Swap,
             Children = [P.GlyphOf(Icons.RefineSparkle, S.Glyph.At(k.U), ink)],

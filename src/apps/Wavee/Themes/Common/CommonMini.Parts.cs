@@ -172,7 +172,7 @@ internal static partial class CommonMini
 
     /// <summary>A button of the card; null does nothing, and looks it.</summary>
     static Element Button(in Look m, string key, string glyph, string tip, Action? press, bool on = false, string? font = null, StageSize? size = null)
-        => ToolTip.Wrap(P.Plain(m.K, glyph, press, new StageButton { Key = key, Glyph = size ?? M.Glyph, Font = font, On = on, Enabled = press is not null }), tip);
+        => P.Tipped(P.Plain(m.K, glyph, press, new StageButton { Key = key, Glyph = size ?? M.Glyph, Font = font, On = on, Enabled = press is not null }), tip);
 
     /// <summary>The heart; an episode is kept with a plus and a tick, as everywhere.</summary>
     static string SaveGlyph(PlayerBarView v) => T.HeartGlyph(v.FaceIsEpisode, v.Liked);
@@ -216,7 +216,7 @@ internal static partial class CommonMini
         ColorF accent = !plate || c.Dark ? c.Accent : PlayerPalette.Of(m.P.Stage.Art.Value, dark: true).Accent;
         ColorF ink = on ? accent : plate ? M.OnPlate : c.Ink;
         ColorF hot = plate ? M.PlateInk with { A = M.PlateHotA } : c.Wash;
-        return ToolTip.Wrap(new BoxEl
+        return P.Tipped(new BoxEl
         {
             Key = key, Width = M.Plate, Height = M.Plate, Shrink = 0f, HitSlop = Edges4.All(0.5f * (m.K.L.B - M.Plate)), AlignItems = FlexAlign.Center, Justify = FlexJustify.Center,
             Corners = CornerRadius4.All(m.Style.PlateCorner), Fill = plate ? M.PlateInk with { A = M.PlateA } : ColorF.Transparent, HoverFill = hot, PressedFill = hot, BrushTransitionMs = S.AnswerMs,
