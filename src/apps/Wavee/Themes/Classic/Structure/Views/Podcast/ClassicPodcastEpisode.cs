@@ -75,7 +75,7 @@ internal static class ClassicPodcastEpisode
             Element Loads(Func<Args, bool, Element> part, bool says = true) => new SkelRegionEl(
                 Pending: () => p.View.Value.Load == PodcastLoad.Pending, Failed: () => p.View.Value.Load == PodcastLoad.Failed,
                 Content: () => part(a, true), ShimmerSource: () => part(seed, false),
-                OnFailed: says ? static () => Controls.Vacancy(Controls.VacancyVoice.Error) : static () => new BoxEl(), Reveal: SkelReveal.Soft,
+                OnFailed: says ? () => Controls.Vacancy(Controls.VacancyVoice.Error, onAction: p.Retry) : static () => new BoxEl(), Reveal: SkelReveal.Soft,
                 Style: SkeletonStyle.Default with { DeriveComponents = true }, Group: null, SmoothResize: true);
             Element? column = lay.Stacked ? null : Loads(static (a, _) => Embed.Comp(a, static () => new Column()) with { Key = "cpe-column" });
             Element? rest = lay.Stacked ? Loads(static (a, _) => Embed.Comp(a, static () => new Rest()) with { Key = "cpe-column-rest" }, says: false) : null;
