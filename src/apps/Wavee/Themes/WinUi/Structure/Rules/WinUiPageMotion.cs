@@ -35,9 +35,10 @@
 // and its contents carry the rest (`WinUiArtistMotion`, "the opening"). It used to take the same-kind swap, which drops the old page on the click: from a page of
 // another kind that read as a cut (the owner's recording, 2026-12-30). An artist opened from an artist keeps that swap: two photographs never stand on each other.
 //
-// THE ARTIST PAGE'S TABS scroll (SectionJump): a section within one viewport glides there; a farther one cuts to a lead short of it on the side the
-// user comes from and decelerates in, while what the page shows fades in from 40 % over 100 ms (the same-kind swap's numbers). The pinned pivot
-// neither moves nor fades. Reduced motion jumps and keeps the fade. (They used to jump and slide the section in sideways: the owner, 2026-11-15:
+// THE ARTIST PAGE'S TABS scroll (SectionJump): a section within six viewports glides the whole way, so the page is seen to travel and on the way to
+// Overview the head unfolds out of its bar (owner, 2026-12-31: the Record Room's switcher). A farther one cuts to a lead of more than one screen short
+// of it, on the side the user comes from, and decelerates in, while what the page shows fades in from 40 % over 100 ms (the same-kind swap's numbers):
+// the lead is longer than the head's whole travel, so the unfolding is never cut. The pinned pivot neither moves nor fades. Reduced motion jumps and keeps the fade. (They used to jump and slide the section in sideways: the owner, 2026-11-15:
 // "things just randomly scroll and appear. i would expect scrolls".)
 //
 // Literal numbers are allowed in this file (WVTH003 exempts `Rules\**`).
@@ -171,12 +172,12 @@ public static class WinUiPageMotion
     };
 
     // ── the artist page's tabs (SectionJump; see the header) ────────────────────────────────────────────────────────────
-    /// <summary>A section at most one viewport away glides the full distance.</summary>
-    public const float SectionNearViewports = 1f;
+    /// <summary>A section at most this many viewports away glides the full distance.</summary>
+    public const float SectionNearViewports = 6f;
     /// <summary>A farther section arrives from this share of the viewport's height, clamped to [<see cref="SectionLeadMin"/>,
-    /// <see cref="SectionLeadMax"/>]: the tail of a real scroll, long enough to read as one.</summary>
-    public const float SectionLeadViewports = 0.2f;
-    public const float SectionLeadMin = 80f, SectionLeadMax = 144f;
+    /// <see cref="SectionLeadMax"/>]: longer than the head's travel from its bar to the hero (under 480 in every tier).</summary>
+    public const float SectionLeadViewports = 1.25f;
+    public const float SectionLeadMin = 640f, SectionLeadMax = 1400f;
 
     static readonly SectionJump s_sectionJump = new(SectionNearViewports, SectionLeadViewports, SectionLeadMin, SectionLeadMax);
 
