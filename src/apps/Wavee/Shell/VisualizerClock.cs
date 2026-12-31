@@ -52,7 +52,7 @@ public static partial class Visualizer
         // the palette: the cover's base, the live (rotated) target, the one fade, the moments schedule
         Palette _base, _live;
         Palette.Fade _fade;
-        bool _paletteSeeded, _fadeSignalsPending;
+        bool _paletteSeeded, _trackFadeStarts;
         Moments.Schedule _moments;
         // the scope: filled only while a mounted face reads it (Slab.ScopeReaders, peeked per tick), the synthesis at most
         // at the spectrum's publish rate; the Aurora ribbons only while something can show them
@@ -114,7 +114,7 @@ public static partial class Visualizer
             var ctx = _ctx!;
             if (!ctx.Slab.Accent.Peek().Equals(_accentTarget)) ctx.Slab.Accent.Value = _accentTarget;
             _fadeStartMs = 0;
-            if (_fade.Active || _fadeSignalsPending) LandPalette();
+            if (_fade.Active || _trackFadeStarts) LandPalette();
         }
 
         /// <summary>The ONE lease: the tier the VISIBLE consumers need — the selected face, or the spectrum drawn with the cover or the photo — raised
@@ -216,27 +216,24 @@ public static partial class Visualizer
         {
             var ctx = _ctx!;
             _fade.Land();
-            _fadeSignalsPending = false;
+            _trackFadeStarts = false;
             _live = p;
             var s = ctx.Slab;
             SetSlabColour(s.A, p.A); SetSlabColour(s.B, p.B); SetSlabColour(s.C, p.C); SetSlabColour(s.Deep, p.Deep);
-            if (!s.FadeFrom.Peek().Equals(p)) s.FadeFrom.Value = p;
-            if (!s.FadeTo.Peek().Equals(p)) s.FadeTo.Value = p;
-            Set(s.FadeMix, 1f); Set(s.MomentMix, 0f);
+            Set(s.MomentMix, 0f);
             s.PaletteEpoch.Value = s.PaletteEpoch.Peek() + 1;
             ctx.Palette.SetIfChanged(p);
             ctx.PosterSlab.SetPalette(p);
         }
 
-        /// <summary>Start a fade toward <paramref name="target"/> from what is ON SCREEN now (mid-fade included). The
-        /// gradient channels' From/To are written by the next tick's batch, together with the mix reset.</summary>
+        /// <summary>Start a fade toward <paramref name="target"/> from what is ON SCREEN now (mid-fade included); the next tick draws its first step.</summary>
         void BeginFade(in Palette target, float durationMs, bool moment)
         {
             var s = _ctx!.Slab;
             var from = new Palette(_live.Accent, s.A.Peek(), s.B.Peek(), s.C.Peek(), s.Deep.Peek());
             _fade.Begin(from, target, FrameTime.NowMs, durationMs, moment);
             _live = target;
-            _fadeSignalsPending = true;
+            _trackFadeStarts = !moment;
         }
 
         /// <summary>The fade landed (or the clock stopped mid-fade): exact target colours, the mixes at rest, the epoch,
@@ -247,8 +244,8 @@ public static partial class Visualizer
             var s = ctx.Slab;
             _fade.Land();
             SetSlabColour(s.A, _live.A); SetSlabColour(s.B, _live.B); SetSlabColour(s.C, _live.C); SetSlabColour(s.Deep, _live.Deep);
-            if (_fadeSignalsPending || !s.FadeTo.Peek().Equals(_live)) { s.FadeTo.Value = _live; _fadeSignalsPending = false; }
-            Set(s.FadeMix, 1f); Set(s.MomentMix, 0f);
+            _trackFadeStarts = false;
+            Set(s.MomentMix, 0f);
             s.PaletteEpoch.Value = s.PaletteEpoch.Peek() + 1;
             ctx.Palette.SetIfChanged(_live);
             ctx.PosterSlab.SetPalette(_live);
@@ -365,15 +362,13 @@ public static partial class Visualizer
                 if (!next.Equals(s.Accent.Peek())) s.Accent.Value = next;
                 if (p >= 1f) _fadeStartMs = 0;
             }
-            // the palette fade: the gradient channels' endpoints once at the start (with the mix reset), then the lerp. A
-            // TRACK fade also rests MomentMix at 0 in this batch: the tick drives it only through a moment's fade, so a
+            // the palette fade. A TRACK fade rests MomentMix at 0 at its start: the tick drives it only through a moment's fade, so a
             // track change landing mid-moment would freeze it part-way (gradients follow moments only; solid fills carry
             // the track's cross-fade and the gradient lands with the republished palette)
-            if (_fadeSignalsPending)
+            if (_trackFadeStarts)
             {
-                s.FadeFrom.Value = _fade.From; s.FadeTo.Value = _fade.To; Set(s.FadeMix, 0f);
-                if (!_fade.Moment) Set(s.MomentMix, 0f);
-                _fadeSignalsPending = false;
+                Set(s.MomentMix, 0f);
+                _trackFadeStarts = false;
             }
             if (_fade.Active)
             {
@@ -383,7 +378,6 @@ public static partial class Visualizer
                 {
                     var at = Palette.Lerp(_fade.From, _fade.To, p);
                     SetSlabColour(s.A, at.A); SetSlabColour(s.B, at.B); SetSlabColour(s.C, at.C); SetSlabColour(s.Deep, at.Deep);
-                    Set(s.FadeMix, Q(p, 1f / 256f));
                     if (_fade.Moment) Set(s.MomentMix, Q(p, 1f / 256f));
                 }
             }

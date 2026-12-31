@@ -25,42 +25,15 @@ public static partial class Stage
 {
     // ══ THE ARTIST PANE'S RULES ══════════════════════════════════════════════
 
-    /// <summary>Every Artist-pane decision that is not a tree: the column split, the header height, the reading measure,
-    /// the listener line, credits grouped by person, how many avatars / tiles fit. System-only (no Element, no signal, no
-    /// entity read) so the tests drive the real arithmetic. Public: this assembly has no <c>InternalsVisibleTo</c>.</summary>
+    /// <summary>Every Artist-pane decision that is not a tree: the listener line, whether a bio is cut, credits grouped by person, how many avatars / tiles
+    /// fit. System-only (no Element, no signal, no entity read).</summary>
     public static class ArtistRules
     {
-        /// <summary>Two columns from this pane width; one column under it.</summary>
-        public const float TwoColumnMinW = 1100f;
-        /// <summary>The header band's share of the pane height and its clamp (the floor grows with the type scale, so a
-        /// 72-DIP name never overflows its band).</summary>
-        public const float HeaderFrac = 0.3f, HeaderMin = 200f, HeaderMax = 480f;
-        /// <summary>The left column's share of the two-column row: at least / at most this much of it.</summary>
-        public const float LeftMinFrac = 0.45f, LeftMaxFrac = 0.6f;
-        /// <summary>The reading measure in ems: 68 characters at Segoe's ~0.5 em average advance.</summary>
-        public const float MeasureEms = 34f;
         public const int PopularCount = 5, CityCount = 5, GalleryCount = 4, FansMax = 8, CreditPeopleMax = 10, BioLines = 6;
 
         /// <summary>One contributor: the name, its distinct roles ", " joined in wire order, and the artist it links to
         /// (0 = an unlinked contributor).</summary>
         public readonly record struct CreditPerson(string Name, string Roles, int ArtistSlot);
-
-        public static bool TwoColumns(float paneW) => paneW >= TwoColumnMinW;
-
-        /// <summary>0.3 · the pane height, rounded, clamped to [HeaderMin · scale, HeaderMax].</summary>
-        public static float HeaderHeight(float paneH, float scale)
-            => Math.Clamp(MathF.Round(paneH * HeaderFrac), MathF.Min(HeaderMin * MathF.Max(1f, scale), HeaderMax), HeaderMax);
-
-        /// <summary>~68 characters of <paramref name="typeSize"/> type.</summary>
-        public static float ReadingMeasure(float typeSize) => MathF.Round(typeSize * MeasureEms);
-
-        /// <summary>The left (About) column: the reading measure, held between 45 % and 60 % of the row; the right column
-        /// takes the rest.</summary>
-        public static float LeftColumnW(float paneW, float gap, float measure)
-        {
-            float row = MathF.Max(0f, paneW - gap);
-            return MathF.Floor(Math.Clamp(measure, row * LeftMinFrac, row * LeftMaxFrac));
-        }
 
         /// <summary>"7.9M" — the compact count the rest of the app uses (Detail.Text.CompactCount, current culture).</summary>
         public static string ListenerCount(long n) => Detail.Text.CompactCount(n);

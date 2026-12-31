@@ -20,8 +20,7 @@
 //
 // THE PALETTE. SurfaceCore derives the cover's palette (`StageCtx.BasePalette`); the clock owns what faces see: the
 // slab's `A/B/C/Deep` cross-fade from the colours CAPTURED at a change (600 ms on a track change, 900 ms / 1.4 s calm on
-// a moment), `FadeFrom/FadeTo/FadeMix` carry the same fade to gradient nodes that bind `GradientTo/GradientMix`, and on
-// landing `PaletteEpoch` bumps and `StageCtx.Palette` (the value a face builds with) is republished. A face gradient on
+// a moment), and on landing `PaletteEpoch` bumps and `StageCtx.Palette` (the value a face builds with) is republished. A face gradient on
 // `MomentMix` follows MOMENTS only: a track fade rests it at 0 at its start (solid fills cross-fade on a track, the
 // gradient lands with the republished palette). Nothing here decides: the tick's inputs and every constant come from
 // `Visualizer` (CORE) and `Stage` (CORE).
@@ -88,11 +87,6 @@ public static partial class Visualizer
         /// part-way (a gradient node: Gradient = the palette it was built with, GradientTo = its <c>Rotated()</c>,
         /// GradientMix = this; the epoch remount lands it).</summary>
         public readonly FloatSignal MomentMix = new(0f);
-        /// <summary>Any fade (a track change or a moment): Gradient = <see cref="FadeFrom"/>, GradientTo = <see cref="FadeTo"/>,
-        /// GradientMix = <see cref="FadeMix"/> (0 → 1; 1 at rest, so <see cref="FadeTo"/> shows). From/To change once per
-        /// fade START, in the same batch that resets the mix.</summary>
-        public readonly FloatSignal FadeMix = new(1f);
-        public readonly Signal<Palette> FadeFrom = new(s_seed), FadeTo = new(s_seed);
 
         // ── musical time ──
         /// <summary>The bar under the playhead · the bar index of the last downbeat CROSSED while playing (a seek never
@@ -156,9 +150,6 @@ public static partial class Visualizer
         public void SetPalette(in Palette p)
         {
             SetSlabColour(A, p.A); SetSlabColour(B, p.B); SetSlabColour(C, p.C); SetSlabColour(Deep, p.Deep); SetSlabColour(Accent, p.Accent);
-            if (!FadeFrom.Peek().Equals(p)) FadeFrom.Value = p;
-            if (!FadeTo.Peek().Equals(p)) FadeTo.Value = p;
-            if (FadeMix.Peek() != 1f) FadeMix.Value = 1f;
             PaletteEpoch.Value = PaletteEpoch.Peek() + 1;
         }
 

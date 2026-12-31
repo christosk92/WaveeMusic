@@ -1205,40 +1205,27 @@
     }
   },
   "stage": {
-    "brand": "Nu speelt · volledig scherm",
     "mode": {
       "lyrics": "Songtekst",
       "visualizer": "Visualisatie",
       "queue": "Hierna",
       "artist": "Artiest",
-      "video": "Video",
-      "overview": "Overzicht"
+      "video": "Video"
     },
     "exit": "Volledig scherm afsluiten",
-    "theatreMode": "Theatermodus",
-    "fillScreen": "Scherm vullen",
-    "audioTag": "Audio",
     "endCard": {
       "upNextIn": "Hierna over {seconds}",
       "from": "Uit {context}",
       "playNow": "Nu afspelen",
-      "cancel": "Annuleren",
-      "then": "Daarna"
+      "cancel": "Annuleren"
     },
     "gallery": "Visualisatiegalerij en instellingen",
-    "galleryTitle": "Visualisatie",
-    "closePanel": "Paneel sluiten",
-    "settingsHeader": "Instellingen",
     "sensitivity": "Gevoeligheid",
     "lyricsOverlay": "Songtekst over visualisatie",
     "calmMotion": "Rustige beweging",
     "moments": "Veranderen met de muziek",
     "syncOffset": "Synchronisatie-offset",
     "upNext": "Hierna",
-    "upNextHide": "Hierna verbergen",
-    "upNextShow": "Hierna tonen",
-    "nextTrack": "Volgende",
-    "nextFrom": "Hierna uit {context}",
     "playingFrom": "Afspelen uit {kind}",
     "kind": {
       "album": "album",
@@ -1249,41 +1236,11 @@
     },
     "syncedLyrics": "Gesynchroniseerde songtekst",
     "bpm": "{bpm} BPM",
-    "monthlyListeners": "{count} maandelijkse luisteraars",
     "goToArtist": "Naar artiest",
-    "credits": "Credits · {title}",
     "options": {
-      "title": "Volledig scherm",
-      "button": "Opties voor volledig scherm",
-      "tabsLabel": "Opties voor volledig scherm",
-      "tabViz": "Visualisatie",
-      "tabLayout": "Indeling",
-      "nowShowing": "Nu te zien",
-      "groupAll": "Alle",
-      "groupsLabel": "Visualisatiegroep",
-      "gridLabel": "Visualisaties",
-      "footer": "Elke visualisatie werkt met elke indeling",
-      "openGallery": "Galerij openen",
-      "layoutHelp": "Waar de hoes en de songtekst staan, bovenop je visualisatie.",
-      "layoutLabel": "Indeling",
-      "spectrumUnder": "Spectrum onder de hoes",
-      "heroLyrics": "Songtekst over de foto tonen",
       "heroMotion": "Langzaam pannen en zoomen",
       "heroMotionReduced": "Uit zolang Windows beweging beperkt",
-      "heroDim": "Foto verduisteren",
-      "heroNote": "Gebruikt de headerafbeelding van de artiest van Spotify. Artiesten zonder headerafbeelding vallen terug op de indeling Grote hoes."
-    },
-    "layout": {
-      "card": "Visualisatie eerst",
-      "large": "Grote hoes",
-      "centered": "Gecentreerde hoes",
-      "artist": "Artiestfoto"
-    },
-    "layoutSub": {
-      "card": "De visualisatie vult het scherm; een kleine kaart toont wat er speelt.",
-      "large": "Een grote hoes naast de songtekst, de visualisatie erachter.",
-      "centered": "De hoes in het midden, de visualisatie eromheen.",
-      "artist": "Vervangt de visualisatie door de foto van de artiest, met songtekst als je wilt."
+      "heroDim": "Foto verduisteren"
     },
     "spectrum": {
       "bars": "Balken",
@@ -1291,11 +1248,9 @@
       "line": "Lijn",
       "off": "Uit"
     },
-    "nowPlayingEyebrow": "Nu aan het afspelen",
-    "withArtists": "met {artists}",
     "tip": {
       "title": "Kies je visualisatie",
-      "body": "Negentien stijlen, allemaal gekleurd naar de albumhoes. Kies er rechts een, of druk op [ en ] om erdoorheen te stappen. Met de knop met schuifjes bovenaan kies je ook een andere indeling: grote hoes, gecentreerd of een artiestafbeelding. Wavee verbergt de bediening na drie seconden; beweeg de muis om die terug te halen.",
+      "body": "Negentien stijlen, allemaal in de kleuren van de hoes. Druk op [ en ] om erdoorheen te stappen, of op G voor alle beelden. De bediening verdwijnt na drie seconden muziek; beweeg de muis om die terug te halen.",
       "gotIt": "Begrepen"
     },
     "viz": {
@@ -1361,17 +1316,6 @@
       "magneto": "Geladen lichtdeeltjes die door de muziek worden geduwd en getrokken.",
       "flow": "Een golf van licht, gebogen in trage stromingen, naar G-Force."
     },
-    "vizGroup": {
-      "lyrics": "Songtekst",
-      "fluent": "Fluent",
-      "classics": "Klassiekers",
-      "zune": "Zune",
-      "itunes": "iTunes"
-    },
-    "vizEnergy": {
-      "calm": "Rustig",
-      "lively": "Levendig"
-    },
     "source": {
       "precomputed": "Van Spotify",
       "tempo": "Temporaster",
@@ -1401,15 +1345,12 @@
       "next": "Volgende"
     },
     "artist": {
-      "about": "Over",
       "thisSong": "Dit nummer",
       "popular": "Populair",
       "topCities": "Waar mensen luisteren",
       "fansAlsoLike": "Fans vinden ook leuk",
       "readMore": "Meer lezen",
       "showLess": "Minder tonen",
-      "follow": "Volgen",
-      "following": "Volgend",
       "worldRank": "#{rank} ter wereld",
       "listenersShort": "{count} maandelijkse luisteraars",
       "roles": "{roles}"

@@ -52,9 +52,6 @@ internal static class CommonPlayerLyricsRules
     /// <summary>The loading bars' height over the type and their corner.</summary>
     public const float BarHeight = 0.72f, BarCorner = 6f;
 
-    /// <summary>The panel's fades: this share of its height at the top and at the foot.</summary>
-    public const float FadeTop = 0.11f, FadeFoot = 0.16f;
-
     /// <summary>The rows' type and rhythm at the player's scale.</summary>
     public static Lyrics.RowMetrics Metrics(CommonPlayerLyricsLook look, float scale)
     {

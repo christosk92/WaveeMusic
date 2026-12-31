@@ -66,9 +66,6 @@ public static partial class Visualizer
     /// <summary>The gallery's sections, in order.</summary>
     public enum Group : byte { Lyrics = 0, Fluent = 1, Classics = 2, Zune = 3, ITunes = 4 }
 
-    /// <summary>How much a face moves — the word under its gallery name.</summary>
-    public enum Pace : byte { Calm = 0, Lively = 1 }
-
     /// <summary>A face's level of detail: the stage, a live gallery preview, or a frozen poster (bound to a slab that
     /// never ticks — zero writes).</summary>
     public enum Lod : byte { Stage = 0, Preview = 1, Poster = 2 }
@@ -121,13 +118,6 @@ public static partial class Visualizer
             Kind.Type or Kind.Mosaic or Kind.Spotlight => Group.Zune,
             Kind.Magneto or Kind.Flow => Group.ITunes,
             _ => Group.Fluent,
-        };
-
-        public static Pace PaceOf(Kind k) => k switch
-        {
-            Kind.Bars or Kind.Ring or Kind.Classic or Kind.Warp or Kind.Tunnel or Kind.Kaleido or Kind.Scope or Kind.Drift
-                or Kind.Mosaic or Kind.Magneto => Pace.Lively,
-            _ => Pace.Calm,
         };
 
         /// <summary>What each face reads (viz-app-plan §2.20). A legacy kind answers for its successor.</summary>

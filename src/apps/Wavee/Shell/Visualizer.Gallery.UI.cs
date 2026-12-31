@@ -46,11 +46,4 @@ public static partial class Visualizer
         Kind.Spotlight => Strings.Stage.VizTip.Spotlight, Kind.Magneto => Strings.Stage.VizTip.Magneto, Kind.Flow => Strings.Stage.VizTip.Flow,
         _ => Strings.Stage.VizTip.Bloom,
     };
-
-    internal static string GroupKey(Group g) => g switch
-    {
-        Group.Lyrics => Strings.Stage.VizGroup.Lyrics, Group.Classics => Strings.Stage.VizGroup.Classics,
-        Group.Zune => Strings.Stage.VizGroup.Zune, Group.ITunes => Strings.Stage.VizGroup.Itunes, _ => Strings.Stage.VizGroup.Fluent,
-    };
-
 }

@@ -84,10 +84,6 @@ public static partial class CanvasVideo
     /// the video covers its box entirely, so what the surface drew under it (the poster, the stage's backdrop) is not drawn at all.</summary>
     public static readonly Signal<Surface> Presented = new(Surface.None);
 
-    /// <summary>Reactive: is the stage's backdrop covered by a presented canvas? The stage templates bind their backdrop's visibility to
-    /// its negation (<see cref="StageUncovered"/>), so a covered backdrop neither rasters nor composites.</summary>
-    public static readonly Func<bool> StageUncovered = static () => Presented.Value != Surface.Stage;
-
     /// <summary>The owner's element can be seen (its <c>InViewChanged</c>).</summary>
     public static readonly Signal<bool> InView = new(false);
 

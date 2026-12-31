@@ -41,8 +41,8 @@ internal static class WinUiVideoPip
     /// <summary>The registered template of <see cref="ViewKeys.VideoPip"/>.</summary>
     public static Element Template(VideoPipProps props, in ViewContext ctx)
     {
-        // Staged in the full-screen stage (its Video mode): the picture alone, following the stage's reservation; the stage draws its chrome
-        // (`WinUiStagePictureChrome`), so no card, strip or zones of the placement's own
+        // On the full screen: the picture alone, in the place the full-screen player keeps for it; that draws the controls, so no card, strip or zones of
+        // the placement's own
         bool staged = props.Staged;
         bool floating = !staged && props.Placement == Video.SurfacePlacement.Floating;
         var tier = VR.OfFacts(ctx.Tier());
