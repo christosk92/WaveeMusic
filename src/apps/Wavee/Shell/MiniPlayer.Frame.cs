@@ -3,9 +3,10 @@
 //
 // Role: SHELL
 //
-// A SHARED WINDOW. A strip and a wide card are too low for a page of lyrics, so their drawer has room of its own: the window grows by it, under the card,
-// or over the card where the screen ends under it, and the card (with the button that was pressed) stays where it is on the screen. The square and the
-// tall column have a picture as large as a page: their drawer stands over it and the window keeps its size.
+// A SHARED WINDOW. A strip and a wide card are too low for a page of lyrics, so their drawer has room of its own: the window grows by it, under the card. Where
+// the screen ends there the window moves up by what is missing, and back down as the drawer closes (`s_home`). It never grows upward over a card that stands
+// still: a window whose origin moves shows its last frame in the new place until the next one is drawn, and the card would shake. The square and the tall column
+// have a picture as large as a page: their drawer stands over it and the window keeps its size.
 //
 // WHO RESIZES THE WINDOW. The user, at its edges: the card keeps its height (`s_card`) and the drawer takes the rest; a window that gets too low for both
 // closes its drawer. And one glide (`s_move`): to a shape picked in the options, and to a drawer that opens or closes. The rect that is saved is the
@@ -31,7 +32,7 @@ public static partial class MiniPlayer
         /// <summary>The glide of a picked shape and of a drawer that opens or closes.</summary>
         public const float GlideMs = 300f;
 
-        /// <summary>The room a drawer opens with beside a low card, and the least it keeps in a window the user makes smaller.</summary>
+        /// <summary>The room a drawer opens with under a low card, and the least it keeps in a window the user makes smaller.</summary>
         public const float DrawerH = 216f, DrawerLeast = 120f;
         /// <summary>The least a card takes of a window that has to be shared only now (its drawer stood over a picture, and the user dragged the window low).</summary>
         public const float CardLeast = 140f;
@@ -53,30 +54,26 @@ public static partial class MiniPlayer
         /// for both.</summary>
         public static float CardIn(float h, float card) => h - DrawerLeast < MinH ? 0f : MathF.Min(card, h - DrawerLeast);
 
-        /// <summary>A window with a drawer of <paramref name="room"/> beside its <paramref name="card"/>: under it, or over it where the work area ends under
-        /// it; where it fits on neither side, under it with the window moved up.</summary>
-        public static RectF WithDrawer(RectF card, float room, RectF work, out bool above)
+        /// <summary>A window with a drawer of <paramref name="room"/> under its <paramref name="card"/>, moved up where the work area ends before it.</summary>
+        public static RectF WithDrawer(RectF card, float room, RectF work)
         {
-            bool known = !work.IsInfinite && work.H > 0f;
-            above = known && card.Y + card.H + room > work.Y + work.H && card.Y - room >= work.Y;
-            var r = new RectF(card.X, above ? card.Y - room : card.Y, card.W, card.H + room);
-            return above || !known ? r : r with { Y = MathF.Max(MathF.Min(r.Y, work.Y), MathF.Min(r.Y, work.Y + work.H - r.H)) };
+            var r = card with { H = card.H + room };
+            return work.IsInfinite || work.H <= 0f ? r : r with { Y = MathF.Max(MathF.Min(r.Y, work.Y), MathF.Min(r.Y, work.Y + work.H - r.H)) };
         }
 
         /// <summary>Everything's place in a window of <paramref name="w"/> x <paramref name="h"/> whose card is <paramref name="card"/> high and whose
         /// drawer's page is laid out <paramref name="page"/> high.</summary>
-        public static MiniPlace Arranged(MiniShape shape, float w, float h, float card, float page, bool above, MiniPlayerStyle? look)
+        public static MiniPlace Arranged(MiniShape shape, float w, float h, float card, float page, MiniPlayerStyle? look)
         {
             bool split = Splits(shape);
             float room = split ? MathF.Max(0f, h - card) : 0f;
             if (!split) card = h;
-            above = above && room > 0f;
             var picture = PictureIn(shape, w, card, look?.Flush ?? false);
             var over = new Stage.Box(0f, 0f, w, MathF.Max(0f, shape == MiniShape.Square ? h - (look?.Foot ?? 0f) : picture.H));
             return new MiniPlace
             {
-                Shape = shape, Split = split, Above = above, Card = new Stage.Box(0f, above ? room : 0f, w, card), Picture = picture,
-                Drawer = split ? new Stage.Box(0f, above ? 0f : card, w, room) : over, Page = split ? MathF.Max(page, room) : over.H,
+                Shape = shape, Split = split, Card = new Stage.Box(0f, 0f, w, card), Picture = picture,
+                Drawer = split ? new Stage.Box(0f, card, w, room) : over, Page = split ? MathF.Max(page, room) : over.H,
             };
         }
 
@@ -139,7 +136,7 @@ public static partial class MiniPlayer
 
     static void Persist(RectF card) => Platform.Settings.Set(Platform.Keys.MiniPlayerRect, Video.PlacementPersistence.SaveRect(card.X, card.Y, card.W, card.H));
 
-    static readonly Signal<MiniPlace> s_place = new(Rules.Arranged(Rules.Default, Rules.SizeOf(Rules.Default).Width, Rules.SizeOf(Rules.Default).Height, Rules.SizeOf(Rules.Default).Height, 0f, false, null));
+    static readonly Signal<MiniPlace> s_place = new(Rules.Arranged(Rules.Default, Rules.SizeOf(Rules.Default).Width, Rules.SizeOf(Rules.Default).Height, Rules.SizeOf(Rules.Default).Height, 0f, null));
     /// <summary>The page that is open, and the page the drawer draws: kept while it closes.</summary>
     static readonly Signal<MiniDrawer> s_drawer = new(MiniDrawer.None), s_drawn = new(MiniDrawer.None);
     static readonly Func<bool> s_lyricsSeen = static () => s_windowUp.Value && s_drawer.Value == MiniDrawer.Lyrics;
@@ -148,13 +145,14 @@ public static partial class MiniPlayer
     static Size2 s_clientDip;   // the window's client, as last laid out
     static float s_scale = 1f;
     static float s_card;        // the card's height while it shares the window; 0 = the window is the card
-    static bool s_above;
     static bool s_fresh;        // the window has just been made: the drawer that was left open takes its room with the first size
+    static RectF? s_home;       // where the card was before the window moved up for its drawer
+    static RectF s_left;        // where the last glide left the window: while it stands there, the card's place is its home
 
     /// <summary>What the window is: nothing yet (<paramref name="frame"/> null), or the one that can be moved.</summary>
     static void ResetFrame(IFrame? frame, bool fresh)
     {
-        (s_frame, s_fresh, s_clientDip, s_card, s_above, s_goal) = (frame, fresh, default, 0f, false, null);
+        (s_frame, s_fresh, s_clientDip, s_card, s_home, s_goal) = (frame, fresh, default, 0f, null, null);
         s_gliding.SetIfChanged(false);
     }
 
@@ -181,7 +179,7 @@ public static partial class MiniPlayer
     }
 
     static void Place(MiniShape shape, float card, float page)
-        => s_place.SetIfChanged(Rules.Arranged(shape, s_clientDip.Width, s_clientDip.Height, card, page, s_above,
+        => s_place.SetIfChanged(Rules.Arranged(shape, s_clientDip.Width, s_clientDip.Height, card, page,
             Theming.ThemeHost.Registry.TryGetStyle(StyleKeys.MiniPlayer, out var look) ? look : null));
 
     /// <summary>Works out where everything stands in the window as it is now.</summary>
@@ -213,7 +211,6 @@ public static partial class MiniPlayer
             else shape = Rules.Live(w, s_card = card, shape);
         }
         if (!open) s_card = 0f;
-        if (card >= h) s_above = false;
         Place(shape, card, 0f);
     }
 
@@ -286,12 +283,8 @@ public static partial class MiniPlayer
         }
         bool shared = open && Rules.Splits(s_goal ?? s_place.Peek().Shape);
         s_page = shared ? Rules.DrawerH : s_place.Peek().Page;
-        (s_from, s_to, s_rest) = (outer, card, card);
-        if (shared)
-        {
-            s_to = Rules.WithDrawer(card, Rules.DrawerH * scale, work, out s_above);
-            s_rest = card with { Y = s_above ? s_to.Y + s_to.H - card.H : s_to.Y };
-        }
+        (s_from, s_to, s_rest) = (outer, shared ? Rules.WithDrawer(card, Rules.DrawerH * scale, work) : card, card);
+        s_home = s_to.Y != card.Y ? card : null;
         s_startMs = FrameTime.NowMs;
         s_gliding.Value = true;
         if (atOnce || Motion.ReducedMotion) Land(frame);
@@ -313,17 +306,25 @@ public static partial class MiniPlayer
         float scale = frame.Scale;
         s_clientDip = new Size2((s_to.W - s_chrome.Width) / scale, (s_to.H - s_chrome.Height) / scale);
         if (s_goal is { } goal) Place(goal, s_card > 0f ? s_card : s_clientDip.Height, s_page);
-        s_goal = null;
+        (s_goal, s_left) = (null, s_to);
         s_gliding.Value = false;
         Arrange();
         frame.Rest(s_rest);
     }
 
-    /// <summary>The card in a window at <paramref name="outer"/>: the window without its drawer.</summary>
+    /// <summary>The card's own place, for a window at <paramref name="outer"/>: the window without its drawer; or where the card was before the window moved up for
+    /// it, as long as the user has left the window there.</summary>
     static RectF CardOf(RectF outer, float scale)
     {
+        if (s_home is { } home)
+        {
+            if (Same(outer, s_left)) return home;
+            s_home = null;
+        }
         var place = s_place.Peek();
-        float room = place.Split ? place.Drawer.H * scale : 0f;
-        return outer with { Y = place.Above ? outer.Y + room : outer.Y, H = outer.H - room };
+        return place.Split ? outer with { H = outer.H - place.Drawer.H * scale } : outer;
     }
+
+    /// <summary>The same rect, but for what a window rounds to whole pixels.</summary>
+    static bool Same(RectF a, RectF b) => MathF.Abs(a.X - b.X) < 2f && MathF.Abs(a.Y - b.Y) < 2f && MathF.Abs(a.W - b.W) < 2f && MathF.Abs(a.H - b.H) < 2f;
 }

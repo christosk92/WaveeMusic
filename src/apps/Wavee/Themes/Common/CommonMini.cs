@@ -14,7 +14,7 @@
 //           └───┘ ♥ ◁ ▶ ▷ lyrics next                                              lyrics next 🔊 ── 🎧
 //
 // EVERYTHING STAYS IN SIGHT. No control waits for the pointer, so nothing moves or changes under it; what a shape has no room for is behind the dots. The
-// lyrics and Up next open in the drawer: room of its own beside a low card, a page over the picture in the other two (`MiniPlace`).
+// lyrics and Up next open in the drawer: room of its own under a low card, a page over the picture in the other two (`MiniPlace`).
 //
 // The window drags by whatever is not a control (the picture and the names take no press), a right-click opens the options, a wheel is the volume, and
 // over an open page it scrolls the page.
@@ -178,8 +178,8 @@ internal static partial class CommonMini
                         Fill = place.Split ? ColorF.Transparent : c.Ground, BrushTransitionMs = stays ? S.GroundMs : 0f,
                         Children =
                         [
-                            // the page keeps to the card's edge: the window that grows uncovers it
-                            P.At(new Stage.Box(0f, place.Above ? box.H - page : 0f, box.W, page)) with { Key = "drawer:page", ZStack = true, Children = [Embed.Comp(p, static () => new Page())] },
+                            // the page has its full height from the start: the window that grows uncovers it
+                            P.At(new Stage.Box(0f, 0f, box.W, page)) with { Key = "drawer:page", ZStack = true, Children = [Embed.Comp(p, static () => new Page())] },
                         ],
                     },
                 ],

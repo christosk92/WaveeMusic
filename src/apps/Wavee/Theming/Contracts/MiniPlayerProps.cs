@@ -39,7 +39,7 @@ public readonly record struct MiniPlace
 {
     public MiniShape Shape { get; init; }
 
-    /// <summary>The player: the whole window, or what is left of it beside a drawer with room of its own.</summary>
+    /// <summary>The player: the whole window, or what is left of it over a drawer with room of its own.</summary>
     public Stage.Box Card { get; init; }
 
     /// <summary>The picture, from the card's corner; empty where a narrow strip has no room for one.</summary>
@@ -51,11 +51,9 @@ public readonly record struct MiniPlace
     /// <summary>The height the drawer's page is laid out at. While the window grows for it the page is uncovered, never laid out again.</summary>
     public float Page { get; init; }
 
-    /// <summary>A strip and a wide card share the window with their drawer; the square and the tall column draw theirs over the picture.</summary>
+    /// <summary>A strip and a wide card share the window with their drawer, which opens under them; the square and the tall column draw theirs over the
+    /// picture.</summary>
     public bool Split { get; init; }
-
-    /// <summary>The drawer's own room is over the card (the screen ends under it), so the card stays where it is on the screen.</summary>
-    public bool Above { get; init; }
 }
 
 /// <summary>One mount of the players' lyrics in the drawer: in the song's colours, the type as a share of the full screen's, where the sung line stands (its
