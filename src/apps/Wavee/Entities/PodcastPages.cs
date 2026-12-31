@@ -163,9 +163,9 @@ public static partial class PodcastPages
             ? new BookPreview(book.PreviewUrl, sample, sampleUri) : null;
 
         var toc = TocOf(book, sampleUri, chapterStates);
+        // The length the book itself states, 0 when it states none. What its chapters add up to is the page's to say: it knows when they all have one.
         long total = credits && book.BookDurationMs > 0 ? book.BookDurationMs : 0;
         var progress = ProgressOf(toc);
-        if (total == 0) total = progress.TotalMs;
 
         return new AudiobookPage(book, uri, title, subtitle, full, authors, narrators,
             credits ? book.BookPublisher : "", credits ? book.Edition : "", released, book.Language, total,

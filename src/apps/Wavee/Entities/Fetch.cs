@@ -1723,6 +1723,18 @@ public static partial class Fetch
         return true;
     }
 
+    /// <summary>Is what this row misses of <paramref name="groups"/> still unanswered? Yes while it is asked for or about to be, and after a server fault or an
+    /// outage: those say nothing about the row. No once the provider answered without it, left the row out until the retries ran out (that ask stands), or
+    /// refused it under the sign-in that stands. A number added up over rows waits while this is true for one of them.</summary>
+    public static bool IsUnanswered(Table table, int slot, uint groups) => table.StateOf(slot, groups) switch
+    {
+        GroupState.Unasked or GroupState.Inflight => true,
+        GroupState.Failed => (table.Asked[slot] & groups & ~table.Known[slot]) == 0
+                             && !(s_refused.TryGetValue((table, slot, FetchEdge.None, 0), out RefusedAsk ask) && ask.Id == table.Id[slot]
+                                  && ask.Answered && (ask.Groups & groups) != 0),
+        _ => false,
+    };
+
     /// <summary>The sign-in is renewed: plan every ask a refusal un-asked, then forget them. UI THREAD, from
     /// <c>Spotify.Library</c>, when the session is Online again and when it has a fresh token. Like every plan they owe the
     /// tick's drain rather than sending here; the caller's <see cref="Pump"/> sends them together with whatever the gate was

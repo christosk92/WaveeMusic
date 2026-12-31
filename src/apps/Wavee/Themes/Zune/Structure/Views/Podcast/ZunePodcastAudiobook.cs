@@ -175,6 +175,13 @@ internal static class ZunePodcastAudiobook
         return K.Meta("zb-label", parts);
     }
 
+    /// <summary>The words beside the big number, or under it where the row breaks. The numbers land after the words: these then slide to their new place, and
+    /// what the time left pushes aside is revealed there.</summary>
+    static BoxEl Beside(params Element[] said) => new()
+    {
+        Key = "zb-beside", Direction = 0, MinWidth = 0f, Shrink = 1f, Margin = new Edges4(0f, 0f, 0f, Z.BigGap / 2f), Layout = ZuneMotion.GroupResize, Children = said,
+    };
+
     /// <summary>The big number: the percentage (72) with the time left and the chapter beside it and the live line under it; the length before you
     /// start; "finished" after.</summary>
     static Element Big(AudiobookView v, AudiobookPageProps p)
@@ -202,19 +209,13 @@ internal static class ZunePodcastAudiobook
                     [
                         big with { Text = Prop.Of(() => place.Value.Percent ?? "") },
                         // The theme's words ("3 hr left · chapter 4 of 12 ·", lowered) and the chapter's name (as written) on ONE line, the name ellipsised.
-                        new BoxEl
-                        {
-                            Direction = 0, MinWidth = 0f, Shrink = 1f, Margin = new Edges4(0f, 0f, 0f, Z.BigGap / 2f),
-                            Children =
-                            [
-                                words with
-                                {
-                                    Text = Prop.Of(() => place.Value.Left is { Length: > 0 } left ? left + K.Dot + chapterN : chapterN),
-                                    Wrap = TextWrap.NoWrap, MaxLines = 1, Shrink = 0f,
-                                },
-                                words with { Text = chapterName, Case = TextCase.AsWritten, Wrap = TextWrap.NoWrap, MaxLines = 1, Trim = TextTrim.CharacterEllipsis, Shrink = 1f },
-                            ],
-                        },
+                        Beside(
+                            words with
+                            {
+                                Text = Prop.Of(() => place.Value.Left is { Length: > 0 } left ? left + K.Dot + chapterN : chapterN),
+                                Wrap = TextWrap.NoWrap, MaxLines = 1, Shrink = 0f,
+                            },
+                            words with { Text = chapterName, Case = TextCase.AsWritten, Wrap = TextWrap.NoWrap, MaxLines = 1, Trim = TextTrim.CharacterEllipsis, Shrink = 1f }),
                     ],
                 });
                 kids.Add(new BoxEl { Direction = 0, MaxWidth = Z.BookBarMax, MinWidth = 0f, Children = [K.Line(() => place.Value.Fraction) with { Grow = 1f }] });
@@ -230,7 +231,7 @@ internal static class ZunePodcastAudiobook
                 kids.Add(new BoxEl
                 {
                     Key = "zb-big", Direction = 0, Gap = Z.BigGap, AlignItems = FlexAlign.End, Wrap = true, MinWidth = 0f,
-                    Children = [big with { Text = v.UpTitle }, words with { Text = K.Glue(v.UpSub), Margin = new Edges4(0f, 0f, 0f, Z.BigGap / 2f) }],
+                    Children = [big with { Text = v.UpTitle }, Beside(words with { Text = K.Glue(v.UpSub) })],
                 });
                 break;
         }

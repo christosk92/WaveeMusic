@@ -329,7 +329,7 @@ internal static class WinUiPodcastAudiobook
             ? Button.Create(v.SampleButton, p.PlaySample, ButtonAppearance.Standard, glyph: Icons.Play) with { Key = AB.SampleKey + ":up", Height = h, Shrink = 0f, MinWidth = 0f }
             : null;
         if (sample is not null) sample = stage.Beside("ab-hero:sample", sample) with { Shrink = 0f };
-        Element label = stage.Beside("ab-hero:label", Label(v, p, lay)) with { Grow = 1f, Shrink = 1f, Basis = 0f };
+        Element label = stage.Beside("ab-hero:label", Label(v, p, lay, stage.Pinned)) with { Grow = 1f, Shrink = 1f, Basis = 0f };
         Element tools = stage.Beside("ab-hero:tools", new BoxEl
         {
             Direction = 0, Gap = AB.CmdGap, Shrink = 0f, AlignItems = FlexAlign.Center,
@@ -352,7 +352,7 @@ internal static class WinUiPodcastAudiobook
         return stage.Holds(new BoxEl { Key = AB.UpKey, Direction = 0, Gap = AB.UpGap, AlignItems = FlexAlign.Center, MinHeight = AB.UpMinHeight, MinWidth = 0f, Children = kids });
     }
 
-    static Element Label(AudiobookView v, AudiobookPageProps p, WinUiAudiobookLayout lay)
+    static Element Label(AudiobookView v, AudiobookPageProps p, WinUiAudiobookLayout lay, bool pinned)
     {
         Element top;
         Element sub;
@@ -367,11 +367,13 @@ internal static class WinUiPodcastAudiobook
             var caption = Caption("");
             sub = new BoxEl
             {
-                // Where the label is narrow the words go under the bar rather than being cut ("6% · 9 ...", owner 2026-11-18).
+                // Where the label is narrow the words go under the bar rather than being cut ("6% · 9 ...", owner 2026-11-18). The words are live:
+                // when they take that second line or give it back, the label eases to its height and the bar to its place.
                 Direction = 0, Wrap = true, Gap = AB.LabelBarGap, AlignItems = FlexAlign.Center, MinWidth = 0f,
+                Layout = pinned ? null : WinUiDiscoveryMotion.HeightReflow,
                 Children =
                 [
-                    Bar(place, lay.BarWidth),
+                    Bar(place, lay.BarWidth) with { Layout = pinned ? null : WinUiDiscoveryMotion.Shove },
                     caption with
                     {
                         Text = Prop.Of(() => longLeft ? place.Value.BookLeftLong : place.Value.BookLeft), Color = Tok.TextSecondary,

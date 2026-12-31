@@ -133,7 +133,12 @@ internal static class ClassicPodcastAudiobook
             {
                 Draggable = p.CoverDrag, Children = [Controls.Artwork(v.ArtUrl, lay.Cover, lay.Cover, P.CoverRadius, decodePx: P.CoverDecode)],
             }),
-            stage.Holds(new BoxEl { Key = "cpa-id", Direction = 1, Gap = P.FactsRowGap, MinWidth = 0f, Children = words.ToArray() }),
+            // The book's length joins its facts once every chapter's is known, and can take them to a second line: the words ease to the new height, and what
+            // stands under them rides it.
+            stage.Holds(new BoxEl
+            {
+                Key = "cpa-id", Direction = 1, Gap = P.FactsRowGap, MinWidth = 0f, Layout = stage.Pinned ? null : ClassicTierMotion.Resize, Children = words.ToArray(),
+            }),
         ];
     }
 
@@ -561,7 +566,7 @@ internal static class ClassicPodcastAudiobook
         var side = new List<Element>(3);
         if (v.SampleId is not null && v.State != AudiobookState.NotStarted)
             side.Add(Button.Create(v.SampleButton, p.PlaySample, glyph: Icons.Play) with { Key = "cpa-about-sample", Shrink = 0f, AlignSelf = FlexAlign.Start });
-        if (v.Facts.Length > 0) side.Add(ClassicPodcastKit.Facts(v.Facts, "cpa-facts"));
+        if (v.Facts.Length > 0) side.Add(ClassicPodcastKit.Facts(v.Facts, "cpa-facts", grow: ClassicTierMotion.Resize));   // the book's length comes last
         if (Rating(a) is { } rating) side.Add(rating);
         var sideBox = new BoxEl
         {
