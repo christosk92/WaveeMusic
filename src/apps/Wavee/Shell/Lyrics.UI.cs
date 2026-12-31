@@ -1082,8 +1082,8 @@ public static partial class Lyrics
         internal float DofShownFor(int index) => DofHidden(index) ? 0f : DofDeclaredFor(index);
 
         /// <summary>Can no pixel of line <paramref name="index"/> show while the viewport stays where the follow put it? Only
-        /// in the FOLLOWING state with a still viewport (a user scroll suppresses the DoF anyway; a glide or fling writes every
-        /// σ), from the line's rest rect, its cascade sweep and its blur reach (<see cref="CascadeRowMayShow"/>).</summary>
+        /// in the FOLLOWING state with a still viewport (a scroll by the user takes the blur away, <see cref="DriveDofRamp"/>; a glide
+        /// writes every σ), from the line's rest rect, its cascade sweep and its blur reach (<see cref="CascadeRowMayShow"/>).</summary>
         bool DofHidden(int index)
         {
             if (SuppressesDof(Follow_.Peek()) || Context.Scene is not { } scene) return false;
@@ -1102,10 +1102,11 @@ public static partial class Lyrics
 
         /// <summary>The viewport geometry moved since the last σ pass judged the hidden rows: run one pass NOW, so a row it
         /// brings into view carries its σ the frame it shows. Never holds the ramp pending by itself (the pass ends pending
-        /// only while a σ still eases or a cascade runs).</summary>
+        /// only while a σ still eases or a cascade runs). Not for a scroll by the user: the detach, in this same flush, takes
+        /// the blur away, and a pass before it would blur every hidden row first.</summary>
         void RejudgeHiddenRows()
         {
-            if (Context.Scene is not { } scene || _dofCurrent.Length == 0 || SuppressesDof(Follow_.Peek())) return;
+            if (Context.Scene is not { } scene || _dofCurrent.Length == 0 || SuppressesDof(Follow_.Peek()) || _scroll.Motion.Peek().UserDriven) return;
             if (CurrentGeometry(scene) == _dofJudged) return;
             _dofRampPending = true;
             DriveDofRamp(scene, FrameTime.NowMs);
@@ -1155,6 +1156,8 @@ public static partial class Lyrics
             // that could show again gets the model's σ written EXACTLY in the same step; while a hand-off cascade runs the
             // test re-runs every step (the cascade is what moves lines into view).
             bool gate = CascadeDeferrable(scene, out ScrollState sc, out double offset) && !suppress;
+            // Suppressed, every line eases to no blur, so one that carries none (hidden, just realized, re-rendered) gets none for the
+            // ramp: most of them are out of sight, and past the engine's layer budget each write blurs a whole tile.
             var hidden = _dofHidden;
             for (int i = 0; i < cur.Length; i++)
             {
@@ -1165,10 +1168,11 @@ public static partial class Lyrics
                 var h = (uint)i < (uint)_dofNodes.Length ? _dofNodes[i] : NodeHandle.Null;
                 if (h.IsNull || !scene.IsLive(h)) continue;
                 bool wasHidden = i < hidden.Length && hidden[i];
-                float shown = Offscreen.ShownSigma(c, gate, !gate || c <= 0f || CascadeRowMayShow(scene, i, i < _casComp.Length ? _casComp[i] : 0f, in sc, offset));
+                ref NodePaint p = ref scene.Paint(h);
+                float shown = suppress && p.BlurSigma <= 0f ? 0f
+                    : Offscreen.ShownSigma(c, gate, !gate || c <= 0f || CascadeRowMayShow(scene, i, i < _casComp.Length ? _casComp[i] : 0f, in sc, offset));
                 bool hide = shown != c;
                 if (i < hidden.Length) hidden[i] = hide;
-                ref NodePaint p = ref scene.Paint(h);
                 if (!DofRamp.ShouldWrite(p.BlurSigma, shown, Offscreen.ExactSigmaWrite(landed, hide, wasHidden))) continue;
                 p.BlurSigma = shown;
                 scene.Mark(h, NodeFlags.PaintDirty);

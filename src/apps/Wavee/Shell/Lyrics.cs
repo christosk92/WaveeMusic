@@ -1801,8 +1801,12 @@ public static partial class Lyrics
     public static class DofRamp
     {
         public const float TauMs = 65f;
-        /// <summary>The recorder buckets σ at 0.5 in the blur pin key, so a finer gate mints no pins but dirties paint.</summary>
+        /// <summary>How far an easing σ moves before it is written. Every write blurs that line again (the engine keeps a blur's
+        /// result under its exact σ), and on a blur wider than a pixel half a pixel hardly shows.</summary>
         public const float WriteEps = 0.5f;
+        /// <summary>The same below a pixel, where it does show: an edge loses about σ² of its contrast, so a line that waited at
+        /// 0.47 for its landing got a fifth of its sharpness back in one frame.</summary>
+        public const float FineWriteEps = 0.05f;
         /// <summary>A landing is exact: it is written against this, not <see cref="WriteEps"/>.</summary>
         public const float LandWriteEps = 0.001f;
         /// <summary>A decrease within this of its target lands exactly (no asymptote residue).</summary>
@@ -1831,7 +1835,7 @@ public static partial class Lyrics
 
         /// <summary>Should the node's σ be rewritten?</summary>
         public static bool ShouldWrite(float nodeSigma, float value, bool landed)
-            => MathF.Abs(nodeSigma - value) >= (landed ? LandWriteEps : WriteEps);
+            => MathF.Abs(nodeSigma - value) >= (landed ? LandWriteEps : value < 1f ? FineWriteEps : WriteEps);
     }
 
     /// <summary>The instrumental break's overlay: three breathing dots above the upcoming line, the band the anchor row
