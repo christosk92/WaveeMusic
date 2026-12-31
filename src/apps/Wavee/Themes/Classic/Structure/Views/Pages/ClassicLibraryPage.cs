@@ -190,7 +190,8 @@ internal static partial class ClassicLibraryPage
 
     /// <summary>Your Episodes' table in a borrowing structure's led column (contract 1.109): its row plates hang <see cref="LibraryNavMetrics.EpisodeArtLead"/> left of G so
     /// their art stands on G (the column's edge is <see cref="LibraryNavMetrics.ItemLead"/> short of it), and its last ink ends on the page trail, an eased spacer as the reader's
-    /// is, so a tier crossing glides the right edge (contract 1.112). Without one (Classic) the table is returned as it is.</summary>
+    /// is, so a tier crossing glides the right edge (contract 1.112); a structure that draws its own list there may end it elsewhere (<see cref="LibraryNavMetrics.EpisodeTrail"/>).
+    /// Without one (Classic) the table is returned as it is.</summary>
     static Element SavedBody(LibraryPageProps p, PageCache c)
     {
         if (c.Nav is not { } nav) return p.SavedEpisodes();
@@ -201,7 +202,7 @@ internal static partial class ClassicLibraryPage
             Children =
             [
                 new BoxEl { Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, MinHeight = 0f, AlignItems = FlexAlign.Stretch, Children = [p.SavedEpisodes()] },
-                ClassicLibraryArtistReader.TrailAir(nav.PaneTrail),
+                ClassicLibraryArtistReader.TrailAir(nav.EpisodeTrail ?? nav.PaneTrail),
             ],
         };
     }
@@ -250,7 +251,8 @@ internal static partial class ClassicLibraryPage
 
     static Element DetailColumn(LibraryPageProps p, ClassicLibraryLayout layout)
     {
-        if (!p.HasSelection) return Placeholder(p.Entity == EntityKind.Show ? Strings.Library.SelectShow : Strings.Library.SelectAlbum);
+        if (!p.HasSelection)
+            return Placeholder(p.Entity != EntityKind.Show ? Strings.Library.SelectAlbum : p.IsPodcasts ? Strings.Library.SelectShow : Strings.Library.SelectAudiobook);
         // NO `Key` on the pane: a selection change RE-PUSHES its props and the pane re-skins in place (it owns its own crossfade).
         return Section with { Key = "lib:detail", Grow = 1f, Basis = 0f, MinWidth = layout.RightMin, Children = [p.Pane()] };
     }
@@ -327,7 +329,7 @@ internal static partial class ClassicLibraryPage
         {
             Key = "lib:collapsed", Animate = s_arm, Direction = 1, Grow = 1f, ClipToBounds = true,
             // The root rung's head is the kind chips and the title (C-Library-Compact), so the breadcrumb stands only over a rung that is a leaf.
-            Children = depth == 0 ? [wrapper] : [CrumbBar(p.Crumbs, p.PickDepth), wrapper],
+            Children = depth == 0 ? [wrapper] : [CrumbBar(p.Crumbs, p.PickDepth, c), wrapper],
         };
     }
 
@@ -335,13 +337,17 @@ internal static partial class ClassicLibraryPage
     /// <para>KEYED. It is the first child of the collapsed library's root and the nav column is the first child of the wide one, so with both unkeyed the reconciler paired the two by
     /// ordinal and reused ONE node for both — which handed the nav column this box's static <c>Width</c> in place of its own bound one (a static↔bound flip on a reused node is never
     /// re-wired — the engine's BindContract flags it). The key is what makes the crossing a remount.</para></summary>
-    static Element CrumbBar(IReadOnlyList<string> crumbs, Action<int> onPick) => new BoxEl
+    static Element CrumbBar(IReadOnlyList<string> crumbs, Action<int> onPick, PageCache c) => new BoxEl
     {
         Key = "lib:crumbs",
         Direction = 1, Shrink = 0f,
         Children =
         [
-            new BoxEl { Padding = new Edges4(Spacing.M, Spacing.S, Spacing.M, Spacing.S), Children = [BreadcrumbBar.Create(crumbs, onPick)] },
+            // Under a structure that borrows the page the words stand on its column G, as all it draws does (a crumb pads its own by 1).
+            Led(c, "lib:crumbs:row", new BoxEl
+            {
+                Padding = new Edges4(c.Nav is { } nav ? nav.ItemLead - 1f : Spacing.M, Spacing.S, Spacing.M, Spacing.S), Children = [BreadcrumbBar.Create(crumbs, onPick)],
+            }, fills: true),
             new BoxEl { Height = 1f, Fill = Tok.StrokeDividerDefault },
         ],
     };

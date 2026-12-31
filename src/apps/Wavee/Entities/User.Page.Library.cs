@@ -1431,7 +1431,7 @@ public readonly partial struct User
         {
             EntityKind.Artist => Loc.Get(Strings.Search.Artists),
             EntityKind.Album => Loc.Get(Strings.Search.Albums),
-            _ => Loc.Get(Strings.Podcast.Show),
+            _ => Loc.Get(IsAudiobooks ? Strings.Nav.Audiobooks : Strings.Nav.Podcasts),
         };
 
         static string NameOrEllipsis(EntityKind kind, int slot)

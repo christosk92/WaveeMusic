@@ -53,8 +53,6 @@ internal static class WinUiPodcastAudiobook
         public override Element Render()
         {
             var p = UseProps<AudiobookPageProps>();
-            bool embedded = UseContext(PodcastPagePlace.Embedded);   // in another page's column (the library's) the cover is not the page's lead
-            Action? openFull = UseContext(PodcastPagePlace.OpenFull);   // there the cover and the title open the book's own page, and the commands end on "View details"
             var facts = TierContext.DrawnIn(UseContext(ThemeFactsContext.Signal)).Value.Tiers;
             var lay = WinUiAudiobookLayout.Of(facts.Content);
             float inset = WinUiTiers.InsetOf(facts);
@@ -64,10 +62,10 @@ internal static class WinUiPodcastAudiobook
                 _orderFor = v.Uri;
                 _aboutFirst = v.State == AudiobookState.NotStarted;
             }
-            Element real = Column(v, p, lay, inset, _scroll, _aboutFirst, embedded, openFull);
+            Element real = Column(v, p, lay, inset, _scroll, _aboutFirst);
             var region = new SkelRegionEl(
                 Pending: () => p.View.Value.Load == PodcastLoad.Pending, Failed: static () => false,
-                Content: () => real, ShimmerSource: () => Column(AudiobookView.Placeholder, p, lay, inset, null, true, embedded, null, known: v),
+                Content: () => real, ShimmerSource: () => Column(AudiobookView.Placeholder, p, lay, inset, null, true, known: v),
                 OnFailed: null, Reveal: SkelReveal.Soft, Style: SkeletonStyle.Default, Group: null, SmoothResize: false);
             Element content = new BoxEl { Direction = 1, MinWidth = 0f, Children = [region] };
             return WinUiPodcastKit.Page(p.RouteKey, v.Tone, Ctx.Provide(WinUiAudiobookParts.PageScroll, (ScrollHandle?)_scroll, content), _scroll);
@@ -79,7 +77,7 @@ internal static class WinUiPodcastAudiobook
     /// <summary>The page's column over <paramref name="v"/>. <paramref name="scroll"/>: the live page's scroller, whose top its head is pinned to. The loading
     /// shimmer's column (over the placeholder) has none, its hero stands still, and it gets the view the page holds while it loads as
     /// <paramref name="known"/>: what that already names stands in the shimmer as itself.</summary>
-    static Element Column(AudiobookView v, AudiobookPageProps p, WinUiAudiobookLayout lay, float inset, ScrollHandle? scroll, bool aboutFirst, bool embedded, Action? openFull,
+    static Element Column(AudiobookView v, AudiobookPageProps p, WinUiAudiobookLayout lay, float inset, ScrollHandle? scroll, bool aboutFirst,
         AudiobookView? known = null)
     {
         var kids = new List<Element>(3) { Premium(v, p), Columns(v, p, lay, aboutFirst) };
@@ -92,12 +90,12 @@ internal static class WinUiPodcastAudiobook
                 Children = [WinUiPodcastKit.SectionHeader(v.SimilarTitle), WinUiPodcastKit.MoreLikeThis(v.Similar, p.OpenUri, rows: lay.Stacked, p.SimilarMenu, p.PlaySimilar)],
             });
         }
-        Element head = scroll is null ? Hero(v, p, lay, inset, embedded, openFull, known, ShyStage.AtRest)
-            : CommonShyHead.Pin("ab-head", Embed.Comp(new HeadProps(v, p, lay, inset, embedded, openFull, scroll), static () => new Head()));
+        Element head = scroll is null ? Hero(v, p, lay, inset, known, ShyStage.AtRest)
+            : CommonShyHead.Pin("ab-head", Embed.Comp(new HeadProps(v, p, lay, inset, scroll), static () => new Head()));
         return WinUiPodcastKit.Column(head, inset, K.PageFoot, AB.Block, [.. kids]);
     }
 
-    sealed record HeadProps(AudiobookView V, AudiobookPageProps P, WinUiAudiobookLayout Lay, float Inset, bool Embedded, Action? OpenFull, ScrollHandle Scroll);
+    sealed record HeadProps(AudiobookView V, AudiobookPageProps P, WinUiAudiobookLayout Lay, float Inset, ScrollHandle Scroll);
 
     /// <summary>The live page's head, pinned to its top: the cover, the title and the button travel into WinUI's bar (<see cref="WinUiShyBar"/>), where the title stands
     /// over "48% · 9 hr left" (it follows the place by the minute).</summary>
@@ -126,7 +124,7 @@ internal static class WinUiPodcastAudiobook
             };
         }
 
-        protected override Element Open(ShyStage stage) => Hero(_h.V, _h.P, _h.Lay, _h.Inset, _h.Embedded, _h.OpenFull, null, stage);
+        protected override Element Open(ShyStage stage) => Hero(_h.V, _h.P, _h.Lay, _h.Inset, null, stage);
 
         protected override Element Bar(ShyStage stage)
         {
@@ -138,16 +136,16 @@ internal static class WinUiPodcastAudiobook
     // ══ THE HERO ════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 
     /// <summary>The hero between the gutters, its pieces in <paramref name="stage"/>'s boxes.</summary>
-    static Element Hero(AudiobookView v, AudiobookPageProps p, WinUiAudiobookLayout lay, float inset, bool embedded, Action? openFull, AudiobookView? known, ShyStage stage)
+    static Element Hero(AudiobookView v, AudiobookPageProps p, WinUiAudiobookLayout lay, float inset, AudiobookView? known, ShyStage stage)
     {
-        Element cover = Cover(v, lay, embedded, p.CoverDrag, openFull);
+        Element cover = Cover(v, lay, p.CoverDrag);
         // Loading, a cover the page already knows (a card's) is no bar: it stands in the shimmer as itself from the first frame and stays put
         // through the reveal, as an album's does, so a card's cover has its landing on the click frame (WinUI flies only to one that is there then).
-        if (known is { ArtUrl: not null }) cover = cover.SkelHeld(Cover(known, lay, embedded, null, null));
+        if (known is { ArtUrl: not null }) cover = cover.SkelHeld(Cover(known, lay, null));
         cover = stage.Cover("ab-hero:cover", cover) with { AlignSelf = FlexAlign.Start };
         Element eyebrow = stage.Lead("ab-hero:eyebrow", Eyebrow(v, p, lay));
-        BoxEl id = Identity(v, p, lay, openFull, stage);
-        Element cmds = stage.Leaves("ab-hero:commands", Commands(v, p, lay, openFull)) with { Shrink = 0f };
+        BoxEl id = Identity(v, p, lay, stage);
+        Element cmds = stage.Leaves("ab-hero:commands", Commands(v, p, lay)) with { Shrink = 0f };
         Element up = Up(v, p, lay, stage);
         BoxEl form;
         if (lay.Stacked)
@@ -208,12 +206,11 @@ internal static class WinUiPodcastAudiobook
 
     /// <summary>The book's cover, the connected flight's landing. The frame's lint guide reads the page's leading edge from the page-title key: the
     /// book's leading edge is its cover (the title sits beside it, as on every detail page), so the cover carries the key.</summary>
-    static Element Cover(AudiobookView v, WinUiAudiobookLayout lay, bool embedded, DragSource? drag, Action? openFull) => new BoxEl
+    static Element Cover(AudiobookView v, WinUiAudiobookLayout lay, DragSource? drag) => new BoxEl
     {
-        Key = embedded ? "book-cover" : WinUiFrameLayout.PageTitleKey, Width = lay.Cover, Height = lay.Cover, Shrink = 0f, AlignSelf = FlexAlign.Start,
+        Key = WinUiFrameLayout.PageTitleKey, Width = lay.Cover, Height = lay.Cover, Shrink = 0f, AlignSelf = FlexAlign.Start,
         Corners = CornerRadius4.All(AB.CoverRadius), ClipToBounds = true,
         Draggable = drag,
-        OnClick = openFull, Cursor = openFull is not null ? CursorId.Hand : null,
         Children = [Controls.Artwork(v.ArtUrl, lay.Cover, lay.Cover, AB.CoverRadius, decodePx: AB.CoverDecode, connect: Design.MorphKeys.ForUri(v.Uri))],
     };
 
@@ -223,17 +220,12 @@ internal static class WinUiPodcastAudiobook
         Size = lay.TitleSize, LineHeight = lay.TitleLine, Wrap = TextWrap.Wrap, MinWidth = 0f,
     };
 
-    static BoxEl Identity(AudiobookView v, AudiobookPageProps p, WinUiAudiobookLayout lay, Action? openFull, ShyStage stage)
+    static BoxEl Identity(AudiobookView v, AudiobookPageProps p, WinUiAudiobookLayout lay, ShyStage stage)
     {
         TextEl title = TitleOf(v.Title, lay);
         var kids = new List<Element>(4)
         {
-            // In another page's column the title opens the book's own page (a plain box: no plate, no tint, the hand says it).
-            stage.Title("ab-hero:title", title, openFull is null ? null : new BoxEl
-            {
-                Key = "book-title-link", Direction = 1, MinWidth = 0f, OnClick = openFull, Cursor = CursorId.Hand, Role = AutomationRole.Hyperlink,
-                Fill = ColorF.Transparent, HoverFill = ColorF.Transparent, PressedFill = ColorF.Transparent, Children = [title],
-            }),
+            stage.Title("ab-hero:title", title),
         };
         if (v.Subtitle.Length > 0)
             kids.Add(stage.Words("ab-hero:subtitle",
@@ -287,7 +279,7 @@ internal static class WinUiPodcastAudiobook
         return new BoxEl { Direction = 0, Gap = AB.MetaGap, AlignItems = FlexAlign.Center, MinWidth = 0f, Children = [.. kids] };
     }
 
-    static Element Commands(AudiobookView v, AudiobookPageProps p, WinUiAudiobookLayout lay, Action? openFull)
+    static Element Commands(AudiobookView v, AudiobookPageProps p, WinUiAudiobookLayout lay)
     {
         float h = lay.Control;
         var library = Button.Create(v.LibraryLabel, p.ToggleLibrary, ButtonAppearance.Standard, glyph: v.InLibrary ? Icons.Check : Icons.Add) with
@@ -303,8 +295,6 @@ internal static class WinUiPodcastAudiobook
             kids.Add(ToolTip.Wrap(Controls.Named(Bordered(Controls.IconAction(Icons.Share, share, size: h), true), shareWord), shareWord));
         }
         kids.Add(WinUiDetailKit.MoreButton(p.Menu, h, WinUiDetailKit.MoreLook.Bordered));
-        // In another page's column: the one plain way to the book's own page, at the row's end (the album column's "Open album").
-        if (openFull is not null) kids.Add(new BoxEl { Height = h, Direction = 1, Justify = FlexJustify.Center, Shrink = 0f, Children = [WinUiPodcastKit.ViewDetails(openFull)] });
         return new BoxEl { Key = AB.CmdsKey, Direction = 0, Gap = AB.CmdGap, AlignItems = FlexAlign.Start, Shrink = 0f, Children = [.. kids] };
     }
 

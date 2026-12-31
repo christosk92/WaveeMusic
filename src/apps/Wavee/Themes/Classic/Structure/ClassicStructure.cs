@@ -265,6 +265,7 @@ public sealed class ClassicStructure : IStructureLayer
         views.Add(ViewKeys.PodcastShowPage, ClassicPodcastShow.Template, "classic.podcast.show");
         views.Add(ViewKeys.PodcastEpisodePage, ClassicPodcastEpisode.Template, "classic.podcast.episode");
         views.Add(ViewKeys.AudiobookPage, ClassicPodcastAudiobook.Template, "classic.podcast.audiobook");
+        views.Add(ViewKeys.LibraryBookChapters, ClassicPodcastAudiobook.Template, "classic.library.book-chapters");   // the library's column draws the page
         ClassicProfile.Register(views);
         ClassicProfileList.Register(views);
         // T9b: the album and playlist sub-contracts of the detail frame. The notice strip and the vertical arm's trailing body (the frame's two leaves only an album or a

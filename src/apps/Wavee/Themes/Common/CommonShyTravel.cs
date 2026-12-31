@@ -342,5 +342,5 @@ internal readonly record struct ShyTravel(ShyTimes Times, ShyPath Cover, ShyPath
     /// <summary>The way of the bar's own button (<paramref name="own"/>, at <paramref name="there"/>) out of the head's (<paramref name="piece"/>, at
     /// <paramref name="rest"/>): its words from the head's words, its middle from the head's. It stands still until it has been laid out once.</summary>
     static ShyOwn OutOf(ShyLedger at, SceneStore? scene, int piece, in RectF rest, int own, in RectF there) => there.W <= 0f ? new ShyOwn(0f, 0f, true)
-        : new ShyOwn(rest.X + at.WordsX(scene, piece) - there.X - at.WordsX(scene, own), rest.Y - there.Y + (rest.H - there.H) * 0.5f, true);
+        : new ShyOwn(rest.X + at.WordsX(scene, piece, own) - there.X - at.WordsX(scene, own), rest.Y - there.Y + (rest.H - there.H) * 0.5f, true);
 }

@@ -395,8 +395,11 @@ sealed class ShowModel
             var show = ShowOf();
             if (!show.IsValid) return null;
             var target = ActionTarget.ForShow(show.Uri, _facts.Title);
+            // The show's page has a Follow button at rest; the library's column has none, so there its menu has the row. The tick is its icon, as on that
+            // button: a checkable row would draw a second one beside it.
+            var follow = plain ? Actions.Menu.Row(ActionId.SaveContext, new ActionContext(target, Actions.Services)) : null;
             return Menus.Container(in target, show.Knows(ShowFields.Image) ? Controls.ArtUrl(show.ImageId) : null, null,
-                new ContainerExtras { OnPage = true });
+                new ContainerExtras { OnPage = true, Tail = follow is { } row ? [row with { Kind = MenuItemKind.Command, IsChecked = false }] : null });
         };
         Share = () => Episode.CopyLink(Subject.IsValid ? Actions.WebLinkOf(Subject) : "");
         // The eyebrow's kind word: the podcasts hub Wavee has (Your Library > Podcasts).
@@ -601,13 +604,7 @@ sealed class ShowModel
         for (int i = 0; i < n; i++)
         {
             var e = rows[i].Episode;
-            var state = rows[i].State switch
-            {
-                PlayState.Played => PodcastRowState.Played,
-                PlayState.InProgress => PodcastRowState.InProgress,
-                PlayState.New => PodcastRowState.New,
-                _ => rows[i].IsNew ? PodcastRowState.New : PodcastRowState.Unplayed,
-            };
+            var state = StateOf(rows[i]);
             if (state is PodcastRowState.InProgress) inProgress++;
             else if (state is not PodcastRowState.Played) unplayed++;
             if (state is PodcastRowState.Played or PodcastRowState.InProgress) anyProgress = true;
@@ -635,6 +632,7 @@ sealed class ShowModel
         string? trailerId = page.TrailerUri.Length > 0 ? page.TrailerUri : null;
         var trailer = page.Trailer;
         PodcastSmart? smart = null;
+        string nextOn = "";
         if (n > 0 && readiness is EdgeState.Partial or EdgeState.Complete)
         {
             PodcastSmartKind kind;
@@ -673,11 +671,14 @@ sealed class ShowModel
                 label = Loc.Get(Strings.Podcast.Pages.PlayLatestAgain);
                 why = "";
                 accent = false;
-                sub = NextLikely(published, cadence);
+                int next = NextLikely(published, cadence);
+                nextOn = Episode.DateLabel(next);
+                sub = next == 0 ? Loc.Get(Strings.Podcast.Pages.CaughtUpQuiet) : Joined(Sentence(Show.CadenceWord(cadence)),
+                    Strings.Podcast.Pages.CaughtUpNext(DateTimeOffset.FromUnixTimeSeconds(next).LocalDateTime.ToString("d MMM", CultureInfo.CurrentCulture)));
             }
             var menu = MenuOf(kind, at, newest, oldestUnplayed, slots, vms, serial, trailer, label);
             smart = new PodcastSmart(kind, vms[at].Id, label, why,
-                kind == PodcastSmartKind.CaughtUp ? Loc.Get(Strings.Podcast.Pages.CaughtUp) : vms[at].Title, sub, progress, accent, menu);
+                kind == PodcastSmartKind.CaughtUp ? Loc.Get(Strings.Podcast.Pages.CaughtUp) : vms[at].Title, sub, progress, accent, menu) { NextOn = nextOn };
         }
 
         return new RowsPart
@@ -790,7 +791,16 @@ sealed class ShowModel
             filter != PodcastFilter.All || !q.IsEmpty, similarCards) { ShownCount = shownCount, Items = ItemsOf(groups, hasMore, shownCount == 0 && load == PodcastLoad.Ready, lead), Ledger = ledger, Numbered = rp.Numbered };
     }
 
-    static PodcastEpisodeVm RowOf(Episode e, int i, int total, bool serial, PodcastRowState state, float pct, bool saved, string showTitle,
+    /// <summary>Where the listener is in an episode, as the rows say it.</summary>
+    internal static PodcastRowState StateOf(EpisodeRow row) => row.State switch
+    {
+        PlayState.Played => PodcastRowState.Played,
+        PlayState.InProgress => PodcastRowState.InProgress,
+        PlayState.New => PodcastRowState.New,
+        _ => row.IsNew ? PodcastRowState.New : PodcastRowState.Unplayed,
+    };
+
+    internal static PodcastEpisodeVm RowOf(Episode e, int i, int total, bool serial, PodcastRowState state, float pct, bool saved, string showTitle,
         string description, string sharedLead, bool numbered)
     {
         if (!e.IsValid) return new PodcastEpisodeVm("", "", "", 0, serial, "", 0, "", "", 0f, state, false, false, false, false, 0, false, null);
@@ -1009,19 +1019,19 @@ sealed class ShowModel
         return b.ToImmutable();
     }
 
-    /// <summary>The caught-up line: when the next episode is likely (one cadence step after the newest, past today), or the quiet line.</summary>
-    static string NextLikely(int[] published, ShowCadence.Kind cadence)
+    /// <summary>When the next episode is likely, in unix seconds (one cadence step after the newest, past today); 0 for a show without a rhythm.</summary>
+    static int NextLikely(int[] published, ShowCadence.Kind cadence)
     {
         int days = cadence switch
         {
             ShowCadence.Kind.Daily => 1, ShowCadence.Kind.Weekly => 7, ShowCadence.Kind.Fortnightly => 14, ShowCadence.Kind.Monthly => 30, _ => 0,
         };
         int newest = published.Length > 0 ? published[0] : 0;
-        if (days == 0 || newest <= 0) return Loc.Get(Strings.Podcast.Pages.CaughtUpQuiet);
+        if (days == 0 || newest <= 0) return 0;
         var next = DateTimeOffset.FromUnixTimeSeconds(newest).AddDays(days).LocalDateTime;
         var now = DateTime.Now;
         while (next < now) next = next.AddDays(days);
-        return Joined(Sentence(Show.CadenceWord(cadence)), Strings.Podcast.Pages.CaughtUpNext(next.ToString("d MMM", CultureInfo.CurrentCulture)));
+        return (int)new DateTimeOffset(next).ToUnixTimeSeconds();
     }
 
     /// <summary>"1:02:03" / "4:05": a chapter's start.</summary>

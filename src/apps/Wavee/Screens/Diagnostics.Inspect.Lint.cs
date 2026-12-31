@@ -3157,6 +3157,9 @@ public static partial class Diagnostics
                     if (m.HitTop >= o.Bottom) continue;
                     o = new RectF(o.X, m.HitTop, o.W, o.Bottom - m.HitTop);
                 }
+                // The target itself scrolled half under the prefix is not wholly in view either: what stands in the prefix (a pinned bar's cover over a
+                // row's play button) meets it only where it takes no hits.
+                if (n.HitTop > r.Y && o.Bottom <= n.HitTop) continue;
                 if (o.X >= rr || o.Right <= l || o.Y >= b || o.Bottom <= t) continue;   // not in the grown rect
                 bool cut = false;
                 if (o.X >= r.Right) { rr = MathF.Min(rr, o.X); cut = true; }

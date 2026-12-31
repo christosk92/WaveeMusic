@@ -16,6 +16,9 @@
 //     or finished starts at its first chapter), the sample, a chapter, the library, the speed (0.8 / 1 / 1.2 / 1.5 / 2 ×, `Playback.EpisodeSpeed`),
 //     the sleep timer (`SleepTimer`), the hours and top-up links (browser), Buy, the menu (Mark as finished / unfinished), share, rate.
 //
+// THE LIBRARY'S COLUMN (`PodcastPagePlace.Embedded`) is the same host under its own key (`ViewKeys.LibraryBookChapters`): a structure draws the whole page
+// there or the chapters alone, and its menu then has the page's other controls as rows (`ColumnMenu`).
+//
 // The facts Wavee's tables do not hold yet (the real publisher, edition, language, price, similar books) come from `AudiobookFactsStore`: the data
 // lane's AUDIOBOOK_SPECIFICS / AUDIOBOOK_PRICE / similarAudiobooks answers slot in there. The hours line is the plan's allowance and the next refill
 // (`AudiobookHours`), never the hours left.
@@ -49,19 +52,22 @@ public sealed class AudiobookScreen : Component
         UseEffect(() => m.Leave, DepKey.Empty);
         var snap = UseComputed(m.Compute);
         m.Snap = snap;
+        bool column = UseContext(PodcastPagePlace.Embedded);
         // The window tab and the history rows read the page's own title (`PageChromeChannel.PublishedTitle`), not the route's "Podcast".
         m.Sink = UseContext(PageChromeSink.Context);
         UseEffect(m.PublishTitle);
         UseEffect(() => m.WithdrawTitle, DepKey.Empty);
         var view = UseComputed(m.ViewOf);
         var place = UseComputed(m.PlaceOf);
+        var chapter = UseComputed(m.PlayingChapterOf);
+        m.PlayingChapter = chapter;
         var playing = UseComputed(m.PlayingOf);
         var speed = UseComputed(Book.SpeedLabelOf);
         var sleep = UseComputed(Book.SleepLabelOf);
         var sleepOn = UseComputed(Book.SleepOnOf);
         var rateState = UseComputed(m.Rater.Compute);
-        m.Props ??= m.BuildProps(view, place, playing, speed, sleep, sleepOn, rateState);
-        return Slots.View(ViewKeys.AudiobookPage, m.Props);
+        m.Props ??= m.BuildProps(view, place, playing, chapter, speed, sleep, sleepOn, rateState);
+        return Slots.View(column ? ViewKeys.LibraryBookChapters : ViewKeys.AudiobookPage, m.Props);
     }
 
     /// <summary>The snapshot plus what the place and the verbs read beside it (each chapter's id, length and resting progress).</summary>
@@ -77,6 +83,7 @@ public sealed class AudiobookScreen : Component
         readonly string routeKey;
         public readonly string UriText;
         public Memo<Snapshot>? Snap;
+        public IReadSignal<int>? PlayingChapter;
         public AudiobookPageProps? Props;
         /// <summary>The rate verb and the rate control's state (shared with the show page).</summary>
         public readonly PodcastRater Rater;
@@ -143,8 +150,16 @@ public sealed class AudiobookScreen : Component
             if (!show.IsValid) return Snapshot.Empty with { View = AudiobookView.Empty with { Uri = UriText } };
             var book = PodcastPages.AudiobookOf(show);                    // reactive: the tables, the library, the book stores
             // Still loading, the page holds what it already knows: the cover a card staged stands in the hero at once (the place a card's cover
-            // flies to), the rest shimmers until the book lands.
-            if (!book.Loaded || book.Title.Length == 0) return Snapshot.Empty with { View = AudiobookView.Empty with { Uri = UriText, ArtUrl = ArtOf(show) } };
+            // flies to), the library's column says the name and the author the list beside it says, the rest shimmers until the book lands.
+            if (!book.Loaded || book.Title.Length == 0)
+                return Snapshot.Empty with
+                {
+                    View = AudiobookView.Empty with
+                    {
+                        Uri = UriText, ArtUrl = ArtOf(show), Kind = Loc.Get(PP.KindAudiobook), Title = book.Title,
+                        ByLabel = Loc.Get(PP.By), Authors = [.. book.Authors.Select(static a => new AudiobookPersonVm(a.Name, a.Uri))],
+                    },
+                };
 
             // ── the chapters ──
             var toc = book.Toc.Chapters;
@@ -173,11 +188,15 @@ public sealed class AudiobookScreen : Component
                 if (done && e.IsValid) finishedAt = Math.Max(finishedAt, e.PlayedAt);
                 if (e.IsValid && !deck.IsEmpty && deck == e.Id) onDeck = i;
                 if (book.Progress.Resume.IsValid && e == book.Progress.Resume) current = i;
-                bool generic = c.DisplayTitle != c.RawTitle;
-                rows.Add(new AudiobookChapterVm(i, c.Number.ToString(CultureInfo.CurrentCulture), c.DisplayTitle,
-                    !generic && AudiobookRules.IsMatter(c.RawTitle),
+                bool generic = c.DisplayTitle != c.RawTitle, matter = !generic && AudiobookRules.IsMatter(c.RawTitle), partly = c.State == PlayState.InProgress && len > 0;
+                rows.Add(new AudiobookChapterVm(i, c.Number.ToString(CultureInfo.CurrentCulture), c.DisplayTitle, matter,
                     (int)Math.Min(int.MaxValue, total), len, startsKnown && len > 0 ? AudiobookRules.Clock(total) : "", len > 0 ? Episode.DurationLabel(len) : "", done,
-                    generic ? c.DisplayTitle : PodcastPages.ChapterTitle("", c.Number) + ", " + c.DisplayTitle));
+                    generic ? c.DisplayTitle : PodcastPages.ChapterTitle("", c.Number) + ", " + c.DisplayTitle)
+                {
+                    NumberedName = generic || matter ? "" : AudiobookRules.NumberedName(c.DisplayTitle, c.Number),
+                    Playable = e.IsValid && (e.Flags & EpisodeFlags.Unplayable) == 0,   // what `Episode.StartAt` plays
+                    Heard = partly ? rest[i] / (float)len : 0f, Left = partly ? Episode.LeftLabel(rest[i], len) : "",
+                });
                 if (len <= 0) startsKnown = false;
                 total += len;
             }
@@ -320,6 +339,7 @@ public sealed class AudiobookScreen : Component
                 AboutHtml = AudiobookRules.TidyHtml(book.AboutHtml.Length > 0 ? book.AboutHtml : book.About),
                 MyRating = rated?.Mine ?? (show.Knows(ShowFields.Rating) ? show.MyRating : 0),
                 CanRate = rated?.CanRate ?? (show.Knows(ShowFields.Rating) && (show.Flags & ShowFlags.CanRate) != 0),
+                FinishedOn = state == AudiobookState.Finished ? finishedDate : "",
             };
             return new Snapshot(view, show, chapters.ToImmutable(), rest, lengths, total, current, state, sample);
         }
@@ -354,10 +374,11 @@ public sealed class AudiobookScreen : Component
         {
             var s = Snap!.Value;
             int n = s.Chapters.Length;
-            if (n == 0 || s.TotalMs <= 0) return default;
+            if (n == 0 || s.State == AudiobookState.NotStarted) return AudiobookPlace.None;
             if (s.State == AudiobookState.Finished)
                 return new AudiobookPlace((int)Math.Min(int.MaxValue, s.TotalMs), 1f, -1, 1f, "", "", "", "");
-            if (s.State == AudiobookState.NotStarted) return default;
+            // The chapters land before their lengths: the one the book continues with is known, how far the book is follows. Its lines stand until then.
+            if (s.TotalMs <= 0) return new AudiobookPlace(0, 0f, s.Current, 0f, HeldLine, HeldLine, HeldLine, "") { Percent = HeldLine };
             long listened = 0;
             for (int i = 0; i < n; i++) listened += s.Rest[i];
             int current = s.Current, curPos = 0;
@@ -393,15 +414,17 @@ public sealed class AudiobookScreen : Component
         static readonly Func<(int In, int Left), string> s_inLeftFormat
             = static k => PP.TimeInLeft(Episode.DurationWords(k.In), Episode.DurationWords(k.Left));
 
-        public bool PlayingOf()
+        public int PlayingChapterOf()
         {
-            var s = Snap!.Value;
-            if (!Playback.IsPlaying.Value) return false;
+            var chapters = Snap!.Value.Chapters;
+            if (!Playback.IsPlaying.Value) return -1;
             var deck = Playback.CurrentId.Value;
-            if (deck.IsEmpty) return false;
-            foreach (var e in s.Chapters) if (e.Id == deck) return true;
-            return false;
+            if (deck.IsEmpty) return -1;
+            for (int i = 0; i < chapters.Length; i++) if (chapters[i].Id == deck) return i;
+            return -1;
         }
+
+        public bool PlayingOf() => PlayingChapter!.Value >= 0;
 
         public static string SpeedLabelOf() => s_rate.Get((int)MathF.Round(Playback.EpisodeSpeed.Value * 100f), s_rateFormat);
 
@@ -419,10 +442,10 @@ public sealed class AudiobookScreen : Component
 
         // ══ THE VERBS ═══════════════════════════════════════════════════════════════════════════════════════════════════════════
 
-        public AudiobookPageProps BuildProps(IReadSignal<AudiobookView> view, IReadSignal<AudiobookPlace> place, IReadSignal<bool> playing,
+        public AudiobookPageProps BuildProps(IReadSignal<AudiobookView> view, IReadSignal<AudiobookPlace> place, IReadSignal<bool> playing, IReadSignal<int> chapter,
             IReadSignal<string> speed, IReadSignal<string> sleep, IReadSignal<bool> sleepOn, IReadSignal<PodcastRateVm> rateState) => new()
         {
-            RouteKey = routeKey, View = view, Place = place, Playing = playing,
+            RouteKey = routeKey, View = view, Place = place, Playing = playing, PlayingChapter = chapter,
             Play = Play, PlaySample = PlaySample, PlayChapter = PlayChapter, ToggleLibrary = ToggleLibrary,
             SpeedLabel = speed, SpeedMenu = SpeedMenu, SleepLabel = sleep, SleepOn = sleepOn, SleepMenu = SleepMenu,
             CheckHours = static () => Shell.OpenBrowser(PodcastPages.HoursLeftUrl),
@@ -435,6 +458,7 @@ public sealed class AudiobookScreen : Component
             // spotify:page: categories), so the older page's topic search is the real destination.
             OpenGenre = Show.OpenTopic,
             CoverDrag = PodcastPages.CoverDrag(subject),
+            ChapterMenu = ChapterMenu, ColumnMenu = ColumnMenu, Retry = () => PodcastPages.Retry(subject),
         };
 
         void Play()
@@ -516,19 +540,63 @@ public sealed class AudiobookScreen : Component
             return items.ToImmutable();
         }
 
-        ContextMenuModel? Menu()
+        ContextMenuModel? Menu() => MenuOf([MarkRow()]);
+
+        /// <summary>The menu of a column that draws none of the page's other controls: they are rows of it, what is listened to first, then where the book
+        /// stands, then what it costs.</summary>
+        ContextMenuModel? ColumnMenu()
+        {
+            var v = Peek().View;
+            var rows = new List<MenuFlyoutItem>(10)
+            {
+                MenuFlyoutItem.SubMenu(Loc.Get(PP.Speed), Choices(SpeedMenu())) with { AcceleratorText = SpeedLabelOf() },
+                MenuFlyoutItem.SubMenu(SleepLabelOf(), Choices(SleepMenu()), Icons.Moon),
+            };
+            if (v.SampleId is not null) rows.Add(new MenuFlyoutItem(v.SampleButton, Icons.Play, true, PlaySample));
+            Actions.Menu.OpenGroup(rows);
+            rows.Add(new MenuFlyoutItem(v.InLibrary ? Loc.Get(Strings.Menu.RemoveFromLibrary) : v.LibraryLabel,
+                ActionIcons.Resolve(v.InLibrary ? ActionIcons.Remove : ActionIcons.Add), true, ToggleLibrary));
+            rows.Add(MarkRow());
+            if (v.Included && v.PremiumLine.Length > 0)
+            {
+                Actions.Menu.OpenGroup(rows);
+                rows.Add(new MenuFlyoutItem(v.CheckHoursLabel, Icons.Headphones, true, Props!.CheckHours));
+                rows.Add(new MenuFlyoutItem(v.TopUpLabel, Icons.OpenInNewWindow, true, Props.TopUp));
+            }
+            else if (!v.Included && v.BuyLabel.Length > 0 && v.CanPlay)   // one that cannot be played has it as its button
+            {
+                Actions.Menu.OpenGroup(rows);
+                rows.Add(new MenuFlyoutItem(v.BuyLabel, Icons.OpenInNewWindow, true, Buy));
+            }
+            return MenuOf(rows);
+
+            static IReadOnlyList<MenuFlyoutItem> Choices(ImmutableArray<PodcastMenuItem> items) => [.. items.Select(static m => MenuFlyoutItem.RadioItem(m.Label, m.Checked, m.Invoke))];
+        }
+
+        MenuFlyoutItem MarkRow()
         {
             var s = Peek();
-            var show = s.Show;
-            if (!show.IsValid) return null;
             bool finished = s.State == AudiobookState.Finished;
             var chapters = s.Chapters;
-            var mark = new MenuFlyoutItem(Loc.Get(finished ? PP.MarkUnfinished : PP.MarkFinished), finished ? Icons.Undo : Icons.Check, chapters.Length > 0, () =>
+            return new MenuFlyoutItem(Loc.Get(finished ? PP.MarkUnfinished : PP.MarkFinished), finished ? Icons.Undo : Icons.Check, chapters.Length > 0, () =>
             {
                 foreach (var e in chapters) Entities.MarkEpisode(e, played: !finished);
             });
-            var target = ActionTarget.ForShow(show.Uri, s.View.Title);
-            return Menus.Container(in target, s.View.ArtUrl, null, new ContainerExtras { OnPage = true, Tail = [mark] });
+        }
+
+        ContextMenuModel? MenuOf(IReadOnlyList<MenuFlyoutItem> tail)
+        {
+            var s = Peek();
+            if (!s.Show.IsValid) return null;
+            var target = ActionTarget.ForShow(s.Show.Uri, s.View.Title);
+            return Menus.Container(in target, s.View.ArtUrl, null, new ContainerExtras { OnPage = true, Tail = tail });
+        }
+
+        /// <summary>A chapter's menu: an episode's, without the way to the show (this is it) and without Your Episodes, which holds no chapters.</summary>
+        ContextMenuModel? ChapterMenu(int i)
+        {
+            var chapters = Peek().Chapters;
+            return (uint)i < (uint)chapters.Length ? Episode.Menu(chapters[i], new Episode.MenuOptions(ShowGoToShow: false, Chapter: true)) : null;
         }
     }
 }
@@ -557,6 +625,14 @@ public static partial class AudiobookRules
     [GeneratedRegex(@"^(opening credits|end credits|ending credits|closing credits|credits|introduction|prologue|foreword|preface|epilogue|afterword|acknowledg)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex MatterName();
+
+    /// <summary>"9. A Frozen Survey": the name with the chapter's number before it, for a list that keeps no column of numbers; a name that starts on a
+    /// number or on a word for a chapter ("8: The Storm", "Chapter Eight") stays as it is.</summary>
+    public static string NumberedName(string name, int number)
+        => SaysItsNumber().IsMatch(name) ? name : PP.NumberedTitle(number.ToString(CultureInfo.CurrentCulture), name);
+
+    [GeneratedRegex(@"^\W*(\d|(chapter|part|kapitel|teil|hoofdstuk|deel|chapitre|partie|cap[ií]tulo|parte|capitolo)\b)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex SaysItsNumber();
 
     /// <summary>"h:mm:ss" (or "m:ss" under an hour): where a chapter starts in the book.</summary>
     public static string Clock(long ms)

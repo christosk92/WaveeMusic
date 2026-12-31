@@ -1,4 +1,6 @@
+using System.Runtime.InteropServices;
 using FluentGpu.Dsl;
+using FluentGpu.Foundation;
 using FluentGpu.Hooks;
 using FluentGpu.Localization;
 using FluentGpu.Signals;
@@ -16,7 +18,9 @@ public readonly partial struct User
     /// component still owns are the ones ABOVE the table: has the listen-later playlist even been discovered yet
     /// (<see cref="Spotify.Podcasts.SavedReadState"/> Pending/Empty/Failed) — Ready hands off to the table, which then
     /// owns its OWN membership loading via the edge's state.
-    /// <para>T10c1: the states' picture (the cold seed rows, the fade-only reveal) is the structure's `Library.SavedEpisodes` view (Classic: `ClassicLibrarySavedEpisodes`).</para></summary>
+    /// <para>T10c1: the states' picture (the cold seed rows, the fade-only reveal) is the structure's `Library.SavedEpisodes` view (Classic: `ClassicLibrarySavedEpisodes`).</para>
+    /// <para>A structure that draws its own list instead of the table (Zune's feed; WinUI's, owner 2026-12-30) reads the same episodes as plain rows
+    /// (<see cref="FeedOf"/>) and acts through the props' verbs, which do what the table's rows do.</para></summary>
     [CoreHost]
     sealed class SavedEpisodesReader : Component
     {
@@ -36,6 +40,10 @@ public readonly partial struct User
         /// <c>assets/spotify/playlists.json</c>); discovery itself is not faked (<see cref="Spotify.Podcasts.ReadSavedAsync"/>
         /// short-circuits under <c>--fake</c>), so this is the fixed point Fake mode resolves instead.</summary>
         const string FakeSavedUri = "spotify:playlist:37i9dQZF1FgnTBfUlzkeKt";
+
+        /// <summary>The order a structure's own list was left in (oldest first), for this session: shared like <see cref="PodcastsMode"/>, so it is still there when the page is
+        /// opened again.</summary>
+        static readonly Signal<bool> s_oldestFirst = new(false);
 
         public override Element Render()
         {
@@ -75,25 +83,92 @@ public readonly partial struct User
                 OnFailed = () => PodcastReaderUI.Failed(read.Refresh),
                 Feed = () => FeedOf(slot),
                 PlayEpisode = static uri => Playback.PlayOrToggleContext(uri),
-                OpenEpisode = static (uri, title) => { var id = EntityId.Parse(uri); if (id.IsValid) Shell.GoTo(Shell.For(new EntityUri(id), title)); },
+                OpenEpisode = s_openPage,
+                OpenShow = s_openPage,
+                PlayFrom = (uri, order) => PlayFrom(slot, uri, order),
+                EpisodeMenu = static uri => EpisodeOf(uri) is { IsValid: true } e ? Episode.Menu(e, new Episode.MenuOptions(ShowGoToShow: true)) : null,
+                EpisodeDrag = PodcastPages.RowDrag,
+                RetryEpisode = static uri => Episode.RetryRow(EpisodeOf(uri)),
+                Retry = () =>
+                {
+                    read.Refresh();
+                    if (slot > Table.None) Entities.RefreshEdge(FetchEdge.PlaylistTracks, slot);
+                },
+                OldestFirst = static () => s_oldestFirst,
             });
         }
 
-        /// <summary>The listen-later episodes as rows, newest published first (a reactive read: the membership, the episode table and the show names). Asks for the rows' identity and
-        /// progress, like the table does; a track in a mixed list is not an episode and is left out.</summary>
+        /// <summary>Opens the page of an episode or a show by its uri and title.</summary>
+        static readonly Action<string, string> s_openPage = static (uri, title) =>
+        {
+            var id = EntityId.Parse(uri);
+            if (id.IsValid) Shell.GoTo(Shell.For(new EntityUri(id), title));
+        };
+
+        /// <summary>The episode a row names, or an invalid one when no row of the table holds it.</summary>
+        static Episode EpisodeOf(string uri)
+            => EntityId.Parse(uri) is { IsValid: true } id && Entities.Current.Episodes.TryGetSlot(id, out int slot) ? new Episode(slot) : default;
+
+        /// <summary>Play (or toggle) one of them and then the others in the order the list shows them, from the listen-later playlist, as the table's rows do
+        /// (<c>Track.Table.StartVisible</c>): the queue mirrors the screen, and another device that owns playback is told the rows as shown.</summary>
+        static void PlayFrom(int slot, string uri, IReadOnlyList<string> order)
+        {
+            var picked = EpisodeOf(uri);
+            if (!picked.IsValid) return;
+            Episode.Invoke(picked, () =>
+            {
+                var rows = new List<EntityRef>(order.Count);
+                int start = -1;
+                foreach (string shown in order)
+                {
+                    var e = EpisodeOf(shown);
+                    if (!e.IsValid) continue;
+                    if (e.Slot == picked.Slot) start = rows.Count;
+                    rows.Add(new EntityRef(EntityKind.Episode, e.Slot));
+                }
+                if (start < 0) { start = 0; rows.Insert(0, new EntityRef(EntityKind.Episode, picked.Slot)); }
+                var held = CollectionsMarshal.AsSpan(rows);
+                Playback.PlayRows(held, start, slot > Table.None ? new Playlist(slot).Id : default, -1, Playback.ForwardsPlays ? FactsOf(slot, held) : null);
+            });
+        }
+
+        /// <summary>What a play sent to another device says of each row beside its identity: the uid the list gave it and its place in the list. The order shown (groups, a filter)
+        /// is neither a column's sort nor a text search, so it goes as the rows themselves.</summary>
+        static Playback.PageFacts FactsOf(int slot, ReadOnlySpan<EntityRef> rows)
+        {
+            var edge = Entities.Current.Edges.PlaylistTracks;
+            var targets = edge.Targets(slot);
+            var payload = edge.Payload(slot);
+            var at = new Dictionary<int, int>(targets.Length);
+            for (int i = 0; i < targets.Length && i < payload.Length; i++)
+                if (payload[i].Kind == PlaylistItemKind.Episode) at.TryAdd(targets[i], i);
+            var uids = new StringId[rows.Length];
+            var origins = new int[rows.Length];
+            for (int i = 0; i < rows.Length; i++)
+                if (at.TryGetValue(rows[i].Slot, out int o)) { uids[i] = payload[o].ItemId; origins[i] = o; }
+            return new Playback.PageFacts(uids, origins, Track.SortSpec.Default, "", otherFilters: true);
+        }
+
+        /// <summary>The listen-later episodes as rows, newest published first (a reactive read: the membership, the episode table and the show names). Asks for the rest of a list that
+        /// came in part and for the rows' identity and progress, like the table does; a track in a mixed list is not an episode and is left out.</summary>
         static LibraryEpisodesFeed FeedOf(int slot)
         {
             _ = Entities.ScopeEpoch.Value;
             var scope = Entities.Current;
-            _ = scope.Edges.PlaylistTracks.Changed.Value; _ = scope.Episodes.Changed.Value; _ = scope.Shows.Changed.Value;
+            _ = scope.Episodes.Changed.Value; _ = scope.Shows.Changed.Value;
             if (slot <= Table.None) return new LibraryEpisodesFeed(Array.Empty<LibraryEpisodeRow>(), 0);
+            var state = scope.Edges.PlaylistTracks.Observe(slot);
+            if (state is EdgeState.Unknown or EdgeState.Failed)
+                return new LibraryEpisodesFeed(Array.Empty<LibraryEpisodeRow>(), 0) { Load = state == EdgeState.Failed ? PodcastLoad.Failed : PodcastLoad.Pending };
             var targets = scope.Edges.PlaylistTracks.Targets(slot);
+            if (state == EdgeState.Partial) Entities.EnsureEdge(FetchEdge.PlaylistTracks, slot, targets.Length);
             var payload = scope.Edges.PlaylistTracks.Payload(slot);
             var episodes = new List<int>(targets.Length);
             for (int i = 0; i < targets.Length; i++)
                 if (i < payload.Length && payload[i].Kind == PlaylistItemKind.Episode) episodes.Add(targets[i]);
-            if (episodes.Count > 0) Entities.Ensure(System.Runtime.InteropServices.MemoryMarshal.Cast<int, Episode>(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(episodes)), EpisodeFields.Identity | EpisodeFields.Progress);
+            if (episodes.Count > 0) Entities.Ensure(MemoryMarshal.Cast<int, Episode>(CollectionsMarshal.AsSpan(episodes)), EpisodeFields.Identity | EpisodeFields.Progress);
             var items = new List<(int Published, LibraryEpisodeRow Row)>(episodes.Count);
+            var shows = new Dictionary<int, (string Uri, long Visit)>();   // once per show: its uri's text, and when its page was last opened (an episode out since then is "New", as there)
             long total = 0;
             long now = Platform.Args.Fake ? Platform.Clock.SeedEpoch : DateTimeOffset.UtcNow.ToUnixTimeSeconds();   // the demo's fixed instant, so its dates group the same on any day
             var playing = Playback.CurrentId.Value;
@@ -108,8 +183,18 @@ public readonly partial struct User
                 string show = ep.ShowSlot > Table.None ? new Show(ep.ShowSlot).Title : "";
                 total += Math.Max(0, ep.DurationMs);
                 string uri = ep.Uri.Text;
+                var load = Episode.ReaderLoadState(ep) switch { LoadState.Ready => PodcastLoad.Ready, LoadState.Failed => PodcastLoad.Failed, _ => PodcastLoad.Pending };
+                (string Uri, long Visit) of = ("", 0);
+                if (ep.ShowSlot > Table.None && !shows.TryGetValue(ep.ShowSlot, out of))
+                {
+                    string text = new Show(ep.ShowSlot).Uri.Text;
+                    shows.Add(ep.ShowSlot, of = (text, text.Length > 0 ? PodcastPages.LastVisitOf(text) : 0));
+                }
                 items.Add((ep.PublishedAt, new LibraryEpisodeRow(uri, ep.Title, show, Controls.ArtUrl(ep.ImageId) ?? "", Episode.DurationLabel(ep.DurationMs),
-                    status == 1 ? Episode.LeftLabel(ep.ProgressMs, ep.DurationMs) : "", status, bucket, ep.Id == playing)));
+                    status == 1 ? Episode.LeftLabel(ep.ProgressMs, ep.DurationMs) : "", status, bucket, ep.Id == playing)
+                {
+                    Load = load, Episode = load == PodcastLoad.Ready ? PodcastPages.SavedEpisodeOf(ep, show, of.Visit) : null, ShowUri = of.Uri, PlayedAt = ep.PlayedAt,
+                }));
             }
             items.Sort(static (a, b) => b.Published.CompareTo(a.Published));
             var rows = new LibraryEpisodeRow[items.Count];
