@@ -30,8 +30,9 @@ DESIGN 6.5 with a `status` per entry.
 | Lyrics blur | yes | yes | yes | the rail's blur swept 0 to 100 (Classic at scale 1: its rail blurs by device pixels, so at scale 2 the change hardly shows) |
 | Word-by-word AI lyrics | yes | yes | yes | a line-synced song timed word by word (see below) |
 | Player style, its finish | yes | yes | yes | the Now playing stage stepping through styles and finishes |
-| Full-screen layout, Spectrum | yes | yes | yes | the stage at 1280x720 in Visualizer mode (the layouts are its; Lyrics mode keeps its own) |
-| Mini player face, Colour from art | yes | yes | yes | the mini player window |
+| Full-screen picture | yes | yes | yes | the full-screen player at 1280x720 without a panel: the cover, a record, the artist's photo, a visualizer |
+| Full-screen spectrum | yes | yes | yes | the same window: bars, then a ring, with the cover |
+| Mini player picture, Colour from the cover | yes | yes | yes | the mini player window at 640x360 (its Wide shape) |
 
 Not registered yet, and why:
 
@@ -97,7 +98,7 @@ lacks a clip for a theme or mode it applies to, or a clip breaks the budget. A D
 
 - One fresh inspector process per clip x theme x mode, mounted at the entry's size and `scale` (2 by default), with
   `images=real` (`defaults.mountArgs`): covers are the bundled artwork, never the fake decoder's flat gradients. The fake
-  catalogue's covers cannot be graded, so a clip whose effect is a colour taken from the art (Colour from art, Zune's
+  catalogue's covers cannot be graded, so a clip whose effect is a colour taken from the art (Colour from the cover, Zune's
   Background) names the `grade` that matches its cover (tr8's ochre art and `grade=yellow`; tr3's teal and `grade=teal`).
 - The setup lines, then the before value through `setting id=<dial> value=<v>`: the dial's own writer, as a Settings view
   calls it. A rest, then `render` of the before frame.
@@ -172,8 +173,8 @@ whenever a sub-rectangle frame leaves pixels transparent, as on the shipped What
 
 The manifest expands to 122 clips (`--list`); 92 are committed, 30 pending. The committed set is 4.02 MB (45 KB a clip
 on average; per theme and mode: Classic 16 clips, about 755 KB; WinUI 17, about 745 KB; Zune 13, about 555 KB). Most run
-5-70 KB; the heavy ones are a page swap filmed twice (Fast navigation, 60-104 KB) and the full-screen layouts stepping
-through four arrangements (83-97 KB).
+5-70 KB; the heavy ones are a page swap filmed twice (Fast navigation, 60-104 KB) and the full screen stepping through
+four states (83-97 KB).
 
 ## Theme picker stills (`previews.py`)
 
