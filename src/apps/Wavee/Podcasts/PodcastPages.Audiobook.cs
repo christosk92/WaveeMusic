@@ -377,6 +377,9 @@ public sealed class AudiobookScreen : Component
         /// them keeps its place.</summary>
         static readonly string HeldLength = Held(8) + "\u00A0", HeldPercent = Held(3) + "\u00A0", HeldTime = Held(14), HeldLeft = Held(17), HeldLeftLong = Held(27);
 
+        /// <summary><see cref="HeldPercent"/> for a book hardly begun ("4%"): at Zune's size a figure is 37 DIP wide.</summary>
+        static readonly string HeldFewPercent = Held(2) + "\u00A0";
+
         static string Held(int figures) => new('\u2007', figures);
 
         /// <summary>The similar books (similarAudiobooks' thin show rows), the author's own first; at most twelve.</summary>
@@ -423,7 +426,11 @@ public sealed class AudiobookScreen : Component
             string currentLeft = current >= 0 ? Episode.LeftLabel(curPos, s.Lengths[current]) : "";
             // The chapters land before their lengths: the one the book continues with is known, and what is left of it once it has its own. How far the book is
             // waits for them all. Its lines stand until then.
-            if (s.TotalMs <= 0) return new AudiobookPlace(0, 0f, current, fill, HeldLeft, HeldLeftLong, HeldLine, currentLeft) { Percent = HeldPercent, Left = HeldTime };
+            if (s.TotalMs <= 0)
+            {
+                bool few = current >= 0 && current + (s.Lengths[current] > 0 ? fill : 0.5f) <= n * 0.1f;   // below 10 %, going by the chapters alone
+                return new AudiobookPlace(0, 0f, current, fill, HeldLeft, HeldLeftLong, HeldLine, currentLeft) { Percent = few ? HeldFewPercent : HeldPercent, Left = HeldTime };
+            }
             float fraction = Math.Clamp(listened / (float)s.TotalMs, 0f, 1f);
             int pct = (int)MathF.Round(fraction * 100f);
             int leftMin = Episode.Rules.Minutes((int)Math.Min(int.MaxValue, s.TotalMs - listened));
