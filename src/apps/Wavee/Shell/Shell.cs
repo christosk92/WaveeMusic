@@ -1117,6 +1117,11 @@ public static partial class Shell
     public static bool IsLibraryFamily(RouteKind kind)
         => kind is RouteKind.LibraryAlbums or RouteKind.LibraryArtists or RouteKind.LibraryPodcasts or RouteKind.LibraryAudiobooks;
 
+    /// <summary>A page of the account's own lists (the library's kinds, the playlists list, Liked Songs, Recents): its route has no subject,
+    /// the lists are relations of <see cref="User.Me"/>.</summary>
+    public static bool IsAccountPage(RouteKind kind)
+        => IsLibraryFamily(kind) || kind is RouteKind.LibraryPlaylists or RouteKind.Liked or RouteKind.Recents;
+
     /// <summary>The route is a library kind AND the active structure hosts the kinds as one family
     /// (<see cref="Theming.ShellCapabilities.LibraryFamily"/>): one slot, one head, the body switching under it.</summary>
     public static bool InLibraryFamily(in Route r) => IsLibraryFamily(r.Kind) && ShellCaps.Now.LibraryFamily;

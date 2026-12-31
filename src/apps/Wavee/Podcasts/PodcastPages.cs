@@ -56,6 +56,7 @@ public static partial class PodcastPages
         Entities.Refresh(Entities.Current.Shows, [show.Slot], (uint)PageGroups);
         if (show.IsAudiobook) Entities.Refresh(Entities.Current.Shows, [show.Slot], (uint)ShowFields.Book);
         Entities.RefreshEdge(FetchEdge.ShowEpisodes, show.Slot);
+        Fetch.Resume(show.Id);   // and its episodes, if Spotify refused them
         Open(show);
     }
 

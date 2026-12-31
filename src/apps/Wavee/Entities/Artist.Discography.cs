@@ -802,7 +802,12 @@ public readonly partial struct Artist
             if (lastIndexExclusive >= FacetEdge(p.Facet).Count(p.A.Slot)) DemandNextPage(p.A, p.Facet, p.Priority);
         }
 
-        void Toggle(int album) => _expandedSlot.Value = _expandedSlot.Peek() == album ? Table.None : album;
+        void Toggle(int album)
+        {
+            bool opening = _expandedSlot.Peek() != album;
+            _expandedSlot.Value = opening ? album : Table.None;
+            if (opening) Fetch.Resume(new Album(album).Id);   // what Spotify refused of the album is asked for once more
+        }
 
         /// <summary>The whole facet's extent (the server total — shimmer-up-to-N while Partial): the ONE value the grid
         /// subscribes to. Runs as the count memo's compute, so it reads the props through <see cref="UseProps{T}"/>

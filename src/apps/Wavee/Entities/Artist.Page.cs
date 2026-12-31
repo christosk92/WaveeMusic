@@ -725,6 +725,7 @@ public readonly partial struct Artist
             var popular = scope.Edges.ArtistPopular.Targets(slot);
             if (popular.Length > 0) Entities.Refresh(scope.Tracks, popular, (uint)(TrackFields.Row | TrackFields.Video));
             Demand();
+            Fetch.Resume(a.Id);   // the rest Spotify refused (the discography, the concerts), which a demand leaves alone
         }
 
         /// <summary>THE REVEAL GATE's compute (the <c>UseComputed</c> body; <see cref="Gate"/>): the overview's total state and the chart's verdict, every

@@ -8,7 +8,7 @@
 //
 //     Entities.EnsureEdge(FetchEdge.Rootlist, me)            ── one ask per (relation, parent, page) per scope
 //        │  WasAsked? → dedupe          (EdgeTableBase.Asked — the edge twin of Table.Asked)
-//        │  StillRefused? → left to the Online transition (Fetch.cs, "the refused asks"); a refresh asks all the same
+//        │  StillRefused? → left for `Resume` (Fetch.cs, "the refused asks"); a refresh asks all the same
 //        │  MarkAsked
 //        ├─ DISK FIRST (wave D2): a playlist's membership, first page, still Unknown, never offered to the disk this
 //        │  scope, store open ─→ MarkDiskAsked · Store.ReadList ─→ the persisted list lands through the wire's own
@@ -23,7 +23,8 @@
 //        ├─ Answer: the commit lands the runs; a parent whose list is STILL Unknown was answered with nothing
 //        │          → MarkUnanswered (NoRoute, kept asked), so the surface shows a vacancy, not a skeleton forever
 //        └─ Failed: retryable → re-queued behind the backoff with the marks kept;
-//                   terminal → MarkFailed(status): un-asked (the next mount retries) and readable (G-050's banner)
+//                   terminal → MarkFailed(status): un-asked (the next mount retries; a refusal waits, StillRefused) and
+//                              readable (G-050's banner)
 //
 // The same planner owns both doors because they share everything that matters: the four-request ceiling, priority,
 // the tick's drain, the online gate, the scope drop (C7) and the backoff. A relation is one parent per request on every
@@ -36,8 +37,8 @@ namespace Wavee;
 public static partial class Fetch
 {
     /// <summary>"This relation of these parents, this page." THE edge door (through <c>Entities.EnsureEdge</c>).
-    /// Dedupes per (relation, parent, page) for the scope, and leaves a page that a still unreachable provider refused to
-    /// <see cref="Resume"/> (<see cref="StillRefused"/>); <paramref name="refresh"/> forgets the parent's asks first —
+    /// Dedupes per (relation, parent, page) for the scope, and leaves a page that was refused to
+    /// <see cref="Resume()"/> (<see cref="StillRefused"/>); <paramref name="refresh"/> forgets the parent's asks first —
     /// what a dealer push, a Retry, a pull-to-refresh or the login sync wants, and never what a page mount wants.
     /// <para><b>DISK BEFORE NETWORK, for a list</b> (wave D2, plan §3.2): a playlist's membership that nothing has
     /// answered this scope is offered to the disk once (<see cref="EdgeTableBase.WasDiskAsked"/>) before anything goes
@@ -146,6 +147,7 @@ public static partial class Fetch
         {
             int parent = batch.Slots[i];
             if (parent <= Table.None || parent >= table.Count || table.Id[parent] != batch.Ids[i]) continue;
+            s_refused.Remove((table, parent, batch.Edge, batch.Offset));   // an older refusal of it is over (`Forget`, for a relation)
             if (edges.State(parent) != EdgeState.Unknown) edges.MarkAnswered(parent);
             else edges.MarkUnanswered(parent, batch.Offset);
             if (batch.Edge == FetchEdge.ShowEpisodes && edges.State(parent) == EdgeState.Complete)
@@ -160,8 +162,8 @@ public static partial class Fetch
     /// says "unchanged" instead of at its 1 500 ms budget. UI thread; null = nobody listens (every unit test by default).</summary>
     public static Action<FetchEdge, int, bool>? ListSettled { get; set; }
 
-    /// <summary>A terminal edge failure: un-ask each parent's page so the next mount really retries, and record the
-    /// status so the mount that is showing now can say so (G-050).</summary>
+    /// <summary>A terminal edge failure: un-ask each parent's page so the next mount really retries (a refused page waits for
+    /// <see cref="Resume()"/> or a refresh), and record the status so the mount that is showing now can say so (G-050).</summary>
     static void EdgesFailed(FetchBatch batch, Table table, int status)
     {
         EdgeTableBase? edges = EdgeTableOf(Entities.Current, batch.Edge);
@@ -219,6 +221,17 @@ public static partial class Fetch
             FetchEdge.ProfileFollowing => e.ProfileFollowing,
             _ => null,
         };
+    }
+
+    /// <summary>The songs and episodes <paramref name="subject"/>'s page lists, each as the slot of its own table.</summary>
+    static ReadOnlySpan<int> Listed(Scope scope, EntityId subject)
+    {
+        Edges e = scope.Edges;
+        if (scope.Playlists.TryGetSlot(subject, out int slot)) return e.PlaylistTracks.Targets(slot);
+        if (scope.Albums.TryGetSlot(subject, out slot)) return e.AlbumTracks.Targets(slot);
+        if (scope.Artists.TryGetSlot(subject, out slot)) return e.ArtistPopular.Targets(slot);
+        if (scope.Users.TryGetSlot(subject, out slot)) return e.Liked.Targets(slot);
+        return scope.Shows.TryGetSlot(subject, out slot) ? e.ShowEpisodes.Targets(slot) : default;
     }
 
     /// <summary>The table a relation's PARENTS live in.</summary>

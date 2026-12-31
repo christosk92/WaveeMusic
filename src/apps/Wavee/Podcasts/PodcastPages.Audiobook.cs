@@ -135,7 +135,9 @@ public sealed class AudiobookScreen : Component
         public void Demand()
         {
             var show = Entities.Show(subject.Id);
-            if (show.IsValid) PodcastPages.Open(show);
+            if (!show.IsValid) return;
+            Fetch.Resume(show.Id);   // what Spotify refused of it is asked for once more
+            PodcastPages.Open(show);
         }
 
         // ══ THE SNAPSHOT ════════════════════════════════════════════════════════════════════════════════════════════════════════

@@ -1423,11 +1423,13 @@ public static class DetailHead
         return table.TryGetSlot(subject.Id, out int slot) ? table.Observe(slot, title) : GroupState.Unasked;
     }
 
-    /// <summary>The head's Retry: its identity group asked again, past any seal (<c>Refresh</c> clears the asks, then plans).</summary>
+    /// <summary>The head's Retry: its identity group asked again, past any seal (<c>Refresh</c> clears the asks, then plans), and
+    /// with it whatever else Spotify refused on the page (<see cref="Fetch.Resume(EntityId)"/>): its list, its songs, its shelves.</summary>
     public static void Reask(EntityUri subject)
     {
         uint group = Group(subject.Kind);
         if (group == 0 || Entities.TableFor(subject.Kind) is not { } table || !table.TryGetSlot(subject.Id, out int slot)) return;
         Entities.Refresh(table, new ReadOnlySpan<int>(in slot), group);
+        Fetch.Resume(subject.Id);
     }
 }

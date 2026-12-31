@@ -53,7 +53,12 @@ public readonly partial struct Concert
             _pendingFn = () => _pending;
             _failedFn = () => _failed;
             _demand = Demand;
-            _retry = () => { if (_artist.IsValid) Entities.RefreshEdge(FetchEdge.ArtistConcerts, _artist.Slot); };
+            _retry = () =>
+            {
+                if (!_artist.IsValid) return;
+                Entities.RefreshEdge(FetchEdge.ArtistConcerts, _artist.Slot);
+                Fetch.Resume(_artist.Id);   // and the artist's name, if Spotify refused it
+            };
             _openPicker = () => _picker.Toggle(_overlay, () => _anchor);
             _openSpotlight = () => { if (_spotlightSlot > 0) ConcertVerbs.OpenConcert(_spotlightSlot); };
             _captureAnchor = h => _anchor = h;

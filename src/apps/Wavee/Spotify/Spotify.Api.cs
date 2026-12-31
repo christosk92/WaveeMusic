@@ -934,21 +934,24 @@ public static partial class Spotify
         ///
         /// <list type="bullet">
         /// <item>2xx, 304 and 404 are ANSWERS (404 is "nothing there", which seals rather than re-asks).</item>
-        /// <item>A retryable failure (0, 429, 5xx) FAILS the batch while another attempt remains, so the backoff re-runs
+        /// <item>A retryable failure (0, 408, 429, 5xx) FAILS the batch while another attempt remains, so the backoff re-runs
         /// it with its marks kept. On the LAST attempt whatever did answer is committed — a secondary endpoint that keeps
         /// failing must not cost the rows the primary one already delivered.</item>
         /// <item>A terminal failure (any other 4xx) fails the batch only when nothing answered: the terminal path
-        /// un-asks, and the next mount really retries.</item>
+        /// un-asks, and the planner asks again when the sign-in is renewed, when its page is opened again or on a Retry
+        /// (<c>Fetch.Resume</c>).</item>
         /// <item>A request that was never sent is neither: a batch with nothing sendable is answered empty (sealed).</item>
         /// <item>A route that did NOT answer beside one that did leaves its groups <see cref="Unfilled"/>: the batch is
         /// delivered as an answer (what landed is committed), and the planner un-asks exactly those groups so the next
         /// mount — or a Retry — really asks again. Without it a 401 on the top-tracks REST beside a 200 overview sealed
-        /// <c>ArtistFields.Chart</c> for the scope and the chart shimmered forever.</item>
+        /// <c>ArtistFields.Chart</c> for the scope and the chart shimmered forever. The groups that were <see cref="Refused"/>
+        /// wait like a refused batch's: a row whose refusal always comes beside another row's answer would otherwise be asked
+        /// for as long as its page is open.</item>
         /// </list></summary>
         public struct FetchOutcome
         {
             int _answered, _retryStatus, _retryAfter, _terminalStatus;
-            uint _unfilled;
+            uint _unfilled, _refused, _troubled;
             bool _retryable, _terminal, _faulted;
 
             /// <summary>How many requests came back with an answer.</summary>
@@ -958,6 +961,11 @@ public static partial class Spotify
             /// IS an answer). What <see cref="Fetch.Answer"/> takes as its <c>unfilled</c>: the groups it may un-ask when
             /// the batch is delivered as an answer regardless. A route noted without groups adds nothing here.</summary>
             public readonly uint Unfilled => _unfilled;
+
+            /// <summary>The part of <see cref="Unfilled"/> that was only ever refused: what <see cref="Fetch.Answer"/> takes as its
+            /// <c>refused</c>. The verdict is one for every row of the batch, so a group that also met a fault (another row's
+            /// request) is not in it: that row's ask is worth trying again.</summary>
+            public readonly uint Refused => _refused & ~_troubled;
 
             public void Note(int status, int retryAfterSeconds = 0) => Note(status, retryAfterSeconds, 0);
 
@@ -969,12 +977,14 @@ public static partial class Spotify
                 _unfilled |= groups;
                 if (Fetch.Retryable(status))
                 {
+                    _troubled |= groups;
                     if (_retryable) return;
                     _retryable = true;
                     _retryStatus = status;
                     _retryAfter = retryAfterSeconds;
                     return;
                 }
+                _refused |= groups;
                 if (_terminal) return;
                 _terminal = true;
                 _terminalStatus = status;
@@ -1079,8 +1089,8 @@ public static partial class Spotify
                 return;
             }
             // An answer beside a route that did not answer: the planner un-asks the groups that route would have filled.
-            uint unfilled = outcome.Unfilled;
-            Spotify.Post(() => Fetch.Answer(ticket, staging, unfilled));
+            uint unfilled = outcome.Unfilled, refused = outcome.Refused;
+            Spotify.Post(() => Fetch.Answer(ticket, staging, unfilled, refused));
         }
 
         /// <summary>A row batch: the one mixed-kind POST, then every other route per subject.</summary>

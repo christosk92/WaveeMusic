@@ -191,6 +191,7 @@ public static partial class LocalLink
                     var facet = j.Album ? SearchFacet.Albums : SearchFacet.Tracks;
                     j.Row = Entities.Search(query.AsSpan(), facet);
                     Entities.Ensure(j.Row, SearchFields.Results);
+                    Fetch.Resume(j.Row.Id);   // a new try ("Find on Spotify...", the next run) asks again what Spotify refused, here and below
                     Note(facet, query);
                     Next(j, 1);
                     continue;
@@ -206,6 +207,7 @@ public static partial class LocalLink
                         {
                             Entities.Ensure(new Album(a), AlbumFields.Card);
                             Entities.EnsureEdge(FetchEdge.AlbumTracks, a);
+                            Fetch.Resume(new Album(a).Id);
                             Note("album " + new Album(a).Uri.Text + " · extended metadata kind 9 (the album, its discs and track list with lengths)");
                         }
                         Next(j, 2);
@@ -272,6 +274,7 @@ public static partial class LocalLink
         var rows = new Track[tracks.Count];
         for (int i = 0; i < rows.Length; i++) rows[i] = new Track(tracks[i]);
         Entities.Ensure(rows, TrackFields.Identity | TrackFields.Isrc);
+        foreach (Track t in rows) Fetch.Resume(t.Id);
     }
 
     /// <summary>The albums a search answered, those of the group's name first, at most <see cref="AlbumCandidates"/>.</summary>
