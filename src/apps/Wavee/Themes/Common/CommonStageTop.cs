@@ -36,15 +36,15 @@ internal static class CommonStageTop
 
     sealed record Props(StageForegroundProps P);
 
-    /// <summary>A group of the row, from <paramref name="left"/> or up to <paramref name="right"/> of the stage.</summary>
-    static Element Group(in StageLook k, float top, float left, float right, bool fromRight, float gap, params Element[] parts) => Stage.Layer with
+    /// <summary>A group of the row between <paramref name="left"/> and <paramref name="right"/> of the stage, standing at <paramref name="at"/>.</summary>
+    static Element Group(in StageLook k, float top, float left, float right, FlexJustify at, float gap, params Element[] parts) => Stage.Layer with
     {
         Children =
         [
             new BoxEl
             {
                 AlignSelf = FlexAlign.Start, JustifySelf = FlexAlign.Stretch, Height = k.L.B, Margin = new Edges4(left, top, k.L.W - right, 0f),
-                Direction = 0, AlignItems = FlexAlign.Center, Justify = fromRight ? FlexJustify.End : FlexJustify.Start, HitTestPassThrough = true,
+                Direction = 0, AlignItems = FlexAlign.Center, Justify = at, HitTestPassThrough = true,
                 Children = [P.Held(k.St, gap, parts)],
             },
         ],
@@ -71,7 +71,7 @@ internal static class CommonStageTop
             {
                 Soft = true, On = st.PicturesOpen.Value, Realized = h => st.PicturesButton.Value = h,
             }) with { Key = "top:all", Layout = s_shift });
-            return Group(in k, k.L.Top, k.L.Left - WordAir(in k), k.L.W, fromRight: false, WordGap(in k), row.ToArray());
+            return Group(in k, k.L.Top, k.L.Left - WordAir(in k), k.L.W, FlexJustify.Start, WordGap(in k), row.ToArray());
         }
     }
 
@@ -86,7 +86,10 @@ internal static class CommonStageTop
             var k = StageLook.Of(st);
             var chosen = st.PicturesOpen.Value ? Stage.PaneKind.None : st.PictureNow.Value == Stage.PictureKind.Video ? st.VideoPanelPicked.Value : st.PanelPicked.Value;
             bool wordless = st.Words.Value == Stage.LyricState.None;
-            return Group(in k, k.L.PanelWordsTop, k.L.Left - WordAir(in k), k.L.Upright ? k.L.W : k.L.PanelWordsRight, fromRight: !k.L.Upright, WordGap(in k),
+            // up to the window's buttons; on an upright stage in a row of their own, under a cover that has the stage to itself in its middle
+            bool own = k.L.Upright, middle = own && !k.L.Panelled && k.L.TitleCentred && k.L.Shape != Stage.PictureShape.Full;
+            return Group(in k, k.L.PanelWordsTop, middle ? 0f : k.L.Left - WordAir(in k), own ? k.L.W : k.L.PanelWordsRight,
+                middle ? FlexJustify.Center : own ? FlexJustify.Start : FlexJustify.End, WordGap(in k),
                 Word(in k, "top:lyrics", Strings.Stage.Mode.Lyrics, chosen == Stage.PaneKind.Lyrics, () => st.TogglePanel(Stage.PaneKind.Lyrics), faint: wordless),
                 Word(in k, "top:queue", Strings.Stage.Mode.Queue, chosen == Stage.PaneKind.Queue, () => st.TogglePanel(Stage.PaneKind.Queue)),
                 Word(in k, "top:artist", Strings.Stage.Mode.Artist, chosen == Stage.PaneKind.Artist, () => st.TogglePanel(Stage.PaneKind.Artist)),
@@ -100,7 +103,7 @@ internal static class CommonStageTop
         {
             var st = UseProps<Props>().P.Stage;
             var k = StageLook.Of(st);
-            return Group(in k, k.L.Top, 0f, k.L.WindowRight, fromRight: true, 0f,
+            return Group(in k, k.L.Top, 0f, k.L.WindowRight, FlexJustify.End, 0f,
                 P.Button(in k, SegoeGlyphs.MiniPlayer, Loc.Get(Strings.Stage.MiniTip), st.OpenMini, new StageButton { Key = "top:mini" }),
                 P.Button(in k, Icons.BackToWindow, Loc.Get(Strings.Stage.ExitTip), st.Exit, new StageButton { Key = "top:exit" }));
         }

@@ -113,7 +113,7 @@ internal static class CommonPlayerLyrics
 
     internal static TextEl Line(CommonPlayerLyricsLook look, string text, float size, float line, ColorF ink) => R.Type.LyricsLine(text) with
     {
-        Size = size, Weight = look.Weight, LineHeight = line, CharSpacing = look.Tracking, FontFamily = R.Type.DisplayFace, MinSize = 0f,
+        Size = size, Weight = look.Weight, LineHeight = line, LineStacking = LineStacking.BlockLineHeight, CharSpacing = look.Tracking, FontFamily = R.Type.DisplayFace, MinSize = 0f,
         Color = ink, Wrap = TextWrap.Wrap, MaxLines = 0, Trim = TextTrim.None,
     };
 
@@ -281,15 +281,16 @@ internal sealed class CommonPlayerLyricsRow : Component
             Direction = 1, Shrink = 0f, Justify = FlexJustify.Center, AlignItems = FlexAlign.Stretch,
             // the rest values: at settle the slab and the element agree
             ScaleX = scale, ScaleY = scale, TransformOriginX = 0f, TransformOriginY = 0.5f, Opacity = _seed,
-            Padding = new Edges4(m.SidePad, m.RowPad + reserve, m.SidePad, m.RowPad),   // padding, not margin: the list measures the box
+            Padding = new Edges4(0f, reserve, 0f, 0f),   // padding, not margin: the list measures the box
             Cursor = CursorId.Hand, OnClick = _seek, OnHoverMove = _enter, OnPointerExit = _leave,
             Role = AutomationRole.Button, Focusable = true, AllowFocusOnInteraction = false,
             Children =
             [
-                // the cascade and the blur write THIS box, so the second line travels and blurs with its lyric
+                // the cascade and the blur write THIS box, so the second line travels and blurs with its lyric; the air around the line is inside it, or a
+                // blurred line would be cut at its own edges
                 new BoxEl
                 {
-                    Direction = 1, Blur = host.Follow.Peek() == Lyrics.FollowMode.Following ? host.DofShownFor(_index) : 0f, OnRealized = _onContent,
+                    Direction = 1, Padding = new Edges4(m.SidePad, m.RowPad, m.SidePad, m.RowPad), Blur = host.Follow.Peek() == Lyrics.FollowMode.Following ? host.DofShownFor(_index) : 0f, OnRealized = _onContent,
                     Children = second is { Length: > 0 } ? [text, Second(second)] : [text],
                 },
             ],

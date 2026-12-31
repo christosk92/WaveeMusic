@@ -71,11 +71,8 @@ internal static class CommonStageRules
 
     /// <summary>The line being sung comes up from this far below; a translation under it: its distance and most lines; the veil under the lines reaches this far
     /// past them, all of it a fade (to the sides, where the title stands, less than one of its letters).</summary>
-    public const float CaptionRise = 12f, CaptionUnderGap = 4f, VeilX = 40f, VeilY = 24f;
-    public const int CaptionUnderLines = 2, VeilStops = 5;
-
-    /// <summary>A video left alone: the height of the progress on the window's edge.</summary>
-    public const float HairH = 3f;
+    public const float CaptionRise = 12f, CaptionUnderGap = 4f, VeilX = 72f, VeilY = 56f;
+    public const int CaptionUnderLines = 2, VeilStops = 7;
 
     // ── the title ─────────────────────────────────────────────────────────────────�
 
@@ -109,6 +106,9 @@ internal static class CommonStageRules
     /// <summary>How far a list's plates reach past the text on both sides, a row's own air above and below, between a cover and its name, under a
     /// heading (list units).</summary>
     public const float RowBleed = 0.7f, RowPad = 0.5f, RowGap = 1.1f, HeadingGap = 0.7f;
+
+    /// <summary>The heading inside the list of pictures and over its settings, as a share of a panel's.</summary>
+    public const float GroupHead = 0.8f;
     public static readonly StageSize RowCover = new(3.9f, 44f, 88f);
     /// <summary>A list's covers and the tiles of the pictures take this share of the picture's corner.</summary>
     public const float RowCoverCorner = 0.5f, TileCorner = 0.6f;

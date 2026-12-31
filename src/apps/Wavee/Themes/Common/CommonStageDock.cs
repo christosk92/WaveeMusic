@@ -67,12 +67,13 @@ internal static class CommonStageDock
                 Children =
                 [
                     P.WithControls(st, new BoxEl { Key = "dock:elapsed", Shrink = 0f, Direction = 0, Children = [p.Transport.TimeText(false, s_time)] }),
-                    new BoxEl
+                    // the line stays when the controls go, except under a video that has the screen
+                    P.Fades(() => !P.Bare(st), new BoxEl
                     {
-                        Grow = 1f, Shrink = 1f, MinWidth = 0f, Direction = 0, AlignItems = FlexAlign.Center,
+                        Key = "dock:seek", Grow = 1f, Shrink = 1f, MinWidth = 0f, Direction = 0, AlignItems = FlexAlign.Center,
                         OnPointerMoveWithin = _ => st.OverControls(true), OnPointerExit = () => st.OverControls(false),
                         Children = [p.Transport.SeekBar(st.Scrubbing, s_line)],
-                    },
+                    }),
                     P.WithControls(st, new BoxEl { Key = "dock:remaining", Shrink = 0f, Direction = 0, Children = [p.Transport.TimeText(true, s_time)] }),
                 ],
             };
@@ -108,7 +109,7 @@ internal static class CommonStageDock
             float size = Stage.Layout.TimeType.At(k.U);
             var digits = k.Style.RowMeta.Face("") with
             {
-                Size = size, LineHeight = k.L.LineH, Color = k.C.Soft, FontFeatures = FontFeatures.TabularFigures, Wrap = TextWrap.NoWrap, MaxLines = 1, MinSize = 0f,
+                Size = size, Color = k.C.Soft, FontFeatures = FontFeatures.TabularFigures, Wrap = TextWrap.NoWrap, MaxLines = 1, MinSize = 0f, AlignSelf = FlexAlign.Center,
             };
             if (t.LiveSlot) return Live(t, in k, digits);
             bool right = t.Remaining;
@@ -168,9 +169,9 @@ internal static class CommonStageDock
 
             var heart = Heart(in k, f.Saved, f.Like);
             var more = CommonStageSheet.More(p, in k);
-            var previous = P.Button(in k, Icons.Previous, Loc.Get(Strings.Player.Previous), v.Previous, cluster with { Key = "dock:previous", Enabled = f.PrevEnabled });
+            var previous = P.Button(in k, SegoeGlyphs.PreviousSolid, Loc.Get(Strings.Player.Previous), v.Previous, cluster with { Key = "dock:previous", Enabled = f.PrevEnabled });
             var play = Play(in k, f.Playing, f.PrimaryEnabled, v);
-            var next = P.Button(in k, Icons.Next, Loc.Get(Strings.Player.Next), v.Next, cluster with { Key = "dock:next", Enabled = f.NextEnabled });
+            var next = P.Button(in k, SegoeGlyphs.NextSolid, Loc.Get(Strings.Player.Next), v.Next, cluster with { Key = "dock:next", Enabled = f.NextEnabled });
 
             Element[] left = narrow ? [heart] : [heart, more];
             Element[] middle = narrow ? [previous, play, next] :
@@ -198,15 +199,14 @@ internal static class CommonStageDock
                 [
                     new BoxEl
                     {
-                        Grow = 1f, Basis = 0f, MinWidth = 0f, Direction = 0, AlignItems = FlexAlign.Center, Margin = new Edges4(hang, 0f, 0f, 0f), HitTestPassThrough = true,
-                        Children = [P.Held(st, 0f, left)],
+                        Grow = 1f, Basis = 0f, MinWidth = 0f, Direction = 0, AlignItems = FlexAlign.Center, HitTestPassThrough = true,
+                        Children = [P.Held(st, 0f, left) with { Margin = new Edges4(hang, 0f, 0f, 0f) }],
                     },
                     P.Held(st, narrow ? S.NarrowGap : S.ClusterGap * k.U, middle),
                     new BoxEl
                     {
                         Grow = 1f, Basis = 0f, MinWidth = 0f, Direction = 0, AlignItems = FlexAlign.Center, Justify = FlexJustify.End, HitTestPassThrough = true,
-                        Margin = new Edges4(0f, 0f, narrow ? hang : 0f, 0f),
-                        Children = [P.Held(st, narrow ? S.NarrowGap : S.EndGap * k.U, right.ToArray()) with { Shrink = 1f, MinWidth = 0f }],
+                        Children = [P.Held(st, narrow ? S.NarrowGap : S.EndGap * k.U, right.ToArray()) with { Shrink = 1f, MinWidth = 0f, Margin = new Edges4(0f, 0f, narrow ? hang : 0f, 0f) }],
                     },
                 ],
             });
@@ -234,7 +234,7 @@ internal static class CommonStageDock
             HoverScale = enabled ? S.PlayHover : 1f, PressScale = enabled ? S.PlayPress : 1f,
             Role = AutomationRole.Button, Focusable = true, AllowFocusOnInteraction = false, IsEnabled = enabled, Cursor = enabled ? CursorId.Hand : null,
             OnClick = () => verbs.TogglePlay("stage.button"),
-            Children = [P.GlyphOf(playing ? Icons.Pause : Icons.Play, S.PlayGlyph.At(k.U), ink) with { HoverColor = enabled ? c.OnAccent : off }],
+            Children = [P.GlyphOf(playing ? SegoeGlyphs.PauseSolid : SegoeGlyphs.PlaySolid, S.PlayGlyph.At(k.U), ink) with { HoverColor = enabled ? c.OnAccent : off }],
         };
     }
 

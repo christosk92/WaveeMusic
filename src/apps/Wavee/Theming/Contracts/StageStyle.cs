@@ -39,7 +39,7 @@ public sealed record StageText
         float size = Size.At(unit) * scale;
         return Face(text) with
         {
-            Size = size, LineHeight = size * Leading, CharSpacing = Tracking, Weight = Weight, MinSize = 0f, Color = ink,
+            Size = size, LineHeight = size * Leading, LineStacking = LineStacking.BlockLineHeight, CharSpacing = Tracking, Weight = Weight, MinSize = 0f, Color = ink,
             Case = Lower ? TextCase.Lower : TextCase.AsWritten,
         };
     }

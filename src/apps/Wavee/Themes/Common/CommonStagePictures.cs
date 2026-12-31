@@ -103,14 +103,13 @@ internal static class CommonStagePictures
             float w = MathF.Floor((room - gap * (cols - 1)) / cols), h = MathF.Floor((w - 2f * ring) / S.TileRatio) + 2f * ring;
             float row = h + style.Label.LineAt(u) + S.TileNameGap * style.Label.Size.At(u) + gap;
 
-            var sizes = new int[1 + Visualizer.Catalog.Groups.Length];
-            sizes[0] = covers;
-            for (int g = 1; g < sizes.Length; g++) sizes[g] = Visualizer.Catalog.CountIn(Visualizer.Catalog.Groups[g - 1]);
+            // the two words of the top row: what stands for the cover, then the visualizers
+            int[] sizes = [covers, items.Length - covers];
             var sections = new List<Element>(items.Length);
             for (int g = 0, start = 0; g < sizes.Length; start += sizes[g++])
             {
                 if (g > 0)
-                    sections.Add(style.RowTitle.One(Loc.Get(Visualizer.GroupKey(Visualizer.Catalog.Groups[g - 1])), u, c.Ink) with
+                    sections.Add(style.Heading.One(Loc.Get(Strings.Stage.Mode.Visualizer), u, c.Ink, S.GroupHead) with
                     {
                         Key = "group:" + g, Margin = new Edges4(ring, S.HeadingGap * u, 0f, 0f),
                     });
@@ -341,7 +340,7 @@ internal static class CommonStagePictures
         {
             var (wide, half) = RowsOf(kind);
             int cols = Columns(w, u);
-            return S.SettingsTop * u + style.RowTitle.LineAt(u) + (wide + (half + cols - 1) / cols) * S.SettingsRow;
+            return S.SettingsTop * u + style.Heading.LineAt(u, S.GroupHead) + (wide + (half + cols - 1) / cols) * S.SettingsRow;
         }
 
         public override Element Render()
@@ -397,10 +396,10 @@ internal static class CommonStagePictures
             {
                 new BoxEl
                 {
-                    Key = "set:name", Direction = 0, AlignItems = FlexAlign.Center, Gap = S.NoteGap * style.RowTitle.Size.At(u), Padding = new Edges4(p.Bleed, 0f, p.Bleed, 0f), Shrink = 0f,
+                    Key = "set:name", Direction = 0, AlignItems = FlexAlign.Center, Gap = S.NoteGap * S.GroupHead * style.Heading.Size.At(u), Padding = new Edges4(p.Bleed, 0f, p.Bleed, 0f), Shrink = 0f,
                     Children = about is null
-                        ? [style.RowTitle.One(name, u, c.Ink)]
-                        : [style.RowTitle.One(name, u, c.Ink) with { Shrink = 0f }, style.RowMeta.One(about, u, c.Soft)],
+                        ? [style.Heading.One(name, u, c.Ink, S.GroupHead)]
+                        : [style.Heading.One(name, u, c.Ink, S.GroupHead) with { Shrink = 0f }, style.RowMeta.One(about, u, c.Soft)],
                 },
             };
             foreach (var row in wide) rows.Add(row);

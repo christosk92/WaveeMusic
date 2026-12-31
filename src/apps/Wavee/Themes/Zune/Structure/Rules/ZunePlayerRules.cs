@@ -21,7 +21,7 @@ internal static class ZunePlayerRules
 
     public static readonly StageStyle Stage = new()
     {
-        Colours = static (cover, dark) => cover is { } song ? CommonPlayerLook.Plain(dark).With(song.Accent) : CommonPlayerLook.Plain(dark),
+        Colours = static (cover, dark) => cover is { } song ? Plain(dark).With(song.Accent) : Plain(dark),
         SystemAccent = CommonPlayerLook.Accent,
         Wash = false, Shadow = false,
         PictureCorner = 0f, ButtonCorner = static _ => 0f, RowCorner = 0f, SheetCorner = 0f,
@@ -38,6 +38,12 @@ internal static class ZunePlayerRules
         RowMeta = new StageText { Face = Body, Size = new(1.02f, 13f, 24f) },
         Text = new StageText { Face = Body, Size = new(1.15f, 14f, 28f), Leading = 1.5f },
         Label = new StageText { Face = Body, Size = new(1.02f, 13f, 24f), Lower = true },
+    };
+
+    /// <summary>Black or white and the one accent; the tiles of pictures are the grey between them.</summary>
+    static PlayerColours Plain(bool dark) => CommonPlayerLook.Plain(dark) with
+    {
+        Ground = dark ? ColorF.FromRgba(0, 0, 0) : ColorF.FromRgba(255, 255, 255), Lit = dark ? ColorF.FromRgba(46, 46, 46) : ColorF.FromRgba(224, 224, 224),
     };
 
     /// <summary>The display face at 300 in lower case.</summary>

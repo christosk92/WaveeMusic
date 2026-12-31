@@ -45,9 +45,24 @@ internal static class CommonStageFront
                 }),
                 P.While(() => st.In(1) && st.EndCard.Value, "front:endcard", p.EndCard()),
                 P.OnBeat(st, 2, "front:dock", CommonStageDock.Controls(p)),
+                Flow.Show(() => st.In(2) && P.Bare(st), P.Still("front:hair", new BoxEl
+                {
+                    AlignSelf = FlexAlign.End, JustifySelf = FlexAlign.Stretch, Direction = 0, HitTestVisible = false, TabSkip = true, Children = [p.Transport.SeekBar(st.Scrubbing, s_hair)],
+                })),
                 P.OnBeat(st, 3, "front:top", CommonStageTop.Row(p)),
             ],
         };
+    }
+
+    // what is left of the progress line under a video that has the screen
+    static readonly Func<SeekRailProps, Element> s_hair = static r => Embed.Comp(new HairProps(r), static () => new Hair());
+
+    sealed record HairProps(SeekRailProps Rail);
+
+    sealed class Hair : Component
+    {
+        public override Element Render()
+            => CommonPlayerRail.Edge(new PlayerSeekRequest(UseProps<HairProps>().Rail, UseContext(Stage.StageContext)!.Colours.Value, PlayerSeekForm.Edge));
     }
 
     sealed record Props(Stage.StageCtx Stage);

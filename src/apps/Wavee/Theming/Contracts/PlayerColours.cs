@@ -26,8 +26,9 @@ public readonly record struct PlayerColours(ColorF Ground, ColorF Lit, ColorF In
     /// <summary>The ink's steps: soft (labels, the lines to come), dim (notes), a track or a rule, a hovered button's plate, a pressed one's.</summary>
     public const float SoftA = 0.66f, DimA = 0.54f, LineA = 0.24f, WashA = 0.09f, PressA = 0.15f;
 
-    /// <summary>A sheet (a menu, the mini player's options) goes this far from the ground toward black, or white on a light set.</summary>
-    const float SheetMix = 0.18f;
+    /// <summary>A sheet (a menu, the mini player's options) goes this far from a cover's ground toward black, or white on a light set. On a ground
+    /// without a colour it is a step lighter, on pure white a step darker, or it would not stand out.</summary>
+    const float SheetMix = 0.18f, PlainMix = 0.09f, WhiteMix = 0.04f, NoColour = 0.03f, NearWhite = 0.985f;
 
     public ColorF Soft => Ink with { A = SoftA };
     public ColorF Dim => Ink with { A = DimA };
@@ -36,7 +37,16 @@ public readonly record struct PlayerColours(ColorF Ground, ColorF Lit, ColorF In
     public ColorF Press => Ink with { A = PressA };
 
     /// <summary>The ground of a menu over the player.</summary>
-    public ColorF Sheet => ColorF.Lerp(Ground, Dark ? ColorF.FromRgba(0, 0, 0) : ColorF.FromRgba(255, 255, 255), SheetMix);
+    public ColorF Sheet
+    {
+        get
+        {
+            ColorF black = ColorF.FromRgba(0, 0, 0), white = ColorF.FromRgba(255, 255, 255);
+            float most = MathF.Max(Ground.R, MathF.Max(Ground.G, Ground.B)), least = MathF.Min(Ground.R, MathF.Min(Ground.G, Ground.B));
+            if (most - least > NoColour) return ColorF.Lerp(Ground, Dark ? black : white, SheetMix);
+            return Dark ? ColorF.Lerp(Ground, white, PlainMix) : least > NearWhite ? ColorF.Lerp(Ground, black, WhiteMix) : white;
+        }
+    }
 
     /// <summary>The same set with <paramref name="accent"/> as its accent.</summary>
     public PlayerColours With(ColorF accent) => this with { Accent = accent, OnAccent = ColorContrast.PickContrast(accent) };
