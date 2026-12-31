@@ -1239,6 +1239,16 @@ public static partial class Shell
         /// pointer. Equal to <see cref="RailWidth"/> at rest; <c>FrameRules.RailDragCommit</c> is the one commit rule.</summary>
         public static readonly FloatSignal RailDragWidth = new(RailDefaultW);
 
+        /// <summary>The pointer holds the panel's seam (the splitter's <c>dragging</c>).</summary>
+        public static readonly Signal<bool> RailDragging = new(false);
+
+        /// <summary>When a drag last closed the panel (<c>Environment.TickCount64</c>): the page eases wider for <see cref="RailDragCloseMs"/> after.</summary>
+        internal static long RailDragClosedAtMs = long.MinValue / 2;
+        const long RailDragCloseMs = 1000;   // the ease is a quarter of a second; a slow machine takes longer to play it
+
+        /// <summary>The page's width is the seam drag's doing: the drag is in hand, or the close it made is still easing. Untracked.</summary>
+        public static bool RailDragMovesPage => RailDragging.Peek() || Environment.TickCount64 - RailDragClosedAtMs < RailDragCloseMs;
+
         /// <summary>Docked music-video cap height in DIP. Floor is 16:9 of <see cref="RailWidth"/>; the handle under the card
         /// (<c>Rail.DockedVideoHandle</c>) only grows it from there, up to <see cref="DockedCapCeiling"/>.</summary>
         public static readonly FloatSignal DockedVideoHeight = new(DockedVideoNaturalH(RailDefaultW));
