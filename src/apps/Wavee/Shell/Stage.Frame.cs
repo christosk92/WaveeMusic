@@ -1,15 +1,13 @@
-// ── Shell/Stage.Frame.cs ───────────────────────────────────────────────────────────────────────────────────────────────
-// the core half of the stage's frame views (themes plan T7a1): the layer builders the root places and the transport card's facts
+// ── Shell/Stage.Frame.cs ───────────────────────────────────────────────────────────────────────────────────────────
+// the core half of the full-screen player's front: the facts and verbs of its controls, its title and its photo
 //
 // Role: CORE
 // Spec: docs/guide/theming.md section 2b (the stage)
 //
 // ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-// What the structure's `Stage.Root`, `Stage.TopBar` and `Stage.Transport` templates may not name (`Playback`, `Shell`, `Entities`,
-// `Queue`'s rows, `Prefs`) arrives here as facts and verbs. Every read the transport card's render made is made INSIDE
-// `TransportFacts` (and the three small `Func`s beside it), which the template calls in its own render: a signal read there
-// subscribes the card, exactly as the old `TransportCard`, `MuteGlyph`, `VolumeRow` and `DeviceButton` components subscribed on
-// theirs.
+// What the structure's views may not name (`Playback`, `Shell`, `Entities`, `Prefs`) arrives here as facts and verbs. Every read a view's render
+// needs is made INSIDE the fact it calls in its own render: a signal read there subscribes that view, and nothing above it. Each record is built
+// ONCE per stage context, so the props stay equal across the surface's renders and re-render nothing.
 
 using FluentGpu.Controls;
 using FluentGpu.Dsl;
@@ -24,69 +22,33 @@ namespace Wavee;
 
 public static partial class Stage
 {
-    /// <summary>The layers the root places that are not the layout layers' (those are views since T7a2, `Shell\Stage.Layers.cs`), as cached
-    /// builders over their core components (T7b: the lyrics pane inside PaneHost; the queue pane is the `Queue.StagePane` view PaneHost mounts since T7d). The caption host is
-    /// T7a1's core half; the lyric facts, the artist-header lookups and the visualizer clock are zero-size machinery.</summary>
-    static readonly StageLayers s_layers = new()
-    {
-        Pane = static () => Embed.Comp(static () => new PaneHost()),
-        Caption = static () => Embed.Comp(static () => new CaptionHost()),
-        LyricFacts = static () => Embed.Comp(static () => new LyricFacts()),
-        HeroFacts = static () => Embed.Comp(static () => new HeroFacts()),
-        Clock = static () => Embed.Comp(static () => new Visualizer.Clock()),
-        UpNext = static () => Queue.StagePane(aside: true),
-        TheatrePane = static () => Embed.Comp(static () => new PaneHost(theatre: true)),
-        UpNextShelf = static () => Queue.StageShelf(),
-        PictureLyrics = static () => Embed.Comp(static () => new PictureLyricsHost()),
-        PictureLyricsOn = static arm => Embed.Comp(() => new PictureLyricsHost(arm)),
-        EndCard = static () => Queue.StageEndCard(),
-    };
+    // ══ the controls ════════════════════════════════════════════════════════════════════════════════════════════════
 
-    /// <summary>The audio face's reading column (<see cref="StageLayers.PictureLyrics"/>): the lyrics view on the stage's accent, ticking only while
-    /// the face shows lyrics (<see cref="StageCtx.AudioLyrics"/>). The gate closes over the stage's one context (stable for its life).</summary>
-    [CoreHost]
-    sealed class PictureLyricsHost(ThemeKind? arm = null) : Component
+    /// <summary>The controls' props for one stage context: the facts, the verbs and the bar's own seek and time pieces.</summary>
+    static StageTransportProps TransportProps(StageCtx ctx)
     {
-        Element? _column;
-
-        public override Element Render()
+        // while the controls are hidden the time labels hold their last state and drive no frames; their return brings them current first
+        var reveal = Shell.Reveal(() => ctx.Chrome.Value, () => ctx.Chrome.Peek());
+        return new StageTransportProps
         {
-            var ctx = UseContext(StageContext)!;
-            return _column ??= Lyrics.PictureLyrics(ctx.Slab.Accent, () => Shell.Ui.ImmersiveLyrics.Value && ctx.AudioLyrics.Value, arm);
-        }
+            Stage = ctx,
+            Facts = () => TransportFacts(ctx),
+            Verbs = PlayerVerbs.Default,
+            // the bar's own seek; its scrub edge holds the controls through the onScrubbing seam (§4.12 — a PlayerChromeFeed is inert without a
+            // MediaPlayerElement owner). It never rests: the line stays on screen when the controls go
+            SeekBar = static (onScrubbing, draw) => Shell.StageSeekBar(onScrubbing, draw),
+            TimeText = (remaining, draw) => Shell.StageTimeText(remaining, reveal, draw),
+            Muted = static () => Playback.Muted.Value,
+            ToggleMute = static () => Playback.ToggleMute(),
+            Volume = static () => Playback.HeardVolume.Value,
+            SetVolume = static v => Playback.SetVolume(v),
+            Device = DeviceFacts,
+            DeviceItems = DeviceItems,
+            OpenDevicePicker = static () => PlayerVerbs.Default.OpenDevicePicker(),
+        };
     }
 
-    /// <summary>The props of the transport card for one stage context: the facts, the verbs and the bar's own seek and time pieces.</summary>
-    static StageTransportProps TransportProps(StageCtx ctx) => new()
-    {
-        Stage = ctx,
-        Facts = () => TransportFacts(ctx),
-        Next = s_nextFacts,
-        Verbs = PlayerVerbs.Default,
-        // the bar's own seek; its scrub edge holds the chrome through the onScrubbing seam (§4.12 — a PlayerChromeFeed is inert without a MediaPlayerElement owner)
-        SeekBar = static onScrubbing => Shell.SeekBar(onScrubbing: onScrubbing),
-        TimeText = static (remaining, ink) => Shell.TimeText(remaining, ink),
-        // the same, for a transport that idles out with the chrome: while the idle chrome is hidden (Classic's transport card, or Video mode's control
-        // bar over a playing picture) they hold their last state and drive no frames; the chrome's return brings them current before its fade-in
-        SeekBarWithChrome = onScrubbing => Shell.SeekBar(onScrubbing: onScrubbing, reveal: ChromeReveal(ctx)),
-        TimeTextWithChrome = (remaining, ink) => Shell.TimeText(remaining, ink, ChromeReveal(ctx)),
-        Muted = static () => Playback.Muted.Value,
-        ToggleMute = static () => Playback.ToggleMute(),
-        Volume = static () => Playback.HeardVolume.Value,
-        SetVolume = static v => Playback.SetVolume(v),
-        Device = DeviceFacts,
-        DeviceItems = DeviceItems,
-        OpenDevicePicker = static () => PlayerVerbs.Default.OpenDevicePicker(),
-        // the docked video's own settings rows (OnMedia.MoreMenu over Video.PlacementMenu, which knows the stage shows the picture)
-        VideoMenu = static () => OnMedia.MoreMenu(),
-    };
-
-    /// <summary>The stage's transport is on screen: the idle chrome is up, or Video mode holds the audio face (its control bar stays at rest
-    /// there, `ClassicStagePictureChrome`).</summary>
-    static IReadSignal<bool> ChromeReveal(StageCtx ctx)
-        => Shell.Reveal(() => ctx.Chrome.Value || ctx.AudioFace.Value, () => ctx.Chrome.Peek() || ctx.AudioFace.Peek());
-
-    /// <summary>Everything the transport card draws that is playback state. The reads are the old <c>TransportCard.Render</c>'s, in its order.</summary>
+    /// <summary>Everything the button row draws that is playback state.</summary>
     static StageTransportFacts TransportFacts(StageCtx ctx)
     {
         var track = ctx.RowValue();
@@ -101,45 +63,12 @@ public static partial class Stage
         bool saved = lib is not null && uri.Length > 0 && lib.IsSaved(uri);
         Action? like = lib is { } seam && uri.Length > 0 ? () => seam.ToggleSaved(uri, title) : null;
         var repeat = Playback.Repeat.Value;
-        EntityId contextId = Playback.ContextUri.Value;
-        Queue.ContextWire wire = Playback.ContextLabel.Value;
-        string? source = Queue.ContextName(contextId, in wire);
-        bool hasSource = source is { Length: > 0 };
-        // a formatted key: the generated method formats; Loc.Get would render "[…]" (V-D15). No source ⇒ no label (never "Playing from search" for nothing).
-        string playingFrom = hasSource ? Strings.Stage.PlayingFrom(Queue.ContextKindLabel(contextId)) : "";
-        // While AI DJ plays here the source is its segment line ("DJ · Vibes"), where every theme draws the source.
-        DjChrome? dj = PlayerVerbs.Dj();
-        if (dj is not null) source = dj.Line;
         return new StageTransportFacts(playing, primary, tf.CanTransport, tf.PrevEnabled, tf.NextEnabled, Playback.Shuffle.Value,
-            repeat != RepeatMode.Off, repeat == RepeatMode.Track, saved, like, playingFrom, source ?? "")
-        { ShuffleLock = PlayerVerbs.ShuffleLock(), RepeatLock = PlayerVerbs.RepeatLock(), Dj = dj };
+            repeat != RepeatMode.Off, repeat == RepeatMode.Track, saved, like)
+        { ShuffleLock = PlayerVerbs.ShuffleLock(), RepeatLock = PlayerVerbs.RepeatLock(), Dj = PlayerVerbs.Dj() };
     }
 
-    static readonly Func<StageNextFacts> s_nextFacts = NextFacts;
-
-    /// <summary>The track up next (the first row of the user's queue, else of next up): its title, its billed artists and its cover. Subscribes to
-    /// the queue and to the tables the names land in, so the "next" part re-renders when the queue moves or a name arrives. Nothing for an
-    /// episode or an empty queue.</summary>
-    static StageNextFacts NextFacts()
-    {
-        _ = Entities.ScopeEpoch.Value;                    // FIRST: a scope switch re-points the table reads below
-        _ = Entities.Current.Edges.Queue.Changed.Value;
-        _ = Entities.Current.Tracks.Changed.Value;
-        _ = Entities.Current.Artists.Changed.Value;
-        _ = Entities.Current.Edges.TrackArtists.Changed.Value;
-        if (!Queue.UpNext(out int start, out int length) || length == 0) return default;
-        // An AI DJ narration ahead is no "next" track (it is hidden in the queue, plan-dj §1.5): the track after it is.
-        int at = start;
-        while (at < start + length - 1 && Playback.Dj.IsNarrationRow(Queue.RefAt(at))) at++;
-        var r = Queue.RefAt(at);
-        if (Playback.Dj.IsNarrationRow(r)) return default;
-        if (r.IsNone || r.Kind != EntityKind.Track) return default;
-        var track = new Track(r.Slot);
-        if (!track.IsValid || !Transport.UsesTitle(track.Title, track.Uri.Text)) return default;
-        return new StageNextFacts(track.Title, ArtistNames(track), Controls.ArtUrl(track.ImageId));
-    }
-
-    /// <summary>"This PC ▾": the output device button's glyph and name: the Connect device while one plays, else the output this PC plays on
+    /// <summary>The output device button's glyph and name: the Connect device while one plays, else the output this PC plays on
     /// (the chosen one while it opens, else the Windows default), named as the picker names it.</summary>
     static StageDeviceFacts DeviceFacts()
     {
@@ -156,4 +85,77 @@ public static partial class Stage
 
     /// <summary>The device picker as a menu over the SAME answer the player bar's picker draws (Shell.DevicePickerMenuItems), built when it opens.</summary>
     static List<MenuFlyoutItem> DeviceItems() => Shell.DevicePickerMenuItems(RailWiring.ReadDevicePicker());
+
+    /// <summary>The music video's settings (where it plays, aspect ratio, quality, speed, off), built when the menu opens: the docked video's own rows
+    /// (<c>OnMedia.MoreMenu</c> over <c>Video.PlacementMenu</c>, which knows the stage shows the video).</summary>
+    static readonly Func<IReadOnlyList<MenuFlyoutItem>> s_videoMenu = static () => OnMedia.MoreMenu();
+
+    // ══ the title ═══════════════════════════════════════════════════════════════════════════════════════════════════
+
+    /// <summary>The title's props: the song's name, its artists, the "…" menu and the artist link.</summary>
+    static StageTitleProps TitleProps(StageCtx ctx) => new()
+    {
+        Stage = ctx,
+        Title = () => ShownTitle(ctx),
+        Artists = () => ShownArtists(ctx),
+        NowPlayingMenu = static () => NowPlayingMenu?.Invoke(),
+        OpenArtist = OpenPlayingArtist,
+        Marquee = static () => Prefs.Appearance.Marquee(),
+    };
+
+    /// <summary>The title shown: the playing track's, or "Nothing playing" (reads the track key).</summary>
+    static string ShownTitle(StageCtx ctx)
+    {
+        var track = ctx.RowValue();
+        string uri = track.IsValid ? track.Uri.Text : "";
+        string title = track.IsValid ? track.Title : "";
+        return Transport.UsesTitle(title, uri) ? title : Loc.Get(Strings.Player.NothingPlaying);
+    }
+
+    /// <summary>The artists' line under the title: every billed artist, and whether there is a page to open. Subscribed to the track key and to the
+    /// tables the names land in. With nothing playing it is empty, never null.</summary>
+    static StageArtistsFacts ShownArtists(StageCtx ctx)
+    {
+        _ = Entities.ScopeEpoch.Value;                    // FIRST: a scope switch re-points the table reads below
+        var track = ctx.RowValue();
+        _ = Entities.Current.Artists.Changed.Value;       // the names land after the credits
+        _ = Entities.Current.Edges.TrackArtists.Changed.Value;
+        string line = track.IsValid ? ArtistNames(track) : "";
+        return line.Length == 0 ? new StageArtistsFacts("", false)
+            : new StageArtistsFacts(line, Shell.LinkFor(track, Shell.LinkSlot.Artist).Kind != Shell.RouteKind.NotFound);
+    }
+
+    /// <summary>The billed artists, ", " joined, from the track's credits (Edges.TrackArtists — the player bar's source,
+    /// Track.UI.cs MetadataLine: never the flat line first); the flat <c>ArtistLineId</c> only when no credit has a name yet.</summary>
+    static string ArtistNames(Track track)
+    {
+        var slots = track.ArtistSlots;
+        string joined = "";
+        for (int i = 0; i < slots.Length; i++)
+        {
+            string name = new Artist(slots[i]).Name;
+            if (name.Length == 0) continue;
+            joined = joined.Length == 0 ? name : joined + ", " + name;
+        }
+        return joined.Length > 0 ? joined : track.CreditLine;
+    }
+
+    /// <summary>The playing track's artist page: leave the stage BEFORE navigating (V-U29).</summary>
+    static void OpenPlayingArtist(Action<string>? begin)
+    {
+        var r = Playback.Current.Peek();
+        if (r.Kind != EntityKind.Track) return;
+        var route = Shell.LinkFor(new Track(r.Slot), Shell.LinkSlot.Artist);
+        if (route.Kind == Shell.RouteKind.NotFound) return;
+        StageVerbs.NavigateClosingStage(begin, route);
+    }
+
+    // ══ the artist's photo ══════════════════════════════════════════════════════════════════════════════════════════
+
+    /// <summary>The photo's props: the next song's is decoded hidden under it in the last seconds.</summary>
+    static StageHeroProps HeroProps(StageCtx ctx) => new()
+    {
+        Stage = ctx,
+        PrefetchDue = static () => HeroRules.PrefetchDue(Playback.PositionMs.Value, Playback.DurationMs.Value),
+    };
 }

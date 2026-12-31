@@ -1,25 +1,21 @@
-// ── Shell/Stage.Artist.cs ──────────────────────────────────────────────────────────────────────────────────────────────
-// the core half of the stage's Artist pane (themes plan T7a2): what the pane asks for and the facts its sections paint
+// ── Shell/Stage.Artist.cs ──────────────────────────────────────────────────────────────────────────────────────────
+// the core half of the full-screen player's Artist panel: what it asks for and the facts its sections paint
 //
-// Role: CORE (the picture is the structure's `Stage.ArtistPane` view, `Themes\Classic\Structure\Views\Stage\ClassicStageArtistPane.cs`)
+// Role: CORE (the picture is the structure's `Stage.ArtistPane` view)
 // Owner: K
-// Wave: 7
-// Spec: docs/plans/wavee/fullscreen-flagship-implementation.md §4.10 (the Artist mode); `ArtistRules` (Stage.Rules.cs) holds the decisions
 //
 // ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-// ONE ROOT, SIX READERS. The pane resolves the artist exactly as the rail does (`Rail.NowPlayingArtist`), asks for what it paints ONCE
-// per (artist, track, scope) and is laid out from `Stage.Layout` by the structure. Each section reads its own tables through one fact
-// below (the header on the artist row, This song on the credits edge, Popular on the popular edge + the track rows + the deck's current
-// id ...), so a publication re-renders only the section that paints it; the root re-renders on a track, layout or scope change. A fact
-// answers null (or an empty list) for "no section": the pane leaves no gap for it.
+// ONE ROOT, MANY READERS. The panel resolves the artist exactly as the rail does (`Rail.NowPlayingArtist`) and asks for what it paints ONCE per
+// (artist, track, scope). Each section reads its own tables through one fact below (the header on the artist row, This song on the credits edge,
+// Popular on the popular edge + the track rows + the deck's current id ...), so a publication re-renders only the section that paints it; the root
+// re-renders on a track or scope change. A fact answers null (or an empty list) for "no section": the panel leaves no gap for it.
 //
-//   • The facts are the old section components' render bodies that touched the entity tables, moved verbatim: the same reads in the same
-//     order, so the same signals subscribe the same renders.
-//   • Navigation CLOSES the stage first (V-U29): the shell body is collapsed under it.
+// Navigation CLOSES the stage first (V-U29): the shell body is collapsed under it. `ArtistRules` (Stage.Rules.cs) holds the decisions.
 
 using System.Buffers;
 using System.Runtime.InteropServices;
 using FluentGpu.Foundation;
+using FluentGpu.Localization;
 using Wavee.Theming.Contracts;
 
 namespace Wavee;
@@ -37,6 +33,7 @@ public static partial class Stage
             Demand = Demand,
             Header = ArtistFacts.Header,
             About = facts.About,
+            Facts = () => SongFacts(ctx),
             Song = ArtistFacts.Song,
             Popular = ArtistFacts.Popular,
             Cities = ArtistFacts.Cities,
@@ -48,37 +45,36 @@ public static partial class Stage
         };
     }
 
-    /// <summary>The ABOUT block's facts under Theatre's title (<see cref="StageRootView.About"/>): the rail's artist resolver over the playing track, the
-    /// artist's name, portrait, listeners and bio (the Artist pane's overview) and the track's facts (plays, year, album, tempo and key, as the table
-    /// and its drawer state them). Read inside the block's render: it subscribes the track key, the scope, the billed artists' edge and the tables.</summary>
-    internal static StageAboutFacts? AboutFacts(StageCtx ctx)
+    /// <summary>What is known of the playing song, one short fact each: plays, release year, album, tempo and key (as the track table and its drawer state
+    /// them), the stream's format, and that its lyrics are timed. Read inside the section's render.</summary>
+    static IReadOnlyList<string> SongFacts(StageCtx ctx)
     {
         var track = ctx.RowValue();
         _ = Entities.ScopeEpoch.Value;                                // FIRST: a scope switch re-points the table reads below
-        var scope = Entities.Current;
-        _ = scope.Edges.TrackArtists.Changed.Value;                   // the billed artists land after the row
-        _ = scope.Artists.Changed.Value;
-        _ = scope.Tracks.Changed.Value;                               // plays and tempo land after the row
-        _ = scope.Albums.Changed.Value;                               // the year with the album
-        if (!track.IsValid) return null;
-        var artist = Rail.NowPlayingArtist(track);
-        var facts = new List<string>(4);
+        _ = Entities.Current.Tracks.Changed.Value;                    // plays and tempo land after the row
+        _ = Entities.Current.Albums.Changed.Value;                    // the year with the album
+        var facts = new List<string>(6);
+        if (!track.IsValid) return facts;
         if (track.PlayCount > 0) facts.Add(Strings.Detail.Row.PlaysFull(Track.Format.PlaysLabel(track.PlayCount)));
         var album = track.Album;
         if (album.IsValid && album.Year > 0) facts.Add(FormatCache.Int(album.Year));
-        if (album.IsValid && album.Title is { Length: > 0 } albumTitle) facts.Add(albumTitle);
-        if (track.Tempo > 0)
-        {
-            string tempo = Strings.Stage.Bpm(Track.Format.TempoLabel(track.Tempo));
-            string? key = Track.Format.CamelotLabel(track.Camelot) ?? Track.Format.KeyLabel(track.Key);
-            facts.Add(key is null ? tempo : tempo + " · " + key);   // loc-allow: the metadata joiner
-        }
-        string line = string.Join(" · ", facts);   // loc-allow: the metadata joiner
-        if (!artist.IsValid) return new StageAboutFacts(0, track.Slot, "", "", null, "", line, "", Pending: false);
-        string bio = HomeCardText.PlainText(Entities.Strings.Resolve(artist.BioId.IsEmpty ? artist.BioLeadId : artist.BioId)) ?? "";
-        string listeners = artist.MonthlyListeners > 0 ? Strings.Stage.Artist.ListenersShort(ArtistRules.ListenerCount(artist.MonthlyListeners)) : "";
-        return new StageAboutFacts(artist.Slot, track.Slot, artist.Name, artist.Uri.IsValid ? artist.Uri.Text : "", Controls.ArtUrl(artist.ImageId), listeners,
-            line, bio, Pending: artist.Name.Length == 0);
+        if (album.IsValid && album.Title is { Length: > 0 } title) facts.Add(title);
+        if (track.Tempo > 0) facts.Add(Strings.Stage.Bpm(Track.Format.TempoLabel(track.Tempo)));
+        if ((Track.Format.CamelotLabel(track.Camelot) ?? Track.Format.KeyLabel(track.Key)) is { } key) facts.Add(key);
+        if (StreamFact() is { } stream) facts.Add(stream);
+        if (ctx.Words.Value == LyricState.Timed) facts.Add(Loc.Get(Strings.Stage.SyncedLyrics));
+        return facts;
+    }
+
+    /// <summary>How the song is streamed: this PC's format, or what another device says it plays (its Lossless badge, as the player bar's).</summary>
+    static string? StreamFact()
+    {
+        var format = Playback.StreamFormat.Value;
+        _ = Playback.Devices.Changed.Value;                           // the roster is part of the remote verdict
+        var rows = Playback.Devices.Rows;
+        int remote = Shell.DeviceRoster.RemoteSlot(Playback.OwnerSignal.Value, Playback.ActiveDeviceSlot.Value, rows);
+        if (Transport.ShowsQualityBadge(!format.IsEmpty, remote >= 0)) return Entities.Strings.Resolve(format);
+        return remote >= 0 ? Shell.DevicePicker.RemoteLossless(in rows[remote]) : null;
     }
 
     /// <summary>What the pane paints, asked ONCE per key: the overview (stats, bio, header, tour — and with it the

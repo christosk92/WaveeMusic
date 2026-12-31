@@ -297,8 +297,9 @@ public sealed record QueuePanelProps
     public string CrossfadeNote { get; init; } = "";
 }
 
-/// <summary>The props of <see cref="ViewKeys.QueueStagePane"/>: the fullscreen stage's Up next column (the stage's accent, scale and width
-/// travel in the stage's ambient context, <c>Stage.StageContext</c>).</summary>
+/// <summary>The props of <see cref="ViewKeys.QueueStagePane"/>: the full-screen player's Up next panel (the stage's colours, unit and box travel in the
+/// stage's ambient context, <c>Stage.StageContext</c>). What happens between songs is the panel's settings (<see cref="StageQueueSettings"/>), whose
+/// button is the front's.</summary>
 public sealed record QueueStagePaneProps
 {
     /// <summary>What the queue is.</summary>
@@ -310,51 +311,13 @@ public sealed record QueueStagePaneProps
     /// <summary>The queue's verbs, bound to this surface's page counters.</summary>
     public required IQueueVerbs Verbs { get; init; }
 
-    /// <summary>The column stands in its own frame beside the lyrics (the Huge 4K stage's Up next column, C-Stage-Huge4K): it fills that frame's
-    /// width at the board's scale instead of the pane region's width and the stage's queue scale. Appended (contract 1.22).</summary>
-    public bool Aside { get; init; }
-
-    /// <summary>The player's shuffle and repeat verbs (the page's "shuffle" and "repeat" words; the lit state is <see cref="QueueProps.Shuffle"/> / <see cref="QueueProps.Repeat"/>).
-    /// Appended (contract 1.41); null: no words.</summary>
-    public IPlayerVerbs? Player { get; init; }
-
-    /// <summary>The column stands beside the picture (the stage's Video mode, Theatre; the Overview tab's audio face too): its rows lead with a 16:9
-    /// thumbnail (the video's still for a track that has one while <c>Stage.StageCtx.VideosPlay</c>, else the cover inset on a plate;
-    /// <see cref="IQueueLane.VideoOf"/>). Appended (contract 1.97).</summary>
-    public bool Video { get; init; }
-
-    /// <summary>Crossfade is on: the switch beside Autoplay (the "between songs" pair, design 5.4), written through the verbs, recorded as written from
-    /// the full screen's Up next. Appended (contract 1.117).</summary>
-    public bool Crossfade { get; init; }
-
-    /// <summary>The crossfade's length in words ("6 s"), a link to the duration in Settings where the column has room for it; "" for none. Appended
-    /// (contract 1.117).</summary>
-    public string CrossfadeLength { get; init; } = "";
-
-    /// <summary>Opens Settings at the crossfade's duration (it leaves the full screen first); null for no link. Appended (contract 1.117).</summary>
-    public Action? OpenCrossfadeLength { get; init; }
+    /// <summary>What is left to hear before autoplay: how many songs, and how long they are in ms (0 while a length is not known).</summary>
+    public required QueueLeft Left { get; init; }
 
     /// <summary>The Mix line between the playing row and the next one, "Mixing · Rise · 2.9 s", while the playing pair will mix (#48); "" for
-    /// none. Appended (Mix, #48).</summary>
+    /// none.</summary>
     public string MixLine { get; init; } = "";
-
-    /// <summary>The Crossfade row's note while a mixed playlist plays, "Mix is on for this playlist" (#48): drawn in place of the length link at
-    /// rest (Mix decides the playlist's own pairs; Crossfade still covers a queued song). "" for none. Appended (Mix, #48).</summary>
-    public string CrossfadeNote { get; init; } = "";
 }
 
-/// <summary>The props of <see cref="ViewKeys.QueueStageShelf"/>: the stage's Up next SHELF over the music video (Video mode, Cinema): the next
-/// tracks as 16:9 cards, the first one what plays next. Mounted by <c>Queue.StageShelfHost</c> (the core host); the structure decides how many
-/// cards its width holds and draws them from <see cref="QueueProps.Rows"/> in list order. Appended (contract 1.97).</summary>
-public sealed record QueueStageShelfProps
-{
-    /// <summary>What the queue is.</summary>
-    public required QueueProps Queue { get; init; }
-
-    /// <summary>The row facts (<see cref="IQueueLane.TextOf"/>, <see cref="IQueueLane.VideoOf"/>, <see cref="IQueueLane.Clock"/>,
-    /// <see cref="IQueueLane.RowKey"/>, the row's menu through <see cref="IQueueLane.Attach"/>); the shelf has no reorder lane.</summary>
-    public required IQueueLane Lane { get; init; }
-
-    /// <summary>The queue's verbs (a card plays its row).</summary>
-    public required IQueueVerbs Verbs { get; init; }
-}
+/// <summary>What the queue still holds: the songs, and their length in ms (0 while one of them has no known length).</summary>
+public readonly record struct QueueLeft(int Songs, long Ms);

@@ -37,19 +37,10 @@ public static partial class CanvasVideo
     public static Element Layer(Surface surface, CornerRadius4 corners = default, ColorF scrim = default, bool on = true)
         => Embed.Comp(new LayerProps(surface, corners, scrim, on), static () => new LayerView());
 
-    /// <summary>The full-screen stage's canvas layer, over its backdrop and under its face: shown in the modes whose picture IS the backdrop
-    /// (Lyrics, Queue) when the player style is Canvas. Under the visualizer and the artist photo the face covers the backdrop, so no canvas
-    /// decodes there. <paramref name="scrim"/> is the stage's own veil, repeated over the video so the lyrics read as they read over the art.</summary>
-    public static Element StageLayer(Stage.Mode mode, ColorF scrim)
-        => Layer(Surface.Stage, default, scrim, on: StageShows(mode));
-
-    /// <summary>Does the stage show a canvas in <paramref name="mode"/>? Only in the modes whose picture is the backdrop, and only while the
-    /// player style is Canvas: Canvas is a player style, never a separate switch (owner, 2026-11-08), so the full-screen background follows the
-    /// one choice the now-playing panel and Settings › Now playing make. Any other style keeps the blurred cover behind the lyrics (0.3.8 put
-    /// the canvas there whatever the style, with no way to turn it off but the global Show Canvas setting). Reactive: reads the style's epoch,
-    /// so the stage swaps its background the moment the style changes.</summary>
-    public static bool StageShows(Stage.Mode mode)
-        => mode is Stage.Mode.Lyrics or Stage.Mode.Queue && Rail.PlayerPrefs.Style() == Rail.PlayerCatalog.Canvas;
+    /// <summary>The full-screen player's canvas layer: mounted while Canvas is the picture it shows (<c>Stage.PictureKind.Canvas</c>, chosen there: the
+    /// full screen's picture is its own choice, the now-playing panel's player style is the panel's). <paramref name="scrim"/> is the player's own veil,
+    /// repeated over the video.</summary>
+    public static Element StageLayer(ColorF scrim = default) => Layer(Surface.Stage, default, scrim);
 
     /// <summary>A box that fills a ZStack it is placed in, also as a COMPONENT ROOT (the anchor mirrors the root's participation:
     /// Stretch fills the width, Grow + Basis 0 the height — <c>Stage.Layer</c>'s shape).</summary>

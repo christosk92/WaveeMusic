@@ -215,20 +215,34 @@ public static partial class Video
             Commit(PlacementCore.OpenAt(Surface.Peek(), target));
         }
 
+        /// <summary>The playing song's video comes on where the open stage can show it (the word Video): the track's answer is folded first (the
+        /// <see cref="OpenAt"/> rule), then it comes home.</summary>
+        internal static void BringHome(string why)
+        {
+            FoldAvailability(DeckHasVideo(Playback.DeckVideo.Peek(), Playback.CurrentId.Peek()));
+            ComeHome();
+            Log.Info(LogCategory, "video comes on in this window why=" + why + " placement=" + Resolved);
+        }
+
+        /// <summary>The video at its main-window home when it is off or in its own window: the mini player when that is where the user keeps it, else the
+        /// docked card. The preferred home is not rewritten.</summary>
+        static void ComeHome()
+        {
+            var s = Surface.Peek();
+            var now = PlacementCore.Resolve(s);
+            if (MainWindowHole.Stageable(now) || now == SurfacePlacement.Fullscreen) return;
+            var home = s.Preferred == SurfacePlacement.Floating ? SurfacePlacement.Floating : SurfacePlacement.Docked;
+            Commit(PlacementCore.OpenAt(s, home) with { Preferred = s.Preferred });
+        }
+
         /// <summary>THE MAIN WINDOW'S "VIDEO IN FULL SCREEN" where the structure draws the stage's Video mode
         /// (<c>StagePolicy.VideoStage</c>): there is ONE full screen, the stage, and it opens on the picture. The video comes on at its
-        /// main-window home first when it was off (the mini player when that is where the user keeps it, else the docked card; the
-        /// preferred home is not rewritten): the stage shows the picture by taking that presenter over. False where the structure keeps
+        /// main-window home first when it was off (<see cref="ComeHome"/>): the stage shows it by taking that presenter over. False where the structure keeps
         /// the video-only full screen, and the caller commits it as before.</summary>
         static bool OpenStage(string why)
         {
             if (!Stage.Picture.Supported) return false;
-            var s = Surface.Peek();
-            if (!MainWindowHole.Stageable(PlacementCore.Resolve(s)) && PlacementCore.Resolve(s) != SurfacePlacement.Fullscreen)
-            {
-                var home = s.Preferred == SurfacePlacement.Floating ? SurfacePlacement.Floating : SurfacePlacement.Docked;
-                Commit(PlacementCore.OpenAt(s, home) with { Preferred = s.Preferred });
-            }
+            ComeHome();
             Log.Info(LogCategory, "video full screen opens the stage why=" + why + " placement=" + Resolved);
             Stage.Open(null, "video-" + why);
             return true;

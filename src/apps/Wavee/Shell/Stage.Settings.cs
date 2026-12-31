@@ -1,19 +1,17 @@
-// ── Shell/Stage.Settings.cs ────────────────────────────────────────────────────────────────────────────────────────────
-// the stage option surfaces' writes as verbs (themes plan T7a1): what the options popover and the gallery pane set
+// ── Shell/Stage.Settings.cs ────────────────────────────────────────────────────────────────────────────────────────
+// the full-screen player's settings as verbs: what its menus and its list of pictures write
 //
 // Role: CORE
 // Spec: docs/guide/theming.md section 2b (the stage)
 //
 // ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-// The popover and the gallery wrote `Prefs.Stage.*` straight from their pictures (and the sync offset also pushed the audio
-// graph's spectrum offset). A theme may not name `Prefs`, so each write is a verb of `IStageSettingsVerbs`; the production
-// implementation is those same calls, in the same order. The stage's own signals (`Stage.StageCtx`) are mirrored from the stored
-// values by SurfaceCore's one epoch effect, so a verb never touches them.
+// A theme may not name `Prefs`, so each write is a verb of `IStageSettingsVerbs`. The stage's own signals (`Stage.StageCtx`) are mirrored from the
+// stored values by SurfaceCore's one epoch effect, so a verb never touches them.
 //
-// TWO FACES, ONE WRITER SET (settings rework phase 5, design 5.4). `Shared` is the store writes themselves: what the Settings dials'
-// writers call (`SettingsVerbs.SetStage*`). The SURFACES get `Options` and `Gallery` (`StageSurfaceVerbs`): each verb there is the
-// registry dial's own writer (`SettingsDial.Write*`) with that surface as its source, so a pick on the stage shows in Settings live AND
-// in Recently changed as "from the full screen"; the dial's writer lands back in `Shared`. Only the gallery's open state is no dial.
+// TWO FACES, ONE WRITER SET. `Shared` is the store writes themselves: what the Settings dials' writers call (`SettingsVerbs.SetStage*`). The
+// SURFACES get `Options` and `Gallery` (`StageSurfaceVerbs`): each verb there is the registry dial's own writer (`SettingsDial.Write*`) with that
+// surface as its source, so a pick on the stage shows in Settings live AND in Recently changed as "from the full screen"; the dial's writer lands
+// back in `Shared`.
 
 using Wavee.Theming.Contracts;
 
@@ -25,11 +23,7 @@ public sealed class StageSettingsVerbs : IStageSettingsVerbs
     /// <summary>The one cached instance every stage surface shares.</summary>
     public static readonly StageSettingsVerbs Shared = new();
 
-    public void SetLayout(int layout) => Prefs.Stage.SetLayout(layout);
-
     public void SetSpectrum(int style) => Prefs.Stage.SetSpectrum(style);
-
-    public void SetHeroLyrics(bool on) => Prefs.Stage.SetHeroLyrics(on);
 
     public void SetHeroMotion(bool on) => Prefs.Stage.SetHeroMotion(on);
 
@@ -49,7 +43,11 @@ public sealed class StageSettingsVerbs : IStageSettingsVerbs
         Playback.Audio.SetSpectrumOffsetMs(ms);
     }
 
-    public void SetGalleryOpen(bool open) => Prefs.Stage.SetGalleryOpen(open);
+    public void SetLyricsSize(int size) => Prefs.Stage.SetLyricsSize(size);
+
+    public void SetKeepControls(bool on) => Prefs.Stage.SetKeepControls(on);
+
+    public void SetCoverColour(bool on) => MiniPlayer.SetArtColourForActiveTheme(on);
 
     public void PickFace(Visualizer.Kind face)
     {
@@ -59,10 +57,10 @@ public sealed class StageSettingsVerbs : IStageSettingsVerbs
 
     public void SetLyricsBlur(int strength) => Prefs.Lyrics.SetBlurStrength(strength);
 
-    /// <summary>The options popover's verbs: the dials' writers, recorded as written from the full screen.</summary>
+    /// <summary>The menus' verbs: the dials' writers, recorded as written from the full screen.</summary>
     public static readonly IStageSettingsVerbs Options = new StageSurfaceVerbs(SettingsSurfaces.StageOptions);
 
-    /// <summary>The gallery's verbs: the dials' writers, recorded as written from the full screen's gallery.</summary>
+    /// <summary>The list of pictures' verbs: the dials' writers, recorded as written from the full screen's list of pictures.</summary>
     public static readonly IStageSettingsVerbs Gallery = new StageSurfaceVerbs(SettingsSurfaces.StageGallery);
 }
 
@@ -73,15 +71,11 @@ public sealed class StageSurfaceVerbs(string surface) : IStageSettingsVerbs
     /// <summary>What a write records as its source (<see cref="SettingsSurfaces"/>).</summary>
     public string Surface { get; } = surface;
 
-    SettingsDial? _layout, _spectrum, _heroLyrics, _heroMotion, _heroDim, _sensitivity, _overlay, _calm, _moments, _sync, _face, _blur;
+    SettingsDial? _spectrum, _heroMotion, _heroDim, _sensitivity, _overlay, _calm, _moments, _sync, _face, _blur, _size, _keep, _colour;
 
     static SettingsDial Of(ref SettingsDial? cell, string id) => cell ??= SettingsSpec.Dial(id);
 
-    public void SetLayout(int layout) => Of(ref _layout, "lyrics.stage.layout").WriteChoice(layout, Surface);
-
     public void SetSpectrum(int style) => Of(ref _spectrum, "lyrics.stage.spectrum").WriteChoice(style, Surface);
-
-    public void SetHeroLyrics(bool on) => Of(ref _heroLyrics, "lyrics.stage.heroLyrics").WriteToggle(on, Surface);
 
     public void SetHeroMotion(bool on) => Of(ref _heroMotion, "lyrics.stage.heroMotion").WriteToggle(on, Surface);
 
@@ -97,10 +91,14 @@ public sealed class StageSurfaceVerbs(string surface) : IStageSettingsVerbs
 
     public void SetSyncOffsetMs(int ms) => Of(ref _sync, "lyrics.stage.syncOffset").WriteSlider(ms, Surface);
 
-    /// <summary>The gallery's open state is the stage's, not a dial.</summary>
-    public void SetGalleryOpen(bool open) => StageSettingsVerbs.Shared.SetGalleryOpen(open);
+    public void SetLyricsSize(int size) => Of(ref _size, "lyrics.stage.lyricsSize").WriteChoice(size, Surface);
 
-    /// <summary>The face dial's value is the face's place among the gallery's shown faces; a face it does not show writes the store directly.</summary>
+    public void SetKeepControls(bool on) => Of(ref _keep, "lyrics.stage.keepControls").WriteToggle(on, Surface);
+
+    /// <summary>One switch per theme, shared with the mini player: both players are drawn in the same colours.</summary>
+    public void SetCoverColour(bool on) => Of(ref _colour, "lyrics.mini.artColour").WriteToggle(on, Surface);
+
+    /// <summary>The visualizer dial's value is the visualizer's place among the ones the list shows; one it does not show writes the store directly.</summary>
     public void PickFace(Visualizer.Kind face)
     {
         var shown = Visualizer.Catalog.Shown;

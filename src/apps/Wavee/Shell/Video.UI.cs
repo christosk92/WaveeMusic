@@ -421,7 +421,7 @@ public static partial class Video
                 Embed.Comp(static () => new GlideHost()),
                 Embed.Comp(static () => new PipSurface()),
                 // The full-screen stage's chrome OVER the picture (its Video mode): right after the presenter, so it paints over the hole.
-                Stage.Picture.ChromeLayer(),
+                Stage.Picture.ForegroundLayer(),
                 Embed.Comp(static () => new PopOut { Settings = Platform.Settings }),
                 Embed.Comp(static () => new HostObserver()),
                 Embed.Comp(static () => new JoinWatch()),

@@ -512,6 +512,13 @@ public static partial class MiniPlayer
     /// <summary>"Colour from album art" for the ACTIVE theme, read from the stored <paramref name="mask"/>: the Settings dial's value.</summary>
     public static bool ArtColourForActiveTheme(int mask) => ActiveArtSlot(out int slot, out bool fallback) && ArtColourOf(mask, slot, fallback);
 
+    /// <summary>"Colour from the cover" for the active theme, as it stands: one switch for both players. Subscribes to it.</summary>
+    public static bool ColourFromCover()
+    {
+        EnsurePrefs();
+        return ArtColourForActiveTheme(s_artColour.Value);
+    }
+
     /// <summary>Set "Colour from album art" for the ACTIVE theme's slot (the Options panel's writer, after the prefs are loaded so the
     /// other themes' choices survive); nothing before a theme registers its style.</summary>
     public static void SetArtColourForActiveTheme(bool on)
