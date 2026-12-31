@@ -144,10 +144,11 @@ public readonly partial struct Artist
         readonly ArtistSection[] _plan = new ArtistSection[ArtistSections.Count];
         readonly ArtistSection[] _pivot = new ArtistSection[ArtistSections.Count];
         int _pivotCount, _pivotHash;
-        /// <summary>A pivot click's destination (its pivot index, −1 none) and when the hold lapses: while the click's glide travels, the spy keeps the clicked
+        /// <summary>A pivot click's destination (its pivot index, <c>NoSection</c> for the way home, <see cref="NoHold"/> none) and when the hold lapses: while the click's glide travels, the spy keeps the clicked
         /// tab lit instead of lighting every section the glide passes (About → Singles → Appears on → About, owner video 2026-10-25). The hold ends when the
         /// spy reaches the destination, or at the deadline (a wheel that takes over, a destination the glide cannot park under the band at the page's end).</summary>
-        int _spyHold = -1;
+        int _spyHold = NoHold;
+        const int NoHold = int.MinValue;
         long _spyHoldUntil;
 
         // ── colour ──
@@ -268,7 +269,7 @@ public readonly partial struct Artist
             if (_latest is not { } current || next.Visit != current.Visit || next.RouteKey != current.RouteKey)
             {
                 _visitScrollKey = next.RouteKey + "/" + next.Visit.ToString(CultureInfo.InvariantCulture);
-                _spyHold = -1;
+                _spyHold = NoHold;
                 _active.SetIfChanged(Detail.BandLayout.NoSection);
                 // Back shows the page as it was left: that opens nothing.
                 if (Shell.Motion.Peek() != Shell.NavTransitionKind.Back) _opening++;
@@ -585,6 +586,10 @@ public readonly partial struct Artist
         /// hero. A raw offset, not <see cref="GoToSection"/> — the top of the page has no section anchor to bring in.</summary>
         void ScrollToTop()
         {
+            // The way home lights at the click, as a section's tab does; without the hold every section the glide passes would light in turn.
+            _spyHold = Detail.BandLayout.NoSection;
+            _spyHoldUntil = Environment.TickCount64 + SpyHoldMs;
+            _active.SetIfChanged(Detail.BandLayout.NoSection);
             var scene = Context.Scene;
             double height = scene is not null && !_viewport.IsNull && scene.IsLive(_viewport) ? scene.AbsoluteRect(_viewport).H : _viewportH.Peek();
             var move = SectionMove(-_scroll.Offset.Peek(), height);
@@ -623,11 +628,11 @@ public readonly partial struct Artist
             if (viewportHeight <= 0f) viewportHeight = vp.H;
             int at = Detail.BandLayout.ActiveSection(tops[..n], _bandClear, viewportHeight, atEnd);
             if (at != _spyLogged) LogSpy(at, tops[..n], viewportHeight, atEnd);
-            if (_spyHold >= 0)
+            if (_spyHold != NoHold)
             {
                 // A pivot click's glide is travelling: the clicked tab stays lit until the spy reaches it (or the hold lapses).
                 if (at != _spyHold && Environment.TickCount64 < _spyHoldUntil) return;
-                _spyHold = -1;
+                _spyHold = NoHold;
             }
             if (at != -1) _active.SetIfChanged(at);   // −1 = no answer: hold what we had (D40); NoSection lights nothing
         }

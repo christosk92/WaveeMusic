@@ -110,7 +110,10 @@ public static class WinUiArtistRules
     public const float PivotItemHeight = 40f, PivotHairline = 1f, PivotGap = 4f, PivotHeight = PivotItemHeight + PivotHairline;
     /// <summary>The pill's place in a pivot item (W-Artist: 3 tall, 4 above the 40's foot, under a word centred in the 40). The SelectorBar pads its items 4 down
     /// inside the 40 row, so the lift is the board's 4 plus that 4; the gap parts the pill from the word's line box.</summary>
-    public const float PivotPillLift = 8f, PivotPillGap = 4f;
+    public const float PivotPillLift = 8f, PivotPillGap = 4f, PivotPillWidth = 16f, PivotPillHeight = 3f;
+
+    /// <summary>The pill's foot above the strip's: the items hang 4 below the strip (the SelectorBar's own 4 of padding over a 40 item in a 40 strip).</summary>
+    public const float PivotPillFoot = PivotPillLift - 4f;
 
     /// <summary>A tab's padding (the board: 0 12 in a 40 item).</summary>
     public static readonly Edges4 PivotItemPadding = new(12f, 0f, 12f, 0f);
@@ -361,14 +364,10 @@ public static class WinUiArtistMotion
     /// stock control's time, which is this).</summary>
     public const float InkMs = Motion.ControlFaster;
 
-    /// <summary>The pivot's pill: it scales in under the lit tab (the stock 167 ms open from a quarter of its width) and the one it leaves goes at once, as WinUI's
-    /// SelectorBar snaps it. The scroll spy relights the pivot on every section a glide passes, and the stock reverse fade left a trail of fading pills under the
-    /// tabs behind it, two or three underlines at once (owner video 2026-10-25).</summary>
-    public static readonly LayoutTransition PivotPill = new(TransitionChannels.Opacity, TransitionDynamics.Tween(Motion.ControlFast, Easing.FluentPopOpen),
-        Enter: new EnterExit(Sx: PivotPillFrom, Opacity: 0f, Active: true));
-
-    /// <summary>The pill's opening width, a share of its own (the stock SelectorBar's 4-wide base under a 16-wide pill).</summary>
-    public const float PivotPillFrom = 0.25f;
+    /// <summary>The pivot's pill: ONE pill that slides from tab to tab and turns back from where it stands when the tab changes on the way (the owner's pick,
+    /// 2026-12-31: the Record Room's switcher). The scroll itself relights the pivot, so the slide runs during a scroll too. One pill leaves no trail of
+    /// fading ones behind a glide (owner video 2026-10-25).</summary>
+    public static readonly LayoutTransition PivotPill = LayoutTransition.Slide with { AnimateDuringScroll = true };
 
     /// <summary>A block inside the side column (the latest release, the upcoming card, the pick, the discography preview): it moves and resizes with the
     /// column inside one arrangement, the size laid out at once and revealed.</summary>
