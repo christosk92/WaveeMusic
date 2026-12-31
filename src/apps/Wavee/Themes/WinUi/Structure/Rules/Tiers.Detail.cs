@@ -4,20 +4,20 @@
 //
 //   mode    The page-mode ladder, measured on the page's own column. WinUI has ONE composition at every width: the hero over the table (the core's
 //           "vertical arm"); the two-column rail arm is Classic's and Zune's. Its three edges are therefore absent (`TierEdge.None`): every width answers
-//           index 0, the vertical arm. What changes with the width is the hero's FORM (stacked and centred at Compact, horizontal from Small: the window
-//           tier's record below), never the arm, so a tier crossing never swaps the page's table (it would lose the list's place) and the Hero page layout
+//           index 0, the vertical arm. What changes with the width is the hero's FORM (the cover bleeds behind the words at Compact, stands beside them from Small:
+//           the window tier's record below), never the arm, so a tier crossing never swaps the page's table (it would lose the list's place) and the Hero page layout
 //           (`DetailPolicy`) says the same to the host.
 //   height  The window's height rungs: Short below 720 (held 24 on narrowing, the window's own Short | Regular edge), Regular from 720; the tall rung is
 //           never reached (the board draws two heroes: the tall and the short one). Short is also `TierFacts.Height`, which the hero reads to pick its form.
 //
 // THE RECORDS (one per WINDOW tier, boards W-Album / -Compact / -Small / -Huge / -Huge4K, W-SkeletonAlbum, W-Shell-Short; the numbers are `WinUiDetailRules`):
-//   · Compact: the stacked hero (a 160 cover centred over the centred words, 40 targets), the Compact row form (the table record in `WinUiListRules`), the page
-//     inset 16.
+//   · Compact: the cover bleeds behind the words (`WinUiCoverBleed`; owner 2026-12-31: no board draws it), 40 targets, the Compact row form (the table record in
+//     `WinUiListRules`), the page inset 16. One hero for a tall and a short window: the picture gives way to the window's height, the form does not change.
 //   · Small: the horizontal hero (168 cover, Title Large 40/52), the table without its chevron lane, inset 24.
 //   · Standard: the same hero at inset 36, every lane the list column admits.
 //   · Huge (and 3840, which is Huge's record with more room): the 232 cover, inset 48, the 72 rows, and the ASIDE column: 440 (480 from 3200) docked beside the
 //     hero and the list (About this album · Artists on this album · More by), `DetailTierLayout.AsideInHero`.
-//   · Short (any width tier, `TierFacts.Height`): the hero is a 104 cover with the title at 28/36 and no eyebrow, and the pinned band the hero collapses into is
+//   · Short (Small and up, `TierFacts.Height`): the hero is a 104 cover with the title at 28/36 and no eyebrow, and the pinned band the hero collapses into is
 //     the 48 sticky bar, after 120 of scroll (the short hero's 168 less the band).
 //
 // Public, so `Wavee.Tests` pins the ladders and the records.
@@ -68,8 +68,8 @@ public static class WinUiDetailTiers
 
     // ── the records ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
-    /// <summary>The Compact hero (W-Album-Compact).</summary>
-    public static WinUiDetailTier Compact { get; } = new(WidthTier.Compact, WinUiDetailRules.CompactHero, WinUiDetailRules.ShortHeroCompact);
+    /// <summary>The Compact hero: one form in a tall window and in a short one.</summary>
+    public static WinUiDetailTier Compact { get; } = new(WidthTier.Compact, WinUiDetailRules.CompactHero, WinUiDetailRules.CompactHero);
 
     /// <summary>The Small hero (W-Album-Small).</summary>
     public static WinUiDetailTier Small { get; } = new(WidthTier.Small, WinUiDetailRules.SmallHero, WinUiDetailRules.SmallShortHero);
@@ -91,7 +91,7 @@ public static class WinUiDetailTiers
 
     /// <summary>The width class a detail page is laid out at: the window tier, but Compact wherever the page's own column is (a docked pane beside it in
     /// a Small or wider window: dock and yield leaves it 300-640), as <see cref="WinUiListRules.DetailTiers"/> answers for the table. The page's hero,
-    /// table, list bar, chips and insets all read it, so a page that narrow is the Compact page (the stacked hero, the Compact rows, the 16 inset and
+    /// table, list bar, chips and insets all read it, so a page that narrow is the Compact page (the bleeding cover, the Compact rows, the 16 inset and
     /// the 40 targets), never the window tier's side-by-side hero and lanes squeezed into it. Standard where no frame resolved the tiers.</summary>
     public static WidthTier ColumnOf(in TierFacts facts)
         => facts.Policy is null ? WidthTier.Standard : facts.Content == WidthTier.Compact ? WidthTier.Compact : facts.Window;
@@ -124,7 +124,7 @@ public static class WinUiDetailTiers
 /// <summary>What WinUI's detail pages lay out in one window tier: the tall hero and the short one.</summary>
 /// <param name="Tier">The window tier.</param>
 /// <param name="Tall">The hero of a window 720 tall and over.</param>
-/// <param name="Short">The hero of a short window (the 104 cover, no eyebrow).</param>
+/// <param name="Short">The hero of a short window (the 104 cover, no eyebrow; at Compact the tall one).</param>
 public sealed record WinUiDetailTier(WidthTier Tier, WinUiHeroForm Tall, WinUiHeroForm Short)
 {
     /// <summary>The page inset, left and right: 16 / 24 / 36 / 48 (the frame's; `WinUiFrameLayout.InsetX`).</summary>
@@ -147,15 +147,16 @@ public sealed record WinUiDetailTier(WidthTier Tier, WinUiHeroForm Tall, WinUiHe
 }
 
 /// <summary>The geometry of one hero form.</summary>
-/// <param name="Stacked">The cover over the words, both centred (W-Album-Compact); false: the cover left, the words bottom-aligned beside it.</param>
+/// <param name="Bleeds">The cover fills the page's top behind the words and melts into the page (<see cref="WinUiCoverBleed"/>, which has its sizes and says where the words
+/// start: <paramref name="Cover"/>, <paramref name="Gap"/> and <paramref name="TopInset"/> are 0); false: the cover left, the words bottom-aligned beside it.</param>
 /// <param name="Cover">The cover's edge.</param>
-/// <param name="Gap">The gap between the cover and the words (horizontal) or under the cover (stacked).</param>
-/// <param name="Eyebrow">The eyebrow row is drawn.</param>
+/// <param name="Gap">The gap between the cover and the words.</param>
+/// <param name="Eyebrow">The eyebrow row is drawn (a bleeding head says those words in its facts line).</param>
 /// <param name="EyebrowSize">The eyebrow's size and line (12/16, 14/20 at Huge).</param>
 /// <param name="EyebrowLine">The eyebrow's line height.</param>
-/// <param name="TitleSize">The title's size (Title Large 40, Title 28 stacked, 28 short).</param>
-/// <param name="TitleLine">The title's line height (52, 36, 36).</param>
-/// <param name="InfoGap">The gap between the words' rows (4; 6 at Huge; 2 stacked).</param>
+/// <param name="TitleSize">The title's size (Title Large 40; Title 28 at Compact and in a short window).</param>
+/// <param name="TitleLine">The title's line height (52, 36).</param>
+/// <param name="InfoGap">The gap between the words' rows (4; 6 at Huge; 2 at Compact and in a short window).</param>
 /// <param name="Avatar">The attribution's avatars (24, 28 at Huge; 0: none).</param>
 /// <param name="ActionTop">The air above the action row (12, 14 at Huge).</param>
 /// <param name="ListGap">The air between the hero and the list bar under it.</param>
@@ -169,10 +170,13 @@ public sealed record WinUiDetailTier(WidthTier Tier, WinUiHeroForm Tall, WinUiHe
 /// it (also held under <see cref="WinUiDetailRules.CoverShare"/> of the words' row); 0: the cover keeps <paramref name="Cover"/> (the short forms, whose words fit it).</param>
 /// <param name="StepTitleSize">The title's step down the ramp where Title Large would need a third line (Title 28/36).</param>
 /// <param name="StepTitleLine">The stepped title's line height.</param>
-public sealed record WinUiHeroForm(bool Stacked, float Cover, float Gap, bool Eyebrow, float EyebrowSize, float EyebrowLine, float TitleSize, float TitleLine,
+public sealed record WinUiHeroForm(bool Bleeds, float Cover, float Gap, bool Eyebrow, float EyebrowSize, float EyebrowLine, float TitleSize, float TitleLine,
     float InfoGap, float Avatar, float ActionTop, float ListGap, float TopInset, float ListAvatar = -1f, bool Description = true, float ChipHeight = 20f,
     float CoverMax = 0f, float StepTitleSize = 28f, float StepTitleLine = 36f)
 {
     /// <summary>The attribution portrait for a page of <paramref name="kind"/>.</summary>
     public float AvatarFor(DetailKind kind) => kind is DetailKind.Playlist or DetailKind.Liked && ListAvatar >= 0f ? ListAvatar : Avatar;
+
+    /// <summary>The facts line's reserved height with portraits of <paramref name="avatar"/>: over a bleeding cover one portrait stands in the line, without a ring.</summary>
+    public float FactsRow(float avatar) => Bleeds ? MathF.Max(WinUiDetailRules.AttributionLine, avatar) : WinUiDetailRules.AttributionRow(avatar);
 }
