@@ -2,7 +2,7 @@
 //
 // 48 tall on the tier's inset (W-Shell-Short): a 32 cover (an artist's portrait is round), the title (Body Strong 14/20) over the byline (Caption 12/16), what else the
 // page keeps there, and the page's buttons at its end, over a hairline. It paints no plate: the page clips what scrolls under it at the bar's line, so the window's
-// material shows under the bar as it does under the page.
+// material shows under the bar as it does under the page. Where a cover bled into the page its colour stays on here, thin (`Ground`).
 //
 //   · Under a head that travels (`ShyTravel`) its cover and its two lines ride the head's own to their places and take over there, the hairline rides the head's foot,
 //     and the bar's end stays free: the buttons that come to stand there are the head's. A click on the cover glides the page back to its top.
@@ -10,6 +10,7 @@
 //
 // The bar lies UNDER the head: what has come down to it is the head's.
 
+using FluentGpu.Animation;
 using FluentGpu.Dsl;
 using FluentGpu.Foundation;
 using FluentGpu.Scroll.Effects;
@@ -49,6 +50,19 @@ internal static class WinUiShyBar
         /// <summary>The hairline is another's: the page pins something under the bar that draws its own.</summary>
         public bool NoLine { get; init; }
     }
+
+    /// <summary>What lies under the bar of a page whose cover bled into it: a <paramref name="tint"/> (<see cref="Tint"/>) over the page's own ground. It comes in with what only
+    /// the bar has.</summary>
+    public static Element Ground(ShyStage stage, Element tint) => Shy.Mover("bar:ground", new BoxEl
+    {
+        ZStack = true, Width = stage.Bar.Width, Height = stage.Bar.Height, Children = [tint],
+    }, stage.Travel is { } travel ? [travel.Bar] : null) with { HitTestVisible = false };
+
+    /// <summary>The cover's <paramref name="colour"/>, thin; null: nothing.</summary>
+    public static Element Tint(ColorF? colour) => new BoxEl
+    {
+        Grow = 1f, BrushTransitionMs = MotionTok.ControlNormal.DurationMs, Fill = colour is { } c ? c with { A = WinUiCoverBleed.BarAlpha } : ColorF.Transparent,
+    };
 
     /// <summary>The bar.</summary>
     public static Element Of(ShyStage stage, in Content page)

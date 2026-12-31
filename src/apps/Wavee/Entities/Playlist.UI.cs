@@ -144,13 +144,11 @@ public readonly partial struct Playlist
     /// <summary>The hero's flight tag when its cover is GENERATED (a mosaic of member covers, a member's cover standing in, the placeholder): the
     /// whole cover is the connected navigation flight's dest (<see cref="Design.MorphKeys.Whole"/>). Null when the cover is the playlist's own
     /// picture, whose image carries the tag (<see cref="HeadFace"/>).</summary>
-    static string? GeneratedConnect(Playlist p)
-    {
-        if (!p.IsValid) return null;
-        var face = CoverFace(p, 0f, 0);
-        bool own = face.Single is { Length: > 0 } single && string.Equals(single, Controls.ArtUrl(p.ImageId), StringComparison.Ordinal);
-        return own ? null : Design.MorphKeys.Whole(Design.MorphKeys.ForUri(p.Uri.Text));
-    }
+    static string? GeneratedConnect(Playlist p) => p.IsValid && GeneratesCover(p) ? Design.MorphKeys.Whole(Design.MorphKeys.ForUri(p.Uri.Text)) : null;
+
+    /// <summary>Is the cover of <paramref name="p"/> a generated one (a mosaic of member covers, a member's cover standing in, the placeholder), not the playlist's own picture?</summary>
+    static bool GeneratesCover(Playlist p)
+        => !(CoverFace(p, 0f, 0).Single is { Length: > 0 } single && string.Equals(single, Controls.ArtUrl(p.ImageId), StringComparison.Ordinal));
 
     /// <summary>The playlist's own cover (the `Playlist.CoverArt` view) — a provider <c>spotify:mosaic:</c> token (a profile card's cover-less public
     /// playlist) paints as the server-composed 2×2 — else a 2×2 mosaic of member album covers (≥ 4), else the first,

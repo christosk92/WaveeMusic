@@ -786,6 +786,7 @@ public readonly partial struct Playlist
                 HeaderPending = headerPending,
                 Title = title,
                 CoverUrl = headHeld ? null : _visibleCover,
+                CoverGenerated = GeneratesCover(pl),
                 CardAccent = pl.Accent,
                 Eyebrow = Detail.Text.Eyebrow(DetailKind.Playlist, BadgeStyle.OwnerRow, AlbumKind.Album, 0, pl.IsCollaborative, pl.IsPublic,
                                           pl.Knows(PlaylistFields.Visibility)),
