@@ -371,18 +371,24 @@ public sealed class HomeHost
 
         switch (verdict)
         {
-            case FacetCacheVerdict.Missing:
+            // The failure bar's Retry comes through here too, and only a refresh asks again for what Spotify refused.
+            case FacetCacheVerdict.Missing when !Entities.Current.Homes.IsFailed(h.Slot, (uint)HomeFields.Sections):
                 Home.EnsureFeed(h);
                 break;
-            case FacetCacheVerdict.Stale:
+            case FacetCacheVerdict.Missing or FacetCacheVerdict.Stale:
                 int slot = h.Slot;
                 Entities.Refresh(Entities.Current.Homes, new ReadOnlySpan<int>(in slot), (uint)HomeFields.All, FetchPriority.Visible);
                 break;
         }
     }
 
+    /// <summary>A filter that failed: the route returns to the facet still shown, in place of the failed one, or Back would ask
+    /// for it again and never get past it. Only while this tab shows Home: whoever has left meanwhile stays where they are.</summary>
     static void RevertRoute(string revertTo, int tab)
-        => Shell.GoTo(new Shell.Route(Shell.RouteKind.Home, Arg: Entities.Strings.Intern(FacetRoute.ArgOf(revertTo)), Tab: tab));
+    {
+        if (Shell.Current.Peek() is not { Kind: Shell.RouteKind.Home } shown || shown.Tab != tab) return;
+        Shell.ReplaceCurrent(new Shell.Route(Shell.RouteKind.Home, Arg: Entities.Strings.Intern(FacetRoute.ArgOf(revertTo)), Tab: tab));
+    }
 
     void RememberFollowing(string target)
     {

@@ -424,6 +424,7 @@ sealed class ShowModel
         {
             var show = ShowOf();
             if (!show.IsValid) return;
+            Fetch.Resume(show.Id);   // coming back asks once more for what Spotify refused, like an audiobook's page
             var edge = Entities.Current.Edges.ShowEpisodes;
             if (edge.State(show.Slot) == EdgeState.Unknown) { Entities.EnsureEdge(FetchEdge.ShowEpisodes, show.Slot); return; }
             string uri = show.Uri.Text;

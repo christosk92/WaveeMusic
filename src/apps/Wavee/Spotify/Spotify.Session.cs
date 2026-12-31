@@ -328,6 +328,7 @@ public static partial class Spotify
         Volatile.Write(ref s_login, null);
         Volatile.Write(ref s_access, null);
         Volatile.Write(ref s_accessRetryAtMs, 0);
+        Volatile.Write(ref s_accessRefused, 0);
         DisarmAccessTimer();
     }
 
@@ -1380,6 +1381,9 @@ public static partial class Spotify
     /// <summary>Unix ms before which no ahead-of-need mint is started: a failed one backs off, so a dead login5 costs one
     /// attempt per <see cref="AccessRetryMs"/> and not one per request that finds the bearer in its lead window.</summary>
     static long s_accessRetryAtMs;
+    /// <summary>1 when a 401 refused the held bearer and the mint of the next one failed: the timer's mint is forced, whatever
+    /// the bearer's clock says.</summary>
+    static int s_accessRefused;
 
     static long NowMs => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
@@ -1499,7 +1503,7 @@ public static partial class Spotify
         CancellationToken ct = SessionToken;
         try
         {
-            TokenGrant grant = MintAccessToken(force: false, rejected: null, ct, out bool minted);
+            TokenGrant grant = MintAccessToken(force: Volatile.Read(ref s_accessRefused) != 0, rejected: null, ct, out bool minted);
             long now = NowMs;
             // Not minted: the clock said "not yet" (the timer fired a tick early) — wait out what is left.
             if (!minted && !AccessDue(now, grant.MintedAtMs, grant.ExpiresAtMs))
@@ -1691,6 +1695,10 @@ public static partial class Spotify
                     ArmAccessTimer(AccessRearmDelayMs(mintedAt, mintedAt, grant.ExpiresAtMs));
                     minted = true;
                     Log.Info("spotify", "access token minted (expires in " + lifetime + "s)");
+                    // Whatever was refused under the old bearer may be answered now. Not after a 401's own re-mint: its request
+                    // goes again by itself, and two asks Spotify always refuses would wake each other through theirs. A re-mint
+                    // that follows a failed one is the first bearer since, so it counts.
+                    if (Interlocked.Exchange(ref s_accessRefused, 0) != 0 || rejected is null) Library.SignInRenewed();
                     return grant;
                 }
                 if (response.Challenges is { } challenges && challenges.Challenges_.Count > 0)
@@ -1733,11 +1741,13 @@ public static partial class Spotify
     /// bearer is held: a held one is read lock-free, and inside its lead window it is served while the next one is minted on
     /// a session thread (F220). <paramref name="force"/> is the 401 path: a cached provider would hand back the rejected
     /// token; <paramref name="rejected"/> names it, so a bearer another request has since minted is returned as it is.
-    /// Returns null when there is no session to mint from.</summary>
-    public static string? AccessToken(bool force = false, string? rejected = null)
+    /// Returns null when there is no session to mint from. <paramref name="dealer"/>: the dealer asks, after a handshake that
+    /// failed for whatever reason, and it tries again by itself.</summary>
+    public static string? AccessToken(bool force = false, string? rejected = null, bool dealer = false)
     {
         var login = s_login;
         if (login is null) return null;
+        CancellationToken ct = SessionToken;
         // A grant minted for another account falls through to the mint, so the request path never serves a stale account's bearer.
         if (!force && Volatile.Read(ref s_access) is { } held && string.Equals(held.Owner, login.Username, StringComparison.Ordinal))
         {
@@ -1752,7 +1762,7 @@ public static partial class Spotify
         }
         try
         {
-            TokenGrant grant = MintAccessToken(force, rejected, SessionToken, out bool minted);
+            TokenGrant grant = MintAccessToken(force, rejected, ct, out bool minted);
             if (force && minted)
             {
                 Publish(new SessionEvent(SessionEventKind.AccessTokenMinted,
@@ -1763,6 +1773,13 @@ public static partial class Spotify
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or IOException)
         {
             Log.Warn("spotify", "access-token refresh failed", ex);
+            // The request goes back refused, and what is refused is not asked again before the sign-in is renewed (Fetch.Resume):
+            // the next mint is the timer's, not a request's.
+            if (force && !dealer && !ct.IsCancellationRequested)
+            {
+                Volatile.Write(ref s_accessRefused, 1);
+                ArmAccessTimer(AccessRetryMs);
+            }
             return null;
         }
     }
@@ -1792,17 +1809,29 @@ public static partial class Spotify
             {
                 Volatile.Write(ref s_client, new TokenGrant(token ?? string.Empty,
                     NowMs + ClientTokenRetryMs + TokenRefreshLeadMs, held?.MintedAtMs ?? 0));
+                ArmClientTokenTimer();
                 return token;
             }
             Publish(new SessionEvent(SessionEventKind.ClientTokenMinted, Text: Text.Add(fresh), Number: ClientExpiresAtMs));
+            Library.SignInRenewed();                                 // what was refused (403) without it may be answered now
             return fresh;
         }
     }
 
-    /// <summary>The back-off after a failed client-token re-mint (P10: a named interval, no timer — the next caller retries).</summary>
+    /// <summary>The back-off after a failed client-token re-mint (P10: a named interval). The next caller retries, or the
+    /// one-shot below: what Spotify refused without the token (a 403) waits for it, so there may be no next caller.</summary>
     public const long ClientTokenRetryMs = 60_000;
 
     static readonly Lock ClientTokenRefreshGate = new();
+    static Timer? s_clientTokenTimer;
+
+    /// <summary>One more try when the back-off has passed (and a second, so its clock agrees), while the session is Online: a
+    /// login mints its own.</summary>
+    static void ArmClientTokenTimer()
+    {
+        var next = new Timer(static _ => { if (Current.IsOnline) Api.Run(static () => ClientToken()); }, null, (int)ClientTokenRetryMs + 1_000, Timeout.Infinite);
+        Interlocked.Exchange(ref s_clientTokenTimer, next)?.Dispose();
+    }
 
     /// <summary>The spclient base url the request runner prefixes onto a folded path.</summary>
     public static string SpclientBaseUrl()
@@ -1994,7 +2023,7 @@ public static partial class Spotify
             try
             {
                 s_dealerCleanClose = false;
-                string? token = AccessToken(forceToken, forceToken ? dealerToken : null);
+                string? token = AccessToken(forceToken, forceToken ? dealerToken : null, dealer: true);
                 forceToken = false;
                 if (token is null) throw new IOException("no access token for the dealer");
                 dealerToken = token;

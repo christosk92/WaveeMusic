@@ -109,7 +109,7 @@ public readonly partial struct Track
         public static TableSource ForPlaylist(Playlist p) => new PlaylistTableSource(p);
         public static TableSource ForLiked(User me) => new LikedTableSource(me);
 
-        /// <summary>Re-ask the membership after a failed fetch (the Failed panel's Retry).</summary>
+        /// <summary>Re-ask the membership after a failed fetch (the Failed panel's Retry), and whatever else Spotify refused on its page.</summary>
         internal virtual void Retry() { }
         /// <summary>The playlist whose membership this is — the move/remove host. Default elsewhere.</summary>
         internal virtual Playlist HostPlaylist => default;
@@ -160,7 +160,7 @@ public readonly partial struct Track
             _ = Edge.Changed.Value;
             _ = Entities.Current.Albums.Changed.Value;   // the top-track star is derived on the album row
         }
-        internal override void Retry() => Entities.RefreshEdge(FetchEdge.AlbumTracks, _album.Slot);
+        internal override void Retry() { Entities.RefreshEdge(FetchEdge.AlbumTracks, _album.Slot); Fetch.Resume(_album.Id); }
         public override bool Equals(object? obj) => obj is AlbumTableSource o && o._album.Slot == _album.Slot;
         public override int GetHashCode() => HashCode.Combine(1, _album.Slot);
     }
@@ -269,7 +269,7 @@ public readonly partial struct Track
             _ = Edge.Changed.Value;
             _ = Entities.Current.Playlists.Changed.Value;
         }
-        internal override void Retry() => Entities.RefreshEdge(FetchEdge.PlaylistTracks, _playlist.Slot);
+        internal override void Retry() { Entities.RefreshEdge(FetchEdge.PlaylistTracks, _playlist.Slot); Fetch.Resume(_playlist.Id); }
         internal override Playlist HostPlaylist => _playlist;
         public override bool Equals(object? obj) => obj is PlaylistTableSource o && o._playlist.Slot == _playlist.Slot;
         public override int GetHashCode() => HashCode.Combine(2, _playlist.Slot);
@@ -326,7 +326,7 @@ public readonly partial struct Track
             _ = Entities.ScopeEpoch.Value;
             _ = Edge.Changed.Value;
         }
-        internal override void Retry() => Entities.RefreshEdge(FetchEdge.Liked, _me.Slot);
+        internal override void Retry() { Entities.RefreshEdge(FetchEdge.Liked, _me.Slot); Fetch.Resume(_me.Id); }
         public override bool Equals(object? obj) => obj is LikedTableSource o && o._me.Slot == _me.Slot;
         public override int GetHashCode() => HashCode.Combine(3, _me.Slot);
     }

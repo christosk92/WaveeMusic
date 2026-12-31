@@ -94,6 +94,15 @@ public sealed partial class NavModel
         if (e.SavedShows.IsFailed(me)) Entities.RefreshEdge(FetchEdge.SavedShows, me);
     }
 
+    /// <summary>The Retry of the library's lists (Your Library, the playlists page): ask every failed source AGAIN (a new ask clears its
+    /// failure, so the list goes back to loading), then invalidate + sync so the projection reads that at once.</summary>
+    public void RetryLibrary()
+    {
+        RetryFailedSources();
+        Invalidate();
+        Sync();
+    }
+
     /// <summary>The label of an entity row, against <see cref="IsOnline"/>.</summary>
     public NavRowLabel LabelOf(in SidebarLibraryEntry entry) => NavRowFacts.LabelOf(in entry, IsOnline);
 

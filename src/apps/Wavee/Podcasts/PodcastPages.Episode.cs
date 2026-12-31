@@ -229,6 +229,7 @@ public sealed class PodcastEpisodeScreen : Component
         var e = Current;
         if (!e.IsValid || !e.Show.IsValid) return;
         var show = e.Show;
+        Fetch.Resume(show.Id);   // what Spotify refused of it, here or on another page, is asked for once more
         Entities.Ensure(show, ShowGroups);
         if (scope.Edges.ShowEpisodes.State(show.Slot) == EdgeState.Unknown) { Entities.EnsureEdge(FetchEdge.ShowEpisodes, show.Slot); return; }
         var slots = scope.Edges.ShowEpisodes.Targets(show.Slot);
@@ -238,6 +239,7 @@ public sealed class PodcastEpisodeScreen : Component
     /// <summary>A kept page or the connection comes back: what did not come is asked for once more.</summary>
     void Reopen()
     {
+        Fetch.Resume(_host.Subject.Id);   // what Spotify refused of it is asked for once more
         PodcastPages.Open(Entities.Episode(_host.Subject));
         DemandShow();
     }

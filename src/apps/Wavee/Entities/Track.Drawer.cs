@@ -187,6 +187,7 @@ public readonly partial struct Track
             Entities.EnsureEdge(FetchEdge.TrackVersions, t.Slot);
             Entities.EnsureEdge(FetchEdge.TrackWaveform, t.Slot);
             Entities.EnsureEdge(FetchEdge.TrackCredits, t.Slot);   // the View-credits sheet opens warm
+            Fetch.Resume(t.Id);                                    // opened: what Spotify refused of the song is asked for once more
         }
 
         // Auto-tracked: as the versions relation (or the kind-99 counterpart) lands, ask for what a version row paints.
@@ -380,7 +381,9 @@ public readonly partial struct Track
 
         public CreditsHost() => _demand = () =>
         {
-            if (_latest is { Track.IsValid: true } p) Entities.EnsureEdge(FetchEdge.TrackCredits, p.Track.Slot);
+            if (_latest is not { Track.IsValid: true } p) return;
+            Entities.EnsureEdge(FetchEdge.TrackCredits, p.Track.Slot);
+            Fetch.Resume(p.Track.Id);   // opened: asked for once more if Spotify refused them
         };
 
         public override Element Render()

@@ -984,6 +984,7 @@ public static partial class Shell
     static void Commit(in Route route, NavOrigin? origin, NavTransitionKind motion)
     {
         var normalized = Redirected(route) with { Tab = Tabs.ActiveId };
+        Fetch.Resume(AskedBy(normalized));        // what Spotify refused there is asked for once more
         RouteKind before = s_nav.Current.Kind;
         if (!Go(ref s_nav, normalized))
         {
@@ -1006,6 +1007,12 @@ public static partial class Shell
         SyncOmnibar(normalized);
         Session.CaptureNav();
     }
+
+    /// <summary>The row a page's refused asks belong to: its subject, <see cref="User.Me"/> for the account's own lists, the feed for
+    /// Home, whose board has no Retry. None for one of Home's filters, Browse and Search, which have one, nor for Concerts, which asks
+    /// outside the planner.</summary>
+    static EntityId AskedBy(in Route r)
+        => r.Kind == RouteKind.Home && r.Arg.IsEmpty ? Entities.HomeFeed().Id : IsAccountPage(r.Kind) ? User.Me.Id : r.Subject.Id;
 
     /// <summary>What every route commit does besides moving the signals: close an open tooltip. Pages are KeepAlive
     /// destinations (<c>Flow.KeepAlive</c>, <see cref="KeepAliveSlots"/> parked pages), so the old page is PARKED, not

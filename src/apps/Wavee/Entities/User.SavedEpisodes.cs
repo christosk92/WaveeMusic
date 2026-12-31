@@ -71,6 +71,7 @@ public readonly partial struct User
                 if (slot <= Table.None) return;
                 if (Platform.Args.Fake) Entities.Ensure(new Playlist(slot), PlaylistFields.Identity | PlaylistFields.TrackCount);
                 Entities.EnsureEdge(FetchEdge.PlaylistTracks, slot, 0);
+                Fetch.Resume(new Playlist(slot).Id);   // opened: asked for once more if Spotify refused it
             }, DepKey.From(slot, (int)epoch));
 
             return Slots.View(ViewKeys.LibrarySavedEpisodes, new LibrarySavedEpisodesProps
@@ -92,7 +93,9 @@ public readonly partial struct User
                 Retry = () =>
                 {
                     read.Refresh();
-                    if (slot > Table.None) Entities.RefreshEdge(FetchEdge.PlaylistTracks, slot);
+                    if (slot <= Table.None) return;
+                    Entities.RefreshEdge(FetchEdge.PlaylistTracks, slot);
+                    Fetch.Resume(new Playlist(slot).Id);   // and the episodes, if Spotify refused them
                 },
                 OldestFirst = static () => s_oldestFirst,
             });

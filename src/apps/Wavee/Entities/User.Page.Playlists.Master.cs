@@ -579,6 +579,7 @@ public readonly partial struct User
             if (!pl.IsValid || pl.IsDj) return;
             Entities.Ensure(pl, PlaylistFields.Identity | PlaylistFields.Visibility | PlaylistFields.Saves | PlaylistFields.TrackCount);
             ListOpen.Open(pl, ListOpenPolicy.Surface.Page);
+            Fetch.Resume(pl.Id);   // picked: what Spotify refused of it is asked for once more
         }
 
         /// <summary>As the list lands: the rows it shows, and the next page of a partial one.</summary>

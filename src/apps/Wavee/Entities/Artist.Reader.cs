@@ -348,7 +348,15 @@ public readonly partial struct Artist
                         : (uint)(i - Prefix) < (uint)_count
                             ? "blk:" + _blocks[i - Prefix].AlbumSlot.ToString(CultureInfo.InvariantCulture)
                             : "tail";
-            _demandBand = () => { var a = new Artist(_artist); if (a.IsValid) Entities.Ensure(a, ArtistFields.Identity | ArtistFields.Stats); };
+            _demandBand = () =>
+            {
+                var a = new Artist(_artist);
+                if (!a.IsValid) return;
+                Entities.Ensure(a, ArtistFields.Identity | ArtistFields.Stats);
+                // Picked: what Spotify refused of the artist and of the albums shown is asked for once more.
+                Fetch.Resume(a.Id);
+                for (int i = 0; i < _count; i++) Fetch.Resume(new Album(_blocks[i].AlbumSlot).Id);
+            };
             _demandBlocks = DemandBlocks;
             _settle = Settle;
             _seekAlbumKey = SeekAlbumKey;

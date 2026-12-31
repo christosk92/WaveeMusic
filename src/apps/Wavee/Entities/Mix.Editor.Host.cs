@@ -89,6 +89,7 @@ internal sealed class MixEditorHost(int playlistSlot, int index, bool expanded) 
                 Entities.EnsureEdge(FetchEdge.TrackWaveform, s);
                 Entities.EnsureEdge(FetchEdge.TrackMixBeats, s);
                 Entities.EnsureEdge(FetchEdge.TrackCues, s);
+                Fetch.Resume(new Track(s).Id);   // opened: asked for once more if Spotify refused it
             }
         }, FluentGpu.Hooks.DepKey.From(slotA, slotB));
 

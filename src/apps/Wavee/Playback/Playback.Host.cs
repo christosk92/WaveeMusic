@@ -1441,7 +1441,13 @@ public static partial class Playback
         uint version = table.Version[row.Slot];
         bool sameRow = s_state.CurrentId.Equals(s_watchId);
         if (sameRow && version == s_watchVersion) return;
-        if (!sameRow) s_identityWaits = 0;
+        if (!sameRow)
+        {
+            s_identityWaits = 0;
+            Fetch.Resume(s_state.CurrentId);   // a new song: what Spotify refused of it and of its artists is asked for once more
+            if (row.Kind == EntityKind.Track)
+                foreach (int artist in new Track(row.Slot).ArtistSlots) Fetch.Resume(new Artist(artist).Id);
+        }
         s_watchId = s_state.CurrentId;
         s_watchVersion = version;
         if (sameRow) Os.Publish(in s_state);

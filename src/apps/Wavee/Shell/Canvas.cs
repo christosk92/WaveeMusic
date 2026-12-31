@@ -253,8 +253,13 @@ public static partial class CanvasVideo
                 _ask[asks++] = slot;
                 return;
             }
-            if (!Platform.Args.Fake && Spotify.Current.IsOnline && Entities.CanvasDue(slot, now) && refreshes < _refresh.Length)
-                _refresh[refreshes++] = slot;
+            if (!Platform.Args.Fake && Spotify.Current.IsOnline && Entities.CanvasDue(slot, now))
+            {
+                // A refresh that failed published this table, so this runs again: an ordinary ask then, which the planner holds back
+                // while Spotify refuses it. Another refresh would go out at once, for as long as the song plays.
+                if (rows.IsFailed(slot)) _ask[asks++] = slot;
+                else _refresh[refreshes++] = slot;
+            }
         }
 
         void Publish()

@@ -135,7 +135,7 @@ public readonly partial struct User
             {
                 body = readiness switch
                 {
-                    NavReadiness.Failed => Controls.Vacancy(Controls.VacancyVoice.Error, onAction: model.Invalidate),
+                    NavReadiness.Failed => Controls.Vacancy(Controls.VacancyVoice.Error, onAction: model.RetryLibrary),
                     NavReadiness.Pending => Shimmer(),
                     _ => Controls.Vacancy(Controls.VacancyVoice.Empty, Controls.VacancyScale.Page, title: Loc.Get(Strings.Sidebar.Empty.Playlists), subtitle: ""),
                 };

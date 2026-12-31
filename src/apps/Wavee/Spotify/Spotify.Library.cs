@@ -74,9 +74,15 @@ public static partial class Spotify
         static readonly Action s_flush = static () => { s_flushPosted = false; s_runtime?.Flush(); };
         static readonly Action s_syncNow = SyncNow;
         static readonly Action s_pumpFetch = static () => Fetch.Pump(PumpVia.External);   // the unreachable edge's pump (fetch.send via=External)
-        /// <summary>The Online transition: whatever an auth refusal or an unreachable session failed is planned again
-        /// (<see cref="Fetch.Resume"/>, so a page that failed during the outage fills by itself), then the held asks leave.</summary>
+        /// <summary>The Online transition: whatever Spotify refused or an unreachable session failed is planned again
+        /// (<see cref="Fetch.Resume()"/>, so a page that failed during the outage fills by itself), then the held asks leave.</summary>
         static readonly Action s_resumeFetch = static () => { Fetch.Resume(); Fetch.Pump(PumpVia.External); };
+        static readonly Action s_signInRenewed = static () => { if (Current.IsOnline) s_resumeFetch(); };
+
+        /// <summary>The session holds a token it did not have before: while it is Online that is a renewed sign-in like the
+        /// Online transition, which covers every other mint. Any thread.</summary>
+        internal static void SignInRenewed() => Post(s_signInRenewed);
+
         static bool s_wasOnline, s_wasUnreachable;
         static readonly Action s_afterPublish = AfterPublish;
         static readonly Action s_flushPushes = FlushPushes;
@@ -244,10 +250,9 @@ public static partial class Spotify
         {
             var scope = Entities.Current;
             if (!IsAccountScope(scope) || !Current.IsOnline) return;
-            // FIRST: whatever a 401/403 un-asked before the session authorised (an artist's top tracks, a page's rows)
-            // is planned again now that it will be answered — the pages that asked have long since mounted and nothing
-            // else re-asks for them (Fetch.Resume; the seed's SeedRetryOn is the same verdict) — and it leaves at once,
-            // with whatever the Online gate was holding.
+            // FIRST: whatever was refused before the session authorised (an artist's top tracks, a page's rows) is
+            // planned again now that it may be answered — the pages that asked have long since mounted and nothing else
+            // re-asks for them (Fetch.Resume) — and it leaves at once, with whatever the Online gate was holding.
             Fetch.Resume();
             Fetch.Pump();
             int me = scope.MeSlot;
