@@ -264,7 +264,7 @@ public static partial class Diagnostics
             Arg("grade", ArgType.Enum, "cover grading: a hue per uri, all grey, the playing one grey, or every cover one test colour (dark navy, teal, near-white, saturated yellow)", null, "hue|grey|gray|greynow|dark|teal|white|yellow"),
             Arg("images", ArgType.Enum, "fake: a gradient per image; real: the app's own decoder paints the bundled photographs", "fake", "fake|real"),
             Arg("materials", ArgType.Enum, "off: no acrylic runs, every frosted surface draws its fallback plate (what Energy saver and Transparency effects off show)", "on", "on|off"),
-            Arg("mini", ArgType.Bool, "mount the mini player window's content alone (#197): its shape follows w x h (Strip 6:1, Wide 12:5, Square, Tall 9:16)", null, "true|false"),
+            Arg("mini", ArgType.Bool, "mount the mini player window's content alone (#197): its shape follows w x h (460x64 a strip, 420x164 wide, 300x300 a square, 300x480 tall)", null, "true|false"),
             Arg("face", ArgType.Int, "with mini: its picture by its stored number (0 cover, 2 canvas, 4 vinyl, 5 CD, 6 cassette, 7 reel, 8 artist photo, 16 + a visualizer's number)", null, requires: "mini"),
             Arg("drawer", ArgType.Enum, "with mini: its open drawer. A strip or a wide card shares its window with it: without a screen (deskW) say how high the card is", "none", "none|lyrics|queue", requires: "mini"),
             Arg("card", ArgType.Float, "with drawer, in a window without a screen: the height of the player itself (w=420 h=380 card=164); the drawer has the rest", null, requires: "drawer"),
@@ -1080,7 +1080,7 @@ public static partial class Diagnostics
                 case ArgType.Enum:
                     {
                         if (arg.Choices.Length == 0) return true;
-                        // An enum with a yes and a no among its choices (setup's true|false|signin, gallery's on|off) takes a bool's spellings for them too.
+                        // An enum with a yes and a no among its choices (setup's true|false|signin, materials' on|off) takes a bool's spellings for them too.
                         string? choice = value.Kind == ValueKind.Json ? null : ChoiceOf(arg, value.ToString());
                         if (choice is null && BoolOf(value) is { } yes) choice = ChoiceOf(arg, yes ? "true" : "false") ?? ChoiceOf(arg, yes ? "on" : "off");
                         if (choice is not null)

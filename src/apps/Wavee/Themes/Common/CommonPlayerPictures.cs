@@ -107,10 +107,10 @@ internal static class CommonPlayerPictures
                 [
                     new ScrollEl
                     {
-                        Key = "pictures:list", Grow = 1f, MinHeight = 0f, AutoEdgeFade = true, SuppressScrollBar = false, ScrollKey = p.ScrollKey,
+                        Key = "pictures:list", Grow = 1f, MinHeight = 0f, AutoEdgeFade = true, SuppressScrollBar = false, ScrollKey = p.ScrollKey, Margin = new Edges4(0f, 0f, -S.BarLane, 0f),
                         Content = new BoxEl
                         {
-                            Direction = 1, Gap = rowGap, Padding = new Edges4(p.Side, 0f, p.Side, rowGap),
+                            Direction = 1, Gap = rowGap, Padding = new Edges4(p.Side, 0f, p.Side + S.BarLane, rowGap),
                             Children =
                             [
                                 new BoxEl

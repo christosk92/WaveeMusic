@@ -97,6 +97,7 @@ internal static class CommonStageQueue
             var list = Virtual.Custom(n, _layout, _item) with
             {
                 Grow = 1f, MinHeight = 0f, KeyedIdentity = true, AutoEdgeFade = true, ScrollKey = "stagequeue",
+                Margin = new Edges4(0f, 0f, -S.BarLane, 0f),   // the rows leave it free (s_lane)
             };
             return lane.List(list, slots > 0 ? "stagelane:upcoming" : "stagelane:empty").As<BoxEl>() with { Grow = 1f, MinHeight = 0f };
         }
@@ -127,6 +128,8 @@ internal static class CommonStageQueue
                 lane.RowKey("s", row.ItemId, row.Index));
         }
 
+        static readonly Edges4 s_lane = new(0f, 0f, S.BarLane, 0f);
+
         // ── the headings and the end ─────────────────────────────────────────────────────────
 
         /// <summary>What a part of the list is: queued by hand, the playlist or album that plays, one of the DJ's sets, autoplay.</summary>
@@ -148,7 +151,7 @@ internal static class CommonStageQueue
             if (lead && mark.Length == 0) mark = _p.MixLine;
             return new BoxEl
             {
-                Key = "stagehdr:" + key, Direction = 0, AlignItems = FlexAlign.End, Justify = FlexJustify.SpaceBetween, Gap = S.TailGap, Height = _m.Head(lead),
+                Key = "stagehdr:" + key, Margin = s_lane, Direction = 0, AlignItems = FlexAlign.End, Justify = FlexJustify.SpaceBetween, Gap = S.TailGap, Height = _m.Head(lead),
                 Padding = new Edges4(_m.Bleed, lead ? 0f : _m.Section, _m.Bleed, _m.HeadGap), Layout = LayoutTransition.Slide, BlocksDragArm = true,
                 Children = mark.Length == 0
                     ? [_style.Heading.One(title, _m.U, _c.Ink)]
@@ -166,7 +169,7 @@ internal static class CommonStageQueue
                 : Strings.Stage.Panel.Left(songs, minutes >= 60 ? Strings.Detail.DurationHrMin(minutes / 60, minutes % 60) : Strings.Detail.DurationMin(minutes));
             return new BoxEl
             {
-                Key = "stagetail", Direction = 1, Height = _m.Tail, Padding = new Edges4(_m.Bleed, _m.TailAir, _m.Bleed, _m.HeadGap), Layout = LayoutTransition.Slide, BlocksDragArm = true,
+                Key = "stagetail", Margin = s_lane, Direction = 1, Height = _m.Tail, Padding = new Edges4(_m.Bleed, _m.TailAir, _m.Bleed, _m.HeadGap), Layout = LayoutTransition.Slide, BlocksDragArm = true,
                 Children =
                 [
                     new BoxEl { Height = S.TailRule, Shrink = 0f, Fill = _c.Line },
@@ -185,7 +188,7 @@ internal static class CommonStageQueue
 
         Element Nothing() => new BoxEl
         {
-            Key = "stagequeue:empty", Direction = 1, Gap = _m.HeadGap, Padding = new Edges4(_m.Bleed, 0f, _m.Bleed, 0f),
+            Key = "stagequeue:empty", Margin = s_lane, Direction = 1, Gap = _m.HeadGap, Padding = new Edges4(_m.Bleed, 0f, _m.Bleed, 0f),
             Children =
             [
                 _style.Heading.One(Loc.Get(Strings.Player.QueueEmpty), _m.U, _c.Ink),
@@ -198,7 +201,7 @@ internal static class CommonStageQueue
             var verbs = _p.Verbs;
             return new BoxEl
             {
-                Key = "stagemore:" + QueueSections.Tag(section), Direction = 0, AlignItems = FlexAlign.Center, Gap = MathF.Round(S.RowGap * _m.U), Height = S.MoreRow, Padding = new Edges4(_m.Bleed, 0f, _m.Bleed, 0f),
+                Key = "stagemore:" + QueueSections.Tag(section), Margin = s_lane, Direction = 0, AlignItems = FlexAlign.Center, Gap = MathF.Round(S.RowGap * _m.U), Height = S.MoreRow, Padding = new Edges4(_m.Bleed, 0f, _m.Bleed, 0f),
                 Corners = CornerRadius4.All(_style.RowCorner), Fill = ColorF.Transparent, HoverFill = _c.Wash, PressedFill = _c.Press, BrushTransitionMs = S.AnswerMs,
                 Role = AutomationRole.Button, Focusable = true, Cursor = CursorId.Hand, OnClick = () => verbs.ShowMore(section), Layout = LayoutTransition.Slide, BlocksDragArm = true,
                 Children =
@@ -271,7 +274,7 @@ internal static class CommonStageQueue
 
             var row = new BoxEl
             {
-                Key = lane.RowKey("s", id, index), Height = m.Row, ZStack = true, Corners = CornerRadius4.All(style.RowCorner),
+                Key = lane.RowKey("s", id, index), Margin = new Edges4(0f, 0f, S.BarLane, 0f), Height = m.Row, ZStack = true, Corners = CornerRadius4.All(style.RowCorner),
                 Fill = ColorF.Transparent, HoverFill = c.Wash, PressedFill = c.Press, BrushTransitionMs = S.AnswerMs,
                 Role = AutomationRole.Button, Focusable = true, AllowFocusOnInteraction = false, Cursor = CursorId.Hand,
                 Draggable = lane.OwnDrag(id, index, r), OnClick = () => verbs.Play(id, index, r), OnHoverMove = _in, OnPointerExit = _out,

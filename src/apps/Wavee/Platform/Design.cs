@@ -176,7 +176,7 @@ public static partial class Design
     // MOVED (themes plan T2b). The on-media ladder (the scrim plates, the hairline, the ink, the glass, the light-button ramp) is the
     // style's `R.OnMedia.*` (Theming\Roles\OnMediaLadder.cs): theme-INVARIANT in Classic by contract. The immersive stage's polarity
     // (`Design.StageArm`, the one surface that flips with the theme) is the style's `R.StageArm` table and its live facade
-    // `StageInk.*` (Theming\Roles\StageArmTable.cs); a face reads `Ink.Plate` and never asks which theme it is in.
+    // `StageInk.*` (Theming\Roles\StageArmTable.cs); a visualizer reads `Ink.Ink` and never asks which theme it is in.
 
     // ══ 6. THE COVER PALETTE → RENDERER COLOUR ═══════════════════════════════════════════════════════════════════════
 

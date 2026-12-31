@@ -12,7 +12,6 @@ using FluentGpu.Localization;
 using Wavee.Theming;
 using Wavee.Theming.Contracts;
 
-using Ink = Wavee.Theming.Roles.StageInk;
 using M = Wavee.Themes.Common.CommonMiniRules;
 using P = Wavee.Themes.Common.CommonStageParts;
 using R0 = Wavee.Themes.Common.CommonPlayerRailRules;

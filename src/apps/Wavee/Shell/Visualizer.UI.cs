@@ -252,7 +252,7 @@ public static partial class Visualizer
     }
 
     /// <summary>Build a face ONCE for a slab; everything that moves is a bound prop over it. The stage remounts per (kind,
-    /// width) on a keyed CHILD box; the gallery mounts the shown faces at preview scale. A legacy kind draws its successor
+    /// width) on a keyed CHILD box; the list of pictures mounts the shown faces at preview scale. A legacy kind draws its successor
     /// (the stored int was already coerced; this is the belt to that brace).</summary>
     public static Element Face(Kind kind, Slab slab, in Palette pal, in FaceSpec spec) => Catalog.Successor(kind) switch
     {

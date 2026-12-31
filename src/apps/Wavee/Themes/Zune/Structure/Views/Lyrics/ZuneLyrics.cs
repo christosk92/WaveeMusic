@@ -26,6 +26,7 @@ using FluentGpu.Hooks;
 using FluentGpu.Localization;
 using FluentGpu.Signals;
 using FluentGpu.Theming;
+using Wavee.Themes.Common;
 using Wavee.Theming;
 using Wavee.Theming.Contracts;
 using Wavee.Theming.Roles;
@@ -55,17 +56,18 @@ internal static class ZuneLyrics
         if (props.Body is { } body) kids.Add(body);
         if (props.Ticker is { } ticker) kids.Add(ticker);
         kids.Add(InterludeDots(host));
-        kids.Add(ResyncOverlay(host, targetMinH));
-        if (!host.OnPlayer) kids.Add(VideoNote(host));   // a player says it in the page itself (CommonPlayerLyrics.Plain)
+        // a player says the video's note in the page itself, and has its own Resync over the page's fade (CommonPlayerLyrics)
+        if (!host.OnPlayer) { kids.Add(ResyncOverlay(host, targetMinH)); kids.Add(VideoNote(host)); }
         if (props.Debug is { } debug) kids.Add(debug);
 
         // In a player the box's edge fades are the LAYERS': the lines dissolve at the top and at the disclosure's edge under them, and the
         // disclosure itself stays whole.
-        var layers = new BoxEl
+        Element layers = new BoxEl
         {
             Grow = 1f, Shrink = 1f, MinHeight = 0f, ClipToBounds = true, ZStack = true, EdgeFade = box?.Fade,
             Children = kids.ToArray(),
         };
+        if (host.OnPlayer) layers = CommonPlayerLyrics.WithResync(layers, host);
         // The podcast reader never carries the on-device AI disclosure: it keeps the bare layer stack (mount config, so the
         // root's shape never flips for a mounted instance).
         if (props.Footer is not { } footer) return layers;
@@ -117,7 +119,7 @@ internal static class ZuneLyrics
     static Element ResyncOverlay(ILyricsHost host, float targetMinH)
     {
         var ink = host.Ink;
-        ColorF word = host.OnPlayer ? ink.Accent : R.Ink.AccentAction;
+        ColorF word = R.Ink.AccentAction;
         return new BoxEl
         {
             Grow = 1f, MinHeight = 0f, HitTestPassThrough = true,

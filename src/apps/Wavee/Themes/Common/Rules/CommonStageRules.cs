@@ -108,6 +108,9 @@ internal static class CommonStageRules
     /// heading (list units).</summary>
     public const float RowBleed = 0.7f, RowPad = 0.5f, RowGap = 1.1f, HeadingGap = 0.7f;
 
+    /// <summary>A list reaches this much further on the right: its scroll bar, once the pointer widens it, stands beside the rows' times, not on them.</summary>
+    public const float BarLane = 4f;
+
     /// <summary>The heading inside the list of pictures and over its settings, as a share of a panel's.</summary>
     public const float GroupHead = 0.8f;
     public static readonly StageSize RowCover = new(3.9f, 40f, 88f);

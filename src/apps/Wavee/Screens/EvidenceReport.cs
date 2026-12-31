@@ -26,17 +26,17 @@ public enum DiagCommand : byte { None, Bundle, Pixel, Scroll, Viewports, Probe, 
 /// (shot: keep the window's translucency), <see cref="Keys"/> (shot: the key prefixes to export, empty = every shown
 /// keyed node), <see cref="On"/> (present: 1/0; seek: 1 pause after, 0 resume, −1 leave; stage: 1 open, 0 close, −1
 /// leave), <see cref="Ms"/> (seek: the position), <see cref="Mode"/> (stage: lyrics/visualizer/queue/artist; rail:
-/// lyrics/queue/off), <see cref="Face"/> (stage: a visualizer face name).
+/// lyrics/queue/off), <see cref="Face"/> (stage: a visualizer face name), <see cref="Gallery"/> (stage: the list of all pictures, 1/0, −1 leave).
 /// <c>reveal</c>: <see cref="Viewport"/> (a scroll key prefix) scrolled so the keyed element <see cref="Keys"/>[0] sits
 /// at its top; <c>video</c>: <see cref="Mode"/> the video surface's placement (docked/floating/detached/fullscreen/off);
 /// on <c>shot</c>, <see cref="Viewport"/> + <see cref="Reveal"/> do the same after the zoom reflowed the page.
 /// <c>theme</c>: <see cref="Mode"/> the theme id to switch to (classic/winui/zune); <c>mini</c>: <see cref="On"/> 1 open, 0 close, −1
-/// leave, and <see cref="Face"/> the mini player's face index (empty = leave). <c>drive</c>: <see cref="File"/> the script
+/// leave, <see cref="Face"/> its picture's stored number (empty = leave) and <see cref="Mode"/> its drawer (lyrics/queue/none, empty = leave). <c>drive</c>: <see cref="File"/> the script
 /// to replay (Diagnostics.Drive.cs), <see cref="Tag"/> its output folder's tag; <see cref="On"/> 0 = stop the running drive.</para></summary>
 public readonly record struct DiagVerb(DiagCommand Command, string Tag = "", int X = 0, int Y = 0, bool Dip = false,
     string Viewport = "", double To = 0.0, bool Glide = false, int Level = -1, string[]? Uris = null, int[]? Kinds = null,
     int Zoom = 0, int SettleMs = 0, bool Alpha = false, string[]? Keys = null, int On = -1, int Ms = -1, string Mode = "",
-    string Face = "", string Reveal = "", string File = "");
+    string Face = "", int Gallery = -1, string Reveal = "", string File = "");
 
 /// <summary>One nodes.tsv row: a node referenced by any exported record, with its readable name, element kind and
 /// window rect (DIP; empty when gone).</summary>
@@ -74,7 +74,7 @@ public static class EvidenceReport
         verb = default;
         if (string.IsNullOrEmpty(query)) return false;
         string cmd = "", tag = "", vp = "", move = "", level = "", uris = "", kinds = "";
-        string zoom = "", settle = "", reveal = "", alpha = "", keys = "", on = "", ms = "", pause = "", open = "", mode = "", face = "";
+        string zoom = "", settle = "", reveal = "", alpha = "", keys = "", on = "", ms = "", pause = "", open = "", mode = "", face = "", gallery = "";
         string file = "", stop = "", dial = "", value = "";
         string? x = null, y = null, to = null;
         bool dip = false;
@@ -113,6 +113,7 @@ public static class EvidenceReport
                 case "open": open = val; break;
                 case "mode": mode = val; break;
                 case "face": face = val; break;
+                case "gallery": gallery = val; break;
                 case "file": file = val; break;
                 case "key": dial = val; break;
                 case "value": value = val; break;
@@ -183,9 +184,9 @@ public static class EvidenceReport
             {
                 string m = mode.ToLowerInvariant();
                 if (m.Length > 0 && m is not ("lyrics" or "visualizer" or "queue" or "artist")) return false;
-                int o = Flag(open);
-                if (o < 0 && m.Length == 0 && face.Length == 0) return false;   // a stage verb that changes nothing
-                verb = new DiagVerb(DiagCommand.Stage, On: o, Mode: m, Face: face);
+                int o = Flag(open), g = Flag(gallery);
+                if (o < 0 && m.Length == 0 && face.Length == 0 && g < 0) return false;   // a stage verb that changes nothing
+                verb = new DiagVerb(DiagCommand.Stage, On: o, Mode: m, Face: face, Gallery: g);
                 return true;
             }
             case "video":
@@ -247,8 +248,10 @@ public static class EvidenceReport
             {
                 int o = Flag(open);
                 if (face.Length > 0 && !int.TryParse(face, NumberStyles.None, CultureInfo.InvariantCulture, out _)) return false;
-                if (o < 0 && face.Length == 0) return false;   // a mini verb that changes nothing
-                verb = new DiagVerb(DiagCommand.Mini, On: o, Face: face);
+                string m = mode.ToLowerInvariant();
+                if (m.Length > 0 && m is not ("lyrics" or "queue" or "none")) return false;
+                if (o < 0 && face.Length == 0 && m.Length == 0) return false;   // a mini verb that changes nothing
+                verb = new DiagVerb(DiagCommand.Mini, On: o, Face: face, Mode: m);
                 return true;
             }
             default:

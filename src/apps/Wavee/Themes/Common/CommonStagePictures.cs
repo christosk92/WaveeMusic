@@ -16,7 +16,6 @@ using FluentGpu.Signals;
 using FluentGpu.Theming;
 using Wavee.Theming.Contracts;
 
-using Ink = Wavee.Theming.Roles.StageInk;
 using P = Wavee.Themes.Common.CommonStageParts;
 using S = Wavee.Themes.Common.CommonStageRules;
 

@@ -49,6 +49,9 @@ internal static class CommonPlayerLyricsRules
     /// <summary>The offline voice wraps at this many times its type; the air between its parts and before its button.</summary>
     public const float NoteMeasure = 26f, NoteGap = 4f, NoteButtonGap = 12f;
 
+    /// <summary>"Resync" at the foot of the page: how far above it, how far it rises as it comes; its ring, the air inside it and at its ends, over its type.</summary>
+    public const float PillFoot = 12f, PillRise = 8f, PillRing = 1.15f, PillGap = 0.6f, PillPad = 1f, PillHover = 0.1f;
+
     /// <summary>The loading bars' height over the type and their corner.</summary>
     public const float BarHeight = 0.72f, BarCorner = 6f;
 

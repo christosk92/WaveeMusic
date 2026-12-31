@@ -118,6 +118,45 @@ internal static class CommonPlayerLyrics
         };
     }
 
+    /// <summary>The page with "Resync" over its foot while the listener has scrolled away: the ring runs out until the lines follow by themselves. The page's own
+    /// fade is under it.</summary>
+    public static Element WithResync(Element page, ILyricsHost host) => new BoxEl
+    {
+        Grow = 1f, Shrink = 1f, MinHeight = 0f, ZStack = true,
+        Children =
+        [
+            page,
+            new BoxEl
+            {
+                Grow = 1f, MinHeight = 0f, HitTestPassThrough = true, Direction = 1, Justify = FlexJustify.End, AlignItems = FlexAlign.Center, Padding = new Edges4(0f, 0f, 0f, LR.PillFoot),
+                Children = [Flow.Show(host.ResyncShown, Embed.Comp(new PillProps(host), static () => new Pill()) with { Enter = s_pillIn, Exit = s_pillIn })],
+            },
+        ],
+    };
+
+    static readonly EnterExit s_pillIn = new(Dy: LR.PillRise, Opacity: 0f, Active: true);
+
+    sealed record PillProps(ILyricsHost Host);
+
+    sealed class Pill : Component
+    {
+        public override Element Render()
+        {
+            var host = UseProps<PillProps>().Host;
+            var k = StageLook.Of(UseContext(Stage.StageContext)!);
+            var c = k.C;
+            float type = k.Style.Text.Size.At(k.U);
+            ColorF hot = ColorF.Lerp(c.Sheet, c.Ink, LR.PillHover);
+            return new BoxEl
+            {
+                Key = "lyrics:resync", Direction = 0, Height = LR.LeastRow, Shrink = 0f, AlignItems = FlexAlign.Center, Gap = LR.PillGap * type, Padding = new Edges4(LR.PillPad * type, 0f, LR.PillPad * type, 0f),
+                Corners = CornerRadius4.All(k.Style.ButtonCorner(LR.LeastRow)), Fill = c.Sheet, HoverFill = hot, PressedFill = hot, BorderWidth = 1f, BorderColor = c.Wash,
+                BrushTransitionMs = CommonStageRules.AnswerMs, Role = AutomationRole.Button, Focusable = true, AllowFocusOnInteraction = false, Cursor = CursorId.Hand, OnClick = host.Resync,
+                Children = [ProgressRing.Create(host.ResyncProgress, size: MathF.Round(LR.PillRing * type), foreground: c.Accent, track: c.Line), k.Style.Text.One(Loc.Get(Strings.Player.ResyncLyrics), k.U, c.Ink)],
+            };
+        }
+    }
+
     internal static TextEl Line(CommonPlayerLyricsLook look, string text, float size, float line, ColorF ink) => R.Type.LyricsLine(text) with
     {
         Size = size, Weight = look.Weight, LineHeight = line, LineStacking = LineStacking.BlockLineHeight, CharSpacing = look.Tracking, FontFamily = R.Type.DisplayFace, MinSize = 0f,

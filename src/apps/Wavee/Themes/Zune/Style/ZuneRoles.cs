@@ -353,7 +353,6 @@ public static class ZuneRoles
         LightHoverDrop: LightHoverDrop,
         LightPressedDrop: LightPressedDrop);
 
-    private const float StageScrimBaseA = 0.46f;
 
     private static bool ArmDark(ThemeKind k) => k == ThemeKind.Dark;
 
@@ -367,39 +366,15 @@ public static class ZuneRoles
     private static StageArmTable StageArm() => new(
         IsDark: ArmDark,
         Veil: ColorRole.By(ArmVeil),
-        Floor: ColorRole.By(ArmVeil),
         Ink: ColorRole.By(ArmInk),
         // The light arm's dark ink needs more alpha than the dark arm's light ink for the same ratio (a dark ink thinned over a light veil
         // greys fast): at the white ladder's 0.80 / 0.60 the queue's and the artist pane's meta read 3.6 to 4.4 : 1 over the light stage.
         InkSecondary: ColorRole.By(static k => ArmDark(k) ? Tok.OnMediaSecondary : Tok.MediaStage with { A = LightArmSecondaryA }),
         InkTertiary: ColorRole.By(static k => ArmDark(k) ? Tok.OnMediaTertiary : Tok.MediaStage with { A = LightArmTertiaryA }),
-        GlassRest: ColorRole.Fixed(ColorF.Transparent),
-        GlassHover: ColorRole.By(static k => ArmInk(k) with { A = 0.10f }),
-        GlassPressed: ColorRole.By(static k => ArmInk(k) with { A = 0.16f }),
         GlassPlate: ColorRole.By(static k => ArmInk(k) with { A = 0.14f }),
         GlassPlateHover: ColorRole.By(static k => ArmInk(k) with { A = 0.22f }),
         GlassPlatePressed: ColorRole.By(static k => ArmInk(k) with { A = 0.28f }),
-        ScrimRest: ColorRole.By(static k => ArmDark(k) ? Tok.MediaScrim : ArmVeil(k) with { A = Tok.MediaScrim.A }),
-        ScrimHover: ColorRole.By(static k => ArmDark(k) ? ScrimHoverC : ArmVeil(k) with { A = ScrimHoverC.A }),
-        ScrimPressed: ColorRole.By(static k => ArmDark(k) ? ScrimPressedC : ArmVeil(k) with { A = ScrimPressedC.A }),
-        Stroke: ColorRole.By(static k => ArmDark(k) ? StrokeC : ArmInk(k) with { A = StrokeC.A }),
-        ButtonFill: ColorRole.By(static k => ArmDark(k) ? Tok.OnMediaPrimary : ArmInk(k)),
-        ButtonFillHover: ColorRole.By(static k => ArmDark(k)
-            ? ColorRamp.Darken(Tok.OnMediaPrimary, LightHoverDrop) : ColorRamp.Lighten(ArmInk(k), LightHoverDrop)),
-        ButtonFillPressed: ColorRole.By(static k => ArmDark(k)
-            ? ColorRamp.Darken(Tok.OnMediaPrimary, LightPressedDrop) : ColorRamp.Lighten(ArmInk(k), LightPressedDrop)),
-        ButtonInk: ColorRole.By(static k => ArmDark(k) ? Tok.MediaStage : ArmVeil(k)),
-        SkeletonBar: ColorRole.By(static k => ArmInk(k) with { A = 0.12f }),
-        Plate: ColorRole.By(static k => ArmInk(k) with { A = 0.045f }),
-        PlateHover: ColorRole.By(static k => ArmInk(k) with { A = 0.075f }),
-        Card: static k => ArmDark(k)
-            ? AcrylicSpec.InAppBase
-            : new AcrylicSpec(ColorF.FromRgba(0xF3, 0xF3, 0xF3), 0f, 30f, 0.02f, 0.90f, ColorF.FromRgba(0xEE, 0xEE, 0xEE)),
-        AccentFrom: static (k, chrome) => ArmDark(k)
-            ? chrome
-            : ColorScience.TextInk(chrome, ThemeKind.Light, ColorContrast.Over(ArmVeil(k) with { A = StageScrimBaseA }, Tok.OnMediaPrimary)),
-        SelectedTileWash: new ModePair<float>(Light: 0.08f, Dark: ZuneTokens.SelectedA),
-        ScrimBaseA: StageScrimBaseA);
+        Stroke: ColorRole.By(static k => ArmDark(k) ? StrokeC : ArmInk(k) with { A = StrokeC.A }));
 
     private const float TintAlphaLight = 0.05f, TintAlphaDark = 0.14f;
 

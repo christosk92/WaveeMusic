@@ -240,6 +240,12 @@ public static partial class MiniPlayer
         s_move.Value = s_move.Peek() + 1;
     }
 
+    /// <summary>The drawer on <paramref name="page"/>, or closed, whatever it is now.</summary>
+    static void ShowDrawer(MiniDrawer page)
+    {
+        if (s_drawer.Peek() is var now && now != page) ToggleDrawer(page == MiniDrawer.None ? now : page);
+    }
+
     /// <summary>Glide the window to a shape's own size.</summary>
     static void PickShape(MiniShape shape)
     {

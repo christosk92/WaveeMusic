@@ -67,7 +67,7 @@ internal static partial class ClassicPlayerBar
         var videoMenu = rc.UseRef<OverlayHandle?>(null);
         var overlay = rc.UseContext(Overlay.Service);
         var input = rc.UseContext(InputHooks.Current);
-        var begin = rc.UseContext(SharedTransition.Begin);   // the view split's Full screen row opens the stage with the art's flight captured first (null headless)
+        var begin = rc.UseContext(SharedTransition.Begin);   // the Full screen button opens the stage with the art's flight captured first (null headless)
         var barNode = rc.UseRef<NodeHandle>(default);
         float artScale = rc.UseContext(Viewport.Scale);
         // The title and the artists are marquees of one group (the engine control: the start at rest, two passes after a track change,
@@ -259,8 +259,8 @@ internal static partial class ClassicPlayerBar
             // In the mini bar the door takes the press, the cover inside it none.
             HitTestVisible = !mini,
             // The morph tag ONLY: the click above keeps today's navigation and there is NO double-click entry (a
-            // double-click's first click would still navigate, InputDispatcher.DoubleClickMs = 500). The view split's
-            // "Full screen" row is the bar's door; the flight captures this TAGGED art wherever the click lands. A morph-tagged slot
+            // double-click's first click would still navigate, InputDispatcher.DoubleClickMs = 500). The Full screen
+            // button is the bar's door; the flight captures this TAGGED art wherever the click lands. A morph-tagged slot
             // mounts no shimmer and a frozen placeholder — accepted for a 48-DIP thumbnail.
             Children = [Controls.Artwork(v.ArtUrl, artBox, artBox, mini ? ClassicPlayerTiers.MiniArtCorner : ClassicPlayerBarLayout.ArtCorner,
                 morphKey: props.ArtMorphKey, scale: artScale, keepWhileHidden: true) with { Key = v.ArtKey }],

@@ -595,7 +595,7 @@ public static partial class Visualizer
     {
         float w = spec.W, h = spec.H;
         var arm = spec.Arm;
-        bool preview = spec.Preview, dark = spec.Dark || Ink.IsDark;
+        bool preview = spec.Preview, dark = arm.Dark;
         // the scrim: clear over the top third, toward the accent mixed into Deep (dark) or the Veil (light) at the foot,
         // so the stage ink on top reads in either arm
         ColorF a = pal.A, foot = ColorF.Lerp(pal.A, dark ? pal.Deep : arm.Veil, dark ? 0.55f : 0.7f);

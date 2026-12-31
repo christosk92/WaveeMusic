@@ -49,10 +49,10 @@ internal static class CommonStageArtist
             var part = new Part(pane, artist, track, l.Panel.W, u, l.ListU, bleed);
             return new ScrollEl
             {
-                Grow = 1f, MinHeight = 0f, AutoEdgeFade = true, ScrollKey = "stageartist",
+                Grow = 1f, MinHeight = 0f, AutoEdgeFade = true, ScrollKey = "stageartist", Margin = new Edges4(0f, 0f, -S.BarLane, 0f),
                 Content = new BoxEl
                 {
-                    Direction = 1, Padding = new Edges4(bleed, 0f, bleed, MathF.Round(S.SectionTop * u)),
+                    Direction = 1, Padding = new Edges4(bleed, 0f, bleed + S.BarLane, MathF.Round(S.SectionTop * u)),
                     Children =
                     [
                         Embed.Comp(part, static () => new Name()) with { Key = "artist:name" },

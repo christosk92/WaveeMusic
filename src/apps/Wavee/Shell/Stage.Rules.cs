@@ -17,7 +17,6 @@ using FluentGpu.Localization;
 using FluentGpu.Scene;
 using static FluentGpu.Dsl.Ui;
 
-using Ink = Wavee.Theming.Roles.StageInk;
 
 namespace Wavee;
 

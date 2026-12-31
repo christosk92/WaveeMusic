@@ -504,7 +504,7 @@ public static partial class Stage
                 dark: !Theming.Roles.R.IsLight || PictureRules.DarkensStage(ctx.PictureNow.Value, ctx.Pane.Value, ctx.Kind.Value));
         }
 
-        /// <summary>The stage's keys: Esc, F11 and F leave; L, Q and A press the panels' words, G the list of all pictures; N next, S save, M the mini
+        /// <summary>The stage's keys: Esc closes the list of all pictures first; Esc, F11 and F leave; L, Q and A press the panels' words, G the list of all pictures; N next, S save, M the mini
         /// player; [ and ] step the visualizer. Everything else is the player bar's own key map (Shell.PlayerKey) so Space / ← → / ↑ ↓ work in full
         /// screen (O9). Media keys need nothing: they arrive through SMTC regardless of focus (Playback.Os.cs:309-323). Any key is activity.</summary>
         void OnKey(KeyEventArgs e)
@@ -512,6 +512,7 @@ public static partial class Stage
             _idle.Activity(ChromeActivity.Keyboard, Now());
             Sync();
             if (e.Handled) return;
+            if (e.Mods == KeyModifiers.None && e.KeyCode == Keys.Escape && _ctx.PicturesOpen.Peek()) { e.Handled = true; _verbs.TogglePictures(); return; }
             if (e.Mods == KeyModifiers.None && e.KeyCode is Keys.Escape or Keys.F11 or Keys.F)
             {
                 e.Handled = true;

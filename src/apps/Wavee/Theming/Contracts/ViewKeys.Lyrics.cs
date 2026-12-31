@@ -14,7 +14,7 @@ namespace Wavee.Theming.Contracts;
 public static partial class ViewKeys
 {
     /// <summary>The lyrics reading surface: the layer stack over the document (the body, the frame ticker, the breathing dots, the
-    /// resync pill, the "no sync during video" note, the developer layer), the AI disclosure under it, and the stage's reading column
+    /// resync pill, the "no sync during video" note, the developer layer), the AI disclosure under it, and a player's reading column
     /// around it. Mounted by <c>Lyrics.ViewCore</c> (the core host). Props: <see cref="LyricsViewProps"/>.</summary>
     public static readonly ViewKey<LyricsViewProps> LyricsView = new("Lyrics.View");
 }

@@ -247,11 +247,12 @@ public static partial class MiniPlayer
         return (mask & (1 << slot)) != 0 || ((mask & (1 << (slot + 8))) == 0 && fallback);
     }
 
-    /// <summary>The ACTIVE theme's slot and default (its registered <see cref="MiniPlayerStyle"/>), or false before a theme registers one.</summary>
+    /// <summary>The ACTIVE theme's slot and default (its registered <see cref="MiniPlayerStyle"/>; none where the theme's own option keeps the now-playing
+    /// surfaces neutral), or false before a theme registers one.</summary>
     static bool ActiveArtSlot(out int slot, out bool fallback)
     {
         bool known = Theming.ThemeHost.Registry.TryGetStyle(StyleKeys.MiniPlayer, out var style);
-        (slot, fallback) = known ? (style!.ArtColourSlot, style.ArtColourDefault) : (-1, false);
+        (slot, fallback) = known ? (style!.ArtColourSlot, style.ArtColourDefault && Theming.Roles.StageInk.NowPlayingColors) : (-1, false);
         return known;
     }
 
@@ -302,12 +303,13 @@ public static partial class MiniPlayer
         IsOpen.Value = !IsOpen.Peek();
     }
 
-    /// <summary>The capture verb (<c>wavee://diag?cmd=mini&amp;open=1&amp;face=2</c>, StoreShot.cs): the picture's stored number (−1 = leave), then open
-    /// (1), close (0) or leave (−1). Developer mode only, as every diag verb.</summary>
-    internal static void ApplyDiag(int open, int face)
+    /// <summary>The capture verb (<c>wavee://diag?cmd=mini&amp;open=1&amp;face=2&amp;mode=lyrics</c>, StoreShot.cs): the picture's stored number (−1 = leave)
+    /// and the drawer's page ("" = leave), then open (1), close (0) or leave (−1). Developer mode only, as every diag verb.</summary>
+    internal static void ApplyDiag(int open, int face, string drawer)
     {
         EnsurePrefs();
         if (face >= 0) ChoosePicture(PlayerPictures.FromStored(face));
+        if (drawer.Length > 0) ShowDrawer(drawer switch { "lyrics" => MiniDrawer.Lyrics, "queue" => MiniDrawer.Queue, _ => MiniDrawer.None });
         if (open == 1 && !IsOpen.Peek()) Toggle("diag");
         else if (open == 0) Close("diag");
     }

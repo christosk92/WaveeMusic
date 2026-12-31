@@ -51,20 +51,12 @@ public readonly record struct QueueRowProps(ulong ItemId, int Index, EntityRef R
 /// Appended (contract additive).</summary>
 public readonly record struct QueueSegment(string Key, string Label, int Start, int Count, bool NextPick);
 
-/// <summary>One track played before the current one ("played before this"): the row it plays as, its uri, the context it was played from (empty: a bare
-/// track play) and when it started (unix ms). Appended (contract 1.46).</summary>
-public readonly record struct QueueHistoryRow(EntityRef Ref, string Uri, string Context, long PlayedAtMs);
-
 /// <summary>What a queue surface draws. <see cref="Rows"/> lists the upcoming rows in play order, section by section: the
 /// queue, the continuation, then the autoplay rows ONLY while the toggle is on; the continuation's first <see cref="Lead"/> rows (AI DJ)
 /// ahead of the queue.</summary>
 public sealed record QueueProps(bool Viewer, EntityRef NowPlaying, QueuePlayingFrom? PlayingFrom, QueueCounts Counts,
     QueueAutoplay Autoplay, bool Shuffle, RepeatMode Repeat, QueueRowProps[] Rows)
 {
-    /// <summary>The tracks played before the current one, most recent first (at most <see cref="Shell.QueueModel.HistoryCap"/>; the play log the app already keeps, so a
-    /// sign-out clears it). Filled by the stage's Up next host only; empty on the rail. Appended (contract 1.46).</summary>
-    public QueueHistoryRow[] History { get; init; } = [];
-
     /// <summary>Shuffle may not be toggled now, and why (the playing context forbids it: the DJ's "Not available with DJ"): a surface's own shuffle
     /// toggle draws disabled with this tooltip. Null while it may be pressed. Appended (contract additive).</summary>
     public string? ShuffleLock { get; init; }
@@ -140,9 +132,6 @@ public interface IQueueVerbs
     /// fallback for a row with no item id (0).</summary>
     void Play(ulong itemId, int index = -1, EntityRef row = default);
 
-    /// <summary>Play a "played before this" row again: in the context it was played from when it has one, else on its own. Appended (contract 1.46).</summary>
-    void PlayHistory(QueueHistoryRow row);
-
     /// <summary>Remove an upcoming row. Refused on a viewed queue.</summary>
     void Remove(ulong itemId, int index, EntityRef row);
 
@@ -183,10 +172,10 @@ public interface IQueueVerbs
 public readonly record struct QueueRowText(string Uri, string Title, string Artists, string? Art, int DurationMs, bool Thin, bool Explicit,
     bool Unavailable = false, string Album = "");
 
-/// <summary>A queue row's music-video facts, read only by the stage's Up next lists (the Up next tab, Theatre's list, Cinema's shelf): the track
+/// <summary>A queue row's music-video facts, read only by the players' Up next list: the track
 /// has a music video (the row shows the track lists' film glyph), and the 16:9 still that stands for it (the album page's rule: the video's own
 /// still, else its video counterpart's art, else the song's art; null when none is known), shown as the row's thumbnail while
-/// <c>Stage.StageCtx.VideosPlay</c>. An episode or an unknown row has none. Appended (contract 1.97; every stage list since 1.105).</summary>
+/// <c>Stage.StageCtx.VideosPlay</c>. An episode or an unknown row has none. Appended (contract 1.97).</summary>
 public readonly record struct QueueRowVideo(bool HasVideo, string? Still);
 
 /// <summary>The reorder lane and the facts a queue surface's rows need from the core (<c>Queue.QueueSurface</c> implements it).</summary>

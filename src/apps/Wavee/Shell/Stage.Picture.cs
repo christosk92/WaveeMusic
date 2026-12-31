@@ -113,7 +113,22 @@ public static partial class Stage
 
         // ── the front ───────────────────────────────────────────────────────────────────────────────────────────────
 
-        internal static void Publish(SurfaceCore surface) => s_live.Value = surface;
+        internal static void Publish(SurfaceCore surface)
+        {
+            s_live.Value = surface;
+            if (!s_listOnOpen) return;
+            s_listOnOpen = false;
+            surface.Bag.PicturesOpen.Value = true;
+        }
+
+        static bool s_listOnOpen;
+
+        /// <summary>The developer command's list of all pictures, open or closed; on a full screen that is still opening, once it is there.</summary>
+        internal static void ShowList(bool on)
+        {
+            if (s_live.Peek() is { } surface) surface.Bag.PicturesOpen.SetIfChanged(on);
+            else s_listOnOpen = on;
+        }
 
         /// <summary>Unpublish <paramref name="surface"/> (only if it is still the published one: a successor may have published itself).</summary>
         internal static void Withdraw(SurfaceCore surface)
