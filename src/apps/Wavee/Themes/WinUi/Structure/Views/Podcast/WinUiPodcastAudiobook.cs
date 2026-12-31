@@ -50,6 +50,9 @@ internal static class WinUiPodcastAudiobook
         string _orderFor = "";
         bool _aboutFirst = true;
 
+        /// <summary>The free sample stood beside the play button when the page was last drawn. One that comes to a page already up joins that row.</summary>
+        bool _sampled;
+
         public override Element Render()
         {
             var p = UseProps<AudiobookPageProps>();
@@ -66,7 +69,9 @@ internal static class WinUiPodcastAudiobook
                 _orderFor = v.Uri;
                 _aboutFirst = v.State == AudiobookState.NotStarted;
             }
-            Element real = Column(v, p, lay, inset, _scroll, _aboutFirst, stands ? AB.Late : AB.Block);
+            bool sampled = SampleBeside(v), sampleJoins = stands && sampled && !_sampled;
+            _sampled = sampled;
+            Element real = Column(v, p, lay, inset, _scroll, _aboutFirst, stands ? AB.Late : AB.Block, sampleJoins);
             var region = new SkelRegionEl(
                 Pending: () => p.View.Value.Load == PodcastLoad.Pending, Failed: static () => false,
                 Content: () => real, ShimmerSource: () => Column(AudiobookView.Placeholder, p, lay, inset, null, true, AB.Block, known: v),
@@ -80,11 +85,12 @@ internal static class WinUiPodcastAudiobook
 
     /// <summary>The page's column over <paramref name="v"/>. <paramref name="scroll"/>: the live page's scroller, whose top its head is pinned to. The loading
     /// shimmer's column (over the placeholder) has none, its hero stands still, and it gets the view the page holds while it loads as
-    /// <paramref name="known"/>: what that already names stands in the shimmer as itself. <paramref name="fact"/>: how a fact or the rating moves and comes.</summary>
+    /// <paramref name="known"/>: what that already names stands in the shimmer as itself. <paramref name="part"/>: how a part of the card about the book moves
+    /// and comes; <paramref name="sampleJoins"/>: the free sample lands now, beside a play button that is there already.</summary>
     static Element Column(AudiobookView v, AudiobookPageProps p, WinUiAudiobookLayout lay, float inset, ScrollHandle? scroll, bool aboutFirst,
-        LayoutTransition fact, AudiobookView? known = null)
+        LayoutTransition part, bool sampleJoins = false, AudiobookView? known = null)
     {
-        var kids = new List<Element>(3) { Premium(v, p), Columns(v, p, lay, aboutFirst, fact) };
+        var kids = new List<Element>(3) { Premium(v, p), Columns(v, p, lay, aboutFirst, part) };
         // The similar books stand under the contents: they are drawn once something says how many chapters there are, where they will stay.
         if (v.Similar.Length > 0 && !v.ChaptersUnsized)
         {
@@ -95,11 +101,11 @@ internal static class WinUiPodcastAudiobook
             });
         }
         Element head = scroll is null ? Hero(v, p, lay, inset, known, ShyStage.AtRest)
-            : CommonShyHead.Pin("ab-head", Embed.Comp(new HeadProps(v, p, lay, inset, scroll), static () => new Head()));
+            : CommonShyHead.Pin("ab-head", Embed.Comp(new HeadProps(v, p, lay, inset, scroll, sampleJoins), static () => new Head()));
         return WinUiPodcastKit.Column(head, inset, K.PageFoot, AB.Block, [.. kids]);
     }
 
-    sealed record HeadProps(AudiobookView V, AudiobookPageProps P, WinUiAudiobookLayout Lay, float Inset, ScrollHandle Scroll);
+    sealed record HeadProps(AudiobookView V, AudiobookPageProps P, WinUiAudiobookLayout Lay, float Inset, ScrollHandle Scroll, bool SampleJoins);
 
     /// <summary>The live page's head, pinned to its top: the cover, the title and the button travel into WinUI's bar (<see cref="WinUiShyBar"/>), where the title stands
     /// over "48% · 9 hr left" (it follows the place by the minute).</summary>
@@ -128,7 +134,7 @@ internal static class WinUiPodcastAudiobook
             };
         }
 
-        protected override Element Open(ShyStage stage) => Hero(_h.V, _h.P, _h.Lay, _h.Inset, null, stage);
+        protected override Element Open(ShyStage stage) => Hero(_h.V, _h.P, _h.Lay, _h.Inset, null, stage, _h.SampleJoins);
 
         protected override Element Bar(ShyStage stage)
         {
@@ -140,7 +146,7 @@ internal static class WinUiPodcastAudiobook
     // ══ THE HERO ════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 
     /// <summary>The hero between the gutters, its pieces in <paramref name="stage"/>'s boxes.</summary>
-    static Element Hero(AudiobookView v, AudiobookPageProps p, WinUiAudiobookLayout lay, float inset, AudiobookView? known, ShyStage stage)
+    static Element Hero(AudiobookView v, AudiobookPageProps p, WinUiAudiobookLayout lay, float inset, AudiobookView? known, ShyStage stage, bool sampleJoins = false)
     {
         Element cover = Cover(v, lay, p.CoverDrag);
         // Loading, a cover the page already knows (a card's) is no bar: it stands in the shimmer as itself from the first frame and stays put
@@ -150,7 +156,7 @@ internal static class WinUiPodcastAudiobook
         Element eyebrow = stage.Lead("ab-hero:eyebrow", Eyebrow(v, p, lay));
         BoxEl id = Identity(v, p, lay, stage);
         Element cmds = stage.Leaves("ab-hero:commands", Commands(v, p, lay)) with { Shrink = 0f };
-        Element up = Up(v, p, lay, stage);
+        Element up = Up(v, p, lay, stage, sampleJoins);
         BoxEl form;
         if (lay.Stacked)
         {
@@ -239,12 +245,13 @@ internal static class WinUiPodcastAudiobook
         return stage.Holds(new BoxEl { Direction = 1, Gap = AB.IdGap, MinWidth = 0f, Children = [.. kids] });
     }
 
-    /// <summary>How a part of the hero moves when the byline over it takes another line (the narrator's, in a narrow column): as the page's blocks do. The
-    /// parts of a pinned head stand where the scroll puts them.</summary>
+    /// <summary>How a part of the hero moves when the byline over it takes another line (the narrator's, in a narrow column) or the sample joins beside it: as the
+    /// page's blocks do. The parts of a pinned head stand where the scroll puts them.</summary>
     static LayoutTransition? Under(ShyStage stage) => stage.Pinned ? null : AB.Block;
 
     /// <summary><paramref name="piece"/> in a box that moves so: the piece's own place is the scroll's.</summary>
-    static BoxEl Glides(Element piece, ShyStage stage) => stage.Holds(new BoxEl { Direction = 1, Shrink = 0f, MinWidth = 0f, Layout = Under(stage), Children = [piece] });
+    static BoxEl Glides(Element piece, ShyStage stage)
+        => stage.Holds(new BoxEl { Key = piece.Key + ":place", Direction = 1, Shrink = 0f, MinWidth = 0f, Layout = Under(stage), Children = [piece] });
 
     /// <summary>"Audiobook · Nonfiction · Business &amp; Careers [Included in Premium]" on ONE line: the kind word opens the Browse category of
     /// audiobooks (a house HyperlinkButton: rest, hover, pressed, focus); each genre is a link that searches its words (AUDIOBOOK_GENRE ids are not
@@ -318,26 +325,43 @@ internal static class WinUiPodcastAudiobook
     // ── the up row ──
 
     /// <summary>Continue / Start listening / Listen again, or Pause while the book plays: a play leaf, so a press re-renders the button alone.</summary>
-    static Element Primary(AudiobookView v, AudiobookPageProps p, float h, string key, float minWidth = 0f, bool start = false, bool grow = false)
+    static Element Primary(AudiobookView v, AudiobookPageProps p, float h, string key, float minWidth = 0f, bool start = false, bool grow = false,
+        LayoutTransition? resizes = null)
         => WinUiPodcastPlayLeaf.Of(key + ":leaf", () => p.Playing.Value, playing =>
         {
             string glyph = playing ? WinUiDetailRules.PauseSolid : v.State == AudiobookState.Finished ? Icons.Refresh : WinUiDetailRules.PlaySolid;
             return Button.Create(playing ? Loc.Get(Strings.Podcast.Pages.Pause) : v.PrimaryLabel, p.Play,
                 v.PrimaryAccent ? ButtonAppearance.Accent : ButtonAppearance.Standard, glyph: glyph) with
             {
-                Key = key, Height = h, Shrink = 0f, MinWidth = minWidth, Justify = start ? FlexJustify.Start : FlexJustify.Center, Grow = grow ? 1f : 0f,
+                Key = key, Height = h, Shrink = 0f, MinWidth = minWidth, Justify = start ? FlexJustify.Start : FlexJustify.Center, Grow = grow ? 1f : 0f, Layout = resizes,
             };
         });
 
-    static Element Up(AudiobookView v, AudiobookPageProps p, WinUiAudiobookLayout lay, ShyStage stage)
+    /// <summary>A book nobody started offers its free sample beside the play button.</summary>
+    static bool SampleBeside(AudiobookView v) => v.State == AudiobookState.NotStarted && v.SampleId is not null;
+
+    /// <summary>The play button, the sample, where the listener is, and the tools. The sample comes in an answer of its own, often after the page
+    /// (<paramref name="sampleJoins"/>), and goes when the listener's place turns up: what stands beside it glides aside and back (at Compact the play button
+    /// gives it room), and it fades in once there is some.</summary>
+    static Element Up(AudiobookView v, AudiobookPageProps p, WinUiAudiobookLayout lay, ShyStage stage, bool sampleJoins)
     {
         float h = lay.Control, grow = lay.Stacked ? 1f : 0f;
-        BoxEl primary = stage.Play("ab-hero:play", Primary(v, p, h, AB.PrimaryKey, AB.PrimaryMinWidth, start: true, grow: lay.Stacked)) with { Grow = grow };
-        Element? sample = v.State == AudiobookState.NotStarted && v.SampleId is not null
-            ? Button.Create(v.SampleButton, p.PlaySample, ButtonAppearance.Standard, glyph: Icons.Play) with { Key = AB.SampleKey + ":up", Height = h, Shrink = 0f, MinWidth = 0f }
+        BoxEl primary = stage.Play("ab-hero:play", Primary(v, p, h, AB.PrimaryKey, AB.PrimaryMinWidth, start: true, grow: lay.Stacked,
+            resizes: lay.Stacked ? Under(stage) : null)) with { Grow = grow };
+        // The sample's own length comes last and makes its button wider, and the words change their width as they glide: each is cut at its moving edge,
+        // so neither lies over its neighbour on the way.
+        Element? sample = SampleBeside(v)
+            ? Button.Create(v.SampleButton, p.PlaySample, ButtonAppearance.Standard, glyph: Icons.Play) with
+            {
+                Key = AB.SampleKey + ":up", Height = h, Shrink = 0f, MinWidth = 0f, ClipToBounds = true, Layout = Under(stage),
+            }
             : null;
-        if (sample is not null) sample = stage.Beside("ab-hero:sample", sample) with { Shrink = 0f };
-        Element label = stage.Beside("ab-hero:label", Label(v, p, lay, stage.Pinned)) with { Grow = 1f, Shrink = 1f, Basis = 0f };
+        if (sample is not null) sample = Glides(stage.Beside("ab-hero:sample", sample), stage) with { Layout = stage.Pinned ? null : sampleJoins ? AB.Late : AB.Stood };
+        BoxEl label = stage.Beside("ab-hero:label", Label(v, p, lay, stage.Pinned));
+        // The words' edge stands at the tools (the margin takes the room back): beside a sample they can have less room than the "5…" they end in.
+        if (!lay.Stacked)
+            label = Glides(label, stage) with { ClipToBounds = true, Padding = new Edges4(0f, 0f, AB.UpGap, 0f), Margin = new Edges4(0f, 0f, -AB.UpGap, 0f) };
+        label = label with { Grow = 1f, Shrink = 1f, Basis = 0f };
         Element tools = stage.Beside("ab-hero:tools", new BoxEl
         {
             Direction = 0, Gap = AB.CmdGap, Shrink = 0f, AlignItems = FlexAlign.Center,
@@ -478,7 +502,7 @@ internal static class WinUiPodcastAudiobook
 
     // ══ THE COLUMNS ═════════════════════════════════════════════════════════════════════════════════════════════════════════════
 
-    static Element Columns(AudiobookView v, AudiobookPageProps p, WinUiAudiobookLayout lay, bool aboutFirst, LayoutTransition fact)
+    static Element Columns(AudiobookView v, AudiobookPageProps p, WinUiAudiobookLayout lay, bool aboutFirst, LayoutTransition part)
     {
         Element chapters = new BoxEl
         {
@@ -486,7 +510,7 @@ internal static class WinUiPodcastAudiobook
             MinWidth = 0f,
             Children = [WinUiAudiobookParts.Line(v, p, lay), WinUiAudiobookParts.Contents(v, p, lay)],
         };
-        Element about = WinUiAudiobookParts.About(v, p, lay, fact) with { Layout = AB.Block };
+        Element about = WinUiAudiobookParts.About(v, p, lay, part) with { Layout = AB.Block };
         aboutFirst &= !lay.TwoColumns;
         return new BoxEl
         {

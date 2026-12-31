@@ -252,7 +252,7 @@ internal static class ClassicPodcastKit
         };
 
     /// <summary>A label / value list (Topics, Order, Released): 12/18, the label tertiary. <paramref name="values"/>[i], when set, draws row i's value
-    /// instead of its text (the topics as links). <paramref name="grow"/> eases rows that join later on and a value that takes another line, and what stands under them rides it.</summary>
+    /// instead of its text (the topics as links). <paramref name="grow"/> eases a row whose value takes another line later on, and the rows under it ride it.</summary>
     public static Element Facts(ImmutableArray<PodcastFact> facts, string key, Element?[]? values = null, LayoutTransition? grow = null)
     {
         var rows = new Element[facts.Length];
@@ -271,7 +271,7 @@ internal static class ClassicPodcastKit
                     },
                 ],
             };
-        return new BoxEl { Key = key, Direction = 1, Gap = P.FactsRowGap, MinWidth = 0f, Layout = grow, Children = rows };
+        return new BoxEl { Key = key, Direction = 1, Gap = P.FactsRowGap, MinWidth = 0f, Children = rows };
     }
 
     // ══ 3. THE LISTENED BAR ═════════════════════════════════════════════════════════════════════════════════════════════════
