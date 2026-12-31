@@ -69,7 +69,7 @@ internal static class ClassicPodcastAudiobook
                 Content: () => part(a, true), ShimmerSource: () => part(seed, false), OnFailed: null, Reveal: SkelReveal.Soft,
                 Style: SkeletonStyle.Default with { DeriveComponents = true }, Group: null, SmoothResize: true);
             Element? column = lay.Stacked ? null : Loads(static (a, _) => Column(a));
-            Element? rest = lay.Stacked ? Loads(static (a, _) => ClassicPodcastKit.Column([ClassicPodcastKit.Up("cpa-under", Under(a)), .. After(a)])) : null;
+            Element? rest = lay.Stacked ? Loads(static (a, _) => ClassicPodcastKit.Column(ClassicPodcastKit.Up("cpa-under", Under(a)), After(a))) : null;
             Element head = ClassicPodcastHead.Of(lay, _scroll, stage => Loads((a, live) => OpenHead(a, live ? stage : ShyStage.AtRest)), () => HeadSays(a));
             Element main = new SkelRegionEl(
                 Pending: () => p.View.Value.Load == PodcastLoad.Pending, Failed: static () => false,
@@ -82,7 +82,7 @@ internal static class ClassicPodcastAudiobook
     // ══ THE COLUMN ══════════════════════════════════════════════════════════════════════════════════════════════════════════
 
     /// <summary>The whole column, beside the contents.</summary>
-    static Element Column(Args a) => ClassicPodcastKit.Column([.. Identity(a, ShyStage.AtRest), ClassicPodcastKit.Up("cpa-up", [Primary(a), .. Under(a)]), .. After(a)]);
+    static Element Column(Args a) => ClassicPodcastKit.Column([.. Identity(a, ShyStage.AtRest), ClassicPodcastKit.Up("cpa-up", [Primary(a), .. Under(a)]), After(a)]);
 
     /// <summary>The open head of the column that stands over the contents (Compact): down to the primary, in the stage's boxes.</summary>
     static Element OpenHead(Args a, ShyStage stage) => ClassicPodcastHead.Column(stage, true, [.. Identity(a, stage), stage.Play("cp-head:play", Primary(a))]);
@@ -137,8 +137,25 @@ internal static class ClassicPodcastAudiobook
         ];
     }
 
-    /// <summary>The column's last parts: the hours notice or the price, and the commands.</summary>
-    static Element[] After(Args a) => Notice(a) is { } notice ? [notice, Commands(a)] : [Commands(a)];
+    /// <summary>The column's last part: the hours notice or the price over the commands. What the book costs can land after the page, and the notice
+    /// then changes its height or leaves: its slot, the gap under it included, eases to the new height and the commands ride the difference.</summary>
+    static Element After(Args a)
+    {
+        var notice = Notice(a);
+        return new BoxEl
+        {
+            Key = "cpa-after", Direction = 1, MinWidth = 0f,
+            Children =
+            [
+                new BoxEl
+                {
+                    Key = "cpa-offer", Direction = 1, MinWidth = 0f, Padding = new Edges4(0f, 0f, 0f, notice is null ? 0f : P.ColumnGap),
+                    Layout = Design.Reveal.Resize, Children = notice is null ? [] : [notice with { Layout = Design.Reveal.Shift }],
+                },
+                Commands(a),
+            ],
+        };
+    }
 
     static void Credit(List<TextSpan> spans, string label, ImmutableArray<AudiobookPersonVm> people, Action<string> open)
     {
@@ -201,10 +218,21 @@ internal static class ClassicPodcastAudiobook
         where = new BoxEl { Key = "cpa-where", Direction = 1, MinWidth = 0f, Layout = ClassicTierMotion.Resize, Children = [where] };
         var tools = new List<Element>(3);
         if (v.State == AudiobookState.NotStarted && v.SampleId is not null)
-            tools.Add(Button.Create(v.SampleButton, p.PlaySample, glyph: Icons.Play) with { Key = "cpa-sample", Height = lay.Target, Shrink = 0f, MinWidth = 0f });
-        tools.Add(Embed.Comp(p, static () => new SpeedHost()) with { Key = "cpa-speed" });
-        tools.Add(Embed.Comp(p, static () => new SleepHost()) with { Key = "cpa-sleep" });
-        return [where, new BoxEl { Key = "cpa-tools", Direction = 0, Wrap = true, Gap = P.CommandGap, AlignItems = FlexAlign.Center, MinWidth = 0f, Children = tools.ToArray() }];
+            tools.Add(Button.Create(v.SampleButton, p.PlaySample, glyph: Icons.Play) with { Key = "cpa-sample", Height = lay.Target, Shrink = 0f, MinWidth = 0f, Layout = Design.Reveal.Join });
+        tools.Add(Embed.Comp(p, static () => new SpeedHost()) with { Key = "cpa-speed", Layout = Design.Reveal.Shift });
+        tools.Add(Embed.Comp(p, static () => new SleepHost()) with { Key = "cpa-sleep", Layout = Design.Reveal.Shift });
+        // The sample can join after the page is up and send the last button to a second line. The row's reveal hides what is past its moving edge, and a
+        // button on its way between the lines runs a few DIP ahead of it: the edge stands a column gap lower (the margin takes the room back).
+        return
+        [
+            where,
+            new BoxEl
+            {
+                Key = "cpa-tools", Direction = 0, Wrap = true, Gap = P.CommandGap, AlignItems = FlexAlign.Center, MinWidth = 0f,
+                Padding = new Edges4(0f, 0f, 0f, P.ColumnGap), Margin = new Edges4(0f, 0f, 0f, -P.ColumnGap),
+                Layout = Design.Reveal.Resize, Children = tools.ToArray(),
+            },
+        ];
     }
 
     sealed class SpeedHost : Component
@@ -233,7 +261,7 @@ internal static class ClassicPodcastAudiobook
 
     /// <summary>The hours notice (Included in Premium · 12 h a month, renews 12 Dec, then Check hours left and Top up hours, both to the browser), or the
     /// price pair and Buy for a book on sale.</summary>
-    static Element? Notice(Args a)
+    static BoxEl? Notice(Args a)
     {
         var v = a.V;
         var p = a.P;
