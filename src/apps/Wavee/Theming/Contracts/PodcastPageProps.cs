@@ -489,6 +489,9 @@ public sealed record AudiobookView(
     public bool ChaptersUnsized => ChaptersPending && ChapterCount == 0;
     /// <summary>Every chapter is here and knows its length: the line can be drawn to length (before that it would be re-cut as the lengths land).</summary>
     public bool LineKnown { get; init; }
+    /// <summary>The line will not come by itself: a length is missing and none is on its way (Spotify has none, refused it, or its servers failed). A theme
+    /// leaves the line's place empty then and stops saying that it loads. False while <see cref="LineKnown"/>.</summary>
+    public bool LineStopped { get; init; }
 
     /// <summary>How many placeholder rows stand for the chapters while nothing has said how many (the loading page's own count).</summary>
     public const int HeldRows = 12;
