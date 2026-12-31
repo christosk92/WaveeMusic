@@ -8,9 +8,9 @@
 //
 // THE LIBRARY'S COLUMN (`LibraryPane`). A book picked in the library is the page its route opens (owner, 2026-11-18: one screen per subject). A podcast
 // picked there is a plain list of its episodes and nothing more (owner, 2026-11-29: "its great for the detail page but here just a simple list"):
-// `LibraryEpisodesScreen` (`PodcastPages.LibraryList.cs`); the show's own page stays its route's, reached from the show row's menu (Open). Either is
-// drawn in the tiers of the COLUMN (`PaneHost`): the content tier and the content-line rungs resolved from the column's own width through the active
-// policy, the window's and the height's tiers kept.
+// `LibraryEpisodesScreen` (`PodcastPages.LibraryList.cs`); the show's own page stays its route's, reached by "Open show" where the structure heads the
+// column and by the list row's menu (Open). Either is drawn in the tiers of the COLUMN (`PaneHost`): the content tier and the content-line rungs resolved
+// from the column's own width through the active policy, the window's and the height's tiers kept.
 
 using FluentGpu.Dsl;
 using FluentGpu.Foundation;
@@ -46,6 +46,14 @@ public static partial class PodcastPages
     {
         string routeKey = Shell.NameOf(route);
         return Embed.Comp(new RouteProps(route.Subject, routeKey, true), static () => new RouteHost()) with { Key = "episode-page:" + routeKey };
+    }
+
+    /// <summary>Asks again for the show or book whose episodes did not come: its facts and its membership.</summary>
+    internal static void Retry(EntityUri subject)
+    {
+        if (!subject.IsValid || Entities.Show(subject) is not { IsValid: true } show) return;
+        Entities.Refresh(Entities.Current.Shows, [show.Slot], (uint)ShowFields.All);
+        Entities.RefreshEdge(FetchEdge.ShowEpisodes, show.Slot);
     }
 
     /// <param name="List">The library's column: a podcast is its plain episode list (<see cref="LibraryEpisodesScreen"/>), not its page.</param>
@@ -172,7 +180,7 @@ public static partial class PodcastPages
             };
         }
 
-        /// <summary>The shown book's own page (the stable verb the embedded page's head and its "View details" link call).</summary>
+        /// <summary>The shown show's or book's own page (the stable verb the column's head and its link call).</summary>
         void OpenFull()
         {
             if (_subject.IsValid) Shell.GoTo(Shell.For(_subject));

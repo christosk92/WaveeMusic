@@ -44,6 +44,9 @@ internal static class CommonShyHead
 /// seen. The component that hosts the head has one, and drives it first in every render (<see cref="Drive"/>).</summary>
 internal sealed class ShyStage
 {
+    // Before `AtRest`: statics are made in the order they are written, and a stage starts with this signal.
+    static readonly Signal<bool> s_never = new(false);
+
     /// <summary>A head that never moves: the same boxes, standing still.</summary>
     public static readonly ShyStage AtRest = new(null);
 
@@ -103,8 +106,6 @@ internal sealed class ShyStage
     /// <summary>The head stands in the bar, or opens for an edit begun on the way there: its rows do not glide to another arrangement (that would carry the pieces off their
     /// ways), nor clip what has left them.</summary>
     public bool Pinned { get; private set; }
-
-    static readonly Signal<bool> s_never = new(false);
 
     /// <summary>First in every render of the component that hosts the head: its plan at this size, and which pieces take input at which offset.</summary>
     /// <param name="scroll">The scroller that takes the head along; <paramref name="pageTop"/> is the page's own way back to its top (null: a glide).</param>

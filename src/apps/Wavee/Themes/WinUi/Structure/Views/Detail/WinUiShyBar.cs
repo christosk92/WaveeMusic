@@ -40,6 +40,9 @@ internal static class WinUiShyBar
         /// <summary>The bar's own Play, for a head whose Play has a menu half and docks without it, or is no button for a bar (<see cref="ShyTravel.Half"/>).</summary>
         public Func<Element>? OwnPlay { get; init; }
 
+        /// <summary>The button after it, for a head whose second one docks in a form of the bar's own too (<see cref="ShyStage.Follow"/>).</summary>
+        public Func<Element>? OwnFollow { get; init; }
+
         /// <summary>The head shows no cover of its own: the bar's fades in on its way instead of taking over from one.</summary>
         public bool CoverHidden { get; init; }
 
@@ -54,24 +57,24 @@ internal static class WinUiShyBar
         bool byline = page.Byline is not null;
         var words = new List<Element>(2) { stage.BarTitle(TitleRun(page.Title), byline) };
         if (page.Byline is { } facts) words.Add(stage.BarByline(BylineRun(facts)));
-        var kids = new List<Element>(5)
-        {
-            WinUiDiscoveryMotion.AirH("bar:air", bar.Inset - bar.Gap),   // the inset steps with the tier: what follows glides
-            stage.BarCover(page.Cover, page.Radius, page.CoverHidden),
-            new BoxEl { Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, Justify = FlexJustify.Center, Children = words.ToArray() },
-        };
+        var kids = new List<Element>(5);
+        bool air = bar.Inset >= bar.Gap;
+        if (air) kids.Add(WinUiDiscoveryMotion.AirH("bar:air", bar.Inset - bar.Gap));   // the inset steps with the tier: what follows glides
+        kids.Add(stage.BarCover(page.Cover, page.Radius, page.CoverHidden));
+        kids.Add(new BoxEl { Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, Justify = FlexJustify.Center, Children = words.ToArray() });
         if (page.Extra is { } extra) kids.Add(stage.BarOnly("bar:extra", extra, between: true));
-        // The bar's end: room for the head's buttons, or for the bar's own Play.
+        // The bar's end: room for the head's buttons, or for the bar's own.
         kids.Add(stage.Travel is { } travel
             ? stage.Holds(new BoxEl
             {
                 Key = "bar:room", Direction = 1, Width = travel.OwnButtons ? float.NaN : travel.ButtonsWidth, Shrink = 0f,
-                Children = travel.Half && page.OwnPlay is { } own ? [stage.BarPlay(own())] : [],
+                Children = !travel.Half ? [] : page.OwnFollow is { } follow ? [Pair(stage, page.OwnPlay, follow, bar.Gap)]
+                    : page.OwnPlay is { } own ? [stage.BarPlay(own())] : [],
             })
             : page.Play());
         Element row = new BoxEl
         {
-            Direction = 0, Width = bar.Width, Height = bar.Height, Padding = new Edges4(0f, 0f, bar.Inset, 0f), Gap = bar.Gap, AlignItems = FlexAlign.Center,
+            Direction = 0, Width = bar.Width, Height = bar.Height, Padding = new Edges4(air ? 0f : bar.Inset, 0f, bar.Inset, 0f), Gap = bar.Gap, AlignItems = FlexAlign.Center,
             Children = kids.ToArray(),
         };
         return new BoxEl
@@ -80,6 +83,13 @@ internal static class WinUiShyBar
             Children = page.NoLine ? [row] : [row, stage.BarLine(new BoxEl { Height = 1f, AlignSelf = FlexAlign.Stretch, Fill = Prop.Of(static () => Tok.StrokeDividerDefault) })],
         };
     }
+
+    /// <summary>The bar's own two at its end; a page that plays nothing has the second alone.</summary>
+    static BoxEl Pair(ShyStage stage, Func<Element>? play, Func<Element> follow, float gap) => stage.Holds(new BoxEl
+    {
+        Direction = 0, Gap = gap, AlignItems = FlexAlign.Center, Shrink = 0f,
+        Children = play is null ? [stage.BarFollow(follow())] : [stage.BarPlay(play()), stage.BarFollow(follow())],
+    });
 
     /// <summary>The bar's title line.</summary>
     public static TextEl TitleRun(string title) => BodyStrong(title) with

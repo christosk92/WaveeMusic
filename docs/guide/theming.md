@@ -1053,7 +1053,7 @@ and equal to `ClassicLibraryRules`). `LibraryViewPrefs` (`Read`, `SetLeftW`, `Se
 **What a Library view may call.** The WVTH002 fence applies. The navigator's data adapters stay core and are called by the rows (`LibraryRows`, `User.NavSubtitleText`, `User.ArtOf`, `User.DragOf`, `User.HitDrag`,
 `ClassicLetterKit.StickyLetter` / `JumpStrip` / `LetterPlate` / `LetterText` (`Views\Pages\ClassicLetterKit.cs`, shared with the profile lists), `ClassicDetailKit.MoreButton` / `CommandCircle` / `ArtistLine`); a hit row is the shared media surface over `Search.MenuOf` and `Track.RowData`; the pane's verbs (play, shuffle, open,
 retry, the ⋯ menu) arrive as props. The numbers are `Rules\ClassicLibraryRules.cs`, `ClassicLibraryPaneRules.cs` (the pane header's stated height and type budget, the swap, the shimmer, the "Also by" strip),
-`ClassicLibrarySearchRules.cs` and `ClassicLibraryReaderRules.cs`. The pane header, its loading twin, the command row and the swap are the album pane's (`ClassicLibraryPaneKit`). A picked show or audiobook is the route's own page (`PodcastPages.LibraryPane`), drawn by the podcast pages' keys in the tiers of the column.
+`ClassicLibrarySearchRules.cs` and `ClassicLibraryReaderRules.cs`. The pane header, its loading twin, the command row and the swap are the album pane's (`ClassicLibraryPaneKit`). A picked podcast is the list of its episodes (`Library.ShowEpisodes`) and a picked audiobook the route's own page (`Pages.Audiobook`), both in the tiers of the column (`PodcastPages.LibraryPane`). WinUI heads the episodes as a library album (`Themes\WinUi\Structure\Views\Library\WinUiLibraryPane.cs`), and that head folds into the list's bar ([the travelling heads](#the-travelling-heads-winui-and-classic)).
 
 **Skeletons.** The navigator's eight shimmer rows cross-dissolve into the rows (`SkelReveal.StaggerRows`); the album pane's header skeleton states the real header's height, so the crossfade is a dissolve and never a reflow; its
 counted shimmer is the table's own lanes and row pitch under the header shim; Your Episodes seeds with the structure's episode rows; the reader's blocks keep their analytic extents.
@@ -1203,13 +1203,15 @@ to its end. The rest leaves. Before, the open head slid away and a second pictur
 |---|---|
 | `CommonShyHead.cs` | `ShyStage`: one per head, driven first in every render; it plans the ways, hands the input over from the head's pieces to the bar's, and has the boxes a page wraps both in. `ShyHeadHost`: the pinned component around it. `CommonShyHead.Pin`: its box in the page's column |
 | `CommonShyTravel.cs` | `ShyTravel.Plan`: what the head has (`ShyHead`) and the bar it goes into (`ShyBar`), answered with each piece's way |
-| `CommonShyHeader.cs` | the parts: `ShyLedger` (where the pieces are laid out), `ShyPath` (one way), `ShyShrink` (the size a run docks at, matched by width), `BackToTop` (the bar's cover as the way up) |
+| `CommonShyHeader.cs` | the parts: `ShyLedger` (where the pieces are laid out; a bar button of a glyph alone comes out of the same glyph in the head's), `ShyPath` (one way), `ShyShrink` (the size a run docks at, matched by width), `BackToTop` (the bar's cover as the way up) |
 | `Rules\CommonShyHeaderRules.cs` | when each piece leaves, travels and lands: shares of the collapse, never durations |
 | `Themes\WinUi\Structure\Views\Detail\WinUiShyBar.cs`, `Themes\Classic\Structure\Views\Detail\ClassicShyBar.cs` | each theme's bar: 48 with the page's own buttons at its end; 56 with Play and Follow as words, which the head's buttons turn into on the way |
 
 **A page writes** the head as it always was, each piece in the stage's box for what becomes of it (`Cover`, `Title`, `Facts`, `Play`, `Others`; `Lead`, `Words`, `Beside` and `Leaves` for what
 goes), its bar, and what the head brings to that bar (`Brings`). The album's and the playlist's heads sit in the core's list, which pins and collapses them itself, so their `HeroHost` drives
 a stage of its own. A bar that is on show from the start (Classic's artist page at Huge) says so with `ShyBar.Stands`: it is a row of the page and rides up with the head's foot.
+WinUI's library column of a podcast has such a head as well, the first item of its list. The whole head is one plate that opens the page: the plate goes up with the page under
+the pieces, and where the column has no room for the buttons beside the name, the bar has a play disc and the link of its own (`WinUiLibraryPaneTiers.BarEnd`).
 
 **What breaks it.**
 - Every way is an engine `ScrollEffect` baked from the laid-out places: it stops where the scroll stops and runs back the way it came. Nothing here may run on a clock.
@@ -1250,8 +1252,8 @@ the table's filter. `Detail.Config.SlimHead` / `HoverHeart` / `PlainRows` (PR 20
 ### The podcast show page (T9c, retired)
 
 T9c drew the show page as the shared detail frame with a rail of podcast slots and the episode reader (`StyleKeys.ShowReader`, `ShowReaderStyle`), and the library's
-podcast column as the `Library.ShowPane` view over the same reader. Both are gone (contract 2.5, the podcast-row-open line's 1.118): the show route and the library's show column mount the podcast
-pages (`Podcasts\PodcastPages*.cs`: `Pages.PodcastShow` / `Pages.Audiobook`, `ViewKeys.PodcastPages.cs`; the library's column is `PodcastPages.LibraryPane`). The
+podcast column as the `Library.ShowPane` view over the same reader. Both are gone (contract 2.5, the podcast-row-open line's 1.118): the show route mounts the podcast
+pages (`Podcasts\PodcastPages*.cs`: `Pages.PodcastShow` / `Pages.Audiobook`, `ViewKeys.PodcastPages.cs`), the library's column `PodcastPages.LibraryPane`. The
 core rules the pages still read are `ShowListRules` (the rows' demand, the find, the view prefs' key), `ShowViewPrefs`, `ShowCadence`, `ShowLedger.IsFresh` and the
 episode row style (`StyleKeys.EpisodeRow`, the playlist table's episode rows).
 

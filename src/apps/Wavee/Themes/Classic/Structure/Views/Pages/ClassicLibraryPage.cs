@@ -328,7 +328,7 @@ internal static partial class ClassicLibraryPage
         {
             Key = "lib:collapsed", Animate = s_arm, Direction = 1, Grow = 1f, ClipToBounds = true,
             // The root rung's head is the kind chips and the title (C-Library-Compact), so the breadcrumb stands only over a rung that is a leaf.
-            Children = depth == 0 ? [wrapper] : [CrumbBar(p.Crumbs, p.PickDepth), wrapper],
+            Children = depth == 0 ? [wrapper] : [CrumbBar(p.Crumbs, p.PickDepth, c), wrapper],
         };
     }
 
@@ -336,13 +336,17 @@ internal static partial class ClassicLibraryPage
     /// <para>KEYED. It is the first child of the collapsed library's root and the nav column is the first child of the wide one, so with both unkeyed the reconciler paired the two by
     /// ordinal and reused ONE node for both — which handed the nav column this box's static <c>Width</c> in place of its own bound one (a static↔bound flip on a reused node is never
     /// re-wired — the engine's BindContract flags it). The key is what makes the crossing a remount.</para></summary>
-    static Element CrumbBar(IReadOnlyList<string> crumbs, Action<int> onPick) => new BoxEl
+    static Element CrumbBar(IReadOnlyList<string> crumbs, Action<int> onPick, PageCache c) => new BoxEl
     {
         Key = "lib:crumbs",
         Direction = 1, Shrink = 0f,
         Children =
         [
-            new BoxEl { Padding = new Edges4(Spacing.M, Spacing.S, Spacing.M, Spacing.S), Children = [BreadcrumbBar.Create(crumbs, onPick)] },
+            // Under a structure that borrows the page the words stand on its column G, as all it draws does (a crumb pads its own by 1).
+            Led(c, "lib:crumbs:row", new BoxEl
+            {
+                Padding = new Edges4(c.Nav is { } nav ? nav.ItemLead - 1f : Spacing.M, Spacing.S, Spacing.M, Spacing.S), Children = [BreadcrumbBar.Create(crumbs, onPick)],
+            }, fills: true),
             new BoxEl { Height = 1f, Fill = Tok.StrokeDividerDefault },
         ],
     };

@@ -158,13 +158,21 @@ internal sealed class ShyLedger
         return rest.W > 0f;
     }
 
-    /// <summary>How far a button's words stand in it: the leading edge of its widest run (the label, not the glyph before it); 0 without any.</summary>
-    public float WordsX(SceneStore? scene, int piece)
+    /// <summary>How far a button's words stand in it: the leading edge of its widest run (the label, not the glyph before it); 0 without any. With <paramref name="other"/>
+    /// (the button of the bar's own it becomes, which may be the glyph alone): of the run that one shows, where this has it too.</summary>
+    public float WordsX(SceneStore? scene, int piece, int other = -1)
     {
         if (scene is null || _nodes[piece].IsNull || !scene.IsLive(_nodes[piece])) return _words[piece];
-        NodeHandle run = default;
+        NodeHandle run = default, theirs = default;
         float widest = 0f;
-        Widest(scene, _nodes[piece], ref run, ref widest);
+        if (other >= 0 && !_nodes[other].IsNull && scene.IsLive(_nodes[other])) Widest(scene, _nodes[other], ref theirs, ref widest);
+        if (!theirs.IsNull)
+        {
+            var says = scene.Paint(theirs).Text;
+            Last(scene, _nodes[piece], node => scene.Paint(node).Text == says, ref run);
+        }
+        widest = 0f;
+        if (run.IsNull) Widest(scene, _nodes[piece], ref run, ref widest);
         return _words[piece] = run.IsNull ? 0f : scene.AbsoluteLayoutRect(run).X - scene.AbsoluteLayoutRect(_nodes[piece]).X;
     }
 

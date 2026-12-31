@@ -96,7 +96,12 @@ public sealed record PodcastMenuItem(string Label, string? Sub, string Glyph, bo
 /// caught-up line). <see cref="Accent"/> false = caught up: a standard button, no accent. <see cref="Progress"/> &lt; 0: no bar.</summary>
 public sealed record PodcastSmart(
     PodcastSmartKind Kind, string EpisodeId, string Label, string Why, string EpisodeTitle, string Sub, float Progress, bool Accent,
-    ImmutableArray<PodcastMenuItem> Menu);
+    ImmutableArray<PodcastMenuItem> Menu)
+{
+    /// <summary>Caught up with a show that has a rhythm: the day its next episode is likely, alone ("Sep 3"), for a place with no room for the sentence
+    /// <see cref="Sub"/> says it in. Else "".</summary>
+    public string NextOn { get; init; } = "";
+}
 
 /// <summary>One group of the episode list: "New since your last visit" (<see cref="Fresh"/>, offers Mark all as played), a month ("October"), or a
 /// serial's "In order". <see cref="Count"/> is how many of its rows show. <see cref="Rows"/> index <see cref="PodcastShowView.Episodes"/>.</summary>
@@ -276,10 +281,12 @@ public sealed record PodcastShowPageProps
     public DragSource? CoverDrag { get; init; }
 }
 
-/// <summary>The props of <see cref="ViewKeys.LibraryShowEpisodes"/>: the library's plain list of one show's episodes. <see cref="View"/> is the show
-/// page's own snapshot with nothing filtered (every episode the membership has loaded, newest first, in <see cref="PodcastShowView.Episodes"/>); the
-/// list reads only its load state, its episodes and <see cref="PodcastShowView.HasMore"/>. A row's verbs are the show page's own: a click opens the
-/// episode (<see cref="Open"/>), the play button plays or pauses it (<see cref="Play"/>), the "…" and a right-click open <see cref="RowMenu"/>.</summary>
+/// <summary>The props of <see cref="ViewKeys.LibraryShowEpisodes"/>: the library's list of one show's episodes. <see cref="View"/> is the show page's
+/// own snapshot with nothing filtered (every episode the membership has loaded, newest first, in <see cref="PodcastShowView.Episodes"/>): a list needs
+/// its load state, its episodes and <see cref="PodcastShowView.HasMore"/>, and a structure that heads the list with the show reads its
+/// <see cref="PodcastShowView.Head"/>, <see cref="PodcastShowView.Ledger"/> and <see cref="PodcastShowView.Smart"/> too. A row's verbs are the show
+/// page's own: a click opens the episode (<see cref="Open"/>), the play button plays or pauses it (<see cref="Play"/>), the "…" and a right-click open
+/// <see cref="RowMenu"/>. The way to the show's own page is <see cref="PodcastPagePlace.OpenFull"/>.</summary>
 public sealed record LibraryShowEpisodesProps
 {
     /// <summary>Stable per show: key the list and its scroller under it.</summary>
@@ -294,6 +301,15 @@ public sealed record LibraryShowEpisodesProps
     public required Action LoadMore { get; init; }
     /// <summary>A row's drag payload, built when a drag promotes (as <see cref="PodcastShowPageProps.RowDrag"/>). Null: the rows carry no drag.</summary>
     public Func<string, object?>? RowDrag { get; init; }
+    /// <summary>Plays <see cref="PodcastShowView.Smart"/>'s episode, or pauses it while it is the one playing (as
+    /// <see cref="PodcastShowPageProps.PlaySmart"/>). Null: the list has no head to play from.</summary>
+    public Action? PlaySmart { get; init; }
+    /// <summary>The show's own menu, for a head's "…" (as <see cref="PodcastShowPageProps.ShowMenu"/>). Null: none.</summary>
+    public Func<ContextMenuModel?>? ShowMenu { get; init; }
+    /// <summary>A head cover's drag source: the show, as <see cref="PodcastShowPageProps.CoverDrag"/> carries it. Null: the cover carries no drag.</summary>
+    public DragSource? CoverDrag { get; init; }
+    /// <summary>Asks again for a show whose episodes did not come. Null: the failed state offers no way to.</summary>
+    public Action? Retry { get; init; }
 }
 
 /// <summary>One chapter of an episode: where it starts, its length and how far the listener is through it (0..1).</summary>

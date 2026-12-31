@@ -32,9 +32,9 @@ public static partial class ViewKeys
     /// Props: <see cref="LibrarySavedEpisodesProps"/>.</summary>
     public static readonly ViewKey<LibrarySavedEpisodesProps> LibrarySavedEpisodes = new("Library.SavedEpisodes");
 
-    /// <summary>The podcasts library's detail column for a picked show: its episodes as a plain virtualised list, newest first, one compact row each (the
-    /// play state on hover and on the playing row, the title, one quiet meta line, a thin bar while in progress, the "…" on hover). Nothing else: the
-    /// show's own page keeps the hero, the actions, About, the filters and the month groups (owner, 2026-11-29). Mounted by <c>LibraryEpisodesScreen</c>.
+    /// <summary>The podcasts library's detail column for a picked show: its episodes as one virtualised list of compact rows (owner, 2026-11-29: a simple
+    /// list; the show's own page keeps the hero, About, the filters and the month groups). Classic and Zune draw the rows alone; WinUI heads them with
+    /// the show (cover, name, how much is left), its Resume and "Open show" (owner, 2026-12-30). Mounted by <c>LibraryEpisodesScreen</c>.
     /// Props: <see cref="LibraryShowEpisodesProps"/>.</summary>
     public static readonly ViewKey<LibraryShowEpisodesProps> LibraryShowEpisodes = new("Library.ShowEpisodes");
 }
