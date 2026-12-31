@@ -78,32 +78,20 @@ public static partial class Stage
     /// <summary>The swap key of the playing track: its row slot (stable across a metadata refresh of the same track), "" for none.</summary>
     public static string SwapKey(Track track) => track.IsValid ? track.Slot.ToString(System.Globalization.CultureInfo.InvariantCulture) : "";
 
-    /// <summary><paramref name="meta"/> held to the track playing NOW (the render that builds a swap part): once another track plays, the
-    /// line keeps answering this track's facts. A part's own components re-render on the track key before the part is swapped out, so
+    /// <summary><paramref name="artists"/> held to the track playing NOW (the render that builds a swap part): once another track plays, the
+    /// line keeps answering this track's artists. A part's own components re-render on the track key before the part is swapped out, so
     /// without the hold the leaving title faded out over the NEXT song's artists.</summary>
-    public static Func<int, Theming.Contracts.StageMetaFacts> HoldMeta(StageCtx stage, Func<int, Theming.Contracts.StageMetaFacts> meta)
+    public static Func<Theming.Contracts.StageArtistsFacts> HoldArtists(StageCtx stage, Func<Theming.Contracts.StageArtistsFacts> artists)
     {
         long slot = stage.TrackKey.Peek() >> 32;
-        Theming.Contracts.StageMetaFacts held = default;
+        Theming.Contracts.StageArtistsFacts held = default;
         bool has = false;
-        return heroArtist =>
-        {
-            if ((stage.TrackKey.Value >> 32) != slot && has) return held;   // the part's track left: it is fading out with its own line
-            held = meta(heroArtist);
-            has = true;
-            return held;
-        };
-    }
-
-    /// <summary>The chips held to the track playing now, as <see cref="HoldMeta"/> holds the artists line.</summary>
-    public static Func<IReadOnlyList<Theming.Contracts.StageChipFact>> HoldChips(StageCtx stage, Func<IReadOnlyList<Theming.Contracts.StageChipFact>> chips)
-    {
-        long slot = stage.TrackKey.Peek() >> 32;
-        IReadOnlyList<Theming.Contracts.StageChipFact>? held = null;
         return () =>
         {
-            if ((stage.TrackKey.Value >> 32) != slot && held is not null) return held;
-            return held = chips();
+            if ((stage.TrackKey.Value >> 32) != slot && has) return held;   // the part's track left: it is fading out with its own line
+            held = artists();
+            has = true;
+            return held;
         };
     }
 

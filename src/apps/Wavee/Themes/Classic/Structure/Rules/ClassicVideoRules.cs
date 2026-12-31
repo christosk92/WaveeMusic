@@ -31,7 +31,7 @@ public static class ClassicVideoRules
     // ── the hover glyph ──────────────────────────────────────────────────────────────────────────────────────────────
 
     /// <summary>A hover-revealed chrome glyph's icon (the tooltip names the DESTINATION). Its box and the strip it sits on are the window
-    /// tier's (`ClassicStageTiers.Panel`: 24 on a 30 strip, 40 on a 40 strip at Compact).</summary>
+    /// tier's (`ClassicPanelContentTiers.For`: 24 on a 30 strip, 40 on a 40 strip at Compact).</summary>
     public const float GlyphSize = 11f;
 
     /// <summary>The glyph plate's hover and pressed alpha over the on-media ink.</summary>
@@ -68,6 +68,6 @@ public static class ClassicVideoRules
     public const float NoVideoText = 12f, NoVideoAspect = 16f / 9f;
 
     /// <summary>The title row's heart and "..." glyphs (C-Video-Huge); their 32 boxes and the 12 gap are the tier's
-    /// (`ClassicStageTiers.VideoTitleButton` / `VideoTitleGap`).</summary>
+    /// (`ClassicPanelContentTiers.VideoTitleButton` / `VideoTitleGap`).</summary>
     public const float TitleGlyph = 16f;
 }

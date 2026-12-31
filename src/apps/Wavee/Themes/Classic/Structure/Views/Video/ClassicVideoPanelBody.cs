@@ -35,7 +35,7 @@ internal sealed class ClassicVideoPanelBody : Component
         var props = UseProps<PanelProps>();
         var overlay = UseContext(Overlay.Service);
         var facts = UseContext(ThemeFactsContext.Signal);
-        var tier = ClassicStageTiers.PanelOf(facts is null ? TierFacts.Unknown : facts.Value.Tiers);
+        var tier = ClassicPanelContentTiers.Of(facts is null ? TierFacts.Unknown : facts.Value.Tiers);
         var now = props.NowPlaying;
         var track = now.NowTrack();
         props.SubscribeVideoBody();
@@ -56,7 +56,7 @@ internal sealed class ClassicVideoPanelBody : Component
                     Enter = s_fade, Exit = s_fade, Transition = MotionTok.ControlNormal,
                     Children = [Embed.Comp(new HeartProps(actions), static () => new TitleHeart()), More(actions, overlay)],
                 });
-            content.Add(new BoxEl { Key = "video:title", Direction = 0, AlignItems = FlexAlign.Center, Gap = ClassicStageTiers.VideoTitleGap, MinWidth = 0f, Children = row.ToArray() });
+            content.Add(new BoxEl { Key = "video:title", Direction = 0, AlignItems = FlexAlign.Center, Gap = ClassicPanelContentTiers.VideoTitleGap, MinWidth = 0f, Children = row.ToArray() });
         }
         content.Add(new BoxEl { Height = 1f, Shrink = 0f, Fill = Tok.StrokeCardDefault });
         content.Add(R.Type.Eyebrow(Loc.Get(Strings.Player.VideoUpNext)) with { Color = Tok.TextTertiary });
@@ -79,7 +79,7 @@ internal sealed class ClassicVideoPanelBody : Component
     /// <summary>A 32 x 32 subtle glyph button of the title row.</summary>
     static BoxEl TitleGlyph(string glyph, ColorF ink, Action? onClick) => new()
     {
-        Width = ClassicStageTiers.VideoTitleButton, Height = ClassicStageTiers.VideoTitleButton, Shrink = 0f, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center,
+        Width = ClassicPanelContentTiers.VideoTitleButton, Height = ClassicPanelContentTiers.VideoTitleButton, Shrink = 0f, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center,
         Corners = Radii.ControlAll, Fill = Tok.FillSubtleTransparent, HoverFill = Tok.FillSubtleSecondary, PressedFill = Tok.FillSubtleTertiary,
         BrushTransitionMs = Design.Motion.Faster, Role = AutomationRole.Button, Focusable = true, AllowFocusOnInteraction = false, Cursor = CursorId.Hand,
         OnClick = onClick,

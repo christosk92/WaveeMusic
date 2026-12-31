@@ -108,14 +108,14 @@ public static partial class Visualizer
     }
 
     /// <summary>The Centered board's ring: <see cref="StripRingCount"/> radial capsules about the centre of a square box of
-    /// <see cref="Stage.Layout.RingBoxRatio"/> × <paramref name="cover"/>, inner radius 0.725 × cover, width 1.25 % of the cover, length
+    /// <see cref="Stage.Ring.BoxRatio"/> × <paramref name="cover"/>, inner radius 0.725 × cover, width 1.25 % of the cover, length
     /// 1.9 % + 12 % × v (the board's 6 + 38 of a 320 cover), the accent at alpha 0.3 + 0.5·v. The cover itself is the Hero's node.</summary>
     public static Element RingAround(Slab slab, float cover)
     {
         int n = StripRingCount;
         float motion = FluentMotion;
-        float box = Stage.Layout.RingBoxRatio * cover, c0 = 0.5f * box;
-        var (radius, bw, len0, gain) = Stage.Layout.RingMetrics(cover);
+        float box = Stage.Ring.BoxRatio * cover, c0 = 0.5f * box;
+        var (radius, bw, len0, gain) = Stage.Ring.Metrics(cover);
         var angle = new float[n]; var cos = new float[n]; var sin = new float[n]; var map = new int[n];
         for (int k = 0; k < n; k++) { angle[k] = Geo.RingAngle(k, n); cos[k] = MathF.Cos(angle[k]); sin[k] = MathF.Sin(angle[k]); map[k] = Geo.RingBand(k, n); }
         var buf = new FluentSpriteBuffer(n);

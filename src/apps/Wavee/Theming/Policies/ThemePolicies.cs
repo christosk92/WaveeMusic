@@ -20,7 +20,7 @@ namespace Wavee.Theming;
 /// <param name="Panel">The right panel and the mini player.</param>
 /// <param name="PlayerBar">The player bar's pressure levels.</param>
 /// <param name="Chrome">The title-bar row's budget.</param>
-/// <param name="Stage">The fullscreen stage's layout classes.</param>
+/// <param name="Stage">The full-screen player's plan.</param>
 public sealed record ThemePolicies(NavPanePolicy NavPane, PanelPolicy Panel, PlayerBarPolicy PlayerBar, ChromePolicy Chrome, StagePolicy Stage)
 {
     /// <summary>The shell as it shipped before themes (what Wavee Classic declares). Published until a composition is

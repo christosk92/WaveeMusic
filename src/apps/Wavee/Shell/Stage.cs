@@ -86,9 +86,25 @@ public static partial class Stage
             => shown == PictureKind.Visualizer ? Visualizer.Catalog.NeedsOf(face)
              : ShowsSpectrum(shown, spectrum) ? Visualizer.Need.Spectrum : Visualizer.Need.None;
 
-        /// <summary>A spectrum is drawn with this picture (a setting of the cover and the photo).</summary>
-        public static bool ShowsSpectrum(PictureKind shown, SpectrumStyle spectrum)
-            => spectrum != SpectrumStyle.Off && shown is PictureKind.Cover or PictureKind.Artist;
+        /// <summary>The pictures a spectrum can be drawn with: the cover and the photo.</summary>
+        public static bool TakesSpectrum(PictureKind k) => k is PictureKind.Cover or PictureKind.Artist;
+
+        /// <summary>A spectrum is drawn with this picture.</summary>
+        public static bool ShowsSpectrum(PictureKind shown, SpectrumStyle spectrum) => spectrum != SpectrumStyle.Off && TakesSpectrum(shown);
+
+        /// <summary>The picture's name (a loc key), the same word in both players and in Settings.</summary>
+        public static string NameKey(PictureKind k) => k switch
+        {
+            PictureKind.Vinyl => Strings.Player.Style.Vinyl,
+            PictureKind.Cd => Strings.Player.Style.Cd,
+            PictureKind.Cassette => Strings.Player.Style.Cassette,
+            PictureKind.Reel => Strings.Player.Style.Reel,
+            PictureKind.Canvas => Strings.Player.Style.Canvas,
+            PictureKind.Artist => Strings.Stage.Pictures.ArtistPhoto,
+            PictureKind.Visualizer => Strings.Stage.Mode.Visualizer,
+            PictureKind.Video => Strings.Stage.Mode.Video,
+            _ => Strings.Player.Style.Cover,
+        };
 
         /// <summary>The spectrum as drawn: a ring needs a cover in its middle, so the photo draws the line instead.</summary>
         public static SpectrumStyle SpectrumOf(PictureKind shown, SpectrumStyle stored)

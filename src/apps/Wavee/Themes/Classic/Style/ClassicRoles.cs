@@ -387,12 +387,5 @@ public static class ClassicRoles
             ShellTintAlpha: new ModePair<float>(0.10f, 0.22f)),
     };
 
-    private static LyricsInkRoles Lyrics() => new(
-        ThemePlateAlpha: 0.92f,
-        RingTrackThemeAlpha: 0.55f,
-        RingTrackOnMediaAlpha: 0.30f,
-        // On a dark stage the ink (a halo adds luminance), on a light stage the VEIL (blurred near-black under near-black subtracts and
-        // reads as a smudge), and half of it survives on the light stage.
-        BloomOnMedia: ColorRole.By(static k => ArmDark(k) ? ArmInk(k) : ArmVeil(k)),
-        BloomScale: new ModePair<float>(0.5f, 1f));
+    private static LyricsInkRoles Lyrics() => new(ThemePlateAlpha: 0.92f, RingTrackThemeAlpha: 0.55f);
 }

@@ -2746,7 +2746,7 @@
       "lyrics.ai": "Each word lights up as it is sung, timed on this PC.",
       "lyrics.playerStyle": "How the art looks in Now playing.",
       "lyrics.playerStyle.finish": "The finish of the Vinyl and Pocket player styles.",
-      "lyrics.stage.layout": "How the full screen arranges the art, the lyrics and the visualizer.",
+      "lyrics.stage.picture": "What the full screen shows as its picture.",
       "lyrics.stage.spectrum": "A spectrum of the music under the cover.",
       "lyrics.mini.face": "What the mini player shows: the cover, the lyrics or the controls.",
       "lyrics.mini.artColour": "The mini player takes its colours from the album art."
@@ -2898,7 +2898,7 @@
   "mini": {
     "$comment": "The mini player window (#197): the always-on-top player in four shapes.",
     "title": "Mini player",
-    "back": "Back to Wavee",
+    "back": "Open Wavee",
     "options": "Options",
     "onTop": "Keep on top",
     "shape": "Shape",
@@ -2908,7 +2908,7 @@
     "square": "Square",
     "tall": "Tall",
     "lyrics": "Lyrics",
-    "artColour": "Colour from album art",
+    "artColour": "Colour from the cover",
     "playOn": "Play on",
     "instrumental": "Instrumental · no lyrics",
     "noLyrics": "No synced lyrics for this song"
@@ -5439,6 +5439,35 @@
       "overview": "Overview"
     },
     "exit": "Exit full screen",
+    "pictures": {
+      "$comment": "The picture of the full-screen player: the words over it are stage.mode.*, the names of the pictures player.style.*; here the list of all of them and the settings under it.",
+      "title": "Picture",
+      "all": "All pictures",
+      "artistPhoto": "Artist photo",
+      "spectrum": "Music spectrum"
+    },
+    "panel": {
+      "$comment": "What stands beside the picture, and the settings of the lyrics and of Up next.",
+      "title": "Beside the picture",
+      "none": "Nothing",
+      "settings": "Settings of this panel",
+      "textSize": "Text size",
+      "small": "Small",
+      "medium": "Medium",
+      "large": "Large",
+      "translation": "Translation",
+      "translationNone": "Translation (none for this song)",
+      "romanization": "Romanization",
+      "noLyrics": "No lyrics for this song",
+      "left": "{songs}, {length}",
+      "thenAutoplay": "Then similar songs, by autoplay",
+      "thenStops": "Then it stops"
+    },
+    "controls": {
+      "$comment": "The controls under the picture, and what the menu behind the dots switches.",
+      "more": "More",
+      "keep": "Keep the controls on screen"
+    },
     "theatreMode": "Theatre mode",
     "fillScreen": "Fill the screen",
     "audioTag": "Audio",
@@ -5617,8 +5646,10 @@
       "calmSub": "Calmer visualizers: smaller swings, a softer beat, no flashes",
       "moments": "Change with the music",
       "momentsSub": "Every eight bars, on the downbeat, the visualizer turns to the album art's next colour",
-      "layout": "Layout",
-      "layoutSub": "How the full-screen Visualizer view is laid out"
+      "pictureSub": "What the full-screen player shows as its picture",
+      "panelSub": "Lyrics, the next songs or the artist, beside the picture",
+      "lyricsSizeSub": "The lyrics in the full-screen player",
+      "keepControlsSub": "Otherwise they fade after three seconds while music plays"
     },
     "verse": {
       "noLyrics": "No lyrics for this track",
@@ -5642,8 +5673,8 @@
     },
     "diag": {
       "title": "Fullscreen & visualizer",
-      "mode": "Mode",
-      "layout": "Layout",
+      "picture": "Picture",
+      "panel": "Panel",
       "fft": "FFT per publish",
       "leases": "Lease tier",
       "delay": "Output delay",

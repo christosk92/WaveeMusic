@@ -29,7 +29,7 @@ public static class ClassicQueueRules
     public static float HeaderSubExtent => HeaderExtent + Spacing.XXS + 16f;
 
     /// <summary>A section header's slot when its row is at least <paramref name="target"/> tall (the Compact window's 40, so its "Clear" is a
-    /// 40-tall target: <c>ClassicStageTiers.Panel</c>); <see cref="HeaderExtent"/> at the desktop row.</summary>
+    /// 40-tall target: <c>ClassicPanelContentTiers.For</c>); <see cref="HeaderExtent"/> at the desktop row.</summary>
     public static float HeaderExtentFor(float target) => Spacing.M + MathF.Max(HeaderRowH, target) + Spacing.XS;
 
     /// <summary>The Autoplay header's slot at that row (its hint line under it).</summary>

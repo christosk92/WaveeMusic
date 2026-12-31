@@ -728,7 +728,7 @@ public static partial class Stage
         Element Panes(StageCtx ctx, Func<Element, Element> frame, Func<Element> empty)
             => Flow.KeepAlive(() => Held(ctx.Pane.Value), static p => "pane:" + (int)p, p => p switch
             {
-                PaneKind.Lyrics => frame(Lyrics.StagePane(ctx.Slab.Accent)),
+                PaneKind.Lyrics => frame(Lyrics.StagePane(ctx.Colours)),
                 PaneKind.Queue => frame(Queue.StagePane()),
                 PaneKind.Artist => frame(ViewSlots.View(ViewKeys.StageArtistPane, _artist ??= ArtistPaneProps(ctx))),
                 PaneKind.Pictures => frame(ViewSlots.View(ViewKeys.StageGallery, _pictures ??= new StageGalleryProps { Stage = ctx, Verbs = StageSettingsVerbs.Gallery, VideoMenu = s_videoMenu })),

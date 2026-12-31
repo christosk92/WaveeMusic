@@ -74,8 +74,6 @@ public static partial class Visualizer
 
         public readonly FloatSignal[] Bands = Make(Visualizer.Bands.Count, 0f), Peaks = Make(Visualizer.Bands.Count, 0f);
         public readonly FloatSignal Low = new(0f), Mid = new(0f), High = new(0f), Level = new(0f), Kick = new(0f), BeatPhase = new(0f);
-        /// <summary>The stage backdrop Field's opacity (Stage.UI.cs Backdrop).</summary>
-        public readonly FloatSignal BaseFieldOp = new(Stage.Tone.BaseFieldA);
         public readonly Signal<int> BeatIndex = new(0);
         public readonly Signal<Source> Source = new(Visualizer.Source.Breath);
         /// <summary>The accent cross-fade's live value (Stage.Tone.CrossFadeMs) — the hairline, the ring strokes, the glow tint.</summary>
@@ -205,8 +203,8 @@ public static partial class Visualizer
             bool playing = Playback.IsPlaying.Value;
             bool occluded = hooks.WindowOccluded?.Value ?? false;
             bool stageUp = Shell.Ui.ImmersiveLyrics.Value, reduced = Design.Reduced, settled = core._settled.Value;
-            // nothing it drives per frame is on screen while the picture covers the stage: it runs there only to land a fade
-            bool shown = Demand.Shown(ctx.Mode.Value, ctx.AudioFace.Value);
+            // under a picture it draws nothing of (the cover, a deck, the video) it runs only to land a fade
+            bool shown = Demand.Shown(ctx.PictureNow.Value, ctx.Pane.Value, ctx.SpectrumPref.Value);
             bool run = Demand.Ticks(stageUp, playing, shown, settled, occluded, reduced);
             core.Run = run;
             core.WouldRun = Demand.Ticks(stageUp, playing, shown: true, settled, occluded, reduced);
@@ -237,19 +235,11 @@ public static partial class Visualizer
 
     /// <summary>The box a face fills and how it is shown. <see cref="Preview"/>: a gallery tile (fewer parts, no blur, no
     /// per-frame sim if avoidable); <see cref="Poster"/>: a FROZEN tile bound to the poster slab — mount no sim, no ticker.
-    /// The SAFE rect (stage coordinates, <c>Stage.Layout.FaceSafe</c>) is where a stage face centres its subject: clear of
-    /// the now-playing card, the caption and the transport; 0/0/0/0 (a preview) means the whole box. <see cref="Ambient"/>: the
-    /// face runs BEHIND a layout that owns the cover and titles, so it drops its own now-playing parts (<see cref="Catalog.HasAmbient"/>).
-    /// The SIDE rect (<c>SideLeft..SideBottom</c>, stage coordinates; 0/0/0/0 = none) is a second free region a structure publishes where a part
-    /// it draws over the face leaves room BESIDE it rather than above it (Zune's Card arrangement: the column right of the now-playing card): a
-    /// face that lays out words (Verse) may stand there when the safe rect above the part cannot hold them. Appended (contract 1.103).</summary>
+    /// The SAFE rect (stage coordinates, <c>Stage.Layout.Subject</c>) is where a stage face centres its subject: the picture's column beside a panel,
+    /// else the stage between the words and the title; 0/0/0/0 (a preview) means the whole box.</summary>
     public readonly record struct FaceSpec(float W, float H, bool Preview, string? CoverUrl,
-        bool Poster = false, float SafeLeft = 0f, float SafeTop = 0f, float SafeRight = 0f, float SafeBottom = 0f, bool Ambient = false,
-        float SideLeft = 0f, float SideTop = 0f, float SideRight = 0f, float SideBottom = 0f)
+        bool Poster = false, float SafeLeft = 0f, float SafeTop = 0f, float SafeRight = 0f, float SafeBottom = 0f)
     {
-        /// <summary>The structure published a side region (<see cref="SideLeft"/>..<see cref="SideBottom"/>).</summary>
-        public bool HasSide => SideRight > SideLeft && SideBottom > SideTop;
-
         /// <summary>Where a face's square subject of side <paramref name="size"/> sits (audit B3, V2): no larger than the SAFE rect, centred
         /// on it and lifted <paramref name="lift"/> of its height above that centre, then held inside it. Without a safe rect (a preview) the
         /// rect is the face's whole box, so the subject sits where the face has always put it.</summary>
@@ -350,54 +340,9 @@ public static partial class Visualizer
         }
     }
 
-    /// <summary>One blob of the stage's backdrop Field, tinted by palette ROLE and cross-faded with the palette: its
-    /// gradient runs from the fade's start colours to its target (<c>GradientTo</c>), mixed by the slab's bound
-    /// <c>FadeMix</c> — the component re-renders once per fade START, never per tick.</summary>
-    sealed class BackdropBlob : DriftingDisc
-    {
-        public sealed record Props(int Index, float Diameter, float W, float H, Slab Slab);
-        public override Element Render()
-        {
-            var p = UseProps<Props>();
-            var start = p.Slab.FadeFrom.Value;
-            var end = p.Slab.FadeTo.Value;
-            Drift(p.Index, p.W, p.H);
-            return new BoxEl
-            {
-                Width = p.Diameter, Height = p.Diameter, Corners = Radii.Circle(p.Diameter), HitTestVisible = false,
-                Gradient = Disc(TintOf(in start, p.Index), AlphaOf(p.Index)), GradientTo = Disc(TintOf(in end, p.Index), AlphaOf(p.Index)),
-                GradientMix = (Prop<float>)p.Slab.FadeMix,
-            };
-        }
-
-        static ColorF TintOf(in Palette pal, int i) => Field.BlobTint(in pal, i);
-        static float AlphaOf(int i) => Field.BlobAlpha(i);
-    }
-
-    /// <summary>The stage's always-on backdrop layer (Stage.UI.cs Backdrop): four drifting blobs in the palette's roles,
-    /// cross-fading with it, at <paramref name="opacity"/> (the slab's BaseFieldOp). The four blobs drift every frame under
-    /// the whole stage: a RepaintBoundary keeps that drift in this slice instead of re-rastering every stage tile (art,
-    /// scrim, bars, caption) above and below it. They are pure radial gradients, so the slice rasters at a quarter of the
-    /// window scale and is upsampled — the same look for 1/16 of the raster work, and no window-sized tiles held.</summary>
-    public static Element BackdropField(Slab slab, float w, float h, Prop<float> opacity, bool boundary = true)
-    {
-        float m = MathF.Max(w, h), d = 1.1f * m;
-        var kids = new List<CanvasChild>(Field.Blobs);
-        (float X, float Y)[] corners = [(-0.55f, -0.62f), (1f - 0.55f, -0.62f), (-0.55f, 1f - 0.66f), (1f - 0.58f, 1f - 0.64f)];
-        for (int i = 0; i < Field.Blobs; i++)
-            kids.Add(new CanvasChild(corners[i].X * m, corners[i].Y * m, Embed.Comp(new BackdropBlob.Props(i, d, w, h, slab), static () => new BackdropBlob()) with { Key = "blob:" + i }));
-        return new BoxEl
-        {
-            // boundary: false when the caller already draws it inside a quarter-scale boundary of its own (the stage's
-            // Backdrop rasters floor, art, Field and scrim together): a nested boundary would only add a layer.
-            Width = w, Height = h, ClipToBounds = true, HitTestVisible = false, RepaintBoundary = boundary, RasterScale = boundary ? 0.25f : 1f,
-            Opacity = opacity,
-            Children = [Canvas.Create(w, h, kids)],
-        };
-    }
 }
 
-/// <summary>THE AMBIENT GATE. A looping drift (the stage Field's blobs, a face's blobs and clouds, the hero photo's Ken Burns
+/// <summary>THE AMBIENT GATE. A looping drift (a face's blobs and clouds, the hero photo's Ken Burns
 /// pan, Verse's cloud words, Spotlight's name) is decoration that follows the music: it moves only while something PLAYS.
 /// Paused, its rows are PAUSED in place (<see cref="AnimEngine.SetPaused"/>: the pixel on screen and the loop's phase both
 /// stand still, and the render thread asks for no frames, so a paused stage presents nothing); Play resumes each row from

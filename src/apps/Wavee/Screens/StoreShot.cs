@@ -140,19 +140,22 @@ public static partial class Diagnostics
         {
             // Preferences first: the stage reads them as it mounts, so an open in the same verb lands on the asked face.
             if (v.Mode.Length > 0)
-                Prefs.Stage.SetMode((int)(v.Mode switch
+            {
+                bool visualizer = v.Mode == "visualizer";
+                Prefs.Stage.SetPicture(visualizer ? Stage.PictureKind.Visualizer : Stage.PictureKind.Cover);
+                Prefs.Stage.SetPanel(v.Mode switch
                 {
-                    "visualizer" => Stage.Mode.Visualizer,
-                    "queue" => Stage.Mode.Queue,
-                    "artist" => Stage.Mode.Artist,
-                    _ => Stage.Mode.Lyrics,
-                }));
+                    "visualizer" => Stage.PaneKind.None,
+                    "queue" => Stage.PaneKind.Queue,
+                    "artist" => Stage.PaneKind.Artist,
+                    _ => Stage.PaneKind.Lyrics,
+                }, video: false);
+            }
             if (v.Face.Length > 0)
             {
                 if (!Enum.TryParse(v.Face, ignoreCase: true, out Visualizer.Kind kind)) { Evidence.Reply("stage", "unknown-face", v.Face); return; }
                 Prefs.Stage.SetVisualizer((int)kind);
             }
-            if (v.Gallery >= 0) Prefs.Stage.SetGalleryOpen(v.Gallery == 1);
             if (v.On == 1) Stage.Open(null, "diag.shot");
             else if (v.On == 0) Stage.Close(null, "diag.shot");
             Evidence.Reply("stage", "ok", Shell.Ui.ImmersiveLyrics.Peek() ? "open" : "closed");

@@ -307,6 +307,6 @@ public interface IStageSettingsVerbs
     /// <summary>Pick a visualizer (the stored one and the always-on pick line).</summary>
     void PickFace(Visualizer.Kind face);
 
-    /// <summary>The lyrics' depth blur, 0 (off) ..100. Read the value with <c>Lyrics.Prefs.BlurStrength(onStage: false)</c>.</summary>
+    /// <summary>The lyrics' depth blur, 0 (off) ..100. Read the value with <c>Lyrics.Prefs.BlurStrength()</c>.</summary>
     void SetLyricsBlur(int strength);
 }

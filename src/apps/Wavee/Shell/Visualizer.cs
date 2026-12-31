@@ -55,11 +55,6 @@ public static partial class Visualizer
         None = 0, Level = 1, Spectrum = 2, Beats = 4, Precomputed = 8, Scope = 16, Lyrics = 32, Covers = 64, Gallery = 128,
     }
 
-    /// <summary>The now-playing content a face draws ITSELF (flags): the playing cover, the title / artist, the lyrics. Behind a
-    /// layout that already shows them (Large art, Centered) a face must not repeat them (<c>Stage.LayoutRules.BackdropKind</c>).</summary>
-    [Flags]
-    public enum NowPlaying : byte { None = 0, Cover = 1, Title = 2, Lyrics = 4 }
-
     /// <summary>The engine lease a face holds while live (§2.5). Scope implies spectrum as spectrum implies level: the
     /// engine's time-domain tap rides the spectrum lease (<c>CopyWaveform</c>), so <see cref="Scope"/> is a spectrum lease
     /// plus the per-tick waveform pull.</summary>
@@ -151,25 +146,6 @@ public static partial class Visualizer
 
         public static bool Has(Need needs, Need flag) => (needs & flag) != 0;
 
-        /// <summary>What now-playing content each face draws (a legacy kind answers for its successor): Verse IS the lyrics;
-        /// Bloom and Ring hold the cover at their centre; Type sets the title / artist / album as words; Mosaic is a wall led
-        /// by the playing cover under the big title; Spotlight is the artist's photos (or the cover, blurred) under the name.
-        /// Every other face is abstract: bands, particles, the timeline, the BPM readout.</summary>
-        public static NowPlaying NowPlayingOf(Kind k) => Successor(k) switch
-        {
-            Kind.Verse => NowPlaying.Lyrics,
-            Kind.Bloom or Kind.Ring => NowPlaying.Cover,
-            Kind.Type => NowPlaying.Title,
-            Kind.Mosaic or Kind.Spotlight => NowPlaying.Cover | NowPlaying.Title,
-            _ => NowPlaying.None,
-        };
-
-        public static bool DrawsNowPlaying(Kind k) => NowPlayingOf(k) != NowPlaying.None;
-
-        /// <summary>The faces whose now-playing content is one optional part they drop under <see cref="FaceSpec.Ambient"/>
-        /// (Bloom's and Ring's centre cover) — the ambient variant is the same face, atmosphere only.</summary>
-        public static bool HasAmbient(Kind k) => Successor(k) is Kind.Bloom or Kind.Ring;
-
         /// <summary>The lease a set of needs holds: scope ⊃ spectrum ⊃ level; beats/precomputed/covers/gallery need none.</summary>
         public static Tier TierOf(Need needs)
             => Has(needs, Need.Scope) ? Tier.Scope : Has(needs, Need.Spectrum) ? Tier.Spectrum : Has(needs, Need.Level) ? Tier.Level : Tier.None;
@@ -257,34 +233,21 @@ public static partial class Visualizer
 
     public static class Demand
     {
-        /// <summary>The lease tier for what is VISIBLE (§2.5): outside Visualizer mode only the base Field's breath shows, so the
-        /// level tier is enough whatever face is selected (V-U55); in Visualizer mode the face's own tier, raised to the open
-        /// gallery's preview tier (<see cref="Catalog.PreviewTier"/>) so a Bars preview is not dead under a Bloom stage.
-        /// Alt-tab is deliberately NOT an input; occlusion and reduced motion are.</summary>
-        public static Tier For(Kind kind, bool visualizerMode, bool galleryShown, bool stageUp, bool playing, bool ownerUs, bool audioSupported, bool occluded, bool reduced)
-            => For(Catalog.NeedsOf(kind), visualizerMode, galleryShown, stageUp, playing, ownerUs, audioSupported, occluded, reduced);
-
-        /// <summary>The same decision for an explicit set of needs — what the visualizer LAYOUTS hold (<c>Stage.LayoutRules.NeedsOf</c>:
-        /// the strip's spectrum, or the level the backdrop field breathes with), where there is no face to name.</summary>
-        public static Tier For(Need needs, bool visualizerMode, bool galleryShown, bool stageUp, bool playing, bool ownerUs, bool audioSupported, bool occluded, bool reduced)
+        /// <summary>The lease tier for what is VISIBLE (§2.5): what the picture needs (<c>Stage.PictureRules.NeedsOf</c>: the face's own needs, or the
+        /// spectrum drawn with the cover or the photo), raised to the tiles' tier (<see cref="Catalog.PreviewTier"/>) while the list of pictures is
+        /// open, so a Bars tile is not dead under a Bloom stage. Alt-tab is deliberately NOT an input; occlusion and reduced motion are.</summary>
+        public static Tier For(Need needs, bool tilesShown, bool stageUp, bool playing, bool ownerUs, bool audioSupported, bool occluded, bool reduced)
         {
             if (!stageUp || !playing || !ownerUs || !audioSupported || occluded || reduced) return Tier.None;
-            if (!visualizerMode) return Tier.Level;
-            var face = Catalog.TierOf(needs);
-            return galleryShown && Catalog.PreviewTier > face ? Catalog.PreviewTier : face;
+            var picture = Catalog.TierOf(needs);
+            return tilesShown && Catalog.PreviewTier > picture ? Catalog.PreviewTier : picture;
         }
 
-        /// <summary>The bars under the cover (Lyrics mode on a Huge 4K stage, C-Stage-Huge4K: <c>Stage.Layout.ArtBarsShown</c>) draw the
-        /// spectrum outside Visualizer mode: a level lease is raised to the spectrum while they show. Every other tier stands (None stays None:
-        /// the gates closed it).</summary>
-        public static Tier WithArtBars(Tier tier, bool artBars) => artBars && tier == Tier.Level ? Tier.Spectrum : tier;
-
-        /// <summary>Does the clock fill the scope series this tick? Under a spectrum-or-better lease, in Visualizer mode, while
+        /// <summary>Does the clock fill the scope series this tick? Under a spectrum-or-better lease, while
         /// at least one MOUNTED face reads them (<paramref name="readers"/>: the live slab's <c>ScopeReaders</c> — the stage
         /// Scope/Flow face and the LIVE gallery tiles of those kinds count themselves; an open gallery whose Scope tile is a
         /// poster is no reason).</summary>
-        public static bool PullsScope(Tier tier, bool visualizerMode, int readers)
-            => tier >= Tier.Spectrum && visualizerMode && readers > 0;
+        public static bool PullsScope(Tier tier, int readers) => tier >= Tier.Spectrum && readers > 0;
 
         /// <summary>Does the clock run? While the stage is up and not occluded/reduced, and either playing with something it
         /// drives on screen (<paramref name="shown"/>, <see cref="Shown"/>) or something is still settling (a release tail, a
@@ -292,11 +255,11 @@ public static partial class Visualizer
         public static bool Ticks(bool stageUp, bool playing, bool shown, bool settled, bool occluded, bool reduced)
             => stageUp && !occluded && !reduced && ((playing && shown) || !settled);
 
-        /// <summary>Is anything the clock drives frame by frame on screen? Not while the music video covers the stage (Video mode with
-        /// the picture: the faces, the backdrop field and the spectrum are not mounted under it); the audio face and every audio mode
-        /// are. The accent and palette fades still run there (they settle the clock, <see cref="Ticks"/>), so the hairline and the
-        /// brand mark keep their cross-fade.</summary>
-        public static bool Shown(Stage.Mode mode, bool audioFace) => mode != Stage.Mode.Video || audioFace;
+        /// <summary>Is anything the clock drives frame by frame on screen: a visualizer, a spectrum on the cover or the photo, or the live tiles in
+        /// the list of pictures? The accent and palette fades still run without one (they settle the clock, <see cref="Ticks"/>), so the next
+        /// picture that shows them has the song's colours.</summary>
+        public static bool Shown(Stage.PictureKind picture, Stage.PaneKind pane, Stage.SpectrumStyle spectrum)
+            => picture == Stage.PictureKind.Visualizer || pane == Stage.PaneKind.Pictures || Stage.PictureRules.ShowsSpectrum(picture, spectrum);
     }
 
     // ── 3. bands ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -681,18 +644,13 @@ public static partial class Visualizer
         }
     }
 
-    /// <summary>The stage's always-on backdrop (Stage.UI.cs Backdrop): four blobs on 28-36 s keyframe loops.</summary>
+    /// <summary>The slow drift of a face's own blobs (Bloom's clouds): 28-36 s keyframe loops.</summary>
     public static class Field
     {
         public const int Blobs = 4;
         /// <summary>Keyframe periods per blob (s) and the drift targets as fractions of W/H plus the end scale.</summary>
         public static readonly float[] PeriodSec = [30f, 36f, 33f, 28f];
         public static readonly (float Dx, float Dy, float Scale)[] Drift = [(0.16f, 0.12f, 1.15f), (-0.14f, 0.14f, 0.9f), (0.18f, -0.12f, 1.1f), (-0.15f, -0.13f, 1.2f)];
-        public static float BaseOpacity(float low, bool visualizer) => visualizer ? Stage.Tone.BaseFieldVisualizerA : Stage.Tone.BaseFieldA + low * Stage.Tone.BaseFieldBreathA;
-        /// <summary>The four blobs' roles: the deep tone top-left, then B, A and C — the cover's own colours, no invented hue.</summary>
-        public static FluentGpu.Foundation.ColorF BlobTint(in Palette pal, int i) => (i & 3) switch { 0 => pal.Deep, 1 => pal.B, 2 => pal.A, _ => pal.C };
-        /// <summary>A blob's own alpha: the paint colours are brighter than the deep tone, a backdrop, not a face, so they sit a step back.</summary>
-        public static float BlobAlpha(int i) => (i & 3) == 0 ? 1f : 0.82f;
     }
 
     // ── 5. the fold ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -701,11 +659,11 @@ public static partial class Visualizer
     /// <paramref name="HaveLevel"/>: a level-tap RMS is valid this tick (a level lease, no spectrum); <paramref name="Flux"/>:
     /// the last publish's spectral flux (dB); <paramref name="Onset"/>: the engine reported a NEW onset since the last tick
     /// (the clock compares <c>SpectrumInfo.OnsetSequence</c>) with <paramref name="OnsetStrength"/> 0..1;
-    /// <paramref name="Ribbons"/>: refill the Aurora ribbon arrays this tick (the clock passes Visualizer mode with an Aurora
-    /// stage or the gallery shown) — false skips the 3 × 256-sample fill, the phases still drift.</summary>
+    /// <paramref name="Ribbons"/>: refill the Aurora ribbon arrays this tick (the clock passes an Aurora stage or the
+    /// open list of pictures) — false skips the 3 × 256-sample fill, the phases still drift.</summary>
     public readonly record struct Input(
         bool Playing, bool Calm, float Sensitivity, bool HaveLive, bool Muted, float Rms,
-        long PositionMs, long DurationMs, bool HaveBands, bool HaveBeats, ushort TempoX10, bool Visualizer,
+        long PositionMs, long DurationMs, bool HaveBands, bool HaveBeats, ushort TempoX10,
         bool HaveLevel = false, float Flux = 0f, bool Onset = false, float OnsetStrength = 0f, bool Ribbons = true);
 
     /// <summary>Every scalar the slab writes after a tick. <see cref="Bar"/> is the bar under the playhead (0 before the
@@ -713,7 +671,7 @@ public static partial class Visualizer
     /// the bar, never the downbeat — a forward seek of exactly one bar included), and <see cref="DownbeatEdge"/> is true
     /// on the tick it was crossed.</summary>
     public readonly record struct Frame(
-        float Low, float Mid, float High, float Level, float Kick, int BeatIndex, float BeatPhase, float BaseFieldOp,
+        float Low, float Mid, float High, float Level, float Kick, int BeatIndex, float BeatPhase,
         int Bar, float BarPhase, int Downbeat, bool DownbeatEdge, bool HasBars,
         float Progress, float Flux, float Onset, float Energy, byte Section, Source Source);
 
@@ -877,7 +835,7 @@ public static partial class Visualizer
             if (input.Ribbons) Aurora.Fill(AuroraLow, AuroraMid, AuroraHigh, low, mid, high, _auroraL, _auroraM, _auroraH);
 
             IsSettled = !playing && Bands.Settled(Level) && _kick < 0.002f && _flux < 0.002f && _onset == 0f && RipplesSpent();
-            return new Frame(low, mid, high, level, _kick, beatIndex, phase, Field.BaseOpacity(low, input.Visualizer),
+            return new Frame(low, mid, high, level, _kick, beatIndex, phase,
                 bar, barPhase, _downbeat, edge, hasBars, progress, _flux, _onset, _energy, _section, source);
         }
 

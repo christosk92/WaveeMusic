@@ -432,10 +432,5 @@ public static class ZuneRoles
             : ColorScience.TintedDark(scheme) with { A = TintAlphaDark },
         BlendWashLadder: BlendLadder);
 
-    private static LyricsInkRoles Lyrics() => new(
-        ThemePlateAlpha: 0.92f,
-        RingTrackThemeAlpha: 0.55f,
-        RingTrackOnMediaAlpha: 0.30f,
-        BloomOnMedia: ColorRole.By(static k => ArmDark(k) ? ArmInk(k) : ArmVeil(k)),
-        BloomScale: new ModePair<float>(0.5f, 1f));
+    private static LyricsInkRoles Lyrics() => new(ThemePlateAlpha: 0.92f, RingTrackThemeAlpha: 0.55f);
 }

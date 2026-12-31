@@ -168,19 +168,6 @@ public static partial class Visualizer
             }
             if (!Preview)
             {
-                if (track.IsValid)
-                {
-                    string line = artist.Length > 0 && title.Length > 0 ? artist + " · " + title : artist + title;
-                    kids.Add(new CanvasChild(Stage.Layout.NowPlayingCardX + 4f, Stage.Layout.NowPlayingCardY + Stage.Layout.NowPlayingCardH + 28f, new BoxEl
-                    {
-                        Direction = 1, HitTestVisible = false,
-                        Children =
-                        [
-                            new TextEl(ZuneLower(Loc.Get(Strings.Player.NowPlaying))) { Size = 20f, LineHeight = 28f, Weight = 600, FontFamily = R.Type.DisplayFace, Color = Ink.Ink with { A = 0.8f } },
-                            new TextEl(line) { Size = 20f, LineHeight = 28f, FontFamily = R.Type.DisplayFace, Color = Ink.Ink with { A = 0.55f }, MaxLines = 1, Trim = TextTrim.CharacterEllipsis, MaxWidth = Stage.Layout.NowPlayingCardW },
-                        ],
-                    }));
-                }
                 var tick = _tick;
                 kids.Add(new CanvasChild(0f, 0f, Embed.Comp(() => new ZunePacer { Tick = tick, Make = static t => new TypeFrames(t) })));
             }

@@ -43,7 +43,7 @@ internal static class ClassicLyricsHeader
         kids.Add(Embed.Comp(props, static () => new ClassicLyricsSparkle()) with { Key = "ai-lyrics-header" });
         kids.Add(ClassicPanel.HeaderButton(Icons.FullScreen, facts.ExpandTip, box, () => props.Expand(begin)));
         if (props.Options is { } options)
-            kids.Add(Embed.Comp(new ClassicLyricsOptions.Props(options, ClassicStageTiers.PanelOf(ctx.Tier()).Target), static () => new ClassicLyricsOptions()) with { Key = "lyrics-options" });
+            kids.Add(Embed.Comp(new ClassicLyricsOptions.Props(options, ClassicPanelContentTiers.Of(ctx.Tier()).Target), static () => new ClassicLyricsOptions()) with { Key = "lyrics-options" });
         kids.Add(Embed.Comp(props, static () => new ClassicLyricsInspectorButton()));
         kids.Add(ClassicPanel.CloseButton(props.Close, box));
         return ClassicPanel.HeaderBox(kids.ToArray());

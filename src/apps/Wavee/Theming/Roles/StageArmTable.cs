@@ -203,49 +203,29 @@ public static class StageInk
     public static bool NowPlayingColors => ThemeHost.Policies.Value.Artwork.NowPlayingColors;
 }
 
-/// <summary>The caption's VEIL, the ground that guarantees the caption's fixed on-media inks (the lyric over the stage: previous, live and
-/// next line). The inks never change; the veil is solved for them.
-/// <para>WHERE: inside the caption's own band, never over the picture. It HUGS the text block: a box at the veil's strength exactly under the
-/// lines' laid-out rects, grown past them by <see cref="ReachX"/> on the sides and <see cref="ReachY"/> above and below, the whole growth a fade
-/// (a smoothstep ramp of gradient stops above and below, the engine's edge fade to the sides: no blur pass) so the ground dissolves outward
-/// from the text.
-/// Above and below it reaches <c>Stage.Layout.Pad</c>, the gutter every structure keeps between the caption's band and the face's safe rect above
-/// it (and the caption's own gap to the transport below), so the cover and the face are never touched; to the sides the stage's veil pad.</para>
-/// <para>HOW STRONG: the smallest alpha at which the weakest caption ink (<see cref="StageInk.InkSecondary"/>) holds the text floor
-/// (<see cref="ColorScience.TextContrast"/>) over what the stage's BACKDROP actually paints under the band: the floor (or, where the structure
-/// bakes the cover in, the cover's own pixels under the band), each of the Field's blobs at the alpha it is drawn with (its own alpha times the
-/// Field's highest opacity), all under the mode's scrim. Over moving video (an unknown ground) white and black. Never below the stage's own
-/// veil alpha (<c>Stage.Tone.CaptionVeilA</c>).</para></summary>
+/// <summary>The sung line's VEIL: the ground that lets it read over a moving picture. It HUGS the lines: at its strength exactly under them,
+/// grown past them by its reach, the whole growth a fade (a smoothstep ramp above and below, the engine's edge fade to the sides: no blur pass),
+/// so the ground dissolves outward from the text. Its strength is the smallest at which the weakest ink (<see cref="PlayerColours.Soft"/>) holds
+/// the text floor (<see cref="ColorScience.TextContrast"/>) over what a visualizer paints: the stage's ground and the four colours of its
+/// palette; never below the stage's own (<c>Stage.Tone.CaptionVeilA</c>).</summary>
 public static class StageCaptionVeil
 {
-    /// <summary>How far the veil reaches past the text block to each side (all of it the fade): the stage's caption veil pad.</summary>
-    public static float ReachX => Stage.Layout.CaptionVeilPadX;
+    /// <summary>How far the veil reaches past the lines (all of it the fade): to the sides, where the title stands, less than one of its letters.</summary>
+    const float ReachX = 40f, ReachY = 24f;
 
-    /// <summary>How far the veil reaches above and below the text block (all of it the fade): the stage's gutter, which the band keeps clear.</summary>
-    public static float ReachY => Stage.Layout.Pad;
-
-    /// <summary>The veil box's growth past the text block (negative margins on a layer the size of the block).</summary>
-    public static Edges4 Growth => new(-ReachX, -ReachY, -ReachX, -ReachY);
-
-    /// <summary>The veil (<see cref="StageCaptionVeil"/>), the first layer of the stack that hugs the caption's lines: grown past them by its reach,
-    /// full strength over the lines, faded to nothing over the growth. Above and below, a smoothstep ramp of stops over <see cref="ReachY"/>
-    /// (a static gradient, laid out by the column it sits in, so it follows the lines' height); to the sides the engine's edge fade over
-    /// <see cref="ReachX"/>. Its bounds ease when a hand-off changes the lines (<see cref="Move"/>).</summary>
-    public static Element Ground(float alpha)
+    /// <summary>The veil in <paramref name="veil"/>'s colour, the first layer of the stack that hugs the caption's lines. Its bounds ease when a
+    /// hand-off changes the lines.</summary>
+    public static Element Ground(ColorF veil, float alpha) => new BoxEl
     {
-        ColorF veil = StageInk.Veil;
-        return new BoxEl
-        {
-            Key = "cap:veil", HitTestVisible = false, Layout = Move, Margin = Growth, Direction = 1,
-            EdgeFade = new EdgeFadeSpec(EdgeMask.Horizontal, ReachX, 0f, ReachX, 0f),
-            Children =
-            [
-                new BoxEl { Height = ReachY, HitTestVisible = false, Gradient = Ui.GradientDown(Ramp(veil, alpha, rising: true)) },
-                new BoxEl { Grow = 1f, HitTestVisible = false, Fill = veil with { A = alpha } },
-                new BoxEl { Height = ReachY, HitTestVisible = false, Gradient = Ui.GradientDown(Ramp(veil, alpha, rising: false)) },
-            ],
-        };
-    }
+        Key = "cap:veil", HitTestVisible = false, Layout = Move, Margin = new Edges4(-ReachX, -ReachY, -ReachX, -ReachY), Direction = 1,
+        EdgeFade = new EdgeFadeSpec(EdgeMask.Horizontal, ReachX, 0f, ReachX, 0f),
+        Children =
+        [
+            new BoxEl { Height = ReachY, HitTestVisible = false, Gradient = Ui.GradientDown(Ramp(veil, alpha, rising: true)) },
+            new BoxEl { Grow = 1f, HitTestVisible = false, Fill = veil with { A = alpha } },
+            new BoxEl { Height = ReachY, HitTestVisible = false, Gradient = Ui.GradientDown(Ramp(veil, alpha, rising: false)) },
+        ],
+    };
 
     /// <summary>A smoothstep from clear to <paramref name="alpha"/> (or back) as five stops.</summary>
     static GradientStop[] Ramp(ColorF veil, float alpha, bool rising)
@@ -262,63 +242,12 @@ public static class StageCaptionVeil
 
     const int RampStops = 5;
 
-    /// <summary>The veil's move when the lines it hugs change (a hand-off, a wrap): its bounds ease with the hand-off's enter, so the ground
-    /// grows or shrinks under the lines instead of snapping.</summary>
-    public static LayoutTransition Move => new(TransitionChannels.Bounds, MotionTok.StandardEnter.ToDynamics(), SizeMode.Relayout);
+    static LayoutTransition Move => new(TransitionChannels.Bounds, MotionTok.StandardEnter.ToDynamics(), SizeMode.Relayout);
 
-    /// <summary>The veil's alpha for the stage the caption is in, over the caption's band (<paramref name="band"/>, stage DIP: the block at its tallest).
-    /// <paramref name="artBaked"/>: the structure's backdrop bakes the cover under its Field (Classic, WinUI): its pixels under the band are
-    /// read from the cover's own luminance map (<c>Palette.Tone</c>, the measurement the photo scrims use; until it lands, the cover's graded base
-    /// colours). Reads the base palette, the playing row, the look and the map, so the template re-renders when any changes. No stage (a preview):
-    /// the stage's own veil alpha.</summary>
-    public static float For(Stage.StageCtx? stage, bool artBaked, RectF band)
+    /// <summary>The veil's alpha for a visualizer in <paramref name="palette"/> on the ground of <paramref name="colours"/>.</summary>
+    public static float Alpha(in PlayerColours colours, in Visualizer.Palette palette)
     {
-        if (stage is null) return Stage.Tone.CaptionVeilA;
-        var look = stage.Look.Value;
-        if (look.Mode == Stage.Mode.Video) return Alpha(default, default, video: true, artBaked: false, scrimA: 0f);
-        var L = stage.Layout.Value;
-        var track = stage.RowValue();
-        string? url = artBaked && track.IsValid ? Controls.ArtUrl(track.ImageId) : null;
-        float? artGrey = null;
-        if (url is { Length: > 0 } && Palette.Tone(url) is { } map)
-            artGrey = MediaScrim.GreyAt(map, MediaScrim.CoverUv(map.Aspect, L.W, L.H, band.X, band.Y, band.X + band.W, band.Y + band.H), MediaScrim.Percentile);
-        Scheme? scheme = url is { Length: > 0 } && artGrey is null ? Design.SchemeFor(url) : null;
-        return Alpha(stage.BasePalette.Value, scheme, video: false, artBaked, Stage.LayoutRules.ScrimFor(look.Mode, look.Eff, stage.Kind.Value), artGrey);
+        ReadOnlySpan<ColorF> grounds = [colours.Ground, palette.A with { A = 1f }, palette.B with { A = 1f }, palette.C with { A = 1f }, palette.Deep with { A = 1f }];
+        return ColorScience.ScrimAlpha(colours.Soft, colours.Ground with { A = 1f }, grounds, ColorScience.TextContrast, Stage.Tone.CaptionVeilA);
     }
-
-    /// <summary>The solve (see the type): the grounds the backdrop paints, then <see cref="ColorScience.ScrimAlpha"/>.</summary>
-    public static float Alpha(in Visualizer.Palette palette, Scheme? scheme, bool video, bool artBaked, float scrimA, float? artGrey = null)
-    {
-        Span<ColorF> grounds = stackalloc ColorF[GroundsMax];
-        int n = 0;
-        if (video) { grounds[n++] = ColorF.FromRgba(0xFF, 0xFF, 0xFF); grounds[n++] = ColorF.FromRgba(0, 0, 0); }
-        else
-        {
-            // the bottoms the Field's blobs lie on: the floor, or the baked cover's graded base colours (its blurred average)
-            Span<ColorF> bottoms = stackalloc ColorF[2];
-            int b = 0;
-            if (artBaked && artGrey is { } g) bottoms[b++] = new ColorF(g, g, g, 1f);
-            else if (artBaked && scheme is { IsEmpty: false } sc)
-            {
-                bottoms[b++] = ColorScience.ToColor(sc.BackgroundBase) with { A = 1f };
-                bottoms[b++] = ColorScience.ToColor(sc.BackgroundTintedBase) with { A = 1f };
-            }
-            else bottoms[b++] = StageInk.Floor with { A = 1f };
-            float fieldA = MathF.Max(Stage.Tone.BaseFieldA + Stage.Tone.BaseFieldBreathA, Stage.Tone.BaseFieldVisualizerA);
-            var scrim = StageInk.Veil with { A = scrimA };
-            for (int k = 0; k < b; k++)
-            {
-                grounds[n++] = ColorContrast.Over(scrim, bottoms[k]);
-                for (int i = 0; i < Visualizer.Field.Blobs; i++)
-                {
-                    var blob = Visualizer.Field.BlobTint(in palette, i);
-                    grounds[n++] = ColorContrast.Over(scrim, ColorContrast.Over(blob with { A = Visualizer.Field.BlobAlpha(i) * fieldA }, bottoms[k]));
-                }
-            }
-        }
-        return ColorScience.ScrimAlpha(StageInk.InkSecondary, StageInk.Veil with { A = 1f }, grounds[..n], ColorScience.TextContrast, Stage.Tone.CaptionVeilA);
-    }
-
-    /// <summary>Room for the grounds: two bottoms, each bare and under every blob.</summary>
-    const int GroundsMax = 2 * (1 + 4);
 }

@@ -103,7 +103,6 @@ public static partial class ZuneTiers
         RungsBand(rungs);
         RungsLists(rungs);
         RungsPlayer(rungs);
-        RungsStage(rungs);
         RungsDiscovery(rungs);
         RungsDetail(rungs);
         RungsArtist(rungs);
@@ -135,7 +134,6 @@ public static partial class ZuneTiers
     static partial void RungsBand(ImmutableArray<NamedRung>.Builder rungs);
     static partial void RungsLists(ImmutableArray<NamedRung>.Builder rungs);
     static partial void RungsPlayer(ImmutableArray<NamedRung>.Builder rungs);
-    static partial void RungsStage(ImmutableArray<NamedRung>.Builder rungs);
     static partial void RungsDiscovery(ImmutableArray<NamedRung>.Builder rungs);
     static partial void RungsDetail(ImmutableArray<NamedRung>.Builder rungs);
     static partial void RungsArtist(ImmutableArray<NamedRung>.Builder rungs);

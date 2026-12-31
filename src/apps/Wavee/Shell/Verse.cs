@@ -712,18 +712,18 @@ public static partial class Verse
             => Math.Min(Lyrics.MotionDemand.NextEventMs(lines, fromLine, nowMs, Lyrics.LeadMs), countInEdgeMs);
     }
 
-    // ── 10. geometry per stage class ────────────────────────────────────────────────────────────────────────────────
+    // ── 10. geometry ────────────────────────────────────────────────────────────────────────────────
 
     /// <summary>Where Verse composes inside the face box, and how much of it there is room for.</summary>
     /// <param name="ColumnX">The live column's left edge (the line is LEFT-aligned inside it — a ragged right reads better
     /// while words land).</param>
     /// <param name="AnchorY">The live block's vertical centre.</param>
     /// <param name="Base">The live line's type size at scale 1.</param>
-    /// <param name="MaxGhosts">The memory depth the class allows (<see cref="Geometry.GhostsThatFit"/> trims to the room).</param>
-    /// <param name="GhostTop">Nothing is set above this (the now-playing card's foot while the chrome shows).</param>
-    /// <param name="Bottom">Nothing is set below this (the transport's gutter).</param>
+    /// <param name="MaxGhosts">The memory depth the stage allows (<see cref="Geometry.GhostsThatFit"/> trims to the room).</param>
+    /// <param name="GhostTop">Nothing is set above this (the words over the picture).</param>
+    /// <param name="Bottom">Nothing is set below this (the title).</param>
     public readonly record struct Region(
-        Stage.Aspect Aspect, float ColumnX, float ColumnW, float AnchorY, float Base, float HeldScale,
+        float ColumnX, float ColumnW, float AnchorY, float Base, float HeldScale,
         int MaxGhosts, float GhostTop, float Bottom, bool ReadAhead, bool Translation, bool Cloud, bool LandBlur)
     {
         /// <summary>A monotone "how much is on screen" score for the narrowing-never-adds test.</summary>
@@ -732,9 +732,12 @@ public static partial class Verse
 
     public static class Geometry
     {
-        public const float AnchorFrac = 0.56f, ColumnFrac = 0.72f, ColumnMaxW = 1000f, DesktopTypeK = 1.15f;
+        public const float AnchorFrac = 0.56f, ColumnFrac = 0.72f, ColumnMaxW = 1000f;
+        /// <summary>The live line's type: it follows the stage, and a narrow column holds it to a tenth of its width.</summary>
+        static readonly StageSize Type = new(3.4f, 28f, 96f);
+        const float TypeOfColumn = 0.1f;
         /// <summary>The line box over the type size, the gap between ghosts, the live block's air above and below.</summary>
-        public const float LineK = 1.25f, GhostGap = 6f, BlockAir = 14f, HairlineH = 3f, BottomGap = 48f;
+        public const float LineK = 1.25f, GhostGap = 6f, BlockAir = 14f, HairlineH = 3f;
         /// <summary>The read-ahead and the translation run at half the live size.</summary>
         public const float ReadAheadK = 0.5f;
         /// <summary>A stage this tall keeps a fifth ghost.</summary>
@@ -768,14 +771,7 @@ public static partial class Verse
         /// <summary><see cref="GhostPitch"/> at a type size before a region exists.</summary>
         public static float GhostPitchAt(float size, int d) => MathF.Round(size * GhostScale(d) * LineK) + GhostGap;
 
-        /// <summary>A free column the structure publishes beside a part it draws over the face (stage coordinates; default = none).</summary>
-        public readonly record struct Side(float Left, float Top, float Right, float Bottom)
-        {
-            /// <summary>It exists and is at least <paramref name="height"/> tall.</summary>
-            public bool Fits(float height) => Right > Left && Bottom - Top >= height;
-        }
-
-        /// <summary>How many ghosts fit between the live block's top and <see cref="Region.GhostTop"/>, ≤ the class's depth.</summary>
+        /// <summary>How many ghosts fit between the live block's top and <see cref="Region.GhostTop"/>, ≤ the stage's depth.</summary>
         public static int GhostsThatFit(in Region r, float liveTop)
         {
             float y = liveTop - BlockAir;
@@ -789,74 +785,23 @@ public static partial class Verse
             return n;
         }
 
-        /// <summary>The region for a face box (<paramref name="faceW"/> × <paramref name="faceH"/>, the open gallery's inset
-        /// already excluded by the host) on a stage layout. <paramref name="safeBottom"/> is the foot of the face-safe rect the structure
-        /// publishes with the face (<c>Visualizer.FaceSpec.SafeBottom</c>: above a now-playing card it draws over the face, Zune's Card
-        /// arrangement); 0 = none. The live line and what reads under it stand above it: the anchor rises when the default would put them
-        /// under the card. <paramref name="extraTop"/> is how far the structure's rect starts below the core's own (a title it draws over the
-        /// face): the ghosts stop that much lower.
-        /// <paramref name="side"/>: the free column the structure publishes BESIDE that card (<c>Visualizer.FaceSpec</c>'s side rect); Verse stands
-        /// there, whole (ghosts, live line, read-ahead at their sizes), when the room above the card cannot hold its ghost, live line and read-ahead.</summary>
-        public static Region For(in Stage.Layout L, float faceW, float faceH, bool galleryOpen, bool chrome, float safeBottom = 0f, float extraTop = 0f,
-            Side side = default)
+        /// <summary>The region on a stage: the room the layout keeps for a full picture's subject (<c>Stage.Layout.Subject</c>: the picture's
+        /// column beside a panel, else the stage between the words and the title). The live line stands a little under its middle, never past what
+        /// its nearest ghost needs above it and its read-ahead below. A narrow stage keeps one ghost and the line.</summary>
+        public static Region For(in Stage.Layout L, float faceH)
         {
-            float caption = L.CaptionFont.Size;
-            float cardFoot = Stage.Layout.NowPlayingCardY + Stage.Layout.NowPlayingCardH + Stage.Layout.Pad;
-            float top = (chrome ? cardFoot : Stage.Layout.TopBarH + Stage.Layout.Pad) + extraTop;
-            switch (L.Aspect)
-            {
-                case Stage.Aspect.Compact:
-                {
-                    float lineH = MathF.Round(caption * LineK);
-                    float anchor = L.TransportTop - Stage.Layout.Pad - HairlineH - BlockAir - lineH * 0.5f;
-                    return new Region(L.Aspect, L.TransportLeft, L.TransportW, MathF.Round(anchor), caption, Emphasis.HeldScalePortrait,
-                        1, Stage.Layout.TopBarH + 8f, L.TransportTop - 8f, ReadAhead: false, Translation: false, Cloud: false, LandBlur: false);
-                }
-                case Stage.Aspect.Portrait:
-                {
-                    float colW = MathF.Max(0f, faceW - 2f * L.PadX);
-                    if (galleryOpen && L.ShowGallery)
-                    {
-                        // the gallery is a full-width sheet over the lower 55 %: Verse keeps the top, one ghost, no read-ahead
-                        float bottom = faceH - L.GalleryH - Stage.Layout.Pad;
-                        float anchor = MathF.Max(top + caption * 2f, bottom - caption * LineK * 1.5f - BlockAir);
-                        return new Region(L.Aspect, L.PadX, colW, MathF.Round(anchor), caption, Emphasis.HeldScalePortrait,
-                            1, top, bottom, ReadAhead: false, Translation: false, Cloud: false, LandBlur: true);
-                    }
-                    return new Region(L.Aspect, L.PadX, colW, MathF.Round(AnchorFrac * faceH), caption, Emphasis.HeldScalePortrait,
-                        PortraitGhosts, top, L.TransportTop - BottomGap, ReadAhead: true, Translation: true, Cloud: true, LandBlur: true);
-                }
-                default:
-                {
-                    float size = MathF.Round(caption * DesktopTypeK * 0.5f) * 2f;
-                    float colW = Stage.Layout.Q4(MathF.Min(ColumnFrac * faceW, ColumnMaxW * L.LyricsTypeScale));
-                    float colX = MathF.Round((faceW - colW) * 0.5f);
-                    float bottom = L.TransportTop - BottomGap;
-                    float anchor = AnchorFrac * faceH;
-                    float lineH = MathF.Round(size * LineK);
-                    float below = lineH * 0.5f + BlockAir + LowerReserve(size);
-                    float above = lineH * 0.5f + BlockAir + GhostPitchAt(size, 1);
-                    if (safeBottom > 0f && safeBottom < bottom && safeBottom - top < above + below && side.Fits(above + below))
-                    {
-                        // the room above the card cannot hold Verse whole: it stands in the column beside the card, centred in it, its own
-                        // anchor (the live line) at the column's anchor share, never past what its ghost above and read-ahead below need
-                        top = MathF.Max(top, side.Top);
-                        bottom = side.Bottom;
-                        colW = Stage.Layout.Q4(MathF.Min(colW, side.Right - side.Left));
-                        colX = MathF.Round(side.Left + (side.Right - side.Left - colW) * 0.5f);
-                        anchor = Math.Clamp(top + AnchorFrac * (bottom - top), top + above, bottom - below);
-                    }
-                    else if (safeBottom > 0f && safeBottom < bottom)
-                    {
-                        // a card over the face: the live line (one row's half), its hairline and the read-ahead stand above its gutter
-                        bottom = safeBottom;
-                        anchor = MathF.Max(top + lineH, MathF.Min(anchor, bottom - below));
-                    }
-                    return new Region(L.Aspect, colX, colW, MathF.Round(anchor), size, Emphasis.HeldScale,
-                        faceH >= TallH ? TallGhosts : DesktopGhosts, top, bottom,
-                        ReadAhead: true, Translation: true, Cloud: true, LandBlur: true);
-                }
-            }
+            var box = L.Subject;
+            float room = MathF.Max(1f, MathF.Min(L.Right, box.Right) - MathF.Max(L.Left, box.X));
+            float colW = MathF.Round((L.Upright || L.Panelled ? room : MathF.Min(ColumnFrac * box.W, ColumnMaxW * L.LyricsTypeScale)) / 4f) * 4f;
+            float colX = L.Upright || L.Panelled ? MathF.Max(L.Left, box.X) : MathF.Round(box.X + (box.W - colW) * 0.5f);
+            float size = MathF.Round(MathF.Min(Type.At(L.U), MathF.Max(Type.Min, colW * TypeOfColumn)) * 0.5f) * 2f;
+            float lineH = MathF.Round(size * LineK);
+            float above = lineH * 0.5f + BlockAir + GhostPitchAt(size, 1), below = lineH * 0.5f + BlockAir + (L.Narrow ? HairlineH : LowerReserve(size));
+            float least = box.Y + above, most = box.Bottom - below;
+            float anchor = most > least ? Math.Clamp(box.Y + AnchorFrac * box.H, least, most) : box.Y + 0.5f * box.H;
+            int ghosts = L.Narrow ? 1 : L.Upright || L.Panelled ? PortraitGhosts : faceH >= TallH ? TallGhosts : DesktopGhosts;
+            return new Region(colX, colW, MathF.Round(anchor), size, L.Upright || L.Panelled ? Emphasis.HeldScalePortrait : Emphasis.HeldScale,
+                ghosts, box.Y, box.Bottom, ReadAhead: !L.Narrow, Translation: !L.Narrow, Cloud: !L.Narrow, LandBlur: !L.Narrow);
         }
     }
 }

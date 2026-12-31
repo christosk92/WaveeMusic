@@ -1,7 +1,7 @@
 // ── Shell/Stage.Caption.UI.cs ──────────────────────────────────────────────────────────────────────────────────────────
 // The stage's lyric caption host: the playhead clock, the edge wake, the render-thread wipe and the break dots' driver
 //
-// Role: UI (the core half: the picture is the structure's `Stage.Caption` view, `Themes\Classic\Structure\Views\Stage\ClassicStageCaption.cs`, T7a1)
+// Role: UI (the core half: the picture is the `Stage.Caption` view, `Themes\Common\CommonStageCaption.cs`)
 // Owner: K
 // Wave: 7
 // Spec: docs/plans/wavee/fullscreen-flagship-implementation.md §4.10
@@ -21,7 +21,7 @@ namespace Wavee;
 
 public static partial class Stage
 {
-    // ══ 4. THE LYRIC CAPTION (over the face · Compact Lyrics mode's lyric line) ═════════════════════════════════════
+    // ══ 4. THE LYRIC CAPTION (over a visualizer that has the screen; the DJ's words) ═════════════════════════════════════
 
     /// <summary>How a caption slot hands off, one recipe for every theme's caption (audit B3, V2). Every slot is keyed by role + line index,
     /// so a new line is a new node: the outgoing slot leaves the flow and is painted at its old rect while the incoming one takes the same
@@ -46,9 +46,8 @@ public static partial class Stage
     }
 
     /// <summary>The lyric over the visualizer, presented as three lines: the PREVIOUS line above (small, ≈35 %), the ACTIVE line
-    /// at the hero-title scale (40–56 DIP by height) and the NEXT line below (small, ≈45 %), centred in the face's region at the
-    /// allocator's caption geometry (<c>Layout.CaptionX/W/Bottom</c> — the lower third, above the transport and hairline) over a
-    /// soft elliptical veil, never a plate.
+    /// (<c>Layout.CaptionFont</c>) and the NEXT line below (small, ≈45 %), on the foot of the allocator's caption box
+    /// (<c>Layout.Caption</c>: beside the title, above it on an upright stage) over a soft veil, never a plate.
     /// <list type="bullet">
     /// <item>The active line carries the lyrics view's karaoke WIPE (<c>Wipe.SplitWithLead</c> on its own glyph bounds, its DIP feather
     /// over the measured run, its lift — LineRow's recipe) and a blurred accent BLOOM layer that follows the same split; a
@@ -108,8 +107,6 @@ public static partial class Stage
         {
             var ctx = UseContext(StageContext)!;
             var L = ctx.Layout.Value;
-            var k = ctx.Look.Value;
-            bool galleryShown = ctx.GalleryShown.Value;
             var set = ctx.Accent.Value;
             _ = Lyrics.Store.Changed.Value;
             var track = ctx.RowValue();
@@ -149,9 +146,10 @@ public static partial class Stage
             bool perFrame = _doc is not null && playing && (dots || !renderOwned);
             Element[] ticker = perFrame ? [Embed.Comp(() => new CaptionFrames(_tick))]
                 : _doc is not null && playing ? [Embed.Comp(() => new CaptionWake(this))] : [];
-            var (prevI, centreI, nextI) = count > 0 ? Caption.Slots(anchor, dots, L.CaptionContextFor(in k), count) : (-1, -1, -1);
+            var (prevI, centreI, nextI) = count > 0 ? Caption.Slots(anchor, dots, L.CaptionContext, count) : (-1, -1, -1);
 
-            float capW = L.CaptionWFor(in k, galleryShown), capX = L.CaptionXFor(in k, galleryShown), capBottom = L.CaptionBottomFor(in k);
+            var box = L.Caption;
+            float capW = box.W;
             var (aSize, aLine) = L.CaptionFont;
             var (cSize, cLine) = L.CaptionContextFont;
             // the wipe nodes belong to ONE line: a new centre re-keys the slot, whose fresh text nodes report through OnRealized
@@ -185,7 +183,7 @@ public static partial class Stage
             // everything above; the template lays it out and binds the node captures the timing below poses.
             return ViewSlots.View(ViewKeys.StageCaption, new StageCaptionProps
             {
-                Width = capW, X = capX, Bottom = capBottom, BlockMaxHeight = L.CaptionBlockMaxHFor(in k),
+                Width = capW, X = box.X, Bottom = L.H - box.Bottom, BlockMaxHeight = L.CaptionMaxH,
                 ActiveSize = aSize, ActiveLineHeight = aLine, ContextSize = cSize, ContextLineHeight = cLine,
                 Generation = gen,
                 PreviousIndex = prevI, PreviousText = prevText,

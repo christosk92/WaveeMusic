@@ -19,7 +19,7 @@
 //
 // TIERS (TC3). The rows are fluid, so the panel lays out at whatever width the frame gives it (200-500). On a Compact window the panel is a
 // sheet (C-Queue-Compact) and every target is at least 40 x 40: the hearts, the remove buttons, the mode toggles, "Clear" (its header grows
-// to hold it, and the lane's slot maths with it) and "Playing from" (`ClassicStageTiers.PanelOf`).
+// to hold it, and the lane's slot maths with it) and "Playing from" (`ClassicPanelContentTiers.Of`).
 
 using FluentGpu.Animation;
 using FluentGpu.Controls;
@@ -86,7 +86,7 @@ internal sealed class ClassicQueuePanel : Component
     NodeHandle _crossfadeNode, _panelNode;
     readonly Action<NodeHandle> _onCrossfade, _onPanel;
     readonly Func<NodeHandle> _crossfadeTarget, _panel;   // the line stays inside the panel
-    ClassicPanelContentLayout _tier = ClassicStageTiers.Panel(WidthTier.Standard);   // this render's: the window tier's targets
+    ClassicPanelContentLayout _tier = ClassicPanelContentTiers.For(WidthTier.Standard);   // this render's: the window tier's targets
 
     // The body is ONE virtualized list (only the rows the viewport shows, and its overscan, are built): the lead ("Playing from", the
     // playing card), the lane's slots, then the vacancy. The slots' extents are stated EXACTLY (the lane's drag maths reads the same
@@ -140,7 +140,7 @@ internal sealed class ClassicQueuePanel : Component
     {
         var props = UseProps<QueuePanelProps>();
         var facts = UseContext(ThemeFactsContext.Signal);
-        _tier = ClassicStageTiers.PanelOf(facts is null ? TierFacts.Unknown : facts.Value.Tiers);
+        _tier = ClassicPanelContentTiers.Of(facts is null ? TierFacts.Unknown : facts.Value.Tiers);
         var queue = props.Queue;
         var lane = props.Lane;
         _toggleShuffle ??= props.Player.ToggleShuffle;

@@ -48,33 +48,23 @@ public sealed class LyricsLinesStyle
     /// <see cref="Message"/> with the offline sentence (a 1.0 style keeps working).</summary>
     public Func<ILyricsHost, Action, Element>? Offline { get; init; }
 
-    /// <summary>P6 WK (optional): the fullscreen stage's lyrics DEPTH-BLUR their far lines too (the WinUI board's LargeArt, NQ5), at the user's blur
-    /// strength through the stage's flatter ladder (<c>Lyrics.Fx.StageSigma</c>; <c>Lyrics.BlurPolicy.ResolveFor(setting, onStage, styleBlur)</c>).
-    /// Default false: the stage never depth-blurs (its depth cue is the scrim and the pill, and the per-line blur layers are its largest per-frame
-    /// cost); the rail and the reader follow the setting either way.</summary>
-    public bool StageDepthBlur { get; init; }
-
     /// <summary>P6 fix (optional): the side pane's (the rail's) own reading form. Null = the rail keeps the core's focal band and follows the
     /// user's depth blur (Classic, Zune). Set, the rail follows the active line at <see cref="LyricsRailForm.Band"/> and still follows the
-    /// user's depth blur (on the content box each row reports); the style's <see cref="Lines"/> draws the pane's rows when
-    /// <see cref="ILyricsHost.OnRail"/> says so. The stage and the podcast reader are untouched.</summary>
+    /// user's depth blur (on the content box each row reports).</summary>
     public LyricsRailForm? Rail { get; init; }
 
-    /// <summary>Fix lane (optional): the fullscreen stage's MUSIC rows take the structure's own type, focal band and depth ladder instead of the
-    /// core's (the WinUI board's W-Lyrics: a 7-line column centred in its band, 28 / 34 at 600, far lines blurred gently). Null (the default):
-    /// the core's <c>Lyrics.Surface.Timed</c> metrics, <c>Lyrics.Surface.FocalBand</c> and <c>Lyrics.Fx.StageSigma</c>, unchanged. The rail,
-    /// the reader and a podcast transcript never read it.</summary>
-    public LyricsStageRows? StageRows { get; init; }
+    /// <summary>What the players' style (<c>StyleKeys.PlayerLyrics</c>) states about its rows; null on the side pane's.</summary>
+    public LyricsPlayerRows? Player { get; init; }
 }
 
 /// <summary>The side pane's reading form (<see cref="LyricsLinesStyle.Rail"/>).</summary>
 /// <param name="Band">Where the active line's content centres, as a fraction of the pane's lyrics viewport (the core clamps it to 0.05..0.95).</param>
 public sealed record LyricsRailForm(float Band);
 
-/// <summary>The stage's music rows as a structure draws them (<see cref="LyricsLinesStyle.StageRows"/>).</summary>
-/// <param name="Metrics">The row type and rhythm for the stage's type scale (<c>Stage.Layout.LyricsTypeScale</c>, 1 = the core's 36 DIP stage
-/// type): what the rows lay out at AND what the wipe's run length is measured at, so the two never disagree.</param>
-/// <param name="FocalBand">Where the active row's content centres, as a fraction of the viewport (the core's stage band is 0.38).</param>
-/// <param name="Sigma">The depth-of-field σ for a ring distance (0 = the active line; already clamped to <c>Lyrics.Emphasis.MaxBucket</c>), at
-/// full strength: the user's blur strength still scales it and 0 turns it off.</param>
-public sealed record LyricsStageRows(Func<float, Lyrics.RowMetrics> Metrics, float FocalBand, Func<int, float> Sigma);
+/// <summary>The players' rows (<see cref="LyricsLinesStyle.Player"/>).</summary>
+/// <param name="Metrics">The row's type and rhythm at the player's type scale (<c>Stage.Layout.LyricsTypeScale</c>, 1 = 36 DIP): what the rows lay
+/// out at AND what the wipe's run length is measured at, so the two never disagree. The gutter is the mount's.</param>
+/// <param name="FocalBand">Where the sung row's content centres, as a fraction of the panel.</param>
+/// <param name="Sigma">The blur's σ for a distance in rows (0 = the sung line; clamped to <c>Lyrics.Emphasis.MaxBucket</c>) at full strength: the
+/// user's setting scales it, and 0 turns it off. Null: the lines never blur. The mini player's never do.</param>
+public sealed record LyricsPlayerRows(Func<float, Lyrics.RowMetrics> Metrics, float FocalBand, Func<int, float>? Sigma);

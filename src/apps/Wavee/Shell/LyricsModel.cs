@@ -34,12 +34,8 @@ namespace Wavee;
 public enum LyricsState : byte { Nothing, Loading, NoLyrics, Failed, Unsynced, Synced, Offline }
 
 /// <summary>Which surface a model belongs to (mount config, frozen for the model's life).</summary>
-/// <param name="Large">Stage metrics (type, gutter, band, σ ladder) rather than the rail's.</param>
-/// <param name="OnMedia">Painted on media ink (the stage, or the rail's on-media mode) rather than theme ink.</param>
-/// <param name="OnStage">The fullscreen stage's view — an EXPLICIT flag: <see cref="OnMedia"/> is also true for the rail's
-/// on-media mode, which keeps its blur. The stage resolves blur strength 0.</param>
-/// <param name="TypeScale">The stage's type scale over the authored metrics (1 on the rail and the reader).</param>
-public readonly record struct LyricsSurface(bool Large, bool OnMedia, bool OnStage, float TypeScale = 1f);
+/// <param name="Large">The full screen's metrics (the dots, the halo) rather than the side pane's.</param>
+public readonly record struct LyricsSurface(bool Large);
 
 /// <summary>What a document offered mid-song should do: nothing (not richer), land now, or wait for the next hand-off.</summary>
 public enum UpgradeVerdict : byte { Ignore, Apply, Hold }
