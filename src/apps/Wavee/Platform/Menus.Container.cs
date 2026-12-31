@@ -169,13 +169,14 @@ public static partial class Menus
         }
         if (strip.Count == 0 && rows.Count == 0) return null;
 
-        string sub = subtitle is { Length: > 0 } ? subtitle : KindWordOf(target.Kind);
+        string sub = subtitle is { Length: > 0 } ? subtitle : KindWordOf(in target);
         return new ContextMenuModel(strip, rows,
             Actions.Menu.Header(art, target.Name, sub, circular: target.Kind == TargetKind.Artist, leading: x.HeaderLeading));
     }
 
-    static string KindWordOf(TargetKind kind)
-        => kind == TargetKind.Show ? Loc.Get(Strings.Menu.KindPodcast) : Actions.Menu.KindWord(kind);
+    // An audiobook is a show to the library and an audiobook to its reader.
+    static string KindWordOf(in ActionTarget target) => target.Kind != TargetKind.Show ? Actions.Menu.KindWord(target.Kind)
+        : Loc.Get(User.IsAudiobook(target.Uri) ? Strings.Podcast.Pages.KindAudiobook : Strings.Menu.KindPodcast);
 
     static ActionId IdOf(ContainerVerb verb) => verb switch
     {

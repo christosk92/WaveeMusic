@@ -260,7 +260,7 @@ public readonly partial struct User
     }
 
     /// <summary>Is this show uri a book (the show flag, or a resident chapter: <see cref="Show.IsAudiobook"/>)? A peek: a menu label, not a render.</summary>
-    static bool IsAudiobook(EntityUri uri)
+    internal static bool IsAudiobook(EntityUri uri)
     {
         var scope = Entities.Current;
         return scope is not null && uri.IsValid && scope.Shows.TryGetSlot(uri.Id, out int slot) && new Show(slot).IsAudiobook;

@@ -250,7 +250,8 @@ internal static partial class ClassicLibraryPage
 
     static Element DetailColumn(LibraryPageProps p, ClassicLibraryLayout layout)
     {
-        if (!p.HasSelection) return Placeholder(p.Entity == EntityKind.Show ? Strings.Library.SelectShow : Strings.Library.SelectAlbum);
+        if (!p.HasSelection)
+            return Placeholder(p.Entity != EntityKind.Show ? Strings.Library.SelectAlbum : p.IsPodcasts ? Strings.Library.SelectShow : Strings.Library.SelectAudiobook);
         // NO `Key` on the pane: a selection change RE-PUSHES its props and the pane re-skins in place (it owns its own crossfade).
         return Section with { Key = "lib:detail", Grow = 1f, Basis = 0f, MinWidth = layout.RightMin, Children = [p.Pane()] };
     }
