@@ -511,7 +511,7 @@ internal static partial class ClassicSettings
 
     static readonly HashSet<string> s_unmappedGlyphs = new(StringComparer.Ordinal);
 
-    /// <summary>A registry glyph NAME → its <see cref="Icons"/> constant. An unmapped name fails loudly in Debug at the offending row, and in Release logs
+    /// <summary>A registry glyph NAME → its <see cref="Icons"/> (or <see cref="SegoeGlyphs"/>) mark. An unmapped name fails loudly in Debug at the offending row, and in Release logs
     /// <c>settings.glyph.unmapped</c> once per name and paints the gear.</summary>
     static string Glyph(string name) => name switch
     {
@@ -529,7 +529,7 @@ internal static partial class ClassicSettings
         "Attention" => Icons.Attention, "Download" => Icons.Download, "ChromeClose" => Icons.ChromeClose,
         "ChromeMinimize" => Icons.ChromeMinimize, "RevealPassword" => Icons.RevealPassword, "Contact" => Icons.Contact,
         "Info" => Icons.Info, "StatusWarning" => Icons.StatusWarning, "Camera" => Icons.Camera, "Forward" => Icons.Forward,
-        "Shield" => Icons.Shield, "Warning" => Icons.Warning, "Repair" => Icons.Repair, "Bell" => Icons.Bell, "Pause" => Icons.Pause,
+        "Shield" => Icons.Shield, "Warning" => Icons.Warning, "Repair" => Icons.Repair, "Bell" => Icons.Bell, "Pause" => Icons.Pause, "Comment" => SegoeGlyphs.Comment,
         _ => UnmappedGlyph(name),
     };
 

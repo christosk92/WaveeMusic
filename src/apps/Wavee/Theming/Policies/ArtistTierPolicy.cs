@@ -97,8 +97,12 @@ public class ArtistTierPolicy
 
     /// <summary>How far under the top of the page's viewport a pivot click parks a section, and the scroll spy's band edge, in the tiers
     /// <paramref name="facts"/> (optional): the sticky band's height where the band sits INSIDE the viewport (the shell before tiers and Classic: 56), 0
-    /// where the structure draws its band outside the viewport (Zune). The artist and the profile pages both read it.</summary>
+    /// where the structure draws its band outside the viewport (Zune). The profile page's is <see cref="ProfileBandClearance"/>.</summary>
     public virtual float BandClearance(in TierFacts facts) => Detail.BandLayout.Height;
+
+    /// <summary><see cref="BandClearance"/> for the profile page (additive): the same, unless the structure's profile pins another band than its artist page
+    /// (WinUI: a bar over a pivot on the artist page, the shared template's one band on the profile).</summary>
+    public virtual float ProfileBandClearance(in TierFacts facts) => BandClearance(in facts);
 
     /// <summary>The pivot gives "Appears on" and the biography ("About") a tab of their own, instead of folding everything after Compilations into one "Details" destination
     /// (contract 1.53, additive: WinUI's SelectorBar Overview · Albums · Singles &amp; EPs · Compilations · Appears on · About). The other late sections (videos, playlists,

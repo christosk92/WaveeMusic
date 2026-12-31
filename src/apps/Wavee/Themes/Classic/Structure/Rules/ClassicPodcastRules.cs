@@ -87,7 +87,7 @@ internal static class ClassicPodcastRules
     /// <summary>The list's seeded extents (the measured ones replace them): a row (one line, with its line of description or its bar, played, the
     /// lead), a group label's foot, the stacked column, the foot with More like this; the recycle pools of the page's own parts start here.</summary>
     public const float RowEstimate = 56f, RowEstimateTall = 58f, RowPlayedEstimate = 40f, RowLeadEstimate = 124f, FootEstimate = 64f,
-        ColumnEstimate = 720f, SimilarEstimate = 320f;
+        HeadEstimate = 390f, ColumnEstimate = 300f, SimilarEstimate = 320f;
     public const int PartType = 16;
     public const float JumpCellH = 56f, JumpGap = 4f, JumpPad = 12f, JumpW = 340f;
     public const int JumpCols = 3;

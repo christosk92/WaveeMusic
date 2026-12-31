@@ -86,7 +86,7 @@ public static partial class Profile
         ProfileHeroMetrics _metrics;
         float _width;
         bool _measured;
-        /// <summary>How far under the viewport's top the band reaches (`ArtistTierPolicy.BandClearance`: Classic's sticky band 56, a band outside the
+        /// <summary>How far under the viewport's top the band reaches (`ArtistTierPolicy.ProfileBandClearance`: Classic's sticky band 56, a band outside the
         /// viewport 0 or its air): the pivot click's margin and the spy's band edge. Latched each render.</summary>
         float _bandClear = Detail.BandLayout.Height;
 
@@ -264,7 +264,7 @@ public static partial class Profile
             float measuredW = _measured ? _heroWidth.Value : 0f;
             _width = MathF.Max(1f, measuredW > 0.5f ? measuredW : _heroSeed());
             _metrics = ShellPolicy.Tracked.ArtistTiers.ProfileHero(Theming.ArtistLadders.HeroOf(_heroTier.Value), in tierFacts, _width);
-            _bandClear = ShellPolicy.Tracked.ArtistTiers.BandClearance(in tierFacts);
+            _bandClear = ShellPolicy.Tracked.ArtistTiers.ProfileBandClearance(in tierFacts);
 
             _header = valid ? ProfileLoadRule.Header(u) : ProfileLoad.Unavailable;
             _bodyReady = ProfileReveal.BodyReady(_header, _measured, _revealed);

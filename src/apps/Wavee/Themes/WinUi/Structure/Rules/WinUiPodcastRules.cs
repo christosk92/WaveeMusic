@@ -18,10 +18,9 @@ namespace Wavee.Themes.WinUi;
 internal static class WinUiPodcastKitRules
 {
     // ── the page scaffold ──
-    /// <summary>The collapsed header bar (concept `.compact`): 48 tall, a 32 cover, 12 between its parts; it fades and drops 8 in over 167 ms.</summary>
-    public const float BarH = 48f, BarCover = 32f, BarGap = 12f, BarDrop = -8f, BarCoverRadius = 4f;
-    public const int BarCoverDecode = 64;
-    public const float BarFadeMs = 167f;
+    /// <summary>The pinned bar the page's head travels into (concept `.compact`, WinUI's one bar: <see cref="WinUiShyBar"/>): its height, its picture's corner and how much
+    /// larger than it shows that picture is decoded.</summary>
+    public const float BarH = WinUiDetailRules.BandHeight, BarCoverRadius = 4f, BarCoverDecode = 2f;
     /// <summary>The cover-tone wash at the top of the page: 232 tall, fading to nothing before the list.</summary>
     public const float WashH = 232f;
     /// <summary>The wash's strength at its top and its middle (the concept's 64 % radial over a 22 % linear).</summary>
@@ -30,7 +29,7 @@ internal static class WinUiPodcastKitRules
     public const float PageFoot = 48f;
 
     // ── the smart SplitButton ──
-    public const float SplitChevron = 12f, SplitDividerInk = 0.35f;
+    public const float SplitChevron = 12f, SplitDividerInk = 0.35f, SplitGap = 1f;
 
     // ── the episode row (concept `.row`) ──
     /// <summary>The play button (36; 40 at Compact), its glyph and its ring's stroke.</summary>
@@ -72,9 +71,6 @@ internal static class WinUiPodcastKitRules
     public const float CardCover = 160f, CardRadius = 8f, CardGap = 12f, RowCardCover = 40f, RowCardRadius = 4f, RowCardGap = 12f;
     public const int CardDecode = 320, RowCardDecode = 96;
 
-
-    /// <summary>The bar's entrance and exit: a fade with an 8 drop (concept `.compact` 167 ms).</summary>
-    public static readonly EnterExit BarFade = new(Dy: BarDrop, Opacity: 0f, Active: true);
 
     /// <summary>The wash: the cover's tone from the top, fading out before the list. <paramref name="tone"/> 0xAARRGGBB, 0 = none.</summary>
     public static GradientSpec? Wash(uint tone)

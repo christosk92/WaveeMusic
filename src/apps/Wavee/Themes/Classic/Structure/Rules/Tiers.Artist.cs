@@ -275,6 +275,9 @@ public static class ClassicArtistTiers
     /// <summary>The overlay arm's photograph band and the step from it to the action row (C-Artist-Compact).</summary>
     public const float OverlayPhoto = 300f, OverlayActionsGap = 16f;
 
+    /// <summary>The Verified line over the name (Caption 12/16).</summary>
+    public const float VerifiedLine = 16f;
+
     /// <summary>The two-row action stack's row gap.</summary>
     public const float ActionRowGap = 8f;
 

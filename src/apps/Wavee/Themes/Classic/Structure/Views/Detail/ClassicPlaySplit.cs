@@ -208,8 +208,9 @@ internal static partial class ClassicDetailKit
     /// wraps as a unit (production's rail: "the fixed FAB GROUP that wraps as a unit"): where the primary and all of them do not fit one line, the
     /// whole group takes the next, never the ⋯ alone under the rest. A <paramref name="breakWidth"/> (the row's content measure) puts a zero-height break
     /// of that width after the primary, so the group starts its own line at any width (C-Album-Small: the board's full-basis break, 8 on either side of
-    /// it); the break and the group are keyed, so the actions keep their nodes and shove into place on a crossing.</summary>
-    public static BoxEl ActionRow(string key, Element primary, IReadOnlyList<Element> actions, float topMargin, float breakWidth = 0f)
+    /// it); the break and the group are keyed, so the actions keep their nodes and shove into place on a crossing. <paramref name="holds"/>: the box the
+    /// group stands in (a head that travels moves it as one piece).</summary>
+    public static BoxEl ActionRow(string key, Element primary, IReadOnlyList<Element> actions, float topMargin, float breakWidth = 0f, Func<Element, Element>? holds = null)
     {
         var group = new Element[actions.Count];
         for (int i = 0; i < actions.Count; i++) group[i] = actions[i];
@@ -217,6 +218,7 @@ internal static partial class ClassicDetailKit
         {
             Key = key + ":actions", Direction = 0, Gap = RailLayout.FabGap, AlignItems = FlexAlign.Center, Shrink = 0f, Children = group,
         };
+        if (holds is not null) fabs = holds(fabs);
         Element[] kids = breakWidth > 0f
             ? [primary, new BoxEl { Key = key + ":break", Width = breakWidth, Height = 0f, Shrink = 0f }, fabs]
             : [primary, fabs];

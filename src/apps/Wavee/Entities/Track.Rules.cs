@@ -216,9 +216,16 @@ public readonly partial struct Track
         /// (<paramref name="withCredits"/>: <c>ListPolicy.RowsRevealTogether</c>), its credit line too while an answer for it is
         /// still out. A disk-restored row whose credits the disk could not name knows its face but withholds
         /// <see cref="TrackFields.Artists"/> until its re-ask lands (<c>Store.VerifyRefs</c>): revealed on the face alone it
-        /// painted its title, then its artists a moment later (the owner's recording). Nothing in flight (offline, a batch that did not name it) reveals at once.</summary>
-        public static bool RowPaints(bool knowsFace, bool knowsCredits, bool inFlight, bool withCredits) =>
-            knowsFace && (!withCredits || knowsCredits || !inFlight);
+        /// painted its title, then its artists a moment later (the owner's recording). Nothing in flight (offline, a batch that did not name it) reveals at once, and a
+        /// row the list has <paramref name="drawn"/> that way stays when the rest is asked again (the connection is back): it
+        /// fills in place.</summary>
+        public static bool RowPaints(bool knowsFace, bool knowsCredits, bool inFlight, bool withCredits, bool drawn = false) =>
+            drawn || (knowsFace && (!withCredits || knowsCredits || !inFlight));
+
+        /// <summary>Is nothing more coming for what a row paints (<paramref name="paint"/>: the state of its face and credits)?
+        /// They are there, or the last ask for them ended without them (offline, an answer that did not name the row). A row
+        /// nobody has asked yet is not final: its page asks right after the first paint, and it waits for that answer.</summary>
+        public static bool RowFinal(GroupState paint) => paint == GroupState.Known || PageReadiness.Stopped(paint);
 
         /// <summary>Both row styles keep ONE trailing command lane (the hover "…") and the versions chevron's lane (the
         /// drawer restates what relief took away — a row affordance, not a skin flourish), under the same width gate.

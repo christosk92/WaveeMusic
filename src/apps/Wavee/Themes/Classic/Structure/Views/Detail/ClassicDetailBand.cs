@@ -1,7 +1,7 @@
 // ── Themes/Classic/Structure/Views/Detail/ClassicDetailBand.cs — the context band's pieces (themes plan 6.1, T10c2) ─────────────────────────────────────
 //
-// The band (the 56-DIP identity row), its title, byline and ONE hairline, and the section pivot are the structure's: the detail frame's hero, the artist page
-// and the profile page all build their context band from these. They lived in `Detail` as the seam until the last page moved (T10c2).
+// The band's title, byline and ONE hairline, and the section pivot are the structure's: `ClassicShyBar` lays the band (the 56-DIP identity row) of every head
+// out of them. They lived in `Detail` as the seam until the last page moved (T10c2).
 // The band's NUMBERS and the scroll-spy arithmetic (`Detail.BandLayout`) stay core: the artist and profile hosts read them.
 
 using System.Globalization;
@@ -24,37 +24,14 @@ internal static class ClassicDetailBand
     /// <summary>The brush budget every accent consumer shares: a VALUE under reduced motion (0 is an instant swap).</summary>
     static float AccentTransitionMs => Design.Reduced ? 0f : Design.Motion.Standard;
 
-    /// <summary>The identity row: 56 tall, gutter-padded, UNPAINTED (no fill, no edge — the caller places the one
-    /// hairline), still hit-testable so its actions work and it swallows wheel/click meant for the rows behind it.</summary>
-    public static Element Band(float width, float gutter, Element identity, Element actions) => new BoxEl
-    {
-        Direction = 0, Width = width, Height = BandLayout.Height,
-        Padding = new Edges4(gutter, 0f, gutter, 0f),
-        Gap = BandLayout.ClusterGap, AlignItems = FlexAlign.Center,
-        HitTestVisible = true,
-        Children =
-        [
-            identity,
-            new BoxEl { Grow = 1f, Basis = 0f, MinWidth = 0f, Height = 1f, HitTestVisible = false },
-            actions,
-        ],
-    };
-
-    /// <summary>The artist arm's row (0.2.9 ContextBand.Row): title · pivot · actions as cluster children, same geometry as Band.</summary>
-    public static BoxEl Band(float width, float gutter, Element[] children) => new BoxEl
-    {
-        Direction = 0, Width = width, Height = BandLayout.Height, Padding = new Edges4(gutter, 0f, gutter, 0f),
-        Gap = BandLayout.ClusterGap, AlignItems = FlexAlign.Center, HitTestVisible = true, Children = children,
-    };
-
     /// <summary>The band title: BodyStrong 14/20/600, primary, one line, ellipsised — never wraps, never drops.</summary>
-    public static Element BandTitle(string title) => Ui.BodyStrong(title) with
+    public static TextEl BandTitle(string title) => Ui.BodyStrong(title) with
     {
         Color = Tok.TextPrimary, MinWidth = 0f, MaxLines = 1, Wrap = TextWrap.NoWrap, Trim = TextTrim.CharacterEllipsis,
     };
 
     /// <summary>The band byline: Caption 12/16, tertiary, one line — context for the title, not a competing label.</summary>
-    public static Element BandByline(string byline) => Ui.Caption(byline) with
+    public static TextEl BandByline(string byline) => Ui.Caption(byline) with
     {
         Color = Tok.TextTertiary, MinWidth = 0f, MaxLines = 1, Wrap = TextWrap.NoWrap, Trim = TextTrim.CharacterEllipsis,
     };

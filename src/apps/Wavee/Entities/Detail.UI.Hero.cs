@@ -1,7 +1,7 @@
 // ── Entities/Detail.UI.Hero.cs ─────────────────────────────────────────────────────────────────────────────────────
 // THE VERTICAL HERO SYSTEM, CORE HALF (ch 03 §0.3, §0.6-§0.8, §0.14-§0.18; W6-W9, W12-W14, W27-W28): VerticalSpec + HeroParts (the
 // table's view of the vertical arm), the presence flags every arm shares (FlagsOf), HeroBandHeight (the known title's plan, else the
-// pessimistic null-title one), `Hero` (the table's item 0: a plain box around the `Detail.Hero` view slot). The band helpers (Band / BandTitle / BandByline / BandHairline / Pivot) are Classic's since T10c2
+// pessimistic null-title one), `Hero` (the table's item 0: a plain box around the `Detail.Hero` view slot). The band helpers (BandTitle / BandByline / BandHairline / Pivot) are Classic's since T10c2
 // (`Themes\Classic\Structure\Views\Detail\ClassicDetailBand.cs`); `Detail.BandLayout` stays here.
 //
 // T9a (themes plan 6.1): the expanded presentation, the 56-DIP context band with its scroll binds and input handoff, the hero's
@@ -19,7 +19,8 @@
 // collapsing its presented height with Collapse) and the structure's hero skeleton for its shimmer, and pins its chrome with
 // Sticky(56, engaged:). The hero never scrolls anything: the expanded presentation binds TransY/Opacity to the NEAREST
 // scroller, the band reveals over the last 44 DIP of the collapse, and the chrome's engaged edge the table publishes
-// (CompactInteractive) moves hit-testing between the two.
+// (CompactInteractive) moves hit-testing between the two. In WinUI and Classic the hero's own pieces travel into the band
+// instead (`Themes\Common\CommonShyHead.cs`), at the same offsets of the same collapse.
 //
 // ── THE THREE NUMBERS THAT MUST AGREE (D49) ──────────────────────────────────────────────────────────────────────────
 //
@@ -100,7 +101,9 @@ public static partial class Detail
         IReadSignal<double>? ViewportHeight = null,
         // ── the list draws no list bar at all (its empty body IS the page: the AI DJ list, TableProfile.EmptyBodyIsPage): no row is reserved for
         //    one (a null Toolbar otherwise reserves its row) ──
-        bool NoListBar = false);
+        bool NoListBar = false,
+        // ── BandActions without its Play (Find · Filter · Insights), for a hero whose own Play travels into the band. A structure mounts one of the two ──
+        Element? BandVerbs = null);
 
     // ══ 2. THE PRESENCE FLAGS — one set for the hero, its skeleton and its reserved height ═══════════════════════════
 

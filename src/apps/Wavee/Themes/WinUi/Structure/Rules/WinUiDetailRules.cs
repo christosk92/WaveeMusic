@@ -201,7 +201,8 @@ public static class WinUiDetailRules
     /// <summary>Segoe Fluent Icons' SOLID transport pair (the boards draw the filled triangle and the bars).</summary>
     public const string PlaySolid = "", PauseSolid = "";
 
-    public const float PlayPad = 14f, PlayPadCompact = 20f, PlayGlyph = 16f, PlayGap = 8f, SplitChevronGlyph = 12f, SplitDividerInk = 0.2f;
+    public const float PlayPad = 14f, PlayPadCompact = 20f, PlayGlyph = 16f, PlayGap = 8f, SplitChevronGlyph = 12f, SplitDividerInk = 0.2f,
+        SplitDivider = 1f;
 
     /// <summary>The action row's gap (8), and a bordered action's padding (0 12), glyph (16) and gap to its word (8).</summary>
     public const float ActionGap = 8f, ActionPad = 12f, ActionGlyph = 16f, ActionWordGap = 8f;
@@ -224,7 +225,7 @@ public static class WinUiDetailRules
     public const float ButtonChrome = 22f, GlyphChrome = 24f, ToggleChrome = 40f;
 
     /// <summary>The Play split's chrome around its word: the label half's padding, glyph and gap, the divider and the square chevron half.</summary>
-    public static float PlayChrome(float target) => 2f * (target > Target ? PlayPadCompact : PlayPad) + PlayGlyph + PlayGap + 1f + target;
+    public static float PlayChrome(float target) => 2f * (target > Target ? PlayPadCompact : PlayPad) + PlayGlyph + PlayGap + SplitDivider + target;
 
     /// <summary>Tune's chrome around its word.</summary>
     public static float TuneChrome => 2f * WinUiTuneRules.HeroPadX + WinUiTuneRules.TileGlyph + WinUiTuneRules.HeroGap;

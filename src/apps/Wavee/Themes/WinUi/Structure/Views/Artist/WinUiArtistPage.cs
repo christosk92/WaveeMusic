@@ -9,15 +9,17 @@
 //         └─ ScrollView  Key=artist-scroll:<route>
 //            └─ keyed child artist-body:<scope epoch>
 //               └─ SkelRegionEl (Reveal.Soft)
-//                  ├─ Content  Column [ the hero card · (Compact: the actions row) · the PIVOT (sticky) · the overview · the sections ]
+//                  ├─ Content  Column [ the HEAD (sticky: the hero card, Compact's actions row) · the PIVOT (sticky) · the overview · the sections ]
 //                  └─ Shimmer  the SAME card over placeholders, the pivot's tabs as words, the overview's arrangement (WinUiArtistOverview.Skeleton)
 //
-// THE PIVOT (`WinUiArtistPivot`): a SelectorBar of Overview · Albums · Singles & EPs · Compilations · Appears on · About, sticky under the card (painting nothing: the content under it cuts itself at its foot) with a hairline,
-// the lit tab the core's scroll spy's answer. Its height, 41 with the hairline, is the tier policy's `BandClearance`: a pivot click parks the section's top exactly under it
-// (`scene.BringIntoView(viewport, anchor, margin: clearance)`), and the spy's activation line is measured from the same edge. Overview scrolls home.
+// THE HEAD (`WinUiArtistHead`): the hero pins to the page's top and its pieces travel into WinUI's 48 bar, the one the detail pages have (`WinUiShyBar`).
+//
+// THE PIVOT (`WinUiArtistPivot`): a SelectorBar of Overview · Albums · Singles & EPs · Compilations · Appears on · About, sticky under the bar (painting nothing: the content under it
+// cuts itself at its foot) with a hairline, the lit tab the core's scroll spy's answer. The bar and the pivot, 48 + 41, are the tier policy's `BandClearance`: a pivot click parks the
+// section's top exactly under them (`scene.BringIntoView(viewport, anchor, margin: clearance)`), and the spy's activation line is measured from the same edge. Overview scrolls home.
 //
 // What the view does NOT own: the demands, the readiness, the section plan and the pivot's membership, the metrics' hysteresis, the accent, the spy and its anchors (the host hands
-// each destination's `OnRealized`), the tint claim, and the Play / Shuffle / Radio decisions. The collapse arithmetic of Classic's band does not exist here: nothing pins but the pivot.
+// each destination's `OnRealized`), the tint claim, and the Play / Shuffle / Radio decisions.
 
 using FluentGpu.Controls;
 using FluentGpu.Dsl;
@@ -29,6 +31,7 @@ using FluentGpu.Signals;
 using FluentGpu.Theming;
 using Wavee.Theming;
 using Wavee.Theming.Contracts;
+using Wavee.Themes.Common;
 using static FluentGpu.Dsl.Ui;
 
 namespace Wavee.Themes.WinUi;
@@ -97,34 +100,8 @@ internal static class WinUiArtistPage
 
     static Element Compose(ArtistPageProps p, WinUiArtistLatch latch, WidthTier tier, in TierFacts facts)
     {
-        Artist a = p.Artist;
-        string uri = a.Uri.Text;
         float inset = WinUiDetailRules.InsetOf(tier);
-        float cardW = MathF.Max(1f, p.Width - 2f * inset);
         var shelf = WinUiArtistTiers.ShelfOf(tier);
-        var acts = new WinUiArtistHero.Acts(p.Play, p.Shuffle, p.Radio, latch.ArtistMenu(a));
-        var text = Artist.HeroText.For(a);
-
-        // The insets are spacers that ease (a crossing changes them: padding stepped the card, the pivot and every section sideways at once); the
-        // card stretches between them, and the Compact actions' slot is in the head at every tier.
-        Element hero = new BoxEl
-        {
-            Key = "artist-head", Direction = 1, MinWidth = 0f,
-            Padding = new Edges4(0f, 0f, 0f, WinUiArtistRules.HeroToPivot),
-            Children =
-            [
-                WinUiDiscoveryMotion.AirV("artist-head:top", WinUiDetailRules.InsetTopOf(tier)),
-                Inset("artist-head", inset, new BoxEl
-                {
-                    Direction = 1, Grow = 1f, Shrink = 1f, Basis = 0f, MinWidth = 0f,
-                    Children =
-                    [
-                        WinUiArtistHero.Card(in text, uri, p.HeroUrl, cardW, tier, in acts, latch),
-                        WinUiArtistHero.CompactActionsSlot(a.Name, uri, in acts, tier == WidthTier.Compact),
-                    ],
-                }),
-            ],
-        };
 
         // EVERY section keyed: sections appear mid-stream as data lands, and keyless siblings would pair against their neighbours' old subtrees. The overview takes
         // Popular, Upcoming and Latest release; the rest follow in the plan's order, a destination's holder being its anchor.
@@ -150,9 +127,9 @@ internal static class WinUiArtistPage
             Key = "artist-magazine", Direction = 1, Gap = WinUiArtistRules.SectionGap, Grow = 1f, Shrink = 1f, Basis = 0f, MinWidth = 0f, EntranceGroup = true,
             Padding = new Edges4(0f, WinUiArtistRules.OverviewTop, 0f, R.Space.DockReserve + WinUiArtistRules.DockExtra),
             Children = [WinUiArtistOverview.Block(p, latch, tier, inset, in facts), .. sections],
-        }.StickyClip(WinUiArtistRules.PivotClearance));   // the pinned pivot paints nothing: what scrolls under it cuts itself at its lower edge
+        }.StickyClip(WinUiArtistRules.PivotClearance));   // the pinned bar and pivot paint nothing: what scrolls under them cuts itself at the pivot's lower edge
         // The page's entrance staggers the head, then the overview's parts, then each section's header and body (WinUiPageMotion).
-        return new BoxEl { Direction = 1, EntranceGroup = true, Children = [hero, WinUiArtistPivot.Bar(p, inset), magazine] };
+        return new BoxEl { Direction = 1, EntranceGroup = true, Children = [WinUiArtistHead.Of(p, latch, tier, inset), WinUiArtistPivot.Bar(p, inset), magazine] };
     }
 
     /// <summary><paramref name="body"/> between the page's side insets: spacers that ease their width (WinUiDiscoveryMotion.AirH), never padding.</summary>
@@ -176,7 +153,7 @@ internal static class WinUiArtistPage
         {
             Direction = 1, MinWidth = 0f,
             Padding = new Edges4(inset, WinUiDetailRules.InsetTopOf(tier), inset, WinUiArtistRules.HeroToPivot),
-            Children = [WinUiArtistHero.Card(Artist.HeroText.Placeholder, "", null, cardW, tier, in acts)],
+            Children = [WinUiArtistHero.Card(Artist.HeroText.Placeholder, "", null, cardW, tier, in acts, ShyStage.AtRest, null)],
         };
         return new BoxEl
         {
@@ -195,7 +172,7 @@ internal static class WinUiArtistPage
     }
 
     /// <summary>The pivot's shimmer: its tabs' words at the SelectorBar's item geometry (the item height, padding and gap; the word on the pill's lift),
-    /// over the hairline, in the pivot's clearance.</summary>
+    /// over the hairline, in the pivot's height.</summary>
     static Element PivotShimmer(float inset)
     {
         string[] labels =
@@ -213,7 +190,7 @@ internal static class WinUiArtistPage
             };
         return new BoxEl
         {
-            Direction = 1, Height = WinUiArtistRules.PivotClearance, Padding = new Edges4(inset, 0f, inset, 0f), MinWidth = 0f,
+            Direction = 1, Height = WinUiArtistRules.PivotHeight, Padding = new Edges4(inset, 0f, inset, 0f), MinWidth = 0f,
             Children =
             [
                 new BoxEl { Direction = 0, Gap = WinUiArtistRules.PivotGap, Height = WinUiArtistRules.PivotItemHeight, MinWidth = 0f, ClipToBounds = true, Children = items },

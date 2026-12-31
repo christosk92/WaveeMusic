@@ -773,8 +773,15 @@ public readonly partial struct Track
         static readonly Signal<bool> s_neverSelecting = new(false);
         Memo<bool>? _hotSettled;
         Memo<bool>? _rowsPending;
-        /// <summary>The songs this list has drawn with part of their face missing (<see cref="RowDraws"/>), by song: a change of the list rebinds the slots.</summary>
+        /// <summary>WHAT THIS TABLE HAS SHOWN of its list: what the returning connection asks for again fills in place, it never puts a skeleton back over what the
+        /// user is looking at. A song drawn with something missing stays drawn (<see cref="_drawnBare"/>, by song: a change of the list rebinds the slots). Where the
+        /// structure reveals rows together (<see cref="RowsTogether"/>: there a request in flight for a hot row's credits holds the whole list), a list that has opened
+        /// with nothing more coming for its first page stays open too (<see cref="_listShown"/>). All of it belongs to one list in one scope
+        /// (<see cref="KeepShownOf"/>).</summary>
+        bool _listShown;
         readonly HashSet<EntityId> _drawnBare = new();
+        Track.TableSource? _shownOf;
+        uint _shownScope;
         BoundItemsSource<Track>? _rowItems;
         /// <summary>B2 (plan §3.2): the parallel episode-row projection over the SAME view/index space as
         /// <see cref="_rowItems"/> — invalid (<c>default</c>) at every index that isn't an episode row.</summary>
@@ -921,7 +928,8 @@ public readonly partial struct Track
         /// given and nothing is out for it (<see cref="TableRules.RowUnsettled"/>)? Re-evaluated on the membership and on every
         /// track publication (a row landing; a settle, a failure or an answer that did not name a row, whose mark moves publish
         /// the table too). Equality-gated, so the host re-renders on the flip
-        /// only. Twelve rows at most, never per frame.</summary>
+        /// only. Twelve rows at most, never per frame. Where rows reveal together, a list that has been shown stays settled
+        /// (<see cref="_listShown"/>); one nobody has answered yet starts over.</summary>
         bool ComputeHotSettled()
         {
             var src = _args.Value!.Source;
@@ -929,25 +937,51 @@ public readonly partial struct Track
             _ = Entities.Current.Tracks.Changed.Value;   // a row landing, and a settle or failure (a mark move publishes the table)
             int hot = TableRules.HotRows(src.Count);
             bool credits = RowsTogether();
+            KeepShownOf(src, src.State != EdgeState.Unknown);
+            if (credits && _listShown) return true;
+            bool final = credits && hot > 0;
             for (int i = 0; i < hot; i++)
             {
                 var t = src.At(i);
-                bool paints = TableRules.RowPaints(t.FaceReady || StandsBare(t), t.Knows(TrackFields.Artists), t.InFlight, credits);
-                if (t.IsValid && TableRules.RowUnsettled(paints, t.InFlight, t.Answered)) return false;
+                if (t.IsValid && TableRules.RowUnsettled(Paints(t, credits), t.InFlight, t.Answered)) return false;
+                final = final && (!t.IsValid || RowFinal(t, credits));
             }
+            _listShown = final && !TableRules.RowsPending(src.State, src.Count, src.Total);
             return true;
         }
 
-        /// <summary>Does this song stand on screen without the rest of its face (<see cref="_drawnBare"/>)?</summary>
-        bool StandsBare(Track t) => _drawnBare.Contains(t.Id) && t.Knows(TrackFields.Title);
+        /// <summary>What the table has shown (<see cref="_listShown"/>, <see cref="_drawnBare"/>) is <paramref name="src"/>'s, in this scope; for any other list,
+        /// or this one unanswered again (<paramref name="answered"/> false), it is forgotten, so that list opens the way every list does.</summary>
+        void KeepShownOf(TableSource src, bool answered)
+        {
+            uint scope = Entities.ScopeEpoch.Peek();
+            if (answered && scope == _shownScope && src.Equals(_shownOf)) return;
+            _shownOf = src;
+            _shownScope = scope;
+            _listShown = false;
+            _drawnBare.Clear();
+        }
 
-        /// <summary>Does a mounted row draw its song, where every row holds its own placeholder (<see cref="RowsTogether"/> false)? Its face is ready
-        /// (<c>Track.FaceReady</c>), or the list has drawn the song without the rest before: what is asked for again (the connection is back) fills in
-        /// place, and the placeholder never returns over a song the user is looking at.</summary>
+        /// <summary>What a row's placeholder waits for: its face, and its credits too where rows reveal together (<paramref name="credits"/>).</summary>
+        static TrackFields Held(bool credits) => credits ? TrackFields.Face | TrackFields.Artists : TrackFields.Face;
+
+        /// <summary>Is nothing more coming for what this row's placeholder waits for (<see cref="TableRules.RowFinal"/>)?</summary>
+        static bool RowFinal(Track t, bool credits) => TableRules.RowFinal(Entities.Current.Tracks.StateOf(t.Slot, (uint)Held(credits)));
+
+        /// <summary>Does this song paint (<see cref="TableRules.RowPaints"/>)? Its face is ready (<c>Track.FaceReady</c>), or this list has drawn it without the rest
+        /// (<see cref="_drawnBare"/>) and it can still name its song.</summary>
+        bool Paints(Track t, bool credits) => TableRules.RowPaints(t.FaceReady, t.Knows(TrackFields.Artists), t.InFlight, credits,
+            drawn: t.Knows(TrackFields.Title) && _drawnBare.Contains(t.Id));
+
+        /// <summary>Does a mounted row draw its song? Asked for a row that is on screen (where rows reveal together, once the table's gate is open): one drawn with
+        /// something missing and nothing coming for it is remembered, and stays drawn while the rest is asked again (<see cref="_drawnBare"/>). A row this list has
+        /// not drawn yet waits as every row does.</summary>
         internal bool RowDraws(Track t)
         {
-            bool draws = TableRules.RowHasData(t.IsValid, t.FaceReady || StandsBare(t));
-            if (draws && !t.Knows(TrackFields.Face)) _drawnBare.Add(t.Id);
+            KeepShownOf(_latest.Source, answered: true);
+            bool credits = RowsTogether();
+            bool draws = TableRules.RowHasData(t.IsValid, Paints(t, credits));
+            if (draws && !t.Knows(Held(credits)) && RowFinal(t, credits)) _drawnBare.Add(t.Id);
             return draws;
         }
 
@@ -1485,7 +1519,6 @@ public readonly partial struct Track
                 _resetEpoch++;
                 _rampDecided = false;
                 _sawUnknown = false;
-                _drawnBare.Clear();
             }
             // "This context shimmered": the edge was unanswered, or it answered before its first page knew its face (the
             // hot-row half of TableRules.RowsPending). Either way the release is a cold reveal and the ramp must run.
@@ -2157,7 +2190,8 @@ public readonly partial struct Track
                 Form: _latest.Form,
                 Columns: _latest.Columns,
                 ViewportHeight: Cfg.HasTrailing ? _trailScroll.ViewportSignal : _listScroll.ViewportSignal,
-                NoListBar: P.EmptyBodyIsPage && EmptyLeadHides);
+                NoListBar: P.EmptyBodyIsPage && EmptyLeadHides,
+                BandVerbs: BandVerbs(insights));
         }
 
         // ── THE RULE, STATED ONCE ───────────────────────────────────────────────────────────────────────────────────
@@ -3542,6 +3576,11 @@ public readonly partial struct Track
             // one block, owner video 2026-11-15): its content owns the entrance and the row's skeleton dissolves under it. A row whose own data lands
             // later (scrolled to before its page) keeps the plain cross-dissolve.
             var gated = TableHost.RowsTogether() && host.RowGateClosed() ? host.GatedEntrance(display) : null;
+            // The entrance and the reveal fade belong to a box of the table's own, never to the structure's grid root: that root binds the row's
+            // dim (Track.Dimmed: withheld, or not playable offline), and a fade on it lands at 1 over the bind (the engine's entrance rests a bound
+            // opacity at identity), so a row that turned real from its skeleton offline read "Needs a connection" undimmed. One shape for both
+            // cases, so the gate opening never morphs the gated box into the grid root (its live fade then carried onto the dimmed node).
+            var content = new BoxEl { Direction = 1, Grow = 1f, Shrink = 1f, MinWidth = 0f, Animate = gated, Children = [grid] };
             Element body = !TableHost.RowsTogether()
                 ? Flow.Show(() =>
                     {
@@ -3555,12 +3594,11 @@ public readonly partial struct Track
                 {
                     var t = row.Presentation.Value.Track;
                     _ = Entities.Current.Tracks.Changed.Value;   // an answer that names no field still ends the wait: its settle publishes the table
-                    bool paints = TableRules.RowPaints(t.FaceReady, t.Knows(TrackFields.Artists), t.InFlight, withCredits: true);
-                    return !TableRules.RowHasData(t.IsValid, paints) || host.RowGateClosed();
+                    return host.RowGateClosed() || !host.RowDraws(t);
                 },
                 Failed: static () => false,
-                Content: gated is null ? () => grid : () => new BoxEl { Direction = 1, Grow = 1f, Shrink = 1f, MinWidth = 0f, Animate = gated, Children = [grid] },
-                // A box root: the derived skeleton takes its exit (the cross-dissolve) only on a BoxEl root, and the row grid is a GridEl, so
+                Content: () => content,
+                // A box root: the derived skeleton takes its exit (the cross-dissolve) only on a BoxEl root, and the row grid may be a GridEl, so
                 // the row's bones used to vanish on the frame its content landed.
                 ShimmerSource: () => new BoxEl { Direction = 1, Grow = 1f, Shrink = 1f, MinWidth = 0f, Children = [host.ShimmerRow(in geometry)] },
                 OnFailed: null, Reveal: gated is null ? SkelReveal.FadeOnly : SkelReveal.None, Style: Design.Skeleton, Group: null, SmoothResize: false);

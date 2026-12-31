@@ -18,8 +18,10 @@ namespace Wavee.Themes.Classic;
 public sealed record ClassicPodcastLayout
 {
     public required WidthTier Tier { get; init; }
-    /// <summary>The cover column stands over the list (Compact): one scroller, the column's parts in a narrower form.</summary>
+    /// <summary>The cover column stands over the list (Compact): one scroller, the column's parts in a narrower form, the first of them the page's pinned head.</summary>
     public required bool Stacked { get; init; }
+    /// <summary>The band that head ends in: what the page's scroller has pinned at its top (0 beside the list).</summary>
+    public float BandH => Stacked ? Detail.BandLayout.Height : 0f;
     /// <summary>The cover column's width (0 when stacked).</summary>
     public required float ColumnW { get; init; }
     /// <summary>The cover (the show's, the book's) and the episode still's width.</summary>

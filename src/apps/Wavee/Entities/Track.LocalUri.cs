@@ -6,6 +6,8 @@
 // empty placeholder. The uri IS the row's face, the way the official client draws it: the title, the artist as the credit
 // line, the duration. Whether it plays is the local index's answer (#240): a file in the user's music folders that matches the
 // uri's names and length plays under the row; otherwise the row stays greyed, "not found in your music folders".
+// Nobody is ever asked about such an item (`Fetch.ProviderFor`), so its row states EVERY group: what the uri does not name (an artist
+// page, plays, a year, a tempo, tags, a video) the item does not have, and a group left out would read as still loading for good.
 //
 // Staged wherever a playlist member is staged — the wire's full read (`Spotify.Decode.PlaylistRevision`) and the one list
 // staging the disk read and a replayed diff share (`Store.StageList`) — so every landing of the list re-states the face.
@@ -25,6 +27,10 @@ public static class LocalTrackUri
 
     /// <inheritdoc cref="Is(ReadOnlySpan{byte})"/>
     public static bool Is(string? uri) => uri is not null && uri.StartsWith("spotify:local:", StringComparison.Ordinal);
+
+    /// <summary>Does <paramref name="id"/> name a <c>spotify:local:</c> item? Always a TEXT-form id, so the form is tested first: a gid's
+    /// <see cref="EntityId.Text"/> builds a new string. UI THREAD (it reads the interned uri).</summary>
+    public static bool Is(in EntityId id) => id.Kind == EntityKind.Track && id.Form == EntityForm.Text && Is(id.Text);
 
     /// <summary>The four parts of a <c>spotify:local:artist:album:title:seconds</c> uri, form-decoded (<c>+</c> is a space,
     /// <c>%XX</c> a byte). False for anything else, or an item with no title.</summary>
@@ -57,8 +63,8 @@ public static class LocalTrackUri
     /// matches (<see cref="LocalLibrary.MatchItem"/>) and can be played makes the row playable and <see cref="TrackFlags.Local"/>; no
     /// match, or a match that is missing, on a drive that is away or in a format Wavee cannot play, keeps it unavailable. Both
     /// Availability and the identity flags are WRITTEN, not or-ed (<c>TrackTable</c>'s commit replaces each group's bits), so a
-    /// later landing re-rules a row either way. The face groups at <see cref="Authority.Full"/>: nothing else will ever answer for
-    /// this row. No album row (a local file's album is a name, not an entity). The item is noted on the staging
+    /// later landing re-rules a row either way. EVERY group is stated, at <see cref="Authority.Full"/>: nothing else will ever answer
+    /// for this row. No album row (a local file's album is a name, not an entity). The item is noted on the staging
     /// (<see cref="Staging.NoteLocalItem"/>), so the commit adds its id to the path map and to the rows the index's next change
     /// re-rules. A uri that does not parse stages nothing. Any thread: the index match takes the index's own lock.</summary>
     public static void StageFace(Staging s, in StagedId id, ReadOnlySpan<byte> uri)
@@ -77,7 +83,7 @@ public static class LocalTrackUri
 
     static void Stage(Staging s, in StagedId id, string artist, string title, int seconds, in LocalLibrary.ItemMatch m)
     {
-        ref var row = ref s.Tracks.RowFor(id, Authority.Full, (uint)(TrackFields.Face | TrackFields.Availability));
+        ref var row = ref s.Tracks.RowFor(id, Authority.Full, (uint)TrackFields.All);
         // An item that plays one of your files wears what that file shows on this PC when you renamed it or accepted its match ("Your files
         // and Spotify": the one rule, LocalNames.Face). The uri keeps the file's own names: other devices match the item by them.
         if (m.Plays && m.LocalId != 0 && LocalLibrary.Index.TryGet(m.LocalId, out LocalEntry? file)

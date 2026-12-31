@@ -5,8 +5,8 @@
 //   show's tiny art and link; Title 28/36; the meta; the action row: the smart SplitButton, the in-progress bar with the time left, then Saved,
 //   Mark as played, Share, More) · the chapter map · "Up next in this show" when played · the cards: at Standard a 400 card (SelectorBar: Chapters |
 //   About | Comments) beside the Transcript, both 456 tall; below 1008 one column, the Transcript the fourth tab · "Next in this show" · "More like this".
-// The 48 bar fades in over the page's top once the hero has scrolled under it (an overlay: it moves nothing). Loading is the loaded layout over a seed
-// snapshot, derived flat (`SkelRegionEl`).
+// The hero is the page's pinned head (`CommonShyHead`): its still, its title and its buttons travel into WinUI's 48 bar. Loading is the loaded layout over a
+// seed snapshot, derived flat (`SkelRegionEl`), with the same hero standing still.
 // Numbers: `WinUiPodcastEpisodeRules` and `Tiers.PodcastEpisode.cs`. The episode-only parts: `WinUiPodcastEpisodeParts.cs`.
 
 using System.Collections.Immutable;
@@ -20,6 +20,7 @@ using FluentGpu.Signals;
 using FluentGpu.Theming;
 using Wavee.Theming;
 using Wavee.Theming.Contracts;
+using Wavee.Themes.Common;
 using static FluentGpu.Dsl.Ui;
 using P = Wavee.Themes.WinUi.WinUiPodcastEpisodeRules;
 
@@ -36,7 +37,6 @@ internal static class WinUiPodcastEpisode
     sealed class Page : Component
     {
         readonly ScrollHandle _scroll = new();
-        readonly Signal<bool> _barOn = new(false);
         PodcastRowVerbs? _verbs;
         Func<uint>? _toneOf;
 
@@ -55,15 +55,13 @@ internal static class WinUiPodcastEpisode
             };
             var seed = p with { View = s_seed };
             var verbs = _verbs;
-            var barOn = _barOn;
             var region = new SkelRegionEl(
                 Pending: () => p.View.Value.Load == PodcastLoad.Pending, Failed: () => p.View.Value.Load == PodcastLoad.Failed,
-                Content: () => Column(p, lay, inset, barOn, verbs), ShimmerSource: () => Column(seed, lay, inset, barOn, verbs),
+                Content: () => Column(p, lay, inset, verbs, _scroll), ShimmerSource: () => Column(seed, lay, inset, verbs, null),
                 OnFailed: () => Controls.Vacancy(Controls.VacancyVoice.Error), Reveal: SkelReveal.Soft,
                 Style: SkeletonStyle.Default with { DeriveComponents = true }, Group: null, SmoothResize: false);
             Element content = new BoxEl { Key = "pe-body", Direction = 1, MinWidth = 0f, Children = [region] };
-            Element bar = Embed.Comp(new BarArgs(p, inset), static () => new Bar()) with { Key = P.BarKey };
-            return WinUiPodcastKit.Page(p.RouteKey, tone, _barOn, content, bar, _scroll);
+            return WinUiPodcastKit.Page(p.RouteKey, tone, content, _scroll);
         }
     }
 
@@ -71,38 +69,98 @@ internal static class WinUiPodcastEpisode
 
     // ══ THE COLUMN ══════════════════════════════════════════════════════════════════════════════════════════════════════════
 
-    static Element Column(PodcastEpisodePageProps p, WinUiPodcastEpisodeLayout lay, float inset, Signal<bool> barOn, PodcastRowVerbs verbs)
+    /// <summary>The page's column. <paramref name="scroll"/>: the live page's scroller, whose top its head is pinned to; null in the shimmer, where the hero stands
+    /// still.</summary>
+    static Element Column(PodcastEpisodePageProps p, WinUiPodcastEpisodeLayout lay, float inset, PodcastRowVerbs verbs, ScrollHandle? scroll)
     {
-        var lr = new HeroArgs(p, lay, inset, verbs);
-        return new BoxEl
-        {
-            Direction = 1, MinWidth = 0f, Padding = new Edges4(inset, 0f, inset, P.SectionTop),
-            Children =
-            [
-                // A tier crossing re-arranges the hero (stacked at Compact) and the cards (side by side from 1008): every section rides the one above it
-                // (the position FLIP) and the ones whose size steps ease it (`Reflow`), so nothing lands at once.
-                Embed.Comp(lr, static () => new Hero()) with { Key = P.HeroKey, Layout = WinUiDiscoveryMotion.Reflow },
-                WinUiPodcastKit.BarSentinel(barOn),
-                WinUiPodcastEpisodeParts.Map(p, lay.Target) with { Layout = WinUiDiscoveryMotion.Shove },
-                Embed.Comp(lr, static () => new NextUp()) with { Key = P.NextUpKey, Layout = WinUiDiscoveryMotion.Shove },
-                Embed.Comp(lr, static () => new Cards()) with { Key = P.ColsKey, Layout = WinUiDiscoveryMotion.Reflow },
-                Embed.Comp(lr, static () => new More()) with { Key = P.MoreKey, Layout = WinUiDiscoveryMotion.Shove },
-            ],
-        };
+        var lr = new HeroArgs(p, lay, inset, verbs, scroll);
+        // A tier crossing re-arranges the hero (stacked at Compact) and the cards (side by side from 1008): every section rides the one above it
+        // (the position FLIP) and the ones whose size steps ease it (`Reflow`), so nothing lands at once.
+        return WinUiPodcastKit.Column(
+            scroll is null ? Embed.Comp(lr, static () => new Hero()) with { Key = P.HeroKey } : CommonShyHead.Pin(P.HeroKey, Embed.Comp(lr, static () => new Head())),
+            inset, P.SectionTop, WinUiDiscoveryMotion.Shove,
+            WinUiPodcastEpisodeParts.Map(p, lay.Target) with { Layout = WinUiDiscoveryMotion.Shove },
+            Embed.Comp(lr, static () => new NextUp()) with { Key = P.NextUpKey, Layout = WinUiDiscoveryMotion.Shove },
+            Embed.Comp(lr, static () => new Cards()) with { Key = P.ColsKey, Layout = WinUiDiscoveryMotion.Reflow },
+            Embed.Comp(lr, static () => new More()) with { Key = P.MoreKey, Layout = WinUiDiscoveryMotion.Shove });
     }
 
-    sealed record HeroArgs(PodcastEpisodePageProps P, WinUiPodcastEpisodeLayout Lay, float Inset, PodcastRowVerbs Verbs);
+    sealed record HeroArgs(PodcastEpisodePageProps P, WinUiPodcastEpisodeLayout Lay, float Inset, PodcastRowVerbs Verbs, ScrollHandle? Scroll);
 
     // ══ THE HERO ════════════════════════════════════════════════════════════════════════════════════════════════════════════
 
+    /// <summary>The live page's head, pinned to its top: the still, the title and the buttons travel into WinUI's bar (<see cref="WinUiShyBar"/>), where the title stands
+    /// over the time left (or the length).</summary>
+    sealed class Head : ShyHeadHost
+    {
+        HeroArgs _a = null!;
+        PodcastEpisodeView _v = null!;
+        string _caption = "";
+
+        protected override ShyPlace Place()
+        {
+            _a = UseProps<HeroArgs>();
+            _v = _a.P.View.Value;
+            string left = _a.P.Left.Value;
+            _caption = left.Length > 0 ? left : _v.Episode.Length;
+            return new ShyPlace("pe-head", _a.Scroll!);
+        }
+
+        /// <summary>The bar's picture is the still, small.</summary>
+        protected override ShyBar BarAt(float width) => WinUiShyBar.Geometry(width, _a.Inset) with { CoverAspect = P.StillAspect };
+
+        protected override ShyHead Brings(ShyStage stage)
+        {
+            string title = _v.Episode.Title;
+            TextEl run = Hero.TitleOf(title, _a.Lay);
+            return new ShyHead(stage.WeighTitle(title, run, WinUiShyBar.TitleRun(title)), run.LineHeight, _caption.Length > 0 ? ShyRun.BarOnly : default)
+            {
+                HasActions = true, PlayTail = WinUiPodcastKit.SplitTail(_a.Lay.Target), CoverFirst = _a.Lay.Stacked,
+                // The split is as wide as the page at Compact, and an episode that cannot be played has the reason in its place.
+                OwnButtons = _v.Blocked.Length > 0 || _a.Lay.SplitFills,
+            };
+        }
+
+        protected override Element Open(ShyStage stage) => Hero.Of(_a, _v, stage);
+
+        protected override Element Bar(ShyStage stage)
+        {
+            var e = _v.Episode;
+            return WinUiShyBar.Of(stage, WinUiPodcastKit.BarContent(stage.Bar, e.StillUrl ?? e.ArtUrl ?? _v.ShowArtUrl, e.Title, _caption, BarPlay));
+        }
+
+        /// <summary>The bar's own button: the primary without its menu, or, for a blocked episode, the lock and its tag, off.</summary>
+        Element BarPlay()
+        {
+            var (p, v) = (_a.P, _v);
+            return v.Blocked.Length > 0
+                ? Button.Create(v.Episode.Lock, static () => { }, glyph: Icons.Lock, isEnabled: false) with { Key = "bar:play", Shrink = 0f, MinWidth = 0f }
+                : WinUiPodcastPlayLeaf.Of("bar:play:leaf", () => p.Playing.Value, pausing => Button.Create(
+                    pausing ? Loc.Get(Strings.Podcast.Pages.Pause) : v.PrimaryLabel, p.Play, v.PrimaryAccent ? ButtonAppearance.Accent : ButtonAppearance.Standard,
+                    glyph: pausing ? WinUiDetailRules.PauseSolid : WinUiDetailRules.PlaySolid) with { Key = "bar:play", Shrink = 0f, MinWidth = 0f });
+        }
+    }
+
+    /// <summary>The hero: the shimmer's component, and the head's parts.</summary>
     sealed class Hero : Component
     {
         public override Element Render()
         {
             var a = UseProps<HeroArgs>();
+            return Of(a, a.P.View.Value, ShyStage.AtRest);
+        }
+
+        /// <summary>The title's run: the one the hero draws and the one the head weighs the bar's title against.</summary>
+        public static TextEl TitleOf(string title, WinUiPodcastEpisodeLayout lay) => (lay.Stacked ? Subtitle(title) : Title(title)) with
+        {
+            Color = Tok.TextPrimary, Wrap = TextWrap.Wrap, MinWidth = 0f,
+        };
+
+        /// <summary>The hero between the gutters, its pieces in <paramref name="stage"/>'s boxes.</summary>
+        public static Element Of(HeroArgs a, PodcastEpisodeView v, ShyStage stage)
+        {
             var p = a.P;
             var lay = a.Lay;
-            var v = p.View.Value;
             var e = v.Episode;
             float stillH = lay.StillW / P.StillAspect;
 
@@ -135,25 +193,33 @@ internal static class WinUiPodcastEpisode
                     Body(v.Crumb) with { Color = Tok.TextSecondary, Shrink = 0f, Wrap = TextWrap.NoWrap, Visible = v.Crumb.Length > 0 },
                 ],
             };
-            TextEl title = (lay.Stacked ? Subtitle(e.Title) : Title(e.Title)) with
-            {
-                Color = Tok.TextPrimary, Wrap = TextWrap.Wrap, MinWidth = 0f,
-            };
             var meta = Body(string.Join(P.Dot, v.Meta)) with { Color = Tok.TextSecondary, Wrap = TextWrap.Wrap, MinWidth = 0f };
 
-            var words = new BoxEl
+            LayoutTransition? glide = stage.Pinned ? null : WinUiDiscoveryMotion.Reflow;
+            var words = stage.Holds(new BoxEl
             {
-                Direction = 1, Gap = P.MainGap, Grow = 1f, Shrink = 1f, Basis = 0f, MinWidth = 0f, AlignSelf = FlexAlign.Stretch, Layout = WinUiDiscoveryMotion.Reflow,
-                Children = [crumb, title, meta, Actions(p, v, lay)],
-            };
-            return new BoxEl
+                Direction = 1, Gap = P.MainGap, Grow = 1f, Shrink = 1f, Basis = 0f, MinWidth = 0f, AlignSelf = FlexAlign.Stretch, Layout = glide,
+                Children =
+                [
+                    stage.Lead("pe-hero:crumb", crumb), stage.Title("pe-hero:title", TitleOf(e.Title, lay)), stage.Words("pe-hero:meta", meta), Actions(p, v, lay, stage),
+                ],
+            });
+            // The gutter stands outside the box that glides, so a crossing glides that too.
+            return stage.Holds(new BoxEl
             {
-                // The hero's column is the page's lead edge (the still sits on the gutter, the title beside it): the lint guide's page.title edge.
-                Key = WinUiFrameLayout.PageTitleKey,
-                Direction = lay.Stacked ? (byte)1 : (byte)0, Gap = lay.HeroGap, MinWidth = 0f, AlignItems = FlexAlign.Start,
-                Padding = new Edges4(0f, lay.HeroTop, 0f, lay.HeroBottom),
-                Children = [still, words],
-            };
+                Direction = 1, MinWidth = 0f, Layout = glide, Margin = new Edges4(a.Inset, 0f, a.Inset, 0f),
+                Children =
+                [
+                    stage.Holds(new BoxEl
+                    {
+                        // The hero's column is the page's lead edge (the still sits on the gutter, the title beside it): the lint guide's page.title edge.
+                        Key = WinUiFrameLayout.PageTitleKey,
+                        Direction = lay.Stacked ? (byte)1 : (byte)0, Gap = lay.HeroGap, MinWidth = 0f, AlignItems = FlexAlign.Start,
+                        Padding = new Edges4(0f, lay.HeroTop, 0f, lay.HeroBottom),
+                        Children = [stage.Cover("pe-hero:still", still), words],
+                    }),
+                ],
+            });
         }
 
         static Element Tag(string text, string? glyph, FlexAlign v, FlexAlign h)
@@ -174,33 +240,36 @@ internal static class WinUiPodcastEpisode
             };
         }
 
-        static Element Actions(PodcastEpisodePageProps p, PodcastEpisodeView v, WinUiPodcastEpisodeLayout lay)
+        /// <summary>The split · how far (in progress) · the other buttons, at the row's end. Three boxes: Play travels into the pinned bar and the buttons close up to it
+        /// there; what stands between them leaves.</summary>
+        static Element Actions(PodcastEpisodePageProps p, PodcastEpisodeView v, WinUiPodcastEpisodeLayout lay, ShyStage stage)
         {
             var e = v.Episode;
             float h = lay.Target;
-            var kids = new List<Element>(8)
-            {
+            bool blocked = v.Blocked.Length > 0;
+            BoxEl play = stage.Play("pe-hero:play",
                 // An episode that cannot be played says why, quietly, with the lock, where the play button stands (its height: nothing moves).
-                v.Blocked.Length > 0 ? Blocked(v.Blocked, h)
+                blocked ? Blocked(v.Blocked, h)
                 // Play/Pause is a leaf: only it re-renders on a press.
                 : WinUiPodcastPlayLeaf.Of("pe-split-leaf", () => p.Playing.Value, pausing => WinUiPodcastKit.SmartSplit("pe-split",
-                    pausing ? Loc.Get(Strings.Podcast.Pages.Pause) : v.PrimaryLabel, v.PrimaryAccent, pausing, p.Play, v.Menu, h, lay.SplitFills)),
-            };
-            if (e.State == PodcastRowState.InProgress && v.Blocked.Length == 0)
+                    pausing ? Loc.Get(Strings.Podcast.Pages.Pause) : v.PrimaryLabel, v.PrimaryAccent, pausing, p.Play, v.Menu, h, lay.SplitFills)))
+                with { Shrink = blocked || lay.SplitFills ? 1f : 0f, Grow = lay.SplitFills && !blocked ? 1f : 0f };
+            BoxEl? mini = null;
+            if (e.State == PodcastRowState.InProgress && !blocked)
             {
                 var pos = p.PositionMs;
                 int duration = Math.Max(1, v.DurationMs);
-                kids.Add(new BoxEl
+                mini = stage.Beside("pe-mini", new BoxEl
                 {
-                    Key = "pe-mini", Direction = 1, Gap = P.BarGap, Width = lay.SplitFills ? P.MiniBarCompactW : P.MiniBarW, Shrink = 1f, MinWidth = 0f,
+                    Direction = 1, Gap = P.BarGap, MinWidth = 0f,
                     Children =
                     [
                         new TextEl("") { Text = Prop.Bind(p.Left), Size = Caption("").Size, LineHeight = Caption("").LineHeight, Color = Tok.TextPrimary, MaxLines = 1 },
                         WinUiPodcastEpisodeParts.LiveBar(() => pos.Value / (float)duration),
                     ],
-                });
+                }) with { Width = lay.SplitFills ? P.MiniBarCompactW : P.MiniBarW, Shrink = 1f };
             }
-            if (!lay.SplitFills) kids.Add(new BoxEl { Grow = 1f });
+            var kids = new List<Element>(4);
             string saveLabel = Loc.Get(e.Saved ? Strings.Podcast.Pages.Saved : Strings.Podcast.Pages.Save);
             kids.Add(lay.SavedWord
                 ? ToggleButton.Controlled(Loc.Get(Strings.Podcast.Pages.Save), e.Saved, _ => p.ToggleSaved(), glyph: Icons.Heart, checkedGlyph: Icons.HeartFill,
@@ -212,20 +281,25 @@ internal static class WinUiPodcastEpisode
                 : Controls.Named(Bordered(Icons.Check, p.ToggleCompleted, h), markLabel));
             if (p.Share is { } share) kids.Add(Controls.Named(Bordered(Icons.Share, share, h), Loc.Get(Strings.Podcast.Pages.Share)));
             kids.Add(WinUiDetailKit.MoreButton(p.Menu, h, WinUiDetailKit.MoreLook.Bordered));
-            var row = new BoxEl
-            {
-                Key = "pe-actions", Direction = 0, Wrap = true, Gap = P.ActionGap, AlignItems = FlexAlign.Center, MinWidth = 0f,
-                Margin = new Edges4(0f, P.ActionTop - P.MainGap, 0f, 0f), Children = kids.ToArray(),
-            };
+            BoxEl others = new() { Key = "pe-actions:rest", Direction = 0, Gap = P.ActionGap, AlignItems = FlexAlign.Center, MinWidth = 0f };
+            Edges4 top = new(0f, P.ActionTop - P.MainGap, 0f, 0f);
             // Compact (concept w-s): the split takes the whole first line, the bar and the glyph buttons the line under it.
-            if (!lay.SplitFills) return row;
-            var split = kids[0];
-            kids.RemoveAt(0);
-            return new BoxEl
+            if (lay.SplitFills)
+                return stage.Holds(new BoxEl
+                {
+                    Key = "pe-actions", Direction = 1, Gap = P.ActionGap, MinWidth = 0f, Margin = top,
+                    Children =
+                    [
+                        stage.Holds(new BoxEl { Direction = 0, MinWidth = 0f, Children = [play] }),
+                        stage.Others(others with { Wrap = true, Children = mini is null ? [.. kids] : [mini, .. kids] }),
+                    ],
+                });
+            Element rest = stage.Others(others with { Shrink = 0f, Children = [.. kids] }), spring = new BoxEl { Grow = 1f };
+            return stage.Holds(new BoxEl
             {
-                Key = "pe-actions", Direction = 1, Gap = P.ActionGap, MinWidth = 0f, Margin = new Edges4(0f, P.ActionTop - P.MainGap, 0f, 0f),
-                Children = [new BoxEl { Direction = 0, MinWidth = 0f, Children = [split] }, row with { Key = "pe-actions:rest", Margin = default, Children = kids.ToArray() }],
-            };
+                Key = "pe-actions", Direction = 0, Wrap = true, Gap = P.ActionGap, AlignItems = FlexAlign.Center, MinWidth = 0f, Margin = top,
+                Children = mini is null ? [play, spring, rest] : [play, mini, spring, rest],
+            });
         }
     }
 
@@ -424,28 +498,5 @@ internal static class WinUiPodcastEpisode
         }
 
         static Element Head(Element header) => new BoxEl { Direction = 1, MinWidth = 0f, Margin = new Edges4(0f, P.SectionTop, 0f, P.SectionBottom), Children = [header] };
-    }
-
-    // ══ THE 48 BAR ══════════════════════════════════════════════════════════════════════════════════════════════════════════
-
-    sealed record BarArgs(PodcastEpisodePageProps P, float Inset);
-
-    /// <summary>The kit's 48 bar over the page: the still, the title over the time left (or the length), the primary.</summary>
-    sealed class Bar : Component
-    {
-        public override Element Render()
-        {
-            var a = UseProps<BarArgs>();
-            var p = a.P;
-            var v = p.View.Value;
-            string left = p.Left.Value;
-            // A blocked episode's bar keeps its trailing slot: the lock and its tag, off.
-            var primary = v.Blocked.Length > 0
-                ? Button.Create(v.Episode.Lock, static () => { }, glyph: Icons.Lock, isEnabled: false) with { Key = "pe-bar:play", Shrink = 0f, MinWidth = 0f }
-                : WinUiPodcastPlayLeaf.Of("pe-bar:leaf", () => p.Playing.Value, pausing => Button.Create(
-                pausing ? Loc.Get(Strings.Podcast.Pages.Pause) : v.PrimaryLabel, p.Play, v.PrimaryAccent ? ButtonAppearance.Accent : ButtonAppearance.Standard,
-                glyph: pausing ? WinUiDetailRules.PauseSolid : WinUiDetailRules.PlaySolid) with { Key = "pe-bar:play", Shrink = 0f, MinWidth = 0f });
-            return WinUiPodcastKit.Bar(v.Episode.ArtUrl ?? v.ShowArtUrl, v.Episode.Title, left.Length > 0 ? left : v.Episode.Length, primary, a.Inset);
-        }
     }
 }

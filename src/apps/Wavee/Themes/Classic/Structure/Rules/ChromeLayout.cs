@@ -38,6 +38,11 @@ internal static class ClassicChromeLayout
     /// <summary>The row's spacers in window tier <paramref name="window"/>.</summary>
     public static TitleBarSpacing SpacingFor(WidthTier window) => window == WidthTier.Compact ? CompactSpacing : TitleBarSpacing.Default;
 
+    /// <summary>The air between the search field and the identity chip: 12, and the chip's own 4 puts the picture 16 from the field, as far as it stands from the
+    /// bell's glyph. It is the clearance the focused field already keeps (`SearchFocusClearW`) and fits the two 8-DIP flanks `ClassicPolicies.Chrome` budgets beside
+    /// the field, so it takes nothing from the field, the tabs or the actions.</summary>
+    public static readonly Edges4 SearchToTrailing = new(12f, 0f, 0f, 0f);
+
     /// <summary>The "Connecting" caption chip's height.</summary>
     public const float ChipHeight = 32f;
 
