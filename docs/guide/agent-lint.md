@@ -389,12 +389,11 @@ Each ships with an algorithm note in its code and a guide policy to declare inte
 **The audit's blind spots (lane A3, 10-24; `Diagnostics.Inspect.Lint.Audit.cs`, the pixel ones in `Diagnostics.Inspect.Picture.cs`).**
 All warn, all todo; each was built from a case of the 10-23 audit and caught it; the sweep counts are under Validation A3.
 
-- **`stage.overlap`**: the full-screen player's layers (the outermost `stage:*` key) collide: two plates (an opaque fill or an
-  image, 48 DIP or more, under 60 % of the window) of different layers overlap by 12 or more and neither holds the other, or a
-  text line of one layer straddles another layer's plate edge by 8 or more. Moving nodes are judged (the stage loops). The stage has
-  two outermost layers of its own, `stage:back` (the ground, a full picture, the video's place) and `stage:front` (everything over
-  them), so the rule sees a part of the front over a part of the back (a line of the title half on a video beside a panel), never
-  two parts of the front over each other: look for those in the render.
+- **`stage.overlap`**: the full-screen player's layers (the outermost `stage:*` key inside its two roots, `stage:back` and
+  `stage:front`: `stage:square`, `stage:title`, `stage:panel`, `stage:caption`, `stage:dock`) collide: two plates (an opaque
+  fill or an image, 48 DIP or more, under 60 % of the window) of different layers overlap by 12 or more and neither holds the
+  other, or a text line of one layer straddles another layer's plate edge by 8 or more. Moving nodes are judged (the stage
+  loops).
 - **`text.copies`**: two lines of one key family (its first segment: `cap` of `cap:a:1:0`) drawn over each other, 40 % of the
   smaller box or more, both at opacity 0.2 or more (colour alpha included: a width sizer drawn in no colour is not a line); the
   same words on the same box are a designed layer (a karaoke fill, a glow), the same words at another size are one line in two
@@ -420,7 +419,7 @@ All warn, all todo; each was built from a case of the 10-23 audit and caught it;
   follow/following/save/saved/... or drawing a heart, a person or a star). Playlists are not judged (an owned one has no such
   state). Zune 800x600 album and artist (the short layout drops the band's verb row).
 - **`playing.status`**: while the player holds a track (`Snapshot.Playing`: playing or paused), a run reading "Nothing playing"
-  (Zune's device picker). The rule also judges a `stage:*:source` line with no words; no view draws one.
+  (Zune's device picker).
 - **`control.required`**: with the transport held shown (`chrome=shown`, `Snapshot.ChromeHeld`), a full-window video
   (`video-area`, `media-stage`) or stage without a play/pause target and a seek control (a slider or a drag bar 100 wide) on
   screen. Zune fullscreen video at 1440 (the top row only); Classic's black fullscreen frame too. A control drawn disabled counts as

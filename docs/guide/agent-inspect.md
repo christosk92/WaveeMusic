@@ -302,7 +302,7 @@ and `panel=none|lyrics|queue|artist` say each part, over what `stage=` says; `pa
 | `stage:dock` | the controls: `dock:heart`, `dock:more` (the dots), `dock:shuffle`, `dock:previous`, `dock:play`, `dock:next`, `dock:repeat`, `dock:device`, `dock:mute`, `dock:volume`, and the progress `dock:seek` between `dock:elapsed` and `dock:remaining` |
 
 `key l`, `q` and `a` open and close the lyrics, Up next and the artist; `g` all pictures, `n` next, `s` save, `m` the mini player,
-`key 219` / `221` (`[` `]`) step the visualizer, `esc`, `f11` or `f` leave; space and the arrows are the player bar's.
+`key 219` / `221` (`[` `]`) step the visualizer, `esc` closes the list of pictures first, `esc`, `f11` or `f` leave; space and the arrows are the player bar's.
 
 ```text
 mount w=1440 h=960 theme=zune route=home stage=lyrics chrome=shown images=real
