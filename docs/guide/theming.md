@@ -106,9 +106,9 @@ needed. They are members of the same records, so every style defines them (S2) a
 | `R.Type.Hero` | a record page's hero title | `DetailHero` |
 | `R.Type.Pivot` / `SubPivot` | a first-row pivot / a second-row one | `PivotLabel` (19/25/350 display) / Body 14/20 (the stock `SelectorBar` word) |
 | `R.Type.Numeral` / `NumeralLarge` | a row's number / a number that leads a feature row | Caption 12/16, both (`ClassicRowCells.NumberCell`) |
-| `R.Type.NowPlayingDisplay` | the full-screen now-playing title set as type | Title Large 40/52/600 display (the stage hero's title) |
-| `R.Type.Wordmark` | the app's name where the frame writes it | Caption 12/16/600 (the stage top bar's "Wavee") |
-| `R.Type.LyricsLine` | a line on the full-size lyrics surface | 36/46/700 (`Lyrics.Surface.Timed(large: true)`) |
+| `R.Type.NowPlayingDisplay` | the large voice of the two players: the song's name, a panel's heading | Title Large 40/52/600 display (the players take its face; the size and the weight are the look's `StageText`) |
+| `R.Type.Wordmark` | the app's name where the frame writes it (WinUI's and Zune's title bars) | Caption 12/16/600 (no Classic view writes it) |
+| `R.Type.LyricsLine` | a line on the full-size lyrics surface | 36/46/700 (`Lyrics.Surface.Timed(large: true)`; the players' rows take its face, `CommonPlayerLyrics`) |
 | `R.Type.Heading` / `QuickplayHead` | a section heading / the head of a Home quickplay group | `RailHeader` / `ModuleHeader` |
 | `R.Shape` (`ShapeRoles`, `ShapeRole`) | one uniform radius per kind of surface: `Card`, `Cover`, `Control`, `Overlay`, `Tile`, `PinArt`, `Avatar`, `CurrentMark`, `ContentSeam`, `OmniRow`, `SeekTrack`; read as `R.Shape.Cover`, `R.Shape.For(role)` or `R.Shape.All(role)` (a `CornerRadius4`). A radius at or above half the box is a full round | 8, 6, 4, 8, 8, 6, 999, 2, 8, 4, 2 (the engine ramp's card, control, overlay and full rungs; covers and nav art 6; the nav pill 2; the slider track 2) |
 
@@ -118,8 +118,8 @@ tracking; `TypeRoles.WithBigNumerals(bool)` is the table itself when on and turn
 from the table they are given, so "on" is never a restore of an earlier "off". The style metrics gain `DockedPane` / `DockedPane4K` (each
 docked side pane's width from the second-pane rung and from Huge 4K; how many dock is the structure's), `PaneItem` (a navigation pane item's
 height) and `CardGap` (the gap between cards); a density option moves `RowSingle`, `PaneItem` and `CardGap` together. Classic publishes
-380 / 420 (its Huge panes' floor), 36 (`SidebarGeometry.RowHeight`) and 12 (`R.Space.GridGap`). No Classic view reads the new roles or
-metrics yet, so nothing Classic draws changes. A **shape is not a colour**: a table that differs in `Shape` is a transaction
+380 / 420 (its Huge panes' floor), 36 (`SidebarGeometry.RowHeight`) and 12 (`R.Space.GridGap`). No view of Classic's own reads the new roles or
+metrics yet (the shared players read two of them), so nothing else Classic draws changes. A **shape is not a colour**: a table that differs in `Shape` is a transaction
 (`DiffersOnlyInColours` is false).
 
 **What stayed in `Design`.** The behaviour (`Entrance`, `Reveal`, `Nav`, `Cadence`, `Reduced`; the frame clock left for `Platform\FrameTime.cs`,
@@ -137,9 +137,9 @@ T2b adds the **colour** half of the vocabulary to `WaveeStyleRoles`, family by f
 Fill = R.Layer.RowHover, PressedFill = R.Layer.RowPressed          // surfaces and row ladders (LayerRoles; was Design.Colors)
 Color = R.Ink.AccentDecor                                          // the accent budget, premium green, data-hue ink (InkRoles; was Design.Accent)
 Fill = R.OnMedia.ScrimRest, BorderColor = R.OnMedia.Stroke         // everything painted ON artwork or video (OnMediaLadder; was Design.OnMedia)
-Fill = StageInk.Plate  /  R.StageArm.For(kind).Plate               // the immersive stage's polarity (StageArmTable; was Design.StageArm / StageInk)
+Color = StageInk.Ink  /  R.StageArm.For(kind).Ink                  // light or dark over a visualizer or a film (StageArmTable; was Design.StageArm / StageInk)
 float a = R.Wash.HeroAlpha, mix = R.Wash.CoverMix                  // how strongly artwork colours a surface (WashRoles; was Design.Wash + 8 branches)
-float s = R.Lyrics.BloomScale                                      // the lyrics ink's numbers and its one polarity decision (LyricsInkRoles)
+float p = R.Lyrics.ThemePlateAlpha                                 // the lyrics ink's numbers on a theme surface (LyricsInkRoles)
 ```
 
 | Family | Record (`Theming\Roles`) | Reads | Members |
@@ -147,9 +147,9 @@ float s = R.Lyrics.BloomScale                                      // the lyrics
 | Layer | `LayerRoles` | `R.Layer` | the translucent MUX rungs, `ShellGround`, `ContentSurface`, `ContentLayer`, `FloatingChrome`, `FloatingPane`, the row ladder (`RowZebra`, `RowHover`, `RowPressed`, `RowHoverZebra`, `RowPressedZebra`), the selection ladder, `ChromeHover`, `ChromePressed`, `Badge`, `EventPlate`, `EventHeroPlate`, `ArtPlaceholder` |
 | Ink | `InkRoles` | `R.Ink` | `AccentAction`, `AccentSelection`, `AccentDecor`, `PremiumText`, `DataDot(argb)` |
 | On-media | `OnMediaLadder` | `R.OnMedia` | scrim plates, `Stroke`, the three inks, glass and glass-plate rungs, `BackdropDim`, the spotlight stops, the light-button ramp and its two drops |
-| Stage arm | `StageArmTable` | `R.StageArm` (the table), `StageInk` (the live arm) | `IsDark`, `Veil`, `Floor`, ink, glass, scrim, `Stroke`, the play disc, `SkeletonBar`, the quiet plates, `Card`, `AccentFrom`, `SelectedTileWash`, `ScrimBaseA` |
+| Stage arm | `StageArmTable` | `R.StageArm` (the table), `StageInk` (the live arm) | `IsDark`, `Veil`, `Floor`, ink, glass, scrim, `Stroke`, the play disc, `SkeletonBar`, the quiet plates, `Card`, `AccentFrom`, `SelectedTileWash`, `ScrimBaseA`. The visualizers and the bar over a film read it; the two players draw in `PlayerColours` (2b) |
 | Wash | `WashRoles` | `R.Wash` | `NeutralGround`, the strengths (`HeroAlpha`, `ShelfAlpha`, `HeroVeilPull`, `HeroVeilPeak`, `CoverMix`, `ConcertMediaMix`, `PageTonePlaneAlpha`, `BlendWashTop`, `BlendWashBoundary`, `ShellTintAlpha`) and the recipes (`PageToneFromHue`, `ShellTintFromScheme`, `BlendWashLadder`) |
-| Lyrics | `LyricsInkRoles` | `R.Lyrics` | `ThemePlateAlpha`, `RingTrackThemeAlpha`, `RingTrackOnMediaAlpha`, `BloomOnMedia`, `BloomScale` |
+| Lyrics | `LyricsInkRoles` | `R.Lyrics` | `ThemePlateAlpha`, `RingTrackThemeAlpha`: the side pane's (in a player the lines paint with `PlayerColours`) |
 
 **A colour role is a pair or a function of the theme kind** (`ColorRole.cs`). `ColorRole.Pair(light, dark)` / `Fixed(c)` hold values and
 compare by value; `ColorRole.By(kind => …)` is a recipe over the engine's **live** tokens (`Tok.FillSubtleTertiary`, `Tok.Palette.LightShell`,
@@ -162,7 +162,7 @@ asked for, and reads everything else as live as the call. The numbers a style gi
 | Rule | Why |
 |---|---|
 | **A colour or an alpha that differs by kind is a role**; a view never writes `Tok.Theme == ThemeKind.Light ? a : b` | The branch is the style's decision. The 27 branches in `Design.cs`, `Controls.cs`, `Concert.UI.cs` (now `ClassicConcertCells.cs`), `Deck.UI.cs`, `Rail.UI.cs`, `ClassicMaterial.cs` (was `Shell.Masthead.UI.cs`) and `Detail.UI.cs` are role reads now |
-| **The polarity as an ARGUMENT is `R.Kind` / `R.IsLight`** | Selecting the graded half of a cover (`Design.SchemeFor`, `ChromeSchemeFor`, `PlaceholderFor`), the `light` flag of the pure follow-button maths (`ButtonRules.FollowStyle`) and the theme picker's preview image need the kind, not a colour. Apart from the stage faces' own `dark` flag (`StageInk.IsDark`; T7 re-points the faces) and the install paths (`Appearance`, `ThemeHost`, `Tok.Use`), these are the only places code asks for the kind |
+| **The polarity as an ARGUMENT is `R.Kind` / `R.IsLight`** | Selecting the graded half of a cover (`Design.SchemeFor`, `ChromeSchemeFor`, `PlaceholderFor`), the `light` flag of the pure follow-button maths (`ButtonRules.FollowStyle`) and the theme picker's preview image need the kind, not a colour. Apart from the visualizers' own `dark` flag (`StageInk.IsDark`), the players' (`PlayerColours.Dark`) and the install paths (`Appearance`, `ThemeHost`, `Tok.Use`), these are the only places code asks for the kind |
 | **Re-derive by `Tok.Epoch`, never by the light/dark flag; never KEY a node on either** (themes plan X44, tuning F10) | `Tok.Epoch` moves for a kind flip AND a definition swap: the shell tint binder keys its publish effect on it, and the three pages that republished a `Signal<ThemeKind>` (Detail, Artist, Profile) re-derive their accent from an effect keyed on it. A wash or tone plane is keyed on its surface (`Palette.ToneKey(route)`), not the theme: the live cross-fade re-runs its colour in place and fades it with every other colour (EP20); a theme key would remount it and snap it |
 | **A colour-only table is not a transaction** | `WaveeStyleRoles.DiffersOnlyInColours` compares the type, shape, space, motion and case roles; ink, layer, on-media, stage arm, wash and lyrics may differ. A swap that moves only those bumps `Tok.Epoch` and leaves `StyleEpoch`, so the engine takes the live cross-fade path |
 
@@ -191,7 +191,7 @@ A structure decides the numbers the core state machines run on; the machines the
 | `PanelPolicy` | the panel's min and max width, its placement per window tier (`Tiers`: `PanelTierRule` docked / floating / sheet, how many dock, the docked floor; TC2), full height (on `PanelView.FullHeight` since T6b), the mini player's `Video.PipBounds` | `Shell.ClampRailWidth`, `PanelHost.FitWidthTo` / `FitWidthToFloor`, the frame's placement effect, `WindowTiers.PanelsReserved`, `Video.PipGesture` |
 | `PlayerBarPolicy` | six pressure levels (start width, `PlayerBarSlots`, spacing, art, hit targets, and what the podcast bar carries at the level: `PodcastSlots`, `PodcastLeftW`), the narrowing hold and the bar height | `Shell.PlayerBar`, `Shell.PlayerBarLayout.ForTier`, `Shell.PodcastBarLayout` (so `PlayerBarRules.Overflow` and `RightWidth` follow); `R.Space.DockReserve` answers the bar's height |
 | `ChromePolicy` | the title-bar row's `ChromeBudget`: where the actions, name and forward button may appear, what each affordance costs, the search and tab widths | `Shell.Chrome` (the allocator) |
-| `StagePolicy` | the stage's `AspectThresholds` (three `TierLadder`s: width, height, ratio, each edge with its hold) and the per-window-tier `StageTierMetrics` (`Metrics`, `Compact`, `Small`, `Huge`: the transport card's height and gutter, the lyrics type range; contract 1.13), with the regions a tier adds (`GalleryToFoot`, `UpNextW`, `ArtBarsH`, `IdentityCard`, `GalleryOnDemand`) and the Huge band's wide twin (`HugeWide` read from `HugeWideRung`; contract 1.22) | `Stage.Layout.ClassOf` / `Resolve` (the stage surface passes `MetricsFor(tiers)`) |
+| `StagePolicy` | the full-screen player's plan (`StagePlan`: the picture's column beside a panel, whether the title runs under both, the height kept for it, the gaps, centred or not, the lyrics' type, each a `StageSize` in units of the stage), and whether a music video is a picture of the stage (`VideoStage`) | `Stage.Layout.Resolve` (the stage's surface passes the plan), `Stage.Picture`, `Playback.OfferEndHold` |
 
 `ShellCapabilities` says what the shell offers (Classic: `Unrestricted`) and `StyleMetrics` is the style's row heights and
 gutters (Classic publishes its own from `Design`). `ThemePolicies.Tiers` carries the tier policy (`TierPolicy`, `WidthTier`; section 7).
@@ -208,8 +208,8 @@ gutters (Classic publishes its own from `Design`). `ThemePolicies.Tiers` carries
   structure publishes; a bundle that fails is logged and replaced by `ThemePolicies.Default`, so a theme's bug is a wrong look
   and not a collapsed window.
 - **A policy change at runtime** (a theme switch, or a live option that moves a policy) republishes `ThemeHost.Policies`: the
-  frame re-bands, re-presents the pane and re-allocates the title bar, the bar re-resolves its level, the open stage
-  re-classifies, and the panel's committed width is brought inside the new bounds (the stored preference is left alone).
+  frame re-bands, re-presents the pane and re-allocates the title bar, the bar re-resolves its level, the open stage lays
+  itself out under the new plan, and the panel's committed width is brought inside the new bounds (the stored preference is left alone).
 - **Equality is by value** (the player bar's level array compares element by element), so republishing an unchanged bundle is
   not a change.
 
@@ -240,8 +240,8 @@ transition's recipe) decide and publish; a theme only draws. Behaviour the engin
 shell chords, the file-drop target, the realized-node captures the probes and the scrim clip read) is built by the host and
 **placed** by the template. Since the leftovers lane P3 no picture is drawn by a core component: the seek rail, time labels and credits
 line (`Player.SeekRail`, `Player.TimeLabel`, ..., T6a), the panel's lyrics header, the "Next up" rows and the lyrics peek (`Panel.LyricsHeader`,
-`Panel.NextUp`, `Player.LyricsPeek`, T6b), the stage's pane region (`Stage.Pane`, T7a1), the sidebar pane's layer (`NavRowKit.Frame`, T5a) are
-Classic's, and their hosts, `PaneView` and the album and playlist pages' two clock hosts (the frame clock is `Platform\FrameTime.cs`, not a
+`Panel.NextUp`, `Player.LyricsPeek`, T6b), the sidebar pane's layer (`NavRowKit.Frame`, T5a) are Classic's, the stage's panel region (`Stage.Pane`) is a
+shared view, and their hosts, `PaneView` and the album and playlist pages' two clock hosts (the frame clock is `Platform\FrameTime.cs`, not a
 `Design` token) are `[CoreHost]`. One deliberate exception is left: `Video.HoleBoxes` (`Shell\Video.UI.cs`, T7c below) builds the video
 hole's ancestor chain (transparent layout boxes, the fullscreen focus root, empty placeholders) in core, because the hole rule binds every
 theme and keeping that chain out of a template means no theme can put an effect between the picture and the swapchain. Zero-size
@@ -542,16 +542,24 @@ what the podcast bar carries at each level to the same record (`PlayerTier.Podca
 replacing the level-ordinal comparisons `Shell.PodcastBarLayout` made. `R.Space.DockReserve` (what a page reserves under its last
 row) answers the active policy's height; the style table's own 72 is the value it equals in Classic.
 
+**How the row ends (every theme).** The right cluster has one order, `RightSlotOrder.All` (`PlayerBarVocabulary.cs`): shuffle, repeat, the volume, lyrics,
+video, queue, devices, the panel on now playing, the "⋯", and last the two other players, the mini player and then full screen. `PlayerBarSlots.Expand`
+carries both of their buttons (`RightSlot.Mini`, `RightSlot.Expand`). `PlayerBarSlots.NowPlaying` carries the button of the panel on now playing: Classic's
+Full level has it, set apart from the panel toggles by a rule (`PlayerBarMetrics.ViewLeadW`). One home per verb: what has a button in the row has no row
+in the "⋯" menu, and a level without the button has the row (`PlayerBarRules.Overflow`).
+
 **What stayed core, and why.** The "⋯" rows (`OverflowItem`: labels and what a row does, built from live reads at open time) and the
 key map (`PlayerKey`) are decisions; the device picker's menu is `Player.DevicePicker` since T6b, below. The credits line under the title
 is the template's own picture (`ClassicPlayerBar.Credits.cs`: the links, the ", " runs, the "+N" chip and where its menu opens) over
 two core reads on the props: `Credits` (a `PlayerCredits`: the face's show or credited artists as `PlayerCreditLink`s, an inert name
 carrying no verb, the chip's key and its menu rows built at open time) and `CreditsStamp` (the row versions the line's memo watches).
 
-**The transport pieces the bar shares (leftovers P3).** The seek rail and the time labels are placed by the bar, the stage's transport
-card and the on-media strip, each over its own core host: `PlayerBarProps.SeekBar` / `TimeText` (and the stage's and the strip's
-builders) return `Shell.BarSeekRail` / `Shell.BarTimeText` (`[CoreHost]`, `Shell\Shell.PlayerBar.UI.cs`), because the per-surface
-arguments (the chrome feed, the stage's scrub edge, the strip's reveal, the ink) are core objects. The hosts keep the scrub controller
+**The transport pieces the bar shares (leftovers P3).** The seek rail and the time labels are placed by the bar, the on-media strip and
+the two players, each over its own core host: `PlayerBarProps.SeekBar` / `TimeText` (and the strip's and the players' builders)
+return `Shell.BarSeekRail` / `Shell.BarTimeText` (`[CoreHost]`, `Shell\Shell.PlayerBar.UI.cs`), because the per-surface arguments (the
+chrome feed, the stage's scrub edge, the strip's reveal, the ink) are core objects. The players hand the hosts their own drawing
+(`StageTransportProps.SeekBar(onScrubbing, draw)`, `TimeText(remaining, draw)`): the gesture, the chapters and the full screen's tips are
+the bar's, the line and the digits are the look's (`StageStyle.SeekRail`). The hosts keep the scrub controller
 and every hook (the report effect, the pixel-due stepper, the unmount abort), open and close the readout and the chapter tip, own the
 chapter lease and the markers' arithmetic (`BarChapterTimeline`, `[CoreHost]`), format the digits and decide the live slot; they mount:
 
@@ -572,7 +580,6 @@ The slot widths (`TimeLabel.SlotW` / `LiveSlotW`) only the picture read, so they
 | `Shell.Panel` | `PanelProps` (`ShellFrameProps.Panel` replaced the `RailBody` builder) | `RailWiring.Panel` (`Shell\Rail.Wiring.cs`, `[CoreHost]`) over `Shell.PanelHost`, `Rail.VideoCoupling`, `Video` | `ClassicPanel` (`Views\Panel\`): the frame component (surface, edge, the 300 ms slide), the header and its glyph buttons, the arm of each mode, the docked video cap and its splitter, the Art \| Video switch |
 | `Panel.Friends` | `FriendsProps` (`IFriendsFeed`: the rows and state with their tables subscribed) | `RailWiring` (the feed, the clock, the retry seam, the profile verb) | `ClassicFriends`: the rows, the skeleton, offline, error (Retry only when the host can retry) and empty faces |
 | `Player.NowPlayingHero` | `NowPlayingHeroProps` | `RailWiring` (the playing track and cover, the deck, the entity subscriptions, the demand) | `ClassicNowPlayingHero`: the pinned tile (header strip, cover or the hosted deck, the art menu) and the now-playing body under it (credits, About, cities, merch, Next up) |
-| `Player.DeckStyleFlyout` | `DeckStyleFlyoutProps` (`IDeckStyleVerbs`) | `Shell.DeckPrefs` behind `RailWiring`'s verbs object | `ClassicDeckFlyout` and `Rules\DeckThumbnails.cs`: the preset shelves, the option rows, the swatches, the twelve mini-arts |
 | `Player.DevicePicker` | `DevicePickerProps` (`DevicePickerView`: `DevicePickerEntry` rows and a stamp; built per open) | `Shell.DevicePicker.Entries`, `RailWiring.ReadDevicePicker`; the overlay stays the bar's `ToggleDevicePicker` | `ClassicDevicePicker`: the menu over the entries, scrolled to the window |
 | `Player.OnMediaTransport` | `OnMediaTransportProps` (`OnMediaFacts`; a surface adds its idle signal and chrome feed) | `OnMedia.Transport` mounts it (`RailWiring.OnMediaProps`); `OnMedia.MoreMenu` and `FadeChrome` stay | `ClassicOnMedia`: previous / play / next, the seek rail's and the times' places (their core hosts mount `Player.SeekRail` / `Player.TimeLabel`, above), mute, the volume popup, "⋯" |
 
@@ -592,7 +599,8 @@ the one coat) and the floating one paints its own ring and elevation.
 
 **The deck is hosted, not built.** The hero places `props.Deck` under the keyed wrapper (`"cover"` or `"<slug>@<side>"`), so a style flip
 re-mounts the deck exactly as it did and a mode switch re-mounts nothing the deck owns. Which face paints is the core's decision
-(`Rail.PlayerPrefs.ResolvedPresentation`, developer-gated as today). Every write goes through `IDeckStyleVerbs` with the surface that made it.
+(`Rail.PlayerPrefs`); the style is picked in place on the art (`Shell.StylePicker`), and every write goes through `Shell.DeckPrefs` with the surface
+that made it.
 
 **Bodies the core hosts, and the small views (P3).** The lyrics body (the core builder `Lyrics.View()`, which mounts `Lyrics.View` since T7b), the docked video card (a core host that
 mounts `Video.Docked` since T7c) and the lyrics peek (`NowPlayingHeroProps.LyricsPeek`: the core hosts `Lyrics.PeekHost` / `PeekReel`, `[CoreHost]`, keep the
@@ -703,140 +711,148 @@ once per key and the host draws nothing), and one rule: a template reads facts a
   `ClassicTrackTable`'s).
 - **A host without a registry** logs `no style is registered for <id>` once and draws nothing (the surface's seed face still draws: it is core).
 
-### The fullscreen stage's frame (T7a1)
+### The full-screen and the mini player (one design for every theme)
 
-| Key | Props | Core half | Classic template |
+The full-screen player (the stage) and the mini player (#197, the small always-on-top window) are **one set of views for every theme**, in
+`Themes\Common`: `CommonStage*.cs`, `CommonMini*.cs` and what both are made of, `CommonPlayer*.cs` (the picture tiles, the transport, the progress line, the
+lyric rows, the settings' rows, the sliders). Their numbers are `CommonStageRules`, `CommonMiniRules`, `CommonPlayerLook`, `CommonPlayerLyricsRules`,
+`CommonPlayerRailRules` and `CommonPlayerSettingsRules` in `Themes\Common\Rules`. A theme registers them with its look; the one part it may draw itself is
+the progress line (Classic's wave, `Views\Player\ClassicWaveRail.cs`).
+
+**The model.** The stage is a **picture** (`Stage.PictureKind`: the cover, vinyl, CD, cassette, reel, the song's Canvas, the artist's photo, one of nineteen
+visualizers, the song's music video), beside it at most one **panel** (`Stage.PaneKind`: the lyrics, Up next, the artist, or the list of all pictures), and
+the **controls**, which stand in one place whatever the other two show. The mini player offers the same pictures but the video (`PlayerPictures`), in four
+shapes read from its window's own size (`MiniShape`: Strip 460 x 64, Wide 420 x 164, Square 300 x 300, Tall 300 x 480), with its controls always in sight
+and a drawer for the lyrics and Up next.
+
+| Key | Props | Core half | Shared template |
 |---|---|---|---|
-| `Stage.Root` | `StageRootProps` (`Mount`), drawn from a `StageRootView` | `Stage.SurfaceCore` (`Shell\Stage.UI.cs`), mounted through `ShellFrameProps.StageRoot` (replacing the `StageView` builder) | `ClassicStageRoot`: the root box, the layer stack, the chrome's placement and its Enter/Exit, the smoke, the hairline |
-| `Stage.TopBar` | `StageTopBarProps` | the stage context's verbs (`SetMode`, `OpenOptions`, `Exit`, `OverControls`) | `ClassicStageTopBar`: brand, the mode `SelectorBar`, the options glyph (the TeachingTip's anchor), exit |
-| `Stage.Transport` | `StageTransportProps` (`Facts`, `Verbs`, the bar's seek and time hosts, which mount `Player.SeekRail` / `Player.TimeLabel`) | `Stage.TransportFacts` and friends (`Shell\Stage.Frame.cs`) | `ClassicStageTransport`: the card, the seek row, the clusters, the mute button, the volume slider, the device button |
-| `Stage.Options` | `StageOptionsProps` (`Verbs` is an `IStageSettingsVerbs`) | `Stage.OptionsContent` (the opener re-provides the stage context in the overlay layer), `SurfaceCore._openOptions` | `ClassicStageOptions`: the tabs, the visualizer grid, the layout rows, the hero options |
-| `Stage.Gallery` | `StageGalleryProps` | the root mounts it under the chrome's Show; `Visualizer.Gallery.UI.cs` keeps the words | `ClassicStageGallery` (+ `ClassicStageGalleryTiles`): the pane, the live/poster tiles, the settings rows |
-| `Stage.Caption` | `StageCaptionProps` (what one render of the host decided) | `Stage.CaptionHost` (`Shell\Stage.Caption.UI.cs`): the playhead clock, the edge wake, the render-thread wipe, the dots' driver | `ClassicStageCaption`: the veil, the keyed previous/active/next slots, the bloom and the dots |
-| `Stage.Pane` (P3) | `StagePaneProps` (`Stage`, `Panes`) | `Stage.PaneHost` (`[CoreHost]`, `Shell\Stage.UI.cs`): which pane is shown, the KeepAlive (`pane:<kind>`) and the Artist pane's props cache | `ClassicStagePane`: the region at the allocator's `PaneRect` (clip, the position spring that slides it with the cover, shown while the layout has a pane and one is chosen) and the frame each pane's body enters in (rise 40 DIP and fade in over 500 ms FluentDecelerate, fade out in place) |
+| `Stage.Root` | `StageRootProps` (`Mount`), drawn from a `StageRootView` | `Stage.SurfaceCore` (`Shell\Stage.UI.cs`: the hooks, the idle machine, the key map, the window), mounted through `ShellFrameProps.StageRoot` | `CommonStage` (`<id>.back`): the ground, the pictures that fill the screen, a video's hollow place |
+| `Stage.Foreground` | `StageForegroundProps` (the pointer, key and focus handlers; `Title`, `Transport`, `Settings`, `Queue`; the hosts `Pane`, `Caption`, `EndCard`) | `Stage.Picture.ForegroundLayer`, mounted by `Video.PipLayer` after the video's presenter; the facts are `Shell\Stage.Frame.cs` | `CommonStageFront` (`<id>.front`) over `CommonStageTop` (the words), `CommonStagePicture`, `CommonStageTitle`, `CommonStageDock`, `CommonStageSheet` (a panel's settings, the dots' menu) |
+| `Stage.Pane` | `StagePaneProps` (`Stage`, `Panes`) | `Stage.PaneHost`: which panel shows, its KeepAlive (`pane:<kind>`) | `CommonStagePanel` (`<id>.panel`): the region, its fade, the box the lyrics stand in |
+| `Stage.Gallery` | `StageGalleryProps` | `Stage.PaneHost`; the verbs `StageSettingsVerbs.Gallery` | `CommonStagePictures` (`<id>.pictures`): all pictures and the settings of the chosen one |
+| `Queue.StagePane` | `QueueStagePaneProps` | `Queue.StagePaneHost` (`Entities\Queue.UI.cs`; "The queue", below) | `CommonStageQueue` (`<id>.queue`), also the mini player's Up next |
+| `Stage.ArtistPane` | `StageArtistPaneProps` (facts, demands, navigation verbs) | `Shell\Stage.Artist.cs`, `Stage.ArtistRules` | `CommonStageArtist` (`<id>.artist`) |
+| `Stage.Caption` | `StageCaptionProps` (what one render of the host decided) | `Stage.CaptionHost` (`Shell\Stage.Caption.UI.cs`): the playhead clock, the edge wake, the render-thread wipe | `CommonStageCaption` (`<id>.caption`): the line being sung over a visualizer |
+| `Stage.EndCard` | `StageEndCardProps` | `Queue.StageEndCard`, the countdown `Playback.EndHold` | `CommonStageEndCard` (`<id>.endcard`): "Up next in 5" after a music video |
+| `Player.Mini` | `MiniPlayerProps` | `Shell\MiniPlayer.cs` (rules, state, verbs), `MiniPlayer.Frame.cs` (the window's shares), `MiniPlayer.Owner.cs` (its life) | `CommonMini` (`.Shapes`, `.Parts`, `.Options`) |
 
-**The surface stays a component; the structure draws its root.** The stage is one component with hooks that must run in a fixed order
-whatever the theme (the window and the focus scope are `ImmersiveService`'s, the idle machine and the cursor, the ONE layout signal and its
-aspect classes with their hysteresis (`StagePolicy.Aspect` -> `Stage.Layout.ClassOf/Resolve`), the preferences mirrored into `Stage.StageCtx`,
-the accent, the key map: Escape / F11 close, `[` `]` step, `G` the gallery). So the frame mounts `Stage.Root` and the template is
-`props.Mount(Draw)`: the core component calls `Draw` (a static method, so its delegate is cached) with a `StageRootView` each render and
-mounts what comes back under the stage context. The shell body's immersive collapse (bound `Visible` false on the chrome row, the content region and
-the dock) and the open/close choreography (`Stage.EnterTerminal` / `ExitTerminal`) are the frame's and did not move.
+**What a theme states, and where.**
 
-**The stage context travels as a core object.** `Stage.StageCtx` is the stage's ambient signal bag (mode, layout, accent, palette, the chrome flag, the
-preference mirrors) plus its verbs as actions. It names no `Shell` type, so the props carry it; what a theme may not name (`Prefs`, `Playback`, `Shell`)
-arrives as facts (`StageTransportFacts`, `StageDeviceFacts`, read inside the template's render so a signal read subscribes it), as verbs
-(`IPlayerVerbs`, `IStageSettingsVerbs`: one `Prefs.Stage` setter each, the sync offset also pushes the audio graph's spectrum offset, a face pick also
-writes the `viz.pick` line) or as builders (the core hosts of the bar's own seek rail and time labels, which mount `Player.SeekRail` / `Player.TimeLabel` (T6a, above), the device picker's rows).
+| What | It says | File |
+|---|---|---|
+| `StagePolicy`: `Plan` (`StagePlan`), `VideoStage` | where the parts stand: the picture's column beside a panel, whether the title runs under both, the height kept for it, the gaps, centred or not, the lyrics' type; and that a music video is a picture of the stage, so there is one full screen (every theme says so) | `Rules\<Theme>Policies.cs` |
+| `StageStyle` (`StyleKeys.Stage`) | the look: what becomes of a cover's colours, the corners, the voices of type (`StageText`), the play button, the progress line (`SeekRail`, asked with a `PlayerSeekRequest`), the sliders, and whether Up next ends with what was played before (`PlayedBefore`) | `Rules\<Theme>PlayerRules.cs` (`Stage`) |
+| `MiniPlayerStyle` (`StyleKeys.MiniPlayer`) | where the small window differs: its ground and the window's backdrop, covers flush with the edge, the name in each shape, the lyrics' size, the slot and default of "Colour from the cover" | the same file (`Mini`) |
+| `CommonPlayerLyricsLook` (it becomes `StyleKeys.PlayerLyrics`) | the lyric rows of both players: the weight, the leading, and whether lines glow, rise and blur or fill flat with the accent | `CommonPlayerLyricsRules.Fluent` or `.Zune` |
 
-**Layers other lanes own arrive as builders.** `StageRootView.Layers` carries `Func<Element>` over the core components of the pane host (the lyrics pane inside
-it mounts `Lyrics.View` since T7b, below, and the queue pane mounts `Queue.StagePane` since T7d, below), the caption host, plus the zero-size machinery (lyric facts, hero facts, the visualizer clock) the template must still
-place. The backdrop, hero photo, face, scrim, spectrum, now-playing card, identity and artist name were builders here until T7a2 gave them keys (below). The root
-keys and orders them exactly as the stack always was. The pane host builds no picture since P3: it mounts `Stage.Pane` and hands the template its KeepAlive as
-`StagePaneProps.Panes(frame, empty)`, so the template wraps each pane's body in its own frame while the core keeps the pane's identity and state; the props are
-built once per stage context, and the template reads the layout, the look and the shown pane itself (it re-renders on them, as the host did).
+```csharp
+CommonStage.Register(views, "zune.stage", ZunePlayerRules.Stage, CommonPlayerLyricsRules.Zune);   // eight views, two styles
+CommonMini.Register(views, "zune.player.mini", ZunePlayerRules.Mini);                              // one view, one style
+```
 
-**Numbers.** `Rules\StageGeometry.cs` holds the frame's look (the chrome's Enter/Exit offsets, the top bar's selector and brand, the transport card's paddings,
-glyph and disc sizes, the volume slider's alphas, the pane region's move spring and its panes' entrance: `PaneMoveResponse` / `PaneMoveDamping`, `PaneEnterDy`,
-`PaneFadeMs`); `StageGeometry.Options.cs`, `.Gallery.cs` and `.Caption.cs` hold their views'. The allocator's
-authored extents (`Stage.Layout.TopBarH`, `TransportDesktopH`, `Pad`, the gallery column, the caption block) stay in `Stage.Layout`: the core budgets
-the face-safe rect, the caption and the pane from them, so the views read them by name. The aspect thresholds are `StagePolicy`'s (see the
-stage family's tiers below).
+Classic and WinUI wear one look, `CommonPlayerLook.Fluent` and `.FluentMini`, and hand in their corners and their progress line (`ClassicPlayerRules`,
+`WinUiPlayerRules`); Zune states its own (`ZunePlayerRules`; `theming-zune.md`, Z4b).
 
-**Polarity.** The stage faces' own dark flag (`StageInk.IsDark`; T7a2 re-points the faces) is read by the core palette derivation only
-(`Stage.StageCtx`'s seed palette and `SurfaceCore.PublishAccent`: polarity as an argument, not a colour); the moved views take rungs from the stage-arm
-table (`StageInk.Ink`, `GlassHover`, `Card`, `SelectedTileWash`, ...) and never ask which arm is live.
+**What matters to someone changing it.**
 
-### The fullscreen stage's layouts (T7a2)
+- **Never a theme-only copy of a view.** What one theme wants different is a member of `StageStyle`, `MiniPlayerStyle` or `StagePlan` that every theme
+  answers; a shared view never asks which theme it is in. So a part cannot be fixed in one theme and forgotten in another.
+- **One unit, no tier.** `Stage.Layout.Resolve(w, h, plan, picture, panel)` places every part in units of `U`, a hundredth of the width held by the height
+  (mirrored on an upright window), each length a `StageSize` with a floor and a ceiling: a 4K stage is a 1440 one drawn larger. No view reads `ctx.Tier()`
+  and nothing changes form at a width; only a stage of 560 or less (`Layout.Narrow`) keeps five buttons and leaves the rest to the dots. `Dock` is a
+  function of the window alone and the title's block is kept at its tallest, so no song, picture or panel moves the controls and no song resizes the
+  picture.
+- **A layer fills the stage, the placed box is one level down.** A `Flow.Show` and a component root carry neither a margin nor a place, so each is a
+  `Stage.Layer`, and `CommonStageParts.At(box)` puts the part where the layout says, inside it.
+- **The video's hole.** The film is not drawn in the stage: the back keeps a hollow box (`StageRootView.PictureRealized`) and the app's one presenter follows
+  it. Nothing of the back paints over that box, no ancestor of it carries an opacity, a scale or a layout transition, and the front is a tree of its own
+  mounted after the presenter, so the hole erases no part of it. Beside a panel the frame has the theme's picture corner (`Stage.Picture.FrameCorner`,
+  `VideoPipProps.StagedCorner`).
+- **Props once, facts late.** Each props record is built once per player, around its `Stage.StageCtx` (the bag of signals every part reads); a fact is a
+  `Func` the view calls inside its own render, so what it reads subscribes that view alone. Never hand a part a value that can change.
+- **One set of colours.** A part's ground, ink and accent are `StageCtx.Colours`, never a token (the black behind a film is the exception).
+  `PlayerPalette.Of(cover, dark)` makes the set (`PlayerColours`) from the cover, with the contrast decided there (`CoverColours.Of`), and
+  `StageStyle.Colours` has the last word. It follows the app's light or dark, and is dark wherever a film, a photograph or a wall of covers fills the
+  screen (`PictureRules.DarkensStage`). "Colour from the cover" is one switch per theme for both players (`MiniPlayer.ColourFromCover`).
+- **The controls fade in place** after three seconds of playing (`CommonStageParts.WithControls` over `StageCtx.Chrome`): they keep their room and take
+  neither the pointer nor Tab while away, and a part that fades with the focus in it gives it back to the player (`StageCtx.FocusRoot`), or the next Space
+  would press what nobody sees. A closed panel is parked once it has faded: it keeps its state and does no work. What must keep them says so to the context: `OverControls`, `MenuOpen` (counted), `Scrubbing`. A panel one acts in
+  holds them (`PaneRules.HoldsControls`), and so does the user's "Keep the controls on screen". The mini player's never leave.
+- **A press decides on what is drawn.** A word, a tile, a menu row and a key call one verb (`StageVerbs` over `StageState`, `Shell\StageModel.cs`); no song
+  overwrites a stored choice: one without lyrics draws no panel while Lyrics stays chosen.
+- **The entrance is the stage's** (`Stage.Choreo`, `Shell\Stage.Motion.cs`): a part that comes later waits for its beat (`CommonStageParts.OnBeat`) and
+  brings no delay of its own.
 
-The four layouts (Card, Large art, Centered, Artist) stay a **core choice** (owner Q16: every theme draws all four): which layout is drawn
-(`Stage.Layout.ClassOf/Resolve`, `Stage.LayoutRules`, `Stage.Look`), the allocator's authored extents (the cover's rect, the titles' fonts and widths, the strip
-and ring, the face-safe rect, the pane's rect: `Stage.Layout`) and `StagePolicy` are core. What a theme draws is each layer **for the look the core decided**, in
-every aspect class (Desktop / Compact / Portrait / Ultrawide).
+**The mini player's drawer shares the window** (`Shell\MiniPlayer.Frame.cs`). A Strip and a Wide card are too low for a page, so the window grows under the
+card by `MiniPlayer.Rules.DrawerH` (216), moves up by what is missing where the screen ends, and goes back as the drawer closes; in a Square and a Tall the
+page stands over the picture and the window keeps its size. One glide (`GlideMs`, 300) resizes the window, for the drawer and for a picked shape; the page is
+laid out once at its full height and the window uncovers it. The rect that is stored is the card's. Where everything stands is one value, `MiniPlace`
+(`Rules.Arranged`), which the views read and never work out; what a narrow card has no room for goes in a fixed order (`CommonMiniRules.Row`) and stands in
+the options.
 
-| Key | Props | Core half | Classic template |
-|---|---|---|---|
-| `Stage.Backdrop` | `StageBackdropProps` (`Shown`) | `Stage.BackdropProps` (`Shell\Stage.Layers.cs`) | `ClassicStageBackdrop` (+ `ClassicStageBackdropArt`): the baked cover (old kept under new), the base field, the scrim; one quarter-scale repaint boundary |
-| `Stage.Hero` | `StageHeroProps` (`PrefetchDue`) | `Stage.HeroFacts` (the lookups) | `ClassicStageHero` -> `ClassicStageHeroLayer` / `ClassicStageHeroPhoto`: the Artist layout's photo (Ken Burns on the render thread, the cross-fade on a new artist, the hidden next-track decode) and its two scrims |
-| `Stage.ArtistName` | `StageArtistNameProps` (`Name`) | `Stage.ArtistNameProps` | `ClassicStageArtistName`: the eyebrow and the huge name |
-| `Stage.Face` | `StageLayerProps` | the face pick, `Visualizer.Face` | `ClassicStageFace`: the face on a keyed child (per kind and 8 DIP width bucket), inset while the gallery is open, told its safe rect |
-| `Stage.FaceScrim` | `StageFaceScrimProps` (`Alpha`) | `LayoutRules.BackdropScrim` (per face) | `ClassicStageFaceScrim`: the veil over a backdrop face |
-| `Stage.Spectrum` | `StageLayerProps` | `Stage.Layout.StripRect/RingBox` | `ClassicStageSpectrum`: the strip or ring in its own repaint boundary |
-| `Stage.NowPlayingCard` | `StageNowPlayingCardProps` (`Shown`) | `LayoutRules.ShowsNowPlayingCard` | `ClassicStageNowPlayingCard`: the acrylic card behind the Card thumb |
-| `Stage.Identity` | `StageIdentityProps` (`Title`, `Meta`, `Chips`, `NowPlayingMenu`, `OpenArtist`) | `Stage.IdentityProps`, `MetaFacts`, `ChipFacts` | `ClassicStageIdentity` (+ `ClassicStageMetaLink`, `ClassicStageChips`): the cover (`stage:cover`, the **bounds spring**) and the title column (`stage:titles`, the position spring) |
-| `Stage.ArtistPane` | `StageArtistPaneProps` (the facts, the demands, the navigation verbs) | `Stage.ArtistPaneProps`, `Stage.ArtistFacts` (`Shell\Stage.Artist.cs`), `Stage.ArtistRules` | `ClassicStageArtistPane`: the header band, About, This song, Popular, Where people listen, Fans also like |
+**What moves the mini player's window.** Its ground (`mini:ground`) is the window's drag band (`WindowDrag`), under everything: whatever takes no press moves
+the window, and a right-click there reaches the player, which opens its options, instead of Windows' own menu. A part that listens to the pointer without
+taking a press says `WindowDragRole.Drag` itself (the names: a long one scrolls), and a list with a scroll bar says `NoDrag`.
 
-**The layers read the stage context's signals inside their own renders.** `StageLayerProps` and its siblings carry the `Stage.StageCtx`; a template reads
-`Layout`, `Look`, `Mode`, `Kind`, `Accent`, `Palette`, ... itself, so a layer re-renders on exactly what it read (a track change re-renders the identity and the
-backdrop, never the face). What a theme may not name arrives as a predicate or a fact the template calls inside its render, and a signal read there subscribes
-that layer: `Shown` / `Alpha` / `PrefetchDue` / `Name` / `Title` are `Func`s, the identity's meta line and chips are facts read by their own leaf components
-(the format / device / owner signals re-render the chips row only), the Artist pane's sections each call one fact (`Header`, `About`, `Song`, `Popular`,
-`Cities`, `Fans`) that reads its own tables. The facts are the old components' render bodies, moved verbatim: the same reads in the same order. The props are
-built once per stage context (the pane host caches the pane's), so an equal record re-renders nothing.
-
-**Motion is the stage's, unchanged.** The cover's bounds spring (`SizeMode.ScaleCorrect`) and the titles' position spring are the layout switch's morph; the
-face is remounted per kind and width bucket under a 0.55 s decelerate; the hero photo cross-fades over the old one and is keyed by the artist slot; reduced
-motion rests the pan (`Design.Reduced`) and keeps the fades. A null or empty fact is "no section": the Artist pane shows "Nothing playing" without an artist, an
-empty scroller while the facts land, and a section that has nothing takes no space.
-
-**Numbers.** `Rules\StageGeometry.Layers.cs` holds the identity's chips and cover corners, the card's entrance and the artist name's eyebrow;
-`StageGeometry.Artist.cs` the pane's base DIPs (times `Layout.QueueScale`, rounded by `ClassicStageArtistKit.Px`). The decisions (two columns from 1100 DIP, the
-header's height, the reading measure, how many avatars fit) are `Stage.ArtistRules`, which the pane calls.
+How to put either on screen in the inspector, and the node keys, is in `agent-inspect.md` (`mount`); the visualizers are `fullscreen-visualizers.md`.
 
 ### Lyrics (T7b)
 
 | Key | Props / style | Core half | Classic template |
 |---|---|---|---|
-| `Lyrics.View` | `LyricsViewProps` (`Host` is an `ILyricsHost`; `Message`, `Body`, `Ticker`, `Debug`, `Footer`) | `Lyrics.ViewCore` (`Shell\Lyrics.UI.cs`, `Lyrics.Host.UI.cs`; the rail's body, the stage's pane and the podcast reader mount it) | `ClassicLyrics` (`Views\Lyrics\`): the layer stack, the breathing dots, the resync pill and its ring, the "no sync during video" note, the AI disclosure's place under the layers, the stage's capped left-anchored column |
-| `StyleKeys.LyricsLines` | `LyricsLinesStyle` (`Message`, `Shimmer`, `Skeleton`, `Unsynced`, `Lines`; optional `Offline` since 1.1) | the host calls it where a document is on screen | `ClassicLyricsLines` (`Lists\`): the state line, the loading bars, the unsynced block, the measured virtual list and its rows (`ClassicLyricsRow`) |
+| `Lyrics.View` | `LyricsViewProps` (`Host` is an `ILyricsHost`; `Message`, `Body`, `Ticker`, `Debug`, `Footer`) | `Lyrics.ViewCore` (`Shell\Lyrics.UI.cs`, `Lyrics.Host.UI.cs`), mounted three times: the side pane's body (`Lyrics.View`), the full screen's panel (`Lyrics.StagePane`), the mini player's drawer (`Lyrics.MiniView`) | `ClassicLyrics` (`Views\Lyrics\`): the layer stack and its edge fades, the breathing dots, the resync pill and its ring, the side pane's "no sync during video" note, the AI disclosure's place under the layers |
+| `StyleKeys.LyricsLines` | `LyricsLinesStyle` (`Message`, `Shimmer`, `Skeleton`, `Unsynced`, `Lines`; optional `Offline`, `Rail`, `Player`) | the host calls it where a document is on screen in the side pane | `ClassicLyricsLines` (`Lists\`): the state line, the loading bars, the unsynced block, the measured virtual list and its rows (`ClassicLyricsRow`) |
+| `StyleKeys.PlayerLyrics` | the same record, with `Player` set (`LyricsPlayerRows`: `Metrics`, `FocalBand`, `Sigma`) | the host calls it in a player (`ILyricsHost.OnPlayer`) | the shared `CommonPlayerLyrics` in the theme's `CommonPlayerLyricsLook` ("The full-screen and the mini player", above) |
 
 **The model and the driver stay core.** `LyricsModel` (state, document, the upgrade gate, the clock, the follow and resync machine, the interlude
-reserve, the second line, the AI state, the verbs), `Lyrics.BlurPolicy` / `Lyrics.Prefs.BlurStrength(onStage)` and the frame driver in `ViewCore`
+reserve, the second line, the AI state, the verbs), `Lyrics.BlurPolicy` / `Lyrics.Prefs.BlurStrength()` and the frame driver in `ViewCore`
 (the media clock, the active-line latch and the staggered cascade, the depth-of-field ramp, the word wipe and its render-thread keyframes, the halo
-fades, the motion demand, the ticker and stepper, the node handles they write) are untouched; so is the stage's `PaneHost` (the
-KeepAlive, the keyed pane) which still mounts `Lyrics.StagePane`, inside the frame of the `Stage.Pane` view (T7a1's table, P3). The core host builds a `LyricsViewProps` each render and mounts
+fades, the motion demand, the ticker and stepper, the node handles they write). The core host builds a `LyricsViewProps` each render and mounts
 `Slots.View(ViewKeys.LyricsView, props)`; its `DocHost` (the store sync and the skeleton region) and the transcript host call the lines style for
-a picture and decide which one: a timed document that is not suppressed by a video is `Lines`, any other `Unsynced`, a reader browsing an episode
-that is not playing `Peek`.
+a picture and decide which one: a timed document that is not suppressed by a video is `Lines`, any other `Unsynced`.
 
 **What a theme reaches.** The WVTH002 fence applies: the template and the rows read the core only through `ILyricsHost`, the mount config and facts
-(`Large`, `OnStage`, `TypeScale`, `Ink`, `Accent`, `Band`, `Metrics`, the podcast flags), the live signals a row reads (`EmphasisOf(i)`, `GlowOf(i)`,
-`SecondaryLine`, `HaloScale`, `Now`, `Follow`), the per-line reads the frame driver owns (`DofShownFor`, `SoftnessOfLine`), the node reports
-(`ReportLineNode`, `ReportGlowNode`, `ReportDofNode`, `OnDotsRealized`: the driver writes those nodes by handle) and the verbs (`SeekToLine`,
-`Resync`). A read inside a template's render subscribes THAT render, as it did in the old components: a row re-renders on its own emphasis shape,
-the dots on their flag, the pill on the follow state. `host.EnsureLayout()` hands the list the one `MeasuredLayout` the follow and the dots also read.
+(`Large`: the full screen's metrics; `OnPlayer`: the lines stand in a player; `TypeScale`, `Ink`, `Band`, `Metrics`, `IsPodcast`), the live signals a row
+reads (`EmphasisOf(i)`, `GlowOf(i)`, `SecondaryLine`, `HaloScale`, `Now`, `Follow`), the per-line reads the frame driver owns (`DofShownFor`,
+`SoftnessOfLine`), the node reports (`ReportLineNode`, `ReportGlowNode`, `ReportDofNode`, `OnDotsRealized`: the driver writes those nodes by handle), what
+the overlays follow (`DotsShown`, `VideoNoteShown`, `ResyncShown`) and the verbs (`SeekToLine`, `Resync`). A read inside a template's render subscribes
+THAT render, as it did in the old components: a row re-renders on its own emphasis shape, the dots on their flag, the pill on the follow state.
+`host.EnsureLayout()` hands the list the one `MeasuredLayout` the follow and the dots also read.
 
-**Blur.** The depth blur is the core's: `Lyrics.Prefs.BlurStrength(OnStage)` resolves the stored strength (the stage's is ALWAYS 0; the rail's follows
-the setting) and the frame driver ramps every line's σ toward it; a row only carries the σ the host says (`DofShownFor`) and the active line's halo
-scale (`HaloScale`, which follows the user's setting on the stage too). `LyricsLinesStyle` has no `StageDepthBlur` yet: that field and the 3-argument
-`BlurPolicy.ResolveFor` belong to M14/W4c.
+**The box of a player.** A player provides `LyricsBox` around its mount (`Fade`, `Gutter`, `Compact`): the view puts the edge fades on the layer stack above
+the AI disclosure, not on the box, so the lines dissolve at the disclosure's edge and the disclosure stays whole. The side pane provides none and keeps its
+own fades.
+
+**Blur.** The depth blur is the core's: the frame driver ramps every line's σ toward what the user's strength (`Lyrics.Prefs.BlurStrength()`) makes of the
+ladder, the side pane's its own, a player's the one its style states (`LyricsPlayerRows.Sigma`; null never blurs, as in Zune). A row only carries the σ the
+host says (`DofShownFor`) and the active line's halo scale (`HaloScale`). The mini player's lines never blur; their halo follows the setting and the type.
 
 **Motion is the surface's, unchanged.** The row keeps its mount-once fields (the opacity spring retargeted by a signal effect, the scale springs keyed
 by the active flip and reduced motion, the frozen seed opacity), the wipe/glow/σ/cascade handles are the same nodes in the same places, the
-pill, dots and note keep their Enter/Exit. The ink mapping (`Lyrics.Ink`) stays core: the AI footer and the transcript reader share it, and it
-becomes `Roles.Lyrics*` with the colour-role pass.
+pill, dots and note keep their Enter/Exit. The ink mapping stays core (`Lyrics.Ink`: the theme's rungs on the side pane, the player's `PlayerColours`
+where it is handed them); the AI footer and the transcript share it.
 
 **The header and the peek.** The panel's lyrics header (the globe, the AI sparkle, expand, the inspector) and the now-playing panel's two-row peek
 are the panel family's keys since the leftovers lane (`Panel.LyricsHeader`, `Player.LyricsPeek`; see "The right panel and the Player family's other
 views (T6b)" above). The second line, the AI verdict and the peek's document and clock stay core.
 
-**Numbers.** `Rules\ClassicLyricsRules.cs`: the column's cap and gutter, the state line, the note, the pill, the peek's meta line, the dots' entrance,
-the stage's accent pill and the secondary weight. The metrics (`Lyrics.Surface`: row type and rhythm, the focal band, the halo sigmas, the loading
-bars) are the core's and the views read them by name.
+**Numbers.** `Rules\ClassicLyricsRules.cs`: the state line, the offline voice, the note, the pill and its ring, the dots' entrance and the secondary
+weight. The metrics (`Lyrics.Surface`: row type and rhythm, the focal band, the halo sigmas, the loading bars) are the core's and the views read them by
+name; the players' rows are `CommonPlayerLyricsRules` (a transcript's in a player: `Lyrics.Surface.Spoken`).
 
 ### The queue (T7d)
 
-Two keys, both drawn by `Themes\Classic\Structure\Views\Queue`: `Queue.Panel` (`QueuePanelProps`, the rail's queue body: the shuffle, repeat and autoplay pills,
-"Playing from", the now-playing card, the three sections' headers, rows and "Show more", the nothing-playing vacancy) and `Queue.StagePane`
-(`QueueStagePaneProps`, the fullscreen stage's Up next column: the title, the Autoplay switch, the glass rows and the larger Next row, the empty sentence).
-`ClassicQueue.cs` holds the two templates; `ClassicQueuePanel` and `ClassicQueueStagePane` are components because the picture has state of its own (the
-swipe group, the scroll handle and the chip accent with its hold on the rail; the switch's signal on the stage). The numbers are `Rules\ClassicQueueRules.cs`
-(the art edges, the row's extent under each skin, the header and "Show more" slots, the autoplay dims, the stage's row, Next row, grip and duration slots,
-which the view scales by `Stage.Layout.QueueScale`).
+Two keys: `Queue.Panel` (`QueuePanelProps`, the rail's queue body: the shuffle, repeat and autoplay pills, "Playing from", the now-playing card, the three
+sections' headers, rows and "Show more", the nothing-playing vacancy), each structure's own (`ClassicQueue.cs` in `Themes\Classic\Structure\Views\Queue`, its
+numbers `Rules\ClassicQueueRules.cs`: the art edges, the row's extent under each skin, the header and "Show more" slots, the autoplay dims), and
+`Queue.StagePane` (`QueueStagePaneProps`, Up next in the full screen's panel and in the mini player's drawer), one shared view for every theme
+(`CommonStageQueue`: a virtual list, its heights in the panel's unit `Stage.Layout.ListU`, and after the last song how much is left and what happens then).
+`ClassicQueuePanel` is a component because the picture has state of its own: the swipe group, the scroll handle and the chip accent with its hold.
 
 **The model, the lane and the verbs stay core.** `Queue.RailPanelHost` and `Queue.StagePaneHost` (`Entities\Queue.UI.cs`, one `QueueSurface` base) keep every
 subscription (the queue edge, the two row tables, the deck's current row and phase and owner, the settings epoch), the section split
-(`Shell.QueueModel.Project` into one `QueueProps` per render), the page counters (`Shell.QueuePages`: three on the rail, one unified on the stage), the realized
+(`Shell.QueueModel.Project` into one `QueueProps` per render), the page counters (`Shell.QueuePages`: three on the rail, one unified in the players), the realized
 slots (`QueueSlots`), the reorder lane (`Reorderable`: the lift, the keyboard reorder, the foreign-drop rule and its captions, `QueueMovePlan`), the row's drag
 payload and context menu, the demand for row text and the context's name, and `Shell.QueueVerbs` (play, remove, clear, move, autoplay, show more, the entry menu,
 a foreign drop). They mount the key with a props record; `QueueProps`, `QueueRowProps`, `QueueCounts`, `QueuePlayingFrom`, `QueueAutoplay` and `IQueueVerbs` are
@@ -848,20 +864,23 @@ row), `IQueueVerbs` (bound to the surface's own page counters), the player's ver
 (a viewed queue's own drag; the entry's context menu), `Remaining` / `PageSize` ("Show more"), `TextOf` (what a row paints: the entity tables are not a theme's), `Clock`,
 `RowKey` and `SetMetrics`. **A template must call `SetMetrics(rowExtent, extentOf)` before it builds the lane**: the reorder maths needs every slot's height
 EXACT, and the heights are the skin's (a skin or a scale change moves them). The settings the core read arrive as facts (`RepeatOn`,
-`RepeatTrack`; the row style and "hide track art" are Classic's own options since M2 and M4: the panel and the stage pane read `ClassicOptions.ClassicRows()` and `ClassicOptions.HideTrackArt()`), the two navigations as `Action?` (`OpenPlayingFrom`, `OpenNowPlaying`: null means display-only). The stage's accent, queue scale and
-width travel in the stage's ambient context (`Stage.StageContext`), which the view component reads.
+`RepeatTrack`; the row style and "hide track art" are Classic's own options since M2 and M4: the panel reads `ClassicOptions.ClassicRows()` and
+`ClassicOptions.HideTrackArt()`, and Classic's `StageStyle.RowArt` answers the second for the players), the two navigations as `Action?` (`OpenPlayingFrom`,
+`OpenNowPlaying`: null means display-only). `Queue.StagePane` also carries what is left (`Left`) and the Mix line; its switches (autoplay, crossfade) are the
+panel's settings (`StageForegroundProps.Queue`), and its colours and unit come with the player's context (`Stage.StageContext`), which the view reads.
 
-**Motion and identity are the old surface's.** Row keys (`i<itemId>` or `e<index>`, plus the skin and art suffix), the lane keys (`lane:upcoming`,
-`lane:empty`, `stagelane:upcoming`, `stagelane:empty`), the header, more and "Playing from" keys, the Enter / Exit / Slide of every slot, the now-playing card's
-track-keyed remount, the hover-revealed grip and ✕ on the stage, the swipe actions and every accessibility role and name are unchanged. The `queue.panel.rows`
-diagnostic line and its capture stay in the rail host.
+**Motion and identity.** Row keys (`i<itemId>` or `e<index>`, plus the skin and art suffix on the rail), the lane keys (`lane:upcoming`, `lane:empty`; in the
+players `stagelane:upcoming`, `stagelane:empty`), the header, more and "Playing from" keys, the Enter / Exit / Slide of every slot, the now-playing card's
+track-keyed remount, the swipe actions and every accessibility role and name are the surface's. The `queue.panel.rows` diagnostic line and its capture stay in
+the rail host.
 
 ### The video surfaces (T7c)
 
-Six keys, all drawn by `Themes\Classic\Structure\Views\Video`: `Video.Docked` (`VideoDockedProps`: the docked card, or with `PageFrame` the watch page's in-page stage frame), `Video.Pip`
+Six keys, Classic's in `Themes\Classic\Structure\Views\Video`: `Video.Docked` (`VideoDockedProps`: the docked card, or with `PageFrame` the watch page's in-page stage frame), `Video.Pip`
 (`VideoPipProps`: the in-window overlay's box and the chrome over the picture), `Video.PopOut` (`VideoPopOutProps`), `Video.Fullscreen` (`VideoFullscreenProps`), `Video.JoinPoster`
 (`VideoJoinPosterProps`: the poster and the join notice) and `Video.PlacementMenu` (`VideoPlacementMenuProps`: the player bar's chevron flyout). The panel's video body is
-`ClassicVideoPanelBody` (not a key: the panel mounts it through `PanelProps`). The numbers are `Rules\ClassicVideoRules.cs`.
+`ClassicVideoPanelBody` (not a key: the panel mounts it through `PanelProps`). The numbers are `Rules\ClassicVideoRules.cs`. A structure that states
+`StagePolicy.VideoStage` (every shipped one) has one full screen, the stage with the video as its picture: `Video.Fullscreen` shows only under one that does not.
 
 **The media pipeline and the rules stay core.** `Shell\Video.UI.cs` keeps the hosts: `DockedSurface` (the mount decision, the fit and the log lines, `ReportLive`, the hollow reservation's
 node and last rect, which the stay-mounted presenter FOLLOWS through the engine's `FollowRect`), `PipSurface` (the ONE presenter the docked card, the mini player and fullscreen are geometry
@@ -1352,43 +1371,17 @@ playlist or a folder) and "reset everything" are `ContentDialog` configurations 
 element tree of the app's own: the destructive verb on the left, Cancel on the right as the default, the width ladder (320 / 480 / 548) and busy states are the shell's and
 the opener's. `Dialog.Feedback` and `Dialog.Crash` are T11c's, the setup and release-notes dialogs T11b's and T11c's.
 
-### The stage, lyrics, video and queue at every tier (P3t, TC3)
+### The side panel's contents at every tier (P3t, TC3)
 
-The fullscreen stage fills the window, so it reads the WINDOW tier; its own layout classes stay the allocator's, but their edges are three engine
-`TierLadder`s the structure declares (`StagePolicy.Aspect`, contract 1.13; Classic's in `Rules\Tiers.Stage.cs`, `ClassicStageTiers`): **width** (Compact
-under 600, no hold), **height** (a landscape stage at or below 460 tall is Compact, held to 484) and **ratio** (Portrait at or below 0.80, held to 0.85;
-Ultrawide from 2.00, held while above 1.95). The lower bands are inclusive, so `AspectThresholds.AtOrBelow` / `.From` set each edge one float above the
-board value and the holds land exactly on the leave values. `Stage.Layout.ClassOf` composes them: a tall window is Portrait at every width (the
-400 x 860 boards draw a column with its pane), a narrow one Compact, a short landscape one Compact, the ratio splits the rest; each ladder resolves
-against the band the previous class sat in.
+The two players read no tier: the full screen follows its own unit and the mini player its window's size ("The full-screen and the mini player", section 2b).
+What is left to tier is what stands in the side panel.
 
-Beside the ladders the policy carries **per-window-tier metrics** (`StageTierMetrics`, `StagePolicy.MetricsFor(tiers)`), which the core surface hands
-`Stage.Layout.Resolve`: the wide classes' transport card (Compact 104, Small 96, Standard and Huge 112), its gutter (16 on a Compact or Small
-window, 24 above) and the lyrics pane's type range (Compact 26, Small 30-36, Standard 36-64, Huge 36-48: C-Lyrics-Compact, -Small, -Huge,
-C-Stage-Huge4K). The allocator decides two fits from them: `TransportStacked` (the card cannot seat its three clusters: it stacks to heart · previous
-· play · next · "…", C-Stage-Compact) and, on the Compact class, `TransportUnder` (the strip beside the art cannot hold even that row: the card
-parks under the art at full width). `CaptionFits(mode)` drops the Lyrics-mode caption on a row-identity stage too short to clear the title
-(330 tall keeps the art, the title and the controls). Portrait's pane starts under its identity row (the art or a two-line title column).
-
-**The regions a tier adds (contract 1.22).** `StageTierMetrics` also says what a tier draws that the others do not, and the allocator answers it:
-
-| Tier (board) | Metric | What the allocator answers | Classic draws |
-|---|---|---|---|
-| Compact (C-Stage-Compact, C-Lyrics-Compact) | `IdentityCard` | `IdentityCardOn(mode)` (Visualizer mode, and every mode on a Portrait stage): the cover is 56 at the card's 8 padding, the titles 16/22 over 13/18 beside it, no chips; `NowPlayingCardRect(mode)` is the card across the stage at the gutter under the top bar (16, 56, W-32, 72); Portrait's pane starts 8 under it (136); the face chip sits 12 under it (`FaceChipShown`, `FaceChipY`, 40 tall) and the face's safe rect starts under the chip | `ClassicStageNowPlayingCard` at the card rect (it follows a crossing on the cover's spring), the identity at the card's geometry, `ClassicStageFaceChip` (the face's name, the door to the gallery) under the chrome's Show |
-| Compact | `GalleryOnDemand` | `GalleryOpenFor(stored, asked)`: the sheet shows only once it was asked for during the stage's life (`StageCtx.GalleryAsked`: the chip, G, the options footer), never from the stored flag alone; the verbs decide on the gallery as shown (`StageModel.StateOf`), so the first press opens it | nothing of its own: the root's gallery Show reads `GalleryShown` |
-| Huge (C-Stage-Huge) | `GalleryToFoot` | the docked gallery runs to the foot (`GalleryH`, `GalleryBottomInset`: 24) and the transport card ends a gutter short of the face's inset while it is open (`TransportRight(true)`: 516 on 2560) | `ClassicStageTransportPlace` places the card (its own component: a gallery toggle re-renders the placement only) and slides its width on the face's 550 ms re-centre tween; the gallery's foot follows a crossing on the same tween |
-| Huge 4K (C-Stage-Huge4K), from `StagePolicy.HugeWideRung` (Classic: the detail family's 3200 mark) | `UpNextW` (520), `ArtBarsH` (140), read through `StagePolicy.HugeWide` / `IsHugeWide` | Lyrics mode: `UpNextShown` / `UpNextRect` (right 24, top 64, down to a gutter above the card), the lyrics pane narrowed beside it (`LyricsPaneW`, `PaneRect`); `ArtBarsRect` under the cover's two-line title budget, the cover's width; the clock raises its level lease to the spectrum while they show (`Visualizer.Demand.WithArtBars`, through the narrowed `StageCtx.ArtBars`) | the Up next column (the core's `StageLayers.UpNext` builder: a second stage-queue host with `QueueStagePaneProps.Aside`, the 1x rows across its own frame) in an acrylic frame sliding in from the right; the bars in the spectrum layer (`artbars:` key); the pane region's width follows on its clip-revealed spring |
-
-The transport card's padding and gaps are the view record's (`ClassicStageLayout.TransportPadding`, `ClusterGap`, `RightGap`): the tuned 20 / 10 card with
-the theme's S and 6 below Huge, C-Stage-Huge's 24 / 14 card with 12 between the centred buttons and 8 in the right cluster at Huge. The video body's title row
-carries the heart and the playing track's "…" at Huge (`ClassicPanelContentLayout.VideoTitleActions`, C-Video-Huge; the core hands `PanelProps.VideoTitle`:
-`PanelVideoTitleFacts` and the now-playing menu).
-
-The views read `ClassicStageTiers.StageOf(ctx.Tier())` (`ClassicStageLayout`: the top bar's 40 targets at Compact, the play disc's ceiling, Small's
-48 disc and 88 volume slider) and the panel views read `ClassicStageTiers.PanelOf(...)` (`ClassicPanelContentLayout`): the queue, lyrics and
-video views are fluid at every panel width the frame gives them (200-500), and on a Compact window every target is at least 40 x 40 (the queue's
-hearts, remove buttons, toggles, "Clear", whose header grows with the lane's slot maths, and "Playing from"; the lyrics' Resync pill; the video
-chrome's 40 buttons on a 40 strip, shown at rest, with full screen on the mini player, C-Video-Compact).
+Classic's queue, lyrics and video views are fluid at every panel width the frame gives them (200-500) and read one record per WINDOW tier,
+`ClassicPanelContentTiers.Of(ctx.Tier())` (`ClassicPanelContentLayout`, `Rules\Tiers.PanelContent.cs`). On a Compact window every target is at least 40 x 40: the
+queue's hearts, remove buttons, toggles, "Clear", whose header grows with the lane's slot maths, and "Playing from"; the lyrics' Resync pill; the video chrome's
+40 buttons on a 40 strip, shown at rest, with full screen on the floating picture (C-Queue-Compact, C-Lyrics-Compact, C-Video-Compact). From Small up the desktop
+targets stand. At Huge the video body's title row carries the heart and the playing track's "..." (`VideoTitleActions`, C-Video-Huge; the core hands
+`PanelProps.VideoTitle`: `PanelVideoTitleFacts` and the now-playing menu).
 
 ### Overlays, dialogs, toasts and states at every tier (P3t, TC9)
 
@@ -1516,7 +1509,7 @@ The three diagnostics pages and the log viewer are **Common** blocks (`Themes\Co
 
 ### The Common blocks (T11c)
 
-`Themes\Common\` (namespace `Wavee.Themes.Common`) holds the utility views every theme shares: written once from today's code, converted to roles (WVTH003 applies to Common like a structure, so its numbers are `Themes\Common\Rules\Common*Rules.cs`), and registered by **one call** from a structure's `Register`: `CommonBlocks.Register(views)` (WVTH001 lets a structure reference its own theme and Common; Common references only Common). Classic calls it, so there is one copy of each view; a theme that wants its own registers its own template under the same key instead of calling the block.
+`Themes\Common\` (namespace `Wavee.Themes.Common`) holds the utility views every theme shares: written once from today's code, converted to roles (WVTH003 applies to Common like a structure, so its numbers are `Themes\Common\Rules\Common*Rules.cs`), and registered by **one call** from a structure's `Register`: `CommonBlocks.Register(views)` (WVTH001 lets a structure reference its own theme and Common; Common references only Common). Classic calls it, so there is one copy of each view; a theme that wants its own registers its own template under the same key instead of calling the block. The full-screen and the mini player are shared the same way but registered apart, each with the theme's look (section 2b).
 
 | Block | Key | Core half | Common template |
 |---|---|---|---|
@@ -1857,8 +1850,8 @@ strength. The tone plane stays at Subtle in the light theme while the navigation
 frame provides the core's `SidebarPaneDocked` predicate as `ClassicMaterial.PaneDockedSlot`, read inside the plane's bound fill. Off also turns the
 photo veil (`ClassicCoverVeil`) to the ladder's neutral rung. `accentFromArtwork` and `nowPlayingColors` are structure toggles in the same group; the core
 follows them through `ThemePolicies.Artwork` (`ArtworkColorPolicy`, contract 1.7): `Detail.AccentFor` (every page accent, so Play, Follow, hearts, the
-accent rule and links) and `Recents`' accent answer the system accent when the first is off; `StageInk.Accent` / `ArtStandIn`, the stage's visualizer
-palette and the deck faces drop the cover's colour when the second is off. Classic's own reads (`ClassicOptions.AccentFromArtwork()` /
+accent rule and links) and `Recents`' accent answer the system accent when the first is off; the deck faces and a photo's stand-in (`StageInk.ArtStandIn`)
+drop the cover's colour when the second is off. The two players have a switch of their own, "Colour from the cover" (2b). Classic's own reads (`ClassicOptions.AccentFromArtwork()` /
 `NowPlayingColors()`) gate the search's top-result Play, the queue's now-playing chip and the panel's cover placeholder (`ClassicHeroWash`).
 
 ### M7a: the sidebar layout and density became Classic's options
@@ -2141,5 +2134,5 @@ already up and in the same step when it was not (the picker follows the door as 
 scrolling body.
 
 Still not moved out of core, because none is a ladder this primitive can state without changing behaviour: the chrome-row allocator
-(it now takes the tier's budget), the stage aspect classes, the detail page-mode ladder and the artist hero's tiers
+(it now takes the tier's budget), the detail page-mode ladder and the artist hero's tiers
 (the Classic artist and profile pages override the hero metrics' gutter with the page gutter).

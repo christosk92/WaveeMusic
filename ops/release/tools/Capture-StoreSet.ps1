@@ -262,21 +262,21 @@ $scenes = [ordered]@{
         Reset-Scene 'classic'
         Verb "wavee://play?ctx=$stronger" ; Wait 6000
         Verb 'wavee://diag?cmd=seek&ms=34600&pause=1'
-        Verb 'wavee://diag?cmd=mini&face=1&open=1' ; Wait 2500
+        Verb 'wavee://diag?cmd=mini&face=0&mode=lyrics&open=1' ; Wait 2500
         Grab-Other 'mini-lyrics' 640 360
         Verb 'wavee://diag?cmd=mini&open=0' ; Wait 1500
         Verb "wavee://play?ctx=$birds" ; Wait 6000
         Verb 'wavee://diag?cmd=video&mode=off'
         Verb 'wavee://diag?cmd=seek&ms=60000'
-        Verb 'wavee://diag?cmd=mini&face=2&open=1' ; Wait 4000
+        Verb 'wavee://diag?cmd=mini&face=2&mode=none&open=1' ; Wait 4000
         Grab-Other 'mini-canvas' 340 600
         Verb 'wavee://diag?cmd=mini&face=0' ; Wait 1500
         Grab-Other 'mini-cover' 420 420
         Verb 'wavee://diag?cmd=theme&mode=zune' ; Wait 3000
-        Verb 'wavee://diag?cmd=mini&face=3' ; Wait 2500
+        Verb 'wavee://diag?cmd=mini&face=26&mode=none' ; Wait 2500
         Grab-Other 'mini-zune' 640 360
         Verb 'wavee://diag?cmd=theme&mode=winui' ; Wait 3000
-        Verb 'wavee://diag?cmd=mini&face=4' ; Wait 2500
+        Verb 'wavee://diag?cmd=mini&face=20' ; Wait 2500
         Grab-Other 'mini-winui' 400 560
         Verb 'wavee://diag?cmd=mini&face=0' ; Wait 1500
         Grab-Other 'mini-strip' 560 64
@@ -363,14 +363,14 @@ $clipScenes = [ordered]@{
         Verb "wavee://play?ctx=$birds" ; Wait 6000
         Verb 'wavee://diag?cmd=video&mode=off'
         Verb 'wavee://diag?cmd=seek&ms=50000'
-        Verb 'wavee://diag?cmd=mini&face=1&open=1' ; Wait 2500
+        Verb 'wavee://diag?cmd=mini&face=0&mode=lyrics&open=1' ; Wait 2500
         Grab-Other 'mini' 640 360
         $h = Find-Other
         Start-Clip 'mini' $h 0
         Wait 5000
-        Verb 'wavee://diag?cmd=mini&face=3' ; Wait 4000
-        Verb 'wavee://diag?cmd=mini&face=4' ; Wait 4000
-        Verb 'wavee://diag?cmd=mini&face=0' ; Wait 3500
+        Verb 'wavee://diag?cmd=mini&face=26&mode=none' ; Wait 4000
+        Verb 'wavee://diag?cmd=mini&face=20' ; Wait 4000
+        Verb 'wavee://diag?cmd=mini&face=0&mode=none' ; Wait 3500
         Stop-Clip
         Verb 'wavee://diag?cmd=mini&open=0' ; Wait 1500
     }
