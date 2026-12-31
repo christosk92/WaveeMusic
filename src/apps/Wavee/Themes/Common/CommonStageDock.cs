@@ -116,7 +116,7 @@ internal static class CommonStageDock
             float slop = MathF.Max(0f, 0.5f * (S.Reach - k.L.LineH));
             return new BoxEl
             {
-                ZStack = true, Shrink = 0f, Height = k.L.LineH, HitSlop = right ? new Edges4(0f, slop, 0f, slop) : default,
+                ZStack = true, Shrink = 0f, Height = k.L.LineH, HitSlop = right ? new Edges4(S.TimeReach, slop, S.TimeReach, slop) : default,
                 Role = right ? AutomationRole.Button : AutomationRole.None, Focusable = right, AllowFocusOnInteraction = false,
                 OnClick = right ? t.ToggleRemaining : null, Cursor = right ? CursorId.Hand : null,
                 Fill = ColorF.Transparent, HoverFill = ColorF.Transparent, PressedFill = ColorF.Transparent,

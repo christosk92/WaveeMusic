@@ -71,8 +71,8 @@ internal static class CommonStageRules
 
     /// <summary>The line being sung comes up from this far below; a translation under it: its distance and most lines; the veil under the lines reaches this far
     /// past them, all of it a fade (to the sides, where the title stands, less than one of its letters).</summary>
-    public const float CaptionRise = 12f, CaptionUnderGap = 4f, VeilX = 72f, VeilY = 56f;
-    public const int CaptionUnderLines = 2, VeilStops = 7;
+    public const float CaptionRise = 12f, CaptionUnderGap = 4f, VeilX = 110f, VeilY = 84f;
+    public const int CaptionUnderLines = 2;
 
     // ── the title ─────────────────────────────────────────────────────────────────�
 
@@ -95,8 +95,8 @@ internal static class CommonStageRules
     public static readonly StageSize Device = new(1.05f, 14f, 24f);
     public const float DevicePad = 0.8f, DeviceGap = 0.6f, DeviceMax = 17f;
     public static readonly StageSize VolumeW = new(8f, 72f, 180f);
-    /// <summary>A finger's reach: what a smaller target is widened to.</summary>
-    public const float Reach = 40f;
+    /// <summary>A finger's reach: what a smaller target is widened to, and how far the time at the line's end reaches past its digits.</summary>
+    public const float Reach = 40f, TimeReach = 5f;
 
     /// <summary>"Live": its dot and its word's frame.</summary>
     public const float LiveDot = 6f, LiveGap = 6f, LivePad = 6f;

@@ -87,7 +87,7 @@ internal static class CommonStageFront
             ColorF At(float a) => c.Ground with { A = MathF.Min(1f, a * k) };
             bool under = _l.Upright && _l.Panelled, beside = _l.Panelled && !_l.Upright;
             GradientSpec foot = under
-                ? Ui.GradientDown(new GradientStop(0f, At(0f)), new GradientStop(1f - S.UprightClear, At(0f)), new GradientStop(1f - S.UprightMiddle, At(S.UprightMiddleA)), new GradientStop(1f - S.UprightFull, At(1f)), new GradientStop(1f, At(1f)))
+                ? Ui.GradientDown(new GradientStop(1f - S.UprightClear, At(0f)), new GradientStop(1f - S.UprightMiddle, At(S.UprightMiddleA)), new GradientStop(1f - S.UprightFull, At(1f)))
                 : Ui.GradientDown(new GradientStop(0f, At(0f)), new GradientStop(1f - S.FootClear, At(0f)), new GradientStop(1f - S.FootMiddle, At(S.FootMiddleA)), new GradientStop(1f, At(1f)));
             float from = MathF.Max(0f, _l.Panel.X - S.SideLead * _l.U) / _l.W, full = _l.Panel.X / _l.W;
             var fill = Stage.Layer with { HitTestPassThrough = false };

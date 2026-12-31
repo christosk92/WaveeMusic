@@ -29,6 +29,8 @@ namespace Wavee.Themes.Common;
 internal static class CommonStagePictures
 {
     const string ScrollKey = "stagepictures";
+    /// <summary>A record's, a disc's or a tape's tile: its printed label is part of the picture, not words to read (the lint's shell policies name the key).</summary>
+    const string DeckKey = "deco:deck:";
 
     public static Element Template(StageGalleryProps props, in ViewContext ctx) => Embed.Comp(props, static () => new List());
 
@@ -269,7 +271,7 @@ internal static class CommonStagePictures
         switch (item.Picture)
         {
             case Stage.PictureKind.Vinyl or Stage.PictureKind.Cd or Stage.PictureKind.Cassette or Stage.PictureKind.Reel:
-                return Middle(Stage.DeckPicture(item.Picture, side, still: true));
+                return Middle(new BoxEl { Key = DeckKey + item.Picture, HitTestVisible = false, Children = [Stage.DeckPicture(item.Picture, side, still: true)] });
             case Stage.PictureKind.Canvas:
             {
                 string still = CanvasVideo.Current.Value is { Shows: true, Poster: { Length: > 0 } poster } ? poster : cover;

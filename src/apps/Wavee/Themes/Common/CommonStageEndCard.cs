@@ -81,7 +81,7 @@ internal static class CommonStageEndCard
             if (p.From.Length > 0) lines.Add(style.RowMeta.One(Strings.Stage.EndCard.From(p.From), u, c.Soft));
             lines.Add(new BoxEl
             {
-                Direction = 0, Wrap = true, Gap = MathF.Round(S.SignGap * u), Margin = new Edges4(0f, MathF.Round(S.EndButtonsTop * u), 0f, 0f),
+                Direction = 0, Gap = MathF.Round(S.SignGap * u), Margin = new Edges4(0f, MathF.Round(S.EndButtonsTop * u), 0f, 0f),
                 Children = [Press(in k, "stage:end:play", Loc.Get(Strings.Stage.EndCard.PlayNow), st.EndPlayNow, first: true), Press(in k, "stage:end:cancel", Loc.Get(Strings.Stage.EndCard.Cancel), st.EndCancel, first: false)],
             });
             float corner = S.TileCorner * style.PictureCorner;

@@ -121,27 +121,10 @@ internal static class CommonStageCaption
     /// <summary>The first layer under the lines: it grows past them by its fade, and moves with them when a hand-over changes their size.</summary>
     static Element Veil(ColorF veil, float alpha) => new BoxEl
     {
-        Key = "cap:veil", HitTestVisible = false, Direction = 1, Margin = new Edges4(-S.VeilX, -S.VeilY, -S.VeilX, -S.VeilY),
-        Layout = new LayoutTransition(TransitionChannels.Bounds, MotionTok.StandardEnter.ToDynamics(), SizeMode.Relayout), EdgeFade = new EdgeFadeSpec(EdgeMask.Horizontal, S.VeilX, 0f, S.VeilX, 0f),
-        Children =
-        [
-            new BoxEl { Height = S.VeilY, HitTestVisible = false, Gradient = Ui.GradientDown(Ramp(veil, alpha, rising: true)) },
-            new BoxEl { Grow = 1f, HitTestVisible = false, Fill = veil with { A = alpha } },
-            new BoxEl { Height = S.VeilY, HitTestVisible = false, Gradient = Ui.GradientDown(Ramp(veil, alpha, rising: false)) },
-        ],
+        Key = "cap:veil", HitTestVisible = false, Margin = new Edges4(-S.VeilX, -S.VeilY, -S.VeilX, -S.VeilY), Fill = veil with { A = alpha },
+        EdgeFade = new EdgeFadeSpec(EdgeMask.All, S.VeilX, S.VeilY, S.VeilX, S.VeilY),
+        Layout = new LayoutTransition(TransitionChannels.Bounds, MotionTok.StandardEnter.ToDynamics(), SizeMode.Relayout),
     };
-
-    /// <summary>From clear to <paramref name="alpha"/> or back, without an edge at either end (a smoothstep).</summary>
-    static GradientStop[] Ramp(ColorF veil, float alpha, bool rising)
-    {
-        var stops = new GradientStop[S.VeilStops];
-        for (int i = 0; i < stops.Length; i++)
-        {
-            float t = i / (float)(stops.Length - 1), s = t * t * (3f - 2f * t);
-            stops[i] = new GradientStop(t, veil with { A = alpha * (rising ? s : 1f - s) });
-        }
-        return stops;
-    }
 
     /// <summary>The least the veil needs for the soft ink to read on the ground and on the four colours the visualizers paint with.</summary>
     static float VeilStrength(in PlayerColours c, in Visualizer.Palette paint)
