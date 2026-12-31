@@ -190,7 +190,8 @@ internal static partial class ClassicLibraryPage
 
     /// <summary>Your Episodes' table in a borrowing structure's led column (contract 1.109): its row plates hang <see cref="LibraryNavMetrics.EpisodeArtLead"/> left of G so
     /// their art stands on G (the column's edge is <see cref="LibraryNavMetrics.ItemLead"/> short of it), and its last ink ends on the page trail, an eased spacer as the reader's
-    /// is, so a tier crossing glides the right edge (contract 1.112). Without one (Classic) the table is returned as it is.</summary>
+    /// is, so a tier crossing glides the right edge (contract 1.112); a structure that draws its own list there may end it elsewhere (<see cref="LibraryNavMetrics.EpisodeTrail"/>).
+    /// Without one (Classic) the table is returned as it is.</summary>
     static Element SavedBody(LibraryPageProps p, PageCache c)
     {
         if (c.Nav is not { } nav) return p.SavedEpisodes();
@@ -201,7 +202,7 @@ internal static partial class ClassicLibraryPage
             Children =
             [
                 new BoxEl { Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, MinHeight = 0f, AlignItems = FlexAlign.Stretch, Children = [p.SavedEpisodes()] },
-                ClassicLibraryArtistReader.TrailAir(nav.PaneTrail),
+                ClassicLibraryArtistReader.TrailAir(nav.EpisodeTrail ?? nav.PaneTrail),
             ],
         };
     }

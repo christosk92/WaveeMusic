@@ -11,7 +11,7 @@
 // STATE AT REST: the disc carries it (a ring, a check, the accent while it plays), the words say it again ("2 hr 22 min left", "Played", "New").
 // A serial reads from its first part once all of it is here; every other show newest first, as the host hands the episodes over.
 // A row's words are binds: a recycled slot that binds to another episode writes them, and re-renders only when the row's SHAPE changes
-// (`WinUiLibraryRows.cs`).
+// (`WinUiLibraryRows.cs`, the row Your Episodes draws too).
 
 using System.Collections.Immutable;
 using FluentGpu.Controls;

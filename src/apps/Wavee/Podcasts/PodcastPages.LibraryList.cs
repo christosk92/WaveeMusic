@@ -17,6 +17,8 @@
 //
 // What it does not do that the page does: "More like this", the chapter lease of a selection, the rate control and the title publication (the library
 // is the route): nothing here draws them.
+//
+// Your Episodes, the page's other list, writes an episode as its show's list does (`PodcastPages.SavedEpisodeOf`; its host is `User.SavedEpisodes.cs`).
 
 using FluentGpu.Dsl;
 using FluentGpu.Hooks;
@@ -25,6 +27,17 @@ using Wavee.Theming.Contracts;
 using Slots = FluentGpu.Theming.Slots;
 
 namespace Wavee;
+
+public static partial class PodcastPages
+{
+    /// <summary>A saved episode as its show's own list writes it: "New" when it came out after <paramref name="lastVisitMs"/> (the show page's last visit), its number apart
+    /// from its title.</summary>
+    internal static PodcastEpisodeVm SavedEpisodeOf(Episode e, string showTitle, long lastVisitMs)
+    {
+        var row = RowOf(e, lastVisitMs);
+        return ShowModel.RowOf(e, 0, 0, serial: false, ShowModel.StateOf(row), row.Pct, saved: true, showTitle, description: "", sharedLead: "", numbered: true);
+    }
+}
 
 /// <summary>The library's episode list of one podcast: the show page's model, unfiltered, the row verbs and what a small head needs.</summary>
 [CoreHost]

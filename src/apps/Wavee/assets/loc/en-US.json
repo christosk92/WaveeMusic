@@ -1417,6 +1417,7 @@
     "selectAlbumTracks": "Select a release",
     "openAlbum": "Open album",
     "openShow": "Open show",
+    "continueListening": "Continue listening",
     "viewDetails": "View details",
     "openPlaylist": "Open playlist",
     "playlistsCount": "{p, plural, one {# playlist} other {# playlists}} · {f, plural, one {# folder} other {# folders}}",

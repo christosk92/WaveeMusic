@@ -604,13 +604,7 @@ sealed class ShowModel
         for (int i = 0; i < n; i++)
         {
             var e = rows[i].Episode;
-            var state = rows[i].State switch
-            {
-                PlayState.Played => PodcastRowState.Played,
-                PlayState.InProgress => PodcastRowState.InProgress,
-                PlayState.New => PodcastRowState.New,
-                _ => rows[i].IsNew ? PodcastRowState.New : PodcastRowState.Unplayed,
-            };
+            var state = StateOf(rows[i]);
             if (state is PodcastRowState.InProgress) inProgress++;
             else if (state is not PodcastRowState.Played) unplayed++;
             if (state is PodcastRowState.Played or PodcastRowState.InProgress) anyProgress = true;
@@ -797,7 +791,16 @@ sealed class ShowModel
             filter != PodcastFilter.All || !q.IsEmpty, similarCards) { ShownCount = shownCount, Items = ItemsOf(groups, hasMore, shownCount == 0 && load == PodcastLoad.Ready, lead), Ledger = ledger, Numbered = rp.Numbered };
     }
 
-    static PodcastEpisodeVm RowOf(Episode e, int i, int total, bool serial, PodcastRowState state, float pct, bool saved, string showTitle,
+    /// <summary>Where the listener is in an episode, as the rows say it.</summary>
+    internal static PodcastRowState StateOf(EpisodeRow row) => row.State switch
+    {
+        PlayState.Played => PodcastRowState.Played,
+        PlayState.InProgress => PodcastRowState.InProgress,
+        PlayState.New => PodcastRowState.New,
+        _ => row.IsNew ? PodcastRowState.New : PodcastRowState.Unplayed,
+    };
+
+    internal static PodcastEpisodeVm RowOf(Episode e, int i, int total, bool serial, PodcastRowState state, float pct, bool saved, string showTitle,
         string description, string sharedLead, bool numbered)
     {
         if (!e.IsValid) return new PodcastEpisodeVm("", "", "", 0, serial, "", 0, "", "", 0f, state, false, false, false, false, 0, false, null);

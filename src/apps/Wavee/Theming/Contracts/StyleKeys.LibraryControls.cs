@@ -55,6 +55,10 @@ public sealed record LibraryNavMetrics(Element LeadAir, float ItemLead, float Ro
     /// left of G, so their art stands on G as a list row's does. 0: <see cref="RowArtLead"/>. Contract 1.112.</summary>
     public float EpisodeArtLead { get; init; }
 
+    /// <summary>How far Your Episodes ends in from the card's right edge, where the structure draws its own list there: 0, and its rows inset themselves, so its
+    /// scrollbar stands on the card's edge as the panes' do. Null: <see cref="PaneTrail"/>, which the track table ends on. Contract addition (0.4.5).</summary>
+    public float? EpisodeTrail { get; init; }
+
     /// <summary>The bound list row's chrome pads its content this far in from the plate (the engine's WinUI ListViewItem: Padding 16,0,12,0), so a row's art
     /// stands <see cref="RowArtLead"/> in when its content sits <c>RowArtLead - ChromeContentPad</c> from the chrome's content edge.</summary>
     public const float ChromeContentPad = 16f;

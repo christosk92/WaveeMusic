@@ -1,6 +1,6 @@
 // ── Themes/WinUi/Structure/Views/Library/WinUiLibraryRows.cs — the row of the library's episode lists (owner, 2026-12-30: "album head") ───────────────
 //
-// An episode of a list is one row: the disc · the title over one line of words · the columns at its end · "...".
+// A show's episodes and Your Episodes are one row: the disc · the title over one line of words · the columns at its end · "...".
 //
 //   words  (`WinUiLibraryRowWords`)  what a row says of an episode: the same words in every list
 //   parts  (`WinUiLibraryRow`)       the title, the narrow line, a column
@@ -58,6 +58,20 @@ internal static class WinUiLibraryRowWords
     /// <summary>In a show's own list: the marks, the date, the length or "Played".</summary>
     public static string Between(PodcastEpisodeVm vm) => After(vm, Join(Marks(vm), DateAndLength(vm)));
 
+    /// <summary>Among the episodes of many shows: the show's name, and after it the date, the length and what kind of episode it is. No number: beside the
+    /// name of a show there is no room for it, and it says little outside that show's own list.</summary>
+    public static string NameOf(string show, PodcastEpisodeVm vm) => After(vm, show);
+
+    public static string AfterName(PodcastEpisodeVm vm) => Facts(vm) is { Length: > 0 } facts ? P.Dot + facts : "";
+
+    /// <summary>The same line with no name in it.</summary>
+    public static string WithoutName(PodcastEpisodeVm vm) => After(vm, Facts(vm));
+
+    /// <summary>What stands on the line beside the name, all of it: the name gets what this leaves.</summary>
+    public static string BesideName(PodcastEpisodeVm vm) => Fresh(vm) + AfterName(vm) + AndLeft(vm);
+
+    static string Facts(PodcastEpisodeVm vm) => Join(DateAndLength(vm), Kind(vm));
+
     static string DateAndLength(PodcastEpisodeVm vm) => Join(vm.Date, Left(vm).Length > 0 ? "" : Length(vm));
 
     /// <summary>The line starts on its joint after a "New".</summary>
@@ -88,6 +102,10 @@ internal static class WinUiLibraryRow
     /// <summary>A narrow row's line: "New" and the time left stand in the accent and keep their width, the words between them give way.</summary>
     public static Element[] Meta(Func<string> fresh, Func<string> between, Func<string> left)
         => [Words(fresh, Tok.AccentTextPrimary, 0f), Words(between, Tok.TextSecondary, 1f), Words(left, Tok.AccentTextPrimary, 0f)];
+
+    /// <summary>The same with a show's name: the name gives way (its cover stands beside it), the date and the length never do.</summary>
+    public static Element[] Meta(Func<string> fresh, Func<string> name, Func<string> facts, Func<string> left)
+        => [Words(fresh, Tok.AccentTextPrimary, 0f), Words(name, Tok.TextSecondary, 1f), Words(facts, Tok.TextSecondary, 0f), Words(left, Tok.AccentTextPrimary, 0f)];
 
     static TextEl Words(Func<string> text, ColorF color, float shrink) => Line(Caption("")) with { Text = Prop.Of(text), Color = color, Shrink = shrink };
 

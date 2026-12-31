@@ -458,6 +458,7 @@
     "selectAlbum": "Pick an album",
     "selectArtist": "Pick an artist",
     "openAlbum": "Open album",
+    "continueListening": "Verder luisteren",
     "playAll": "Play all",
     "playAlbum": "Play {name}",
     "alsoBy": "Also by {name} in your library",

@@ -28,7 +28,8 @@ public static partial class ViewKeys
     /// Props: <see cref="LibraryArtistReaderProps"/>.</summary>
     public static readonly ViewKey<LibraryArtistReaderProps> LibraryArtistReader = new("Library.ArtistReader");
 
-    /// <summary>Your Episodes: the listen-later list. The states above the table (loading, empty, failed) and the table's seed. Mounted by `SavedEpisodesReader`.
+    /// <summary>Your Episodes: the listen-later list. The states above the table (loading, empty, failed) and the table's seed (Classic); or a list of the structure's own over the
+    /// same episodes as plain rows (Zune's feed, WinUI's groups). Mounted by `SavedEpisodesReader`.
     /// Props: <see cref="LibrarySavedEpisodesProps"/>.</summary>
     public static readonly ViewKey<LibrarySavedEpisodesProps> LibrarySavedEpisodes = new("Library.SavedEpisodes");
 
