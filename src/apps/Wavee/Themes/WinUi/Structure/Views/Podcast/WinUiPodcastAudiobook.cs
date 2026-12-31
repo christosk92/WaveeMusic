@@ -57,6 +57,9 @@ internal static class WinUiPodcastAudiobook
             var lay = WinUiAudiobookLayout.Of(facts.Content);
             float inset = WinUiTiers.InsetOf(facts);
             var v = p.View.Value;
+            // Nothing of the book is here to stand beside the error: it has the whole page, as the podcast page's does.
+            if (v.Load == PodcastLoad.Failed)
+                return new BoxEl { Key = "podcast-page-failed", Direction = 1, Grow = 1f, MinWidth = 0f, Children = [Controls.Vacancy(Controls.VacancyVoice.Error, onAction: p.Retry)] };
             if (v.Load != PodcastLoad.Pending && _orderFor != v.Uri)
             {
                 _orderFor = v.Uri;

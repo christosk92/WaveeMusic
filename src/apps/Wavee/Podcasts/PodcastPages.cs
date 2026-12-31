@@ -49,12 +49,14 @@ public static partial class PodcastPages
         return Embed.Comp(new RouteProps(route.Subject, routeKey, true), static () => new RouteHost()) with { Key = "episode-page:" + routeKey };
     }
 
-    /// <summary>Asks again for the show or book whose episodes did not come: its facts and its membership.</summary>
+    /// <summary>Asks again for a show or book that did not come: all its page asks as it opens (<see cref="Open(Show)"/>), what failed included.</summary>
     internal static void Retry(EntityUri subject)
     {
         if (!subject.IsValid || Entities.Show(subject) is not { IsValid: true } show) return;
-        Entities.Refresh(Entities.Current.Shows, [show.Slot], (uint)ShowFields.All);
+        Entities.Refresh(Entities.Current.Shows, [show.Slot], (uint)PageGroups);
+        if (show.IsAudiobook) Entities.Refresh(Entities.Current.Shows, [show.Slot], (uint)ShowFields.Book);
         Entities.RefreshEdge(FetchEdge.ShowEpisodes, show.Slot);
+        Open(show);
     }
 
     /// <param name="List">The library's column: a podcast is its plain episode list (<see cref="LibraryEpisodesScreen"/>), not its page.</param>
@@ -113,6 +115,8 @@ public static partial class PodcastPages
     /// <summary>Picks the page: for a show, whether it is an audiobook; in the library's column a podcast is its plain list.</summary>
     sealed class RouteHost : Component
     {
+        GroupState _headNoted = GroupState.Unasked;
+
         public override Element Render()
         {
             var p = UseProps<RouteProps>();
@@ -120,6 +124,7 @@ public static partial class PodcastPages
             if (p.Episode) return Embed.Comp(host, static () => new PodcastEpisodeScreen()) with { Key = "podcast-episode" };
             _ = Entities.ScopeEpoch.Value;
             var show = Entities.Show(p.Subject);
+            NoteHead(p.RouteKey, show.IsValid ? HeadStateOf(show) : GroupState.Unasked);
             // A single-child slot ignores its child's key: the keyed page sits in a plain column so that a show turning out to be a book swaps hosts.
             Element page = show.IsValid && show.IsAudiobook
                 ? Embed.Comp(host, static () => new AudiobookScreen()) with { Key = "podcast-audiobook" }
@@ -127,6 +132,15 @@ public static partial class PodcastPages
                     ? Embed.Comp(host, static () => new LibraryEpisodesScreen()) with { Key = "podcast-episodes" }
                     : Embed.Comp(host, static () => new PodcastShowScreen()) with { Key = "podcast-show" };
             return new BoxEl { Direction = 1, Grow = 1f, Children = [page] };
+        }
+
+        /// <summary>`page.failed`, once each time the show or book stops coming (a Retry that asks again clears the note).</summary>
+        void NoteHead(string route, GroupState head)
+        {
+            GroupState stopped = PageReadiness.Stopped(head) ? head : GroupState.Unasked;
+            if (stopped == _headNoted) return;
+            _headNoted = stopped;
+            if (stopped != GroupState.Unasked) PageReadiness.NoteFailed(route, "show.head", stopped);
         }
     }
 

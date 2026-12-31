@@ -55,6 +55,10 @@ internal static class ZunePodcastAudiobook
             float gutter = embedded ? 0f : ZuneTiers.GutterOf(in facts);
             _select ??= i => _pivot.Value = i;
             var v = p.View.Value;
+            // Nothing of the book is here to stand beside the error: it has the whole page (the library's column), where the podcast's stands.
+            if (v.Load == PodcastLoad.Failed)
+                return embedded ? Controls.Vacancy(Controls.VacancyVoice.Error, Controls.VacancyScale.Compact, onAction: p.Retry)
+                    : ZuneDetailKit.PageVacancy(Controls.Vacancy(Controls.VacancyVoice.Error, onAction: p.Retry), gutter);
             bool playing = p.Playing.Value;
             var shown = v.Load == PodcastLoad.Pending ? AudiobookView.Placeholder : v;
             int pivot = _pivot.Value;

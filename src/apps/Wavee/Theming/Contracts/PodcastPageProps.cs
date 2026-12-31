@@ -280,6 +280,8 @@ public sealed record PodcastShowPageProps
     /// <summary>The hero cover's drag source (ONE per page, made by the host: the show as the house's show payload, read when the drag promotes):
     /// it pins onto the sidebar and drops onto a playlist or the queue as a show card does. Null: the cover carries no drag.</summary>
     public DragSource? CoverDrag { get; init; }
+    /// <summary>Asks again for a show whose facts or episodes did not come. Null: the failed state offers no way to.</summary>
+    public Action? Retry { get; init; }
 }
 
 /// <summary>The props of <see cref="ViewKeys.LibraryShowEpisodes"/>: the library's list of one show's episodes. <see cref="View"/> is the show page's
@@ -309,7 +311,7 @@ public sealed record LibraryShowEpisodesProps
     public Func<ContextMenuModel?>? ShowMenu { get; init; }
     /// <summary>A head cover's drag source: the show, as <see cref="PodcastShowPageProps.CoverDrag"/> carries it. Null: the cover carries no drag.</summary>
     public DragSource? CoverDrag { get; init; }
-    /// <summary>Asks again for a show whose episodes did not come. Null: the failed state offers no way to.</summary>
+    /// <inheritdoc cref="PodcastShowPageProps.Retry"/>
     public Action? Retry { get; init; }
 }
 
@@ -580,6 +582,6 @@ public sealed record AudiobookPageProps
     /// <summary>The book's menu where the page's other controls are not drawn (the library's column): <see cref="Menu"/>'s rows, and the speed, the sleep
     /// timer, the sample, the library, the hours or the purchase as rows of it. Null: none.</summary>
     public Func<ContextMenuModel?>? ColumnMenu { get; init; }
-    /// <summary>Asks again for a book whose chapters did not come. Null: the failed state offers no way to.</summary>
+    /// <summary>Asks again for a book whose facts or chapters did not come. Null: the failed state offers no way to.</summary>
     public Action? Retry { get; init; }
 }

@@ -127,7 +127,7 @@ internal static partial class WinUiPodcastShow
             // The shimmer IS the live list page over the placeholder view: its slot components mount over that view and the region derives their output.
             Element content = new SkelRegionEl(
                 Pending: _pending, Failed: _failed, Content: () => LivePage(lay, inset), ShimmerSource: () => ShimmerPage(lay, inset),
-                OnFailed: () => Controls.Vacancy(Controls.VacancyVoice.Error), Reveal: SkelReveal.Soft, Style: SkeletonStyle.Default with { DeriveComponents = true }, Group: null,
+                OnFailed: () => Controls.Vacancy(Controls.VacancyVoice.Error, onAction: _p.Retry), Reveal: SkelReveal.Soft, Style: SkeletonStyle.Default with { DeriveComponents = true }, Group: null,
                 SmoothResize: false);
             return new BoxEl { Key = "podcast-show-body", Direction = 1, Grow = 1f, MinWidth = 0f, ClipToBounds = true, Children = [content] };
         }
