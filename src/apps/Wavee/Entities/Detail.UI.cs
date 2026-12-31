@@ -87,8 +87,12 @@ public static partial class Detail
         public bool MetaLoading { get; init; }
         /// <summary>The meta line can be stated but a later part of it is still on its way (a playlist's duration while its rows'
         /// fields are in flight, the owner's name while the owner's profile is): a structure that fills the line ONCE holds its
-        /// words until this drops (WinUI's hero). Additive; false keeps every other reading as it was.</summary>
+        /// words until this drops (WinUI's hero). Additive; false keeps every other reading as it was. A first opening's
+        /// alone: a line that stands (<see cref="MetaStands"/>) is not taken away again.</summary>
         public bool MetaSettling { get; init; }
+        /// <summary>The meta line has been shown whole on this page and stays: what was missing from it (asked for again when the
+        /// connection comes back) joins it where it stands.</summary>
+        public bool MetaStands { get; init; }
         /// <summary>The subject's header (title, cover, owner/artists) has not answered yet. The two-column rail and the
         /// hero band shimmer AS A WHOLE on this flag and cross-dissolve once when it drops — never a real layout with
         /// empty cells. Each page derives it from its own row (<c>Knows(…Identity)</c>); Liked is never pending.</summary>
@@ -132,7 +136,7 @@ public static partial class Detail
                 && CardAccent == o.CardAccent
                 && string.Equals(Eyebrow, o.Eyebrow, StringComparison.Ordinal) && EyebrowLoading == o.EyebrowLoading
                 && string.Equals(Meta, o.Meta, StringComparison.Ordinal) && MetaLoading == o.MetaLoading && MetaSettling == o.MetaSettling
-                && HeaderPending == o.HeaderPending
+                && HeaderPending == o.HeaderPending && MetaStands == o.MetaStands
                 && string.Equals(OwnerName, o.OwnerName, StringComparison.Ordinal)
                 && string.Equals(OwnerImageUrl, o.OwnerImageUrl, StringComparison.Ordinal)
                 && Owner.Equals(o.Owner)

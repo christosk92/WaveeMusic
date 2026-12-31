@@ -81,6 +81,9 @@ internal static partial class WinUiDetailFrame
         bool _foldStacked, _fellBack;
         InputHooks? _hooks;
         Func<float, float, int>? _linesAt;
+        // Whose facts line the last render drew, and did it stand without names (the ones that come now join it: Facts)?
+        EntityUri _factsOf;
+        bool _nameless;
         readonly TitleBreaks _large = new(), _step = new();
         readonly Dictionary<string, float> _labelW = new(StringComparer.Ordinal);
         // The travel into the bar: the pieces' boxes and their ways. The table pins and collapses the hero itself.
@@ -150,6 +153,8 @@ internal static partial class WinUiDetailFrame
             bool metaLine = id.MetaLoading || id.Meta is { Length: > 0 };
             bool settled = !id.MetaSettling && !id.MetaLoading;
             bool hasFacts = faces is { Count: > 0 } || metaLine || spec.Slots.Status is not null;
+            bool joins = faces is { Count: > 0 } && _nameless && _factsOf.Equals(id.Subject);
+            (_factsOf, _nameless) = (id.Subject, id.MetaStands && faces is not { Count: > 0 });
             bool pulses = Pulses(spec);
 
             // ── THE BALANCE (WinUiHeroBalance): the cover grows to the words' height and the title steps down the ramp where it needs a third line; THE FOLD:
@@ -211,7 +216,7 @@ internal static partial class WinUiDetailFrame
                     : WinUiDetailRules.AttributionLine + (metaLine ? form.InfoGap + WinUiDetailRules.MetaLine : 0f)));
             else if (hasFacts)
                 rows.Add(Block("hero-attribution", _stage.Facts("hero-attribution:way",
-                    FactsOrStatus(faces, id.Meta, settled, metaLine, avatar, measure, form, center, spec.Slots.Status, _stage)), _stage));
+                    FactsOrStatus(faces, joins, id.Meta, settled, metaLine, avatar, measure, form, center, spec.Slots.Status, _stage)), _stage));
             // A daylist's strip under the facts (its countdown, or "Your next daylist is running late"): the page's pulse slot, as Classic's rail draws it.
             if (pulses) rows.Add(Block("hero-daylist", _stage.Words("hero-daylist:way", PulseRow(spec.Slots.Pulse!(), center)), _stage));
             rows.Add(Block("hero-actions", Actions(id, spec.Config, spec.Actions, spec.PlayAll, tier, form, fold, center, _stage), _stage));
@@ -347,10 +352,10 @@ internal static partial class WinUiDetailFrame
     /// 1,930 of 4,812" stands where "On this device · 0 songs" stands, its bar under it): ONE slot whose two layers cross-fade, its height the facts row's
     /// reserved one in the horizontal form. The status' bar hangs below the line into the air above the actions (the slot never grows), so the words column,
     /// the cover beside it and the rows under it never move when the status comes or goes.</summary>
-    static Element FactsOrStatus(IReadOnlyList<Controls.Face>? faces, string? meta, bool settled, bool metaLine, float avatar, float measure,
+    static Element FactsOrStatus(IReadOnlyList<Controls.Face>? faces, bool joins, string? meta, bool settled, bool metaLine, float avatar, float measure,
         WinUiHeroForm form, bool center, Func<float, bool, Element>? status, ShyStage stage)
     {
-        Element facts = Facts(faces, meta, settled, metaLine, avatar, measure, form, center, stage);
+        Element facts = Facts(faces, joins, meta, settled, metaLine, avatar, measure, form, center, stage);
         Element layer = status is null
             ? new BoxEl { Key = "hero-facts-layer", Direction = 1, MinWidth = 0f, Enter = WinUiDetailKit.FadeUp, Exit = WinUiDetailRules.FormSwap, Children = [facts] }
             : new BoxEl { Key = "hero-status", Direction = 1, MinWidth = 0f, Enter = WinUiDetailKit.FadeUp, Exit = WinUiDetailRules.FormSwap, Children = [status(measure, true)] };
@@ -367,8 +372,11 @@ internal static partial class WinUiDetailFrame
     /// runs them on one line after the avatars ("Artist, Artist · 15 songs · 57 min", W-Album) or the stacked hero centres them on two (W-Album-Compact), so a
     /// crossing glides them between the arrangements instead of rebuilding the line. The avatars are the horizontal form's alone and fade with it.
     /// <para>THE RESERVED LINES: each line holds its fixed box from the first frame while the page can still fill it (the horizontal row until its facts have
-    /// settled, then whole; the stacked names line as soon as there are names, its meta line once the meta has settled); the words fade up inside.</para></summary>
-    static Element Facts(IReadOnlyList<Controls.Face>? faces, string? meta, bool settled, bool metaLine, float avatar, float measure,
+    /// settled, then whole; the stacked names line as soon as there are names, its meta line once the meta has settled); the words fade up inside.</para>
+    /// <para>NAMES THAT JOIN A STANDING LINE (<paramref name="joins"/>: a list's owner, asked for again when the connection came back): the words step aside for them
+    /// and stay readable; the portrait, the name and the dot come in after that, on the beat changed words hand over on (<see cref="Controls.TextHandOver"/>), so no name
+    /// lies over a word.</para></summary>
+    static Element Facts(IReadOnlyList<Controls.Face>? faces, bool joins, string? meta, bool settled, bool metaLine, float avatar, float measure,
         WinUiHeroForm form, bool center, ShyStage stage)
     {
         LayoutTransition? glide = stage.Pinned ? null : HeroReflowMotion;
@@ -385,18 +393,20 @@ internal static partial class WinUiDetailFrame
         // "50 songs" for two frames). Mounted together on the fill, the names and the meta fade up where they belong.
         if (!center && !filled)
             return new BoxEl { Key = "hero-facts", Direction = 0, Height = WinUiDetailRules.AttributionRow(avatar), Shrink = 0f, MinWidth = 0f, MaxWidth = measure };
+        EnterExit enter = joins ? WinUiDetailRules.FormSwap with { DelayMs = MotionTok.ControlFast.DurationMs } : WinUiDetailRules.FormSwap;
         var kids = new List<Element>(3);
         if (!center && avatar > 0f && hasFaces && filled)
             kids.Add(new BoxEl
             {
                 Key = "hero-avatars", Shrink = 0f, Margin = new Edges4(0f, 0f, WinUiDetailRules.AvatarGap, 0f),
-                Enter = WinUiDetailRules.FormSwap, Exit = WinUiDetailRules.FormSwap, Children = [CommonShyHeader.Mover(null, WinUiDetailKit.AvatarPile(faces!, avatar), early)],
+                Enter = enter, Exit = WinUiDetailRules.FormSwap, Children = [CommonShyHeader.Mover(null, WinUiDetailKit.AvatarPile(faces!, avatar), early)],
             });
         kids.Add(stage.Names(new BoxEl
         {
             Key = "hero-names-line", Direction = 0, AlignItems = FlexAlign.Center, Justify = center ? FlexJustify.Center : FlexJustify.Start,
             Height = center ? (namesLine ? WinUiDetailRules.AttributionLine : 0f) : float.NaN, Shrink = 1f, MinWidth = 0f, MaxWidth = measure, Layout = glide,
-            Children = showNames ? [WinUiDetailKit.Names(faces!) with { Key = "hero-names", Enter = WinUiDetailKit.FadeUp }] : [],
+            // The name has an entrance of its own only when it joins a standing line; otherwise it comes in with the line (hero-facts-layer).
+            Children = showNames ? [new BoxEl { Key = "hero-names", Direction = 0, Shrink = 1f, MinWidth = 0f, Enter = joins ? enter : null, Children = [WinUiDetailKit.Names(faces!)] }] : [],
         }));
         // A meta that changes in place (Mix turning on: "· Mixed · 7 of 9 transitions edited") hands its words over instead of snapping.
         // The run's words are the meta alone in every form: the " · " that joins it to the names on the horizontal form's one line is its own piece, so a
@@ -406,7 +416,7 @@ internal static partial class WinUiDetailFrame
         if (showMeta && !center && hasFaces)
             metaRun.Add(new BoxEl
             {
-                Key = "hero-meta-lead", Shrink = 0f, Enter = WinUiDetailRules.FormSwap, Exit = WinUiDetailRules.FormSwap,
+                Key = "hero-meta-lead", Shrink = 0f, Enter = enter, Exit = WinUiDetailRules.FormSwap,
                 Children = [FactsRun(WinUiDetailRules.MetaLead)],
             });
         if (showMeta)
