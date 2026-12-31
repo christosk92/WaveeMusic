@@ -26,6 +26,10 @@
 // record is built ONCE per stage context, so the props stay equal across the surface's renders.
 
 using FluentGpu.Controls;
+using FluentGpu.Dsl;
+using FluentGpu.Foundation;
+using FluentGpu.Input;
+using FluentGpu.Signals;
 
 namespace Wavee.Theming.Contracts;
 

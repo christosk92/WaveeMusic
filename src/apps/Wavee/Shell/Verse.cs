@@ -32,6 +32,8 @@
 
 using System.Text;
 
+using Wavee.Theming;
+
 namespace Wavee;
 
 public static partial class Verse

@@ -150,7 +150,10 @@ public static partial class Stage
 
         /// <summary>The sung line's type over a picture (size, line height), and its neighbours' above and below it.</summary>
         static readonly StageSize CaptionType = new(2.4f, 24f, 72f);
-        const float CaptionLine = 1.25f, CaptionContextOf = 0.45f, CaptionContextMin = 14f, CaptionContextLine = 1.3f, CaptionContextGap = 8f, CaptionContextFrom = 600f;
+        /// <summary>The line being sung takes this many rows at most; the air between it and the lines around it.</summary>
+        public const int CaptionActiveMaxLines = 2;
+        public const float CaptionLineGap = 8f;
+        const float CaptionLine = 1.25f, CaptionContextOf = 0.45f, CaptionContextMin = 14f, CaptionContextLine = 1.3f, CaptionContextFrom = 600f;
         public (float Size, float Line) CaptionFont { get { float s = MathF.Round(CaptionType.At(U)); return (s, MathF.Round(s * CaptionLine)); } }
         public (float Size, float Line) CaptionContextFont
         {
@@ -159,7 +162,7 @@ public static partial class Stage
         /// <summary>The line before and the one after stand with it; a small stage keeps the sung one alone.</summary>
         public bool CaptionContext => !Narrow && H >= CaptionContextFrom;
         /// <summary>The caption's block at its tallest: two rows of the sung line, and its neighbours.</summary>
-        public float CaptionMaxH => 2f * CaptionFont.Line + (CaptionContext ? 2f * (CaptionContextFont.Line + CaptionContextGap) : 0f);
+        public float CaptionMaxH => CaptionActiveMaxLines * CaptionFont.Line + (CaptionContext ? 2f * (CaptionContextFont.Line + CaptionLineGap) : 0f);
 
         /// <summary>The form's name, for the diagnostics.</summary>
         public string Form => (Upright ? "upright" : "landscape") + (Panelled ? "+panel" : "");

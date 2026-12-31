@@ -69,8 +69,10 @@ internal static class CommonStageRules
     /// <summary>Under a panel beside such a picture: its strength at the panel, and how far before the panel it starts (units).</summary>
     public const float SideA = 0.78f, SideLead = 9f;
 
-    /// <summary>The line being sung comes up from this far below.</summary>
-    public const float CaptionRise = 12f;
+    /// <summary>The line being sung comes up from this far below; a translation under it: its distance and most lines; the veil under the lines reaches this far
+    /// past them, all of it a fade (to the sides, where the title stands, less than one of its letters).</summary>
+    public const float CaptionRise = 12f, CaptionUnderGap = 4f, VeilX = 40f, VeilY = 24f;
+    public const int CaptionUnderLines = 2, VeilStops = 5;
 
     /// <summary>A video left alone: the height of the progress on the window's edge.</summary>
     public const float HairH = 3f;
@@ -113,6 +115,21 @@ internal static class CommonStageRules
     /// <summary>The lyrics fade out toward the panel's two ends (shares of its height).</summary>
     public const float LyricsFadeTop = 0.11f, LyricsFadeFoot = 0.16f;
 
+    /// <summary>What plays next: a heading stands clear of the rows over it, the air around what is left and its line (units), between the words at its two ends;
+    /// the row that brings more; the grip; the signs beside a name (a share of the second line's size); a name that is not known yet: its bars (units).</summary>
+    public const float SectionGap = 1.2f, TailAir = 1f, TailRule = 1f, TailGap = 16f, MoreRow = 40f, Grip = 12f, RowSign = 0.95f;
+    public const float UnknownH = 0.7f, UnknownName = 12f, UnknownArtist = 7f;
+    /// <summary>A row comes in from below and leaves upward.</summary>
+    public static readonly EnterExit RowEnter = new(Dy: 6f, Opacity: 0f, Active: true), RowExit = new(Dy: -4f, Opacity: 0f, Active: true);
+
+    /// <summary>The artist: the air over a part, over its buttons and between two lines of it, beside a sign (units); the reading measure (em) and the lines' height;
+    /// between two facts (em); the least height of a credit's row (list units); the least number of photos their size is counted by.</summary>
+    public const float SectionTop = 1.8f, ActionTop = 1.1f, TextGap = 0.5f, SignGap = 0.6f, TextMeasure = 32f, TextLeading = 1.5f, FactGap = 1.4f, CreditRow = 2.4f;
+    public const int NameLines = 2, PhotosLeast = 3;
+    /// <summary>Its buttons: height, type and the air at both ends (em); a city's line and its least share; another artist's picture.</summary>
+    public static readonly StageSize ActionH = new(2.6f, 40f, 60f), ActionText = new(1.1f, 14f, 26f), FanSide = new(6f, 64f, 132f);
+    public const float ActionPad = 1.1f, ShareBar = 4f, ShareLeast = 0.02f;
+
     /// <summary>The list of pictures: a tile's least width, the air between two, its shape, its name's distance (em), the outline of the chosen one and
     /// the still in the middle of it.</summary>
     public static readonly StageSize TileW = new(9.4f, 92f, 220f);
@@ -125,6 +142,13 @@ internal static class CommonStageRules
     /// width, a line's length. They stay in view under the scrolling list while it keeps this many rows of tiles; else they are its end.</summary>
     public const float SettingsTop = 1f, SettingsBetween = 2.4f, SettingsRow = 40f, SettingsLeast = 230f, SettingsKeep = 2.1f;
     public static readonly StageSize SettingsText = new(1.05f, 14f, 24f), SettingsLine = new(9f, 110f, 200f);
+
+    // ── the end of a video ───────────────────────────────────────────────────────────
+
+    /// <summary>What comes next, over the last frame: how dark that is, the air around the card, between its picture and its words and over its buttons (units), the
+    /// picture's size, its most of the room, its shape, the words' width (units), the line that runs out and the button's answer to the pointer.</summary>
+    public const float EndVeil = 0.62f, EndPad = 1.2f, EndBetween = 1.6f, EndButtonsTop = 0.6f, EndShare = 0.44f, EndRatio = 16f / 9f, EndWords = 24f, EndLine = 4f, EndHover = 0.12f;
+    public static readonly StageSize EndPicture = new(26f, 160f, 520f);
 
     // ── the menus ───────────────────────────────────────────────────────────────────
 

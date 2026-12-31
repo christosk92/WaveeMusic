@@ -121,7 +121,7 @@ internal static class CommonStageTop
             Fill = ColorF.Transparent, HoverFill = ColorF.Transparent, PressedFill = ColorF.Transparent,
             Role = AutomationRole.ToggleButton, Focusable = true, AllowFocusOnInteraction = false, Cursor = CursorId.Hand, OnClick = press,
             Children = k.Style.WordUnderline
-                ? [text, Embed.Comp(new Underline.Props(c.Accent, S.UnderlineBelow * em - 0.5f * S.UnderlineH, on), static () => new Underline()) with { AlignSelf = FlexAlign.Center }]
+                ? [text, new BoxEl { Direction = 1, AlignSelf = FlexAlign.Center, HitTestVisible = false, Children = [Embed.Comp(new Underline.Props(c.Accent, S.UnderlineBelow * em - 0.5f * S.UnderlineH, on), static () => new Underline())] }]
                 : [text],
         };
     }

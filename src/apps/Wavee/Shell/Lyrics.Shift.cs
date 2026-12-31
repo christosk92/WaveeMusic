@@ -1,4 +1,4 @@
-// ── Shell/Lyrics.Timing.cs ──────────────────────────────────────────────────────────────
+// ── Shell/Lyrics.Shift.cs ──────────────────────────────────────────────────────────────
 // a song whose lyrics run early or late: the reader moves all of its lines, half a second at a time
 //
 // Role: CORE
@@ -15,7 +15,7 @@ namespace Wavee;
 public static partial class Lyrics
 {
     /// <summary>The reader's correction of a song's lyrics as a whole.</summary>
-    public static class Timing
+    public static class Shift
     {
         /// <summary>One step, the furthest a song's lines can be moved, and how many songs are remembered.</summary>
         public const int StepMs = 500, MaxMs = 10_000, Remembered = 200;

@@ -2,9 +2,8 @@
 //
 // What `Entities/Queue.UI.cs` spelled beside the pictures, moved verbatim with them: the rail panel's art edges, header and "Show more"
 // heights, the row's height under each skin (the reorder lane's drag maths needs it EXACT, and the surface's floor is not it), the
-// autoplay dim, which adapter feeds a row and where a click on the playing card goes, and the stage column's row, Next row, grip, duration
-// and header metrics (every one of them scales by the stage's queue scale, which the view applies). They are data and pure decisions, not
-// state: the core hosts (`Queue.RailPanelHost`, `Queue.StagePaneHost`) keep the lane, the pages and the verbs, and read none of them.
+// autoplay dim, which adapter feeds a row and where a click on the playing card goes. They are data and pure decisions, not
+// state: the core host (`Queue.RailPanelHost`) keeps the lane, the pages and the verbs, and reads none of them.
 // WVTH003 allows literals only here, in `Rules\**`.
 
 using FluentGpu.Dsl;
@@ -88,42 +87,4 @@ public static class ClassicQueueRules
     public enum NowPlayingClick : byte { OpenContext, None }
 
     public static NowPlayingClick NowPlayingClickOf(bool hasPage) => hasPage ? NowPlayingClick.OpenContext : NowPlayingClick.None;
-
-    // ── the stage column (every metric below is multiplied by the stage's queue scale and rounded, as rendered) ─────────
-
-    /// <summary>A row's height, its art and its duration slot, and the grip's lane.</summary>
-    public const float StageRowH = 56f, StageRowArt = 38f, StageTimeW = 44f, StageGripW = 28f;
-
-    /// <summary>The first upcoming song set apart: its height and art.</summary>
-    public const float StageNextH = 104f, StageNextArt = 80f;
-
-    /// <summary>The thumbnail SLOT of the Up next tab's rows (contract 1.105): 16:9 at the art's height (the row's 38, the Next row's 80), so a track
-    /// whose video plays shows its still filling the slot and every other track its square cover centred in it; the row's height and its text column
-    /// stay where they are when a thumbnail flips between the two.</summary>
-    public const float StageRowThumbW = 68f, StageNextThumbW = 142f;
-
-    /// <summary>The gap under the Next row.</summary>
-    public static float StageNextGap => Spacing.M;
-
-    /// <summary>Beside the music video (the stage's Video mode, Theatre; the board "Classic · Theatre"): a row is 70 tall around its 96 x 54 thumbnail
-    /// (the video's still, or the cover inset on a plate), the title 13/18 over the artists 12/16; the first upcoming song keeps its plate and eyebrow
-    /// at 88 around a 112 x 63 thumbnail. No position or grip column: the whole row is the drag source, as before.</summary>
-    public const float StageVideoRowH = 70f, StageVideoThumbW = 96f, StageVideoThumbH = 54f;
-
-    public const float StageVideoNextH = 88f, StageVideoNextThumbW = 112f, StageVideoNextThumbH = 63f;
-
-    /// <summary>A section caption's height.</summary>
-    public const float StageHeaderH = 40f;
-
-    /// <summary>The stage caption's words (an AI DJ segment's label and its mark): the section caption's 12/16.</summary>
-    public const float StageCaptionSize = 12f, StageCaptionLine = 16f;
-
-    /// <summary>The Autoplay rows' dim on the stage.</summary>
-    public const float StageAutoplayDim = 0.68f;
-
-    /// <summary>The stage column's crossfade length link: as tall as a switch's touch row.</summary>
-    public const float StageLinkMinH = 40f;
-
-    /// <summary>The Autoplay switch's least width, and the empty sentence's text (size, line height).</summary>
-    public const float SwitchMinW = 40f, EmptySize = 14f, EmptyLine = 20f;
 }

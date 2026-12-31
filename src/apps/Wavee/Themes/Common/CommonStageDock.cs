@@ -144,7 +144,7 @@ internal static class CommonStageDock
                 Children =
                 [
                     new BoxEl { Width = S.LiveDot, Height = S.LiveDot, Shrink = 0f, Corners = Radii.Circle(S.LiveDot), Fill = Tok.SystemFillCritical },
-                    digits with { Text = Loc.Get(Strings.Player.Live), Color = k.C.Ink },
+                    digits with { Text = Loc.Get(Strings.Play.Live), Color = k.C.Ink },
                 ],
             };
         }
@@ -186,7 +186,7 @@ internal static class CommonStageDock
             if (narrow) right.Add(more);
             else
             {
-                right.Add(Embed.Comp(new Props(p), static () => new Device()) with { Key = "dock:device", Shrink = 1f, MinWidth = k.L.B });
+                right.Add(new BoxEl { Key = "dock:device", Direction = 0, Shrink = 1f, MinWidth = k.L.B, Children = [Embed.Comp(new Props(p), static () => new Device())] });
                 right.Add(Embed.Comp(new Props(p), static () => new Mute()) with { Key = "dock:mute" });
                 right.Add(Embed.Comp(new Props(p), static () => new Volume()) with { Key = "dock:volume" });
             }

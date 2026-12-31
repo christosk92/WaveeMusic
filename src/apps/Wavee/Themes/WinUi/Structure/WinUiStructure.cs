@@ -81,7 +81,6 @@ public sealed partial class WinUiStructure : IStandInStructure
         RegisterScreens(views);
         RegisterPlayer(views);
         RegisterStage(views);
-        RegisterStageMore(views);
         RegisterDiscovery(views);
         RegisterDetail(views);
         RegisterEntities(views);
@@ -116,11 +115,8 @@ public sealed partial class WinUiStructure : IStandInStructure
     /// <summary>W4a: the player bar and its parts, the device picker, the now-playing hero, the queue panel, the panel's frame, friends.</summary>
     static partial void RegisterPlayer(ViewRegistryBuilder views);
 
-    /// <summary>W4b: the stage's root, top bar, transport, options, gallery and caption; the Card and LargeArt layouts.</summary>
+    /// <summary>The full-screen player (one design with Classic) and the in-window video overlay.</summary>
     static partial void RegisterStage(ViewRegistryBuilder views);
-
-    /// <summary>W4c: the Centered and Artist layouts, the stage hero, artist name and pane, the lyrics view, the queue's stage pane, video.</summary>
-    static partial void RegisterStageMore(ViewRegistryBuilder views);
 
     /// <summary>W5: Home and its sections, Browse, a category and its sections, Search, no results.</summary>
     static partial void RegisterDiscovery(ViewRegistryBuilder views);

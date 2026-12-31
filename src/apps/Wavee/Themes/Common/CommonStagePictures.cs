@@ -274,7 +274,7 @@ internal static class CommonStagePictures
             case Stage.PictureKind.Canvas:
             {
                 string still = CanvasVideo.Current.Value is { Shows: true, Poster: { Length: > 0 } poster } ? poster : cover;
-                return Middle(Art(still, MathF.Floor(side * S.TileCanvas), side, Radii.Small));
+                return Middle(Art(still, MathF.Floor(side * S.TileCanvas), side, Radii.Control));
             }
             case Stage.PictureKind.Artist:
             {
@@ -294,7 +294,7 @@ internal static class CommonStagePictures
                     ],
                 };
             default:
-                return Middle(Art(cover, side, side, Radii.Small));
+                return Middle(Art(cover, side, side, Radii.Control));
         }
     }
 

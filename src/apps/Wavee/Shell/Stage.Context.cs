@@ -12,6 +12,7 @@
 // the choices and from what the song has, by memos the surface binds on its first render: whoever reads two of them in one render reads two
 // that belong together. A view writes nothing here; it calls the verbs.
 
+using FluentGpu.Dsl;
 using FluentGpu.Foundation;
 using FluentGpu.Hooks;
 using FluentGpu.Signals;

@@ -87,7 +87,7 @@ public static partial class Shell
                     var doc = Lyrics.Store.Doc(lyricTrack);
                     _lyrics.Value = PlayerBarFacts.Seek.LyricDoc(true, doc) == LyricTipDoc.Timed ? doc : null;
                 });
-                UseSignalEffect(_followLine ??= () => _lyricLine.SetIfChanged(PlayerBarFacts.Seek.LyricAt(_lyrics.Value, Lyrics.Timing.Adjust(TipMs))));
+                UseSignalEffect(_followLine ??= () => _lyricLine.SetIfChanged(PlayerBarFacts.Seek.LyricAt(_lyrics.Value, Lyrics.Shift.Adjust(TipMs))));
             }
             UseEffect(() => () => { CloseTip(); _lease?.Dispose(); }, DepKey.Empty);
             UseSignalEffect(() =>

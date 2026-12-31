@@ -119,8 +119,8 @@ internal static class CommonStageSheet
                 SecondLine(face, "set:translation", translated ? Strings.Stage.Panel.Translation : Strings.Stage.Panel.TranslationNone, Lyrics.Prefs.Translation, translated),
             };
             if (romanized) rows.Add(SecondLine(face, "set:romanization", Strings.Stage.Panel.Romanization, Lyrics.Prefs.Romanization, true));
-            rows.Add(CommonPlayerSettings.Step(face, "set:timing", Loc.Get(Strings.Stage.Panel.Timing), static () => TimingWords(Lyrics.Timing.OffsetMs()),
-                Loc.Get(Strings.Stage.Panel.TimingEarlier), Loc.Get(Strings.Stage.Panel.TimingLater), static step => Lyrics.Timing.Nudge(step * Lyrics.Timing.StepMs)));
+            rows.Add(CommonPlayerSettings.Step(face, "set:timing", Loc.Get(Strings.Stage.Panel.Timing), static () => TimingWords(Lyrics.Shift.OffsetMs()),
+                Loc.Get(Strings.Stage.Panel.TimingEarlier), Loc.Get(Strings.Stage.Panel.TimingLater), static step => Lyrics.Shift.Nudge(step * Lyrics.Shift.StepMs)));
             if (ThemeHost.Registry.TryGetStyle(StyleKeys.PlayerLyrics, out var lyrics) && lyrics!.Player?.Sigma is not null)
                 rows.Add(CommonPlayerSettings.Slide(face, "set:blur", Loc.Get(Strings.Stage.Options.BackgroundBlur), static () => Lyrics.Prefs.BlurStrength(),
                     v => verbs.SetLyricsBlur((int)MathF.Round(v / BlurStep) * BlurStep), s_blur, S.SheetLine));
@@ -147,7 +147,7 @@ internal static class CommonStageSheet
                 CommonPlayerSettings.Switch(face, "set:autoplay", Loc.Get(Strings.Player.Autoplay), queue.Autoplay, queue.SetAutoplay),
                 CommonPlayerSettings.Switch(face, "set:crossfade", Loc.Get(Strings.Player.Crossfade), queue.Crossfade, queue.SetCrossfade, note: note),
             };
-            if (length.Length > 0) rows.Add(CommonPlayerSettings.Command(face, "set:length", Loc.Get(Strings.Player.CrossfadeLength), queue.OpenCrossfadeLength, length));
+            if (length.Length > 0) rows.Add(CommonPlayerSettings.Command(face, "set:length", Loc.Get(Strings.Player.CrossfadeLengthTip), queue.OpenCrossfadeLength, length));
             return rows.ToArray();
         }
     }

@@ -5471,7 +5471,8 @@
       "noLyrics": "No lyrics for this song",
       "left": "{songs}, {length}",
       "thenAutoplay": "Then similar songs, by autoplay",
-      "thenStops": "Then it stops"
+      "thenStops": "Then it stops",
+      "showMore": "Show more ({count})"
     },
     "controls": {
       "$comment": "The controls under the picture, and what the menu behind the dots switches.",

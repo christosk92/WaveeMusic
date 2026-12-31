@@ -514,8 +514,7 @@ internal static partial class CommonMiniPlayer
             [
                 FluentGpu.Hooks.Ctx.Provide(LyricsBox.Context,
                     new LyricsBox(new EdgeFadeSpec(EdgeMask.Vertical, 0f, top, 0f, foot, FadeFalloff.Cubic), gutter),
-                    m.P.LyricsView(new MiniLyricsView(onDark, scale, band, gutter,
-                        onDark ? ColorF.Lerp(m.Accent, H.OnMediaInk, H.OnDarkLift) : default))),
+                    m.P.LyricsView(new MiniLyricsView(m.P.Colours(), scale, band, gutter))),
             ],
         };
     }

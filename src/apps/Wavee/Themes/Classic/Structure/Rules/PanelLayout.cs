@@ -199,19 +199,31 @@ internal static class ClassicStylePickerLayout
         TransitionDynamics.Tween(Design.Motion.Standard, Easing.EaseInOut), SizeMode.Reflow, Axes: SizeAxes.Height);
 }
 
-/// <summary>The numbers of Classic's on-media bar (the docked, floating, pop-out and fullscreen-layer picture's controls): the stage's
-/// Video-mode bar at its own metrics (<see cref="ClassicStageVideoBarGeometry"/>: the 40 targets, the pills, the scrim, the seek row), laid
-/// out as it is (the seek rail across the foot; under it [play · previous · next · mute] [elapsed / total] ... [volume · "…"]). The picture
+/// <summary>The numbers of Classic's on-media bar (the docked, floating, pop-out and fullscreen-layer picture's controls): the seek rail across the
+/// picture's foot and under it one row on dark pills, [play · previous · next · mute] [elapsed / total] ... [volume · "…"]. The picture
 /// runs from the docked cap's floor (the rail's 200 at the content-fit floor, 120 tall) to the window (the floating card from 240 x 135, the
 /// pop-out and the fullscreen layer), so the row FOLDS (<see cref="Fold"/>) as it narrows: the time shortens to the elapsed time, then the
 /// volume pair (mute, the slider's chevron) moves into "…", then previous and next do. Play and "…" never fold.</summary>
 internal static class ClassicOnMediaLayout
 {
-    /// <summary>The bar's gap to the picture's sides (its foot gap, <see cref="ClassicStageVideoBarGeometry.FootInset"/>).</summary>
-    public const float Inset = ClassicStageVideoBarGeometry.FootInset;
+    /// <summary>A control's box (a 40 target at every size), its glyph and the play glyph.</summary>
+    public const float Button = 40f, Glyph = 16f, PlayGlyph = 20f;
 
-    /// <summary>The width the row budgets for the time pill showing the elapsed time alone ("0:00:00" and its padding).</summary>
-    public const float TimeShortBudgetW = 64f;
+    /// <summary>A pill's padding around its controls, its height, the least gap between pills, and its ground: the on-media scrim at this alpha (deep
+    /// enough for white to read at 4.5 : 1 over the light arm's pale veil too).</summary>
+    public const float PillPad = 4f, PillH = Button + 2f * PillPad, PillGap = 8f, PillA = 0.62f;
+
+    /// <summary>The bar's gap to the picture's sides and foot, the seek row's height, and the bar's.</summary>
+    public const float Inset = 8f, SeekH = 32f, BarH = Inset + PillH + SeekH;
+
+    /// <summary>The shade: the bar's height plus this fade above it, at its full strength from this share of the way down.</summary>
+    public const float ScrimFade = 96f, ScrimA = 0.72f, ScrimSolidAt = 0.55f;
+
+    /// <summary>A control's hover and press plates (the on-media ink at these alphas), and the spring a pill moves on.</summary>
+    public const float GlyphHoverA = 0.14f, GlyphPressedA = 0.08f, MoveResponse = 0.45f, MoveDamping = 0.90f;
+
+    /// <summary>The time pill's padding, and the width the row budgets for "0:00:00 / 0:00:00" and for the elapsed time alone.</summary>
+    public const float TimePadX = 12f, TimeBudgetW = 120f, TimeShortBudgetW = 64f;
 
     /// <summary>The fold levels, in the order the row gives controls away: none, the time to the elapsed time, the volume pair into "…",
     /// previous and next into "…".</summary>
@@ -219,17 +231,17 @@ internal static class ClassicOnMediaLayout
 
     /// <summary>The left pill at <paramref name="fold"/>: play (· previous · next) (· mute).</summary>
     public static float LeftW(int fold)
-        => 2f * ClassicStageVideoBarGeometry.PillPad + ClassicStageVideoBarGeometry.Button * (1f + (fold < FoldSkip ? 2f : 0f) + (fold < FoldVolume ? 1f : 0f));
+        => 2f * PillPad + Button * (1f + (fold < FoldSkip ? 2f : 0f) + (fold < FoldVolume ? 1f : 0f));
 
     /// <summary>The time pill at <paramref name="fold"/>: "elapsed / total", or the elapsed time alone.</summary>
-    public static float TimeW(int fold) => fold < FoldTime ? ClassicStageVideoBarGeometry.TimeBudgetW : TimeShortBudgetW;
+    public static float TimeW(int fold) => fold < FoldTime ? TimeBudgetW : TimeShortBudgetW;
 
     /// <summary>The right pill at <paramref name="fold"/>: (the volume slider's chevron ·) "…".</summary>
     public static float RightW(int fold)
-        => 2f * ClassicStageVideoBarGeometry.PillPad + ClassicStageVideoBarGeometry.Button * (1f + (fold < FoldVolume ? 1f : 0f));
+        => 2f * PillPad + Button * (1f + (fold < FoldVolume ? 1f : 0f));
 
     /// <summary>The row's width at <paramref name="fold"/>: the insets, the three pills and the two least gaps.</summary>
-    public static float RowW(int fold) => 2f * Inset + LeftW(fold) + TimeW(fold) + RightW(fold) + 2f * ClassicStageVideoBarGeometry.PillGap;
+    public static float RowW(int fold) => 2f * Inset + LeftW(fold) + TimeW(fold) + RightW(fold) + 2f * PillGap;
 
     /// <summary>The fold for a picture <paramref name="pictureW"/> wide: the least that seats the row (408, 352, 272; under 272 the last).</summary>
     public static int Fold(float pictureW)

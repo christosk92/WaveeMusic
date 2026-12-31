@@ -15,7 +15,6 @@
 // child; rows Enter / Exit / Slide.
 //
 // The panel is a component (as `RailPanel` was): the swipe group, the scroll handle, the chip accent and its hold are the picture's state.
-// The stage's column is `ClassicQueueStagePane` (its own file).
 //
 // TIERS (TC3). The rows are fluid, so the panel lays out at whatever width the frame gives it (200-500). On a Compact window the panel is a
 // sheet (C-Queue-Compact) and every target is at least 40 x 40: the hearts, the remove buttons, the mode toggles, "Clear" (its header grows
@@ -42,12 +41,6 @@ internal static class ClassicQueue
     /// <summary>The registered template of <see cref="ViewKeys.QueuePanel"/>.</summary>
     public static Element PanelTemplate(QueuePanelProps props, in ViewContext ctx)
         => Embed.Comp(props, static () => new ClassicQueuePanel());
-
-    /// <summary>The registered template of <see cref="ViewKeys.QueueStagePane"/>.</summary>
-    public static Element StagePaneTemplate(QueueStagePaneProps props, in ViewContext ctx)
-        => Embed.Comp(props, static () => new ClassicQueueStagePane());
-
-    // ── what the panel and the stage share ──────────────────────────────────────────────────────────────────────────────
 
     internal static string SectionTitle(QueueSection section) => Loc.Get(section switch
     {
@@ -660,7 +653,7 @@ internal sealed class ClassicQueuePanel : Component
         Fill = Prop.Of(static () => Tok.StrokeDividerDefault), HitTestVisible = false,
     };
 
-    /// <summary>The rail's ✕ is painted AT REST (no hover-opacity — that is the stage's row, ch 21 §11 #1).</summary>
+    /// <summary>The rail's ✕ is painted AT REST (no hover-opacity, ch 21 §11 #1).</summary>
     static Element CloseGlyph(Action remove, bool hairline, ClassicPanelContentLayout tier) => new BoxEl
     {
         Width = tier.CloseBox, Height = tier.CloseBox, Shrink = 0f, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center,

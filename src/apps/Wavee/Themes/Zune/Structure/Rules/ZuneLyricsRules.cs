@@ -1,6 +1,6 @@
 // ── Themes/Zune/Structure/Rules/ZuneLyricsRules.cs — the numbers of Zune's lyrics surface (P5 Z4c) ──────────────────────────
 
-using Wavee.Theming;
+using Wavee.Theming.Contracts;
 
 namespace Wavee.Themes.Zune;
 

@@ -207,7 +207,7 @@ public sealed class LyricsModel
 
     long _lastSampleStamp = long.MinValue;   // the host sample (PosQpc ms stamp) already fed to the clock
     int _lastSamplePos = int.MinValue;
-    int _lastTimingMs;                       // the song's correction (`Lyrics.Timing`) the last frame was read with
+    int _lastTimingMs;                       // the song's correction (`Lyrics.Shift`) the last frame was read with
     long _lastClockLogMs;                    // FrameTime.NowMs of the last `lyrics.clock` line (0 = not baselined)
 
     /// <summary>Seed the media clock from an authoritative position, and absorb the host's CURRENT sample so the next step
@@ -234,7 +234,7 @@ public sealed class LyricsModel
     /// surface reads the authoritative position. <paramref name="probeNowMs"/> (the advance probe) drives the clock
     /// synchronously instead. <paramref name="jumped"/> is true when the sample SNAPPED the clock (the first sample, a real
     /// seek / transfer / track change) or the reader moved the song's lines: the view then treats the next follow as a fresh landing.
-    /// The time returned is the lyrics' own (<see cref="Lyrics.Timing"/>).</summary>
+    /// The time returned is the lyrics' own (<see cref="Lyrics.Shift"/>).</summary>
     public long ReadMediaTime(long probeNowMs, out bool playing, out bool jumped)
     {
         jumped = false;
@@ -259,10 +259,10 @@ public sealed class LyricsModel
             // The play state flipped with no fresh sample: feed the EDGE at the authoritative position NOW.
             if (Clock.OnSample(auth, Lyrics.SampleClock.NowQpc(), playing, snap.ContentRate)) jumped = true;
         }
-        int timing = OwnsPlayback ? Lyrics.Timing.Now() : 0;
+        int timing = OwnsPlayback ? Lyrics.Shift.Now() : 0;
         if (timing != _lastTimingMs) { _lastTimingMs = timing; jumped = true; }
         long at = playing ? Clock.At(FrameTime.NowQpc) : auth;
-        return OwnsPlayback ? Lyrics.Timing.Adjust(at) : at;
+        return OwnsPlayback ? Lyrics.Shift.Adjust(at) : at;
     }
 
     /// <summary>Always-on (never an env switch): one line per 30 s of wall time while a timed document plays.</summary>
@@ -466,7 +466,7 @@ public sealed class LyricsModel
         var doc = Doc;
         if (doc is null || (uint)index >= (uint)doc.Lines.Count) return;
         Sink?.ResetFollow();
-        long ms = Lyrics.Timing.SeekTo(doc.Lines[index].StartMs);
+        long ms = Lyrics.Shift.SeekTo(doc.Lines[index].StartMs);
         Playback.SeekTo((int)Math.Clamp(ms, 0L, int.MaxValue));
         RebaseClock(ms);
         Sink?.SeekLanded();

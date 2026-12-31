@@ -673,10 +673,11 @@ public static partial class MiniPlayer
         ArtColour = ArtColour,
         SetArtColour = SetArtColourFromOptions,
         ArtUrl = NowArtUrl,
+        Colours = static () => PlayerPalette.Of(NowArtUrl() ?? "", dark: !R.IsLight),
         AlbumAccent = AlbumAccent,
         SeekRail = static draw => Shell.SeekBarDrawn(draw),
         Lyrics = static draw => Lyrics.Mini(draw, s_lyricsVisible),
-        LyricsView = static v => Lyrics.MiniView(v.OnMedia, v.TypeScale, v.Band, v.Gutter, v.Accent, s_lyricsVisible),
+        LyricsView = static v => Lyrics.MiniView(v.Colours, v.TypeScale, v.Band, v.Gutter, s_lyricsVisible),
         ToggleDevicePicker = static (overlay, anchor, handle) => Shell.EscapedToggleDevicePicker(overlay, anchor, handle, ScreenRoomDip()),
         VolumeHud = s_volumeHud,
         CanSave = static () =>

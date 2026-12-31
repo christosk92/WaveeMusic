@@ -129,6 +129,9 @@ public sealed record MiniPlayerProps
     public required Action<int, bool> SetArtColour { get; init; }
     /// <summary>The playing item's cover url (null for none). A tracked read: the options panel's pictures and accent follow a track change.</summary>
     public required Func<string?> ArtUrl { get; init; }
+    /// <summary>The playing song's colours, the full screen's too (<see cref="StageStyle.Colours"/>). A tracked read: a new song, a late grading and the
+    /// switch "Colour from the cover" re-run it.</summary>
+    public required Func<PlayerColours> Colours { get; init; }
     /// <summary>A cover's accent, floored for text (null until its grading lands, or for no cover). A tracked read: a late grading re-runs it.</summary>
     public required Func<string?, ColorF?> AlbumAccent { get; init; }
     /// <summary>The seek rail's core host (the scrub, the pixel dwell, the commit) drawn by the template instead of the theme's player rail.</summary>
@@ -170,10 +173,9 @@ public readonly record struct MiniSeekRequest(SeekRailProps Rail, ColorF Accent,
 /// <summary>Which of the strip ticker's two lines is drawn: the current line or the next.</summary>
 public enum MiniLyricUse : byte { TickerNow, TickerNext }
 
-/// <summary>One mount of the app's lyrics view in the mini window: over imagery (the stage's ink) or on the window's ground, its type as a
-/// share of the side pane's, where the active line is held (its centre at <paramref name="Band"/> of the box) and the gutter. Over
-/// imagery a style that sings in the accent (Zune) sings in <paramref name="Accent"/> (the mini's own, lifted for the dark ground).</summary>
-public readonly record struct MiniLyricsView(bool OnMedia, float TypeScale, float Band, float Gutter, ColorF Accent = default);
+/// <summary>One mount of the players' lyrics in the mini window: in the song's colours, the type as a share of the full screen's, where the sung line
+/// stands (its centre at <paramref name="Band"/> of the box) and the gutter.</summary>
+public readonly record struct MiniLyricsView(PlayerColours Colours, float TypeScale, float Band, float Gutter);
 
 /// <summary>One lyric line for a theme to draw.</summary>
 public readonly record struct MiniLyricLine(string Text, bool Active, MiniLyricUse Use, MiniShape Shape, ColorF Accent, bool OnDark);

@@ -9,6 +9,7 @@
 // reads as text on it whatever the cover, and the accent is lifted (dark) or deepened (light) until it reads on the ground.
 
 using FluentGpu.Controls;
+using FluentGpu.Dsl;
 using FluentGpu.Foundation;
 
 namespace Wavee.Theming.Contracts;

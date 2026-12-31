@@ -1,4 +1,9 @@
 // ── Themes/Classic/Structure/Rules/ClassicPlayerRules.cs — Wavee Classic's hand on the full-screen and the mini player ─────────────
+//
+// Both players are WinUI's (`CommonPlayerLook`) with Classic's corners, round buttons and its progress wave.
+
+using Wavee.Theming.Contracts;
+using Wavee.Themes.Common;
 
 namespace Wavee.Themes.Classic;
 
@@ -32,6 +37,15 @@ internal sealed record ClassicWaveLook
 
 internal static class ClassicPlayerRules
 {
+    /// <summary>The full screen: a picture's corners, a round button, a list row's plate, a menu's; a list hides its covers with the theme's option.</summary>
+    public static readonly StageStyle Stage = CommonPlayerLook.Fluent(picture: 16f, button: static side => 0.5f * side, row: 10f, sheet: 12f, ClassicWaveRail.Draw, Slider) with
+    {
+        RowArt = static () => !ClassicOptions.HideTrackArt(),
+    };
+
+    /// <summary>A slider has the wave's head: a rounded pill of the accent.</summary>
+    static PlayerRailLook Slider => new() { Track = 4f, Corner = 2f, Thumb = 14f, ThumbFill = static colours => colours.Accent };
+
     /// <summary>Between the mini player's times.</summary>
     public static readonly ClassicWaveLook MiniWave = new()
     {

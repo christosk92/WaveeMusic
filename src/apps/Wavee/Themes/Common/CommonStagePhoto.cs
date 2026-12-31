@@ -96,7 +96,7 @@ internal sealed class CommonStagePhoto : Component
     /// engine never snaps a looping track). A layer that arrives over another fades in, also under reduced motion: a fade moves nothing.</summary>
     sealed class Pan : Component
     {
-        public new sealed record Props(string Url, float W, float H, int Decode, bool Blurred, bool Still, bool Fades, Visualizer.Covers.Spot.KenBurns Path);
+        public sealed record Props(string Url, float W, float H, int Decode, bool Blurred, bool Still, bool Fades, Visualizer.Covers.Spot.KenBurns Path);
 
         static readonly Keyframe[] s_one = [new Keyframe(0f, 1f), new Keyframe(1f, 1f)], s_zero = [new Keyframe(0f, 0f), new Keyframe(1f, 0f)];
 

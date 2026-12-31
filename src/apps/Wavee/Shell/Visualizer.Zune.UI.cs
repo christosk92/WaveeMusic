@@ -601,7 +601,7 @@ public static partial class Visualizer
             var track = ZuneTrack(ctx);
             string title = ZuneLower(track.IsValid ? track.Title : ""), artist = ZuneLower(ZuneArtist(track));
             float k = H / ZuneRefH, x = 56f * k, size = 150f * k;
-            float floor = MathF.Min(H - 40f * k, (ctx?.Layout.Value.TransportTop ?? H) - 16f);
+            float floor = MathF.Min(H - 40f * k, (ctx?.Layout.Value.Title.Y ?? H) - 16f);
             float titleY = floor - size, artistY = titleY - 40f * k;
             var kids = new List<CanvasChild>(2);
             if (artist.Length > 0)
