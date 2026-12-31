@@ -187,8 +187,9 @@ public sealed class AudiobookScreen : Component
             // A chapter's place in the book is shown once it and every chapter before it have a length (a chapter row arrives before its facts; the
             // first chapter alone saying 0:00 over a column of blanks reads as a fault).
             bool startsKnown = true;
-            // The chapters listened to have their lengths first (the listening history asks for them), the others follow, a long book's in several answers.
-            // Added up on the way they made a book of five hours "1 hr 46 min" long and "88%" heard. A chapter Spotify gives no length does not hold it up.
+            // The lengths do not arrive together: a chapter the listening history knows is asked for at once, the others once the disk has been looked at,
+            // a long book's in several answers. Added up on the way they made a book of five hours "1 hr 46 min" long and "88%" heard. A chapter Spotify
+            // gives no length does not hold it up.
             bool lengthsComing = false;
             for (int i = 0; i < n; i++)
                 if (toc[i].DisplayTitle == toc[i].RawTitle) { named = true; break; }
@@ -371,9 +372,10 @@ public sealed class AudiobookScreen : Component
         const string HeldLine = "\u2007";
 
         /// <summary>The same where something stands beside the words: about as wide as what most books say there ("5 hr 20 min" or "12 chapters"; "29%";
-        /// "29% · 3 hr 46 min left"; that with "in the book"), in figure spaces, each as wide as a digit. The row then breaks where it will break with the
-        /// words in it, and what stands beside them keeps its place.</summary>
-        static readonly string HeldLength = Held(9), HeldPercent = Held(3), HeldLeft = Held(17), HeldLeftLong = Held(27);
+        /// "3 hr 46 min left · "; "29% · 3 hr 46 min left"; that with "in the book"), in figure spaces, each as wide as a digit, and one plain space where the
+        /// words end between two (at Zune's size half a digit is 20 DIP). The row then breaks where it will break with the words in it, and what stands beside
+        /// them keeps its place.</summary>
+        static readonly string HeldLength = Held(8) + "\u00A0", HeldPercent = Held(3) + "\u00A0", HeldTime = Held(14), HeldLeft = Held(17), HeldLeftLong = Held(27);
 
         static string Held(int figures) => new('\u2007', figures);
 
@@ -421,7 +423,7 @@ public sealed class AudiobookScreen : Component
             string currentLeft = current >= 0 ? Episode.LeftLabel(curPos, s.Lengths[current]) : "";
             // The chapters land before their lengths: the one the book continues with is known, and what is left of it once it has its own. How far the book is
             // waits for them all. Its lines stand until then.
-            if (s.TotalMs <= 0) return new AudiobookPlace(0, 0f, current, fill, HeldLeft, HeldLeftLong, HeldLine, currentLeft) { Percent = HeldPercent };
+            if (s.TotalMs <= 0) return new AudiobookPlace(0, 0f, current, fill, HeldLeft, HeldLeftLong, HeldLine, currentLeft) { Percent = HeldPercent, Left = HeldTime };
             float fraction = Math.Clamp(listened / (float)s.TotalMs, 0f, 1f);
             int pct = (int)MathF.Round(fraction * 100f);
             int leftMin = Episode.Rules.Minutes((int)Math.Min(int.MaxValue, s.TotalMs - listened));
