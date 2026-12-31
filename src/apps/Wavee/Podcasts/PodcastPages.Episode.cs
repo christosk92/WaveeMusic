@@ -58,6 +58,7 @@ public sealed class PodcastEpisodeScreen : Component
     PodcastEpisodePageProps? _props;
     PageChromeSink _sink = PageChromeSink.None;
     string _published = "";
+    bool _online = true;
     readonly Action _publishTitle;
     readonly Func<Action> _withdrawOnLeave;
 
@@ -69,7 +70,7 @@ public sealed class PodcastEpisodeScreen : Component
     readonly Func<PodcastEpisodeView> _viewOf;
     readonly Func<Element> _commentsView;
     readonly Func<ContextMenuModel?> _menu;
-    readonly Action _play, _toggleSaved, _toggleCompleted, _openShow, _share, _demandShow;
+    readonly Action _play, _toggleSaved, _toggleCompleted, _openShow, _share, _demandShow, _reopen, _reconnected, _retry;
     readonly Action<int> _seek;
     readonly Action<bool> _setFollow;
     readonly Action<PodcastEpisodeTab> _setTab;
@@ -106,7 +107,8 @@ public sealed class PodcastEpisodeScreen : Component
         _commentsView = () => Embed.Comp(new PodcastReaderUI.DiscussionProps(_host.Subject.Text, false), static () => new PodcastReaderUI.Discussion())
             with { Key = "episode-comments:" + _host.Subject.Text };
         _menu = MoreMenu;
-        _play = Play; _toggleSaved = ToggleSaved; _toggleCompleted = ToggleCompleted; _openShow = OpenShow; _share = Share; _demandShow = DemandShow;
+        _play = Play; _toggleSaved = ToggleSaved; _toggleCompleted = ToggleCompleted; _openShow = OpenShow; _share = Share;
+        _demandShow = DemandShow; _reopen = Reopen; _reconnected = Reconnected; _retry = Retry;
         _seek = SeekTo;
         _setFollow = v => _follow.Value = v;
         _setTab = t => _tab.Value = t;
@@ -132,7 +134,13 @@ public sealed class PodcastEpisodeScreen : Component
             var ep = Entities.Episode(subject);
             PodcastPages.Open(ep);
         }, DepKey.From((int)epoch, 0));
-        UseEffect(_demandShow);
+        // The show once the episode names it, its rows once its membership lands.
+        var members = Entities.Current.Edges.ShowEpisodes;
+        _ = members.Changed.Value;
+        int show = e.IsValid ? e.Show.Slot : Table.None;
+        UseEffect(_demandShow, DepKey.From((int)epoch, show, (int)members.Version(show), 0));
+        UseActivation(onActivated: _reopen);
+        UseEffect(_reconnected);
         UseLayoutEffect(() =>
         {
             var ep = Episode.ReaderEpisode(subject);
@@ -194,7 +202,7 @@ public sealed class PodcastEpisodeScreen : Component
             Open = _open, PlayEpisode = _playOther, PlayNext = _playNext, OpenUri = DetailVerbs.NavigateKey,
             Menu = _menu, Share = _share, Comments = _commentsView,
             State = _stateMemo, OnDeck = onDeck, ToggleSavedEpisode = _toggleSavedOther, RowMenu = _rowMenu, CardMenu = _cardMenu, PlayCard = _playCard,
-            RowDrag = PodcastPages.RowDrag,
+            RowDrag = PodcastPages.RowDrag, Retry = _retry,
         };
         return Slots.View(ViewKeys.PodcastEpisodePage, _props);
     }
@@ -210,21 +218,53 @@ public sealed class PodcastEpisodeScreen : Component
 
     void WithdrawTitle() => _sink.Publish(null);
 
-    /// <summary>The show's identity, its membership and the rows "Next in this show" paints. Auto-tracked: re-asks as the episode's show and the
-    /// membership land (the planner dedupes).</summary>
+    /// <summary>The show's groups this page reads.</summary>
+    const ShowFields ShowGroups = ShowFields.Identity | ShowFields.Rating | ShowFields.Appearance | ShowFields.Facts;
+
+    /// <summary>The show's identity, its membership and the rows "Next in this show" paints: asked as the episode's show and the membership land (the
+    /// planner dedupes). Never auto-tracked: it then followed every answer, so what Spotify refused was asked again at once, without end.</summary>
     void DemandShow()
     {
-        _ = Entities.ScopeEpoch.Value;
         var scope = Entities.Current;
-        _ = scope.Episodes.Changed.Value;
-        _ = scope.Edges.ShowEpisodes.Changed.Value;
         var e = Current;
         if (!e.IsValid || !e.Show.IsValid) return;
         var show = e.Show;
-        Entities.Ensure(show, ShowFields.Identity | ShowFields.Rating | ShowFields.Appearance | ShowFields.Facts);
+        Entities.Ensure(show, ShowGroups);
         if (scope.Edges.ShowEpisodes.State(show.Slot) == EdgeState.Unknown) { Entities.EnsureEdge(FetchEdge.ShowEpisodes, show.Slot); return; }
         var slots = scope.Edges.ShowEpisodes.Targets(show.Slot);
         if (slots.Length > 0) Entities.Ensure(scope.Episodes, slots, (uint)ShowListRules.RowDemand);
+    }
+
+    /// <summary>A kept page or the connection comes back: what did not come is asked for once more.</summary>
+    void Reopen()
+    {
+        PodcastPages.Open(Entities.Episode(_host.Subject));
+        DemandShow();
+    }
+
+    /// <summary>The session is Online again. The planner repeats what was refused, not the asks that died with the connection. Auto-tracked on the
+    /// session alone.</summary>
+    void Reconnected()
+    {
+        bool online = Spotify.Status.Value == Spotify.SessionPhase.Online, back = online && !_online;
+        _online = online;
+        if (back) Reactive.Untrack(_reopen);
+    }
+
+    /// <summary>Asks again for an episode that did not come: all its page asks as it opens, what failed included.</summary>
+    void Retry()
+    {
+        var scope = Entities.Current;
+        var e = Entities.Episode(_host.Subject);
+        if (!e.IsValid) return;
+        Entities.Refresh(scope.Episodes, [e.Slot], (uint)EpisodeFields.All);
+        if (e.Show is { IsValid: true } show)
+        {
+            Entities.Refresh(scope.Shows, [show.Slot], (uint)ShowGroups);
+            if (scope.Edges.ShowEpisodes.State(show.Slot) == EdgeState.Unknown) Entities.RefreshEdge(FetchEdge.ShowEpisodes, show.Slot);
+        }
+        if (_chapters.Peek() is { } lease && lease.Data.State.Peek() == (byte)LoadState.Failed) lease.Refresh();
+        Reopen();
     }
 
     static readonly Spotify.Podcasts.Transcript s_transcriptSeed = new("", [], 0);

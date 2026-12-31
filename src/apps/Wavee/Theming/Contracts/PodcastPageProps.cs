@@ -412,6 +412,8 @@ public sealed record PodcastEpisodePageProps
     public required Action<string> PlayCard { get; init; }
     /// <summary>A row's drag payload ("Next in this show", "Up next in this show"), as <see cref="PodcastShowPageProps.RowDrag"/>.</summary>
     public Func<string, object?>? RowDrag { get; init; }
+    /// <summary>Asks again for an episode that did not come. Null: the failed state offers no way to.</summary>
+    public Action? Retry { get; init; }
 }
 
 /// <summary>One chapter of a book's contents. <see cref="Name"/> is "Chapter N" when the publisher's title is empty or generic ("Track 5", "01");

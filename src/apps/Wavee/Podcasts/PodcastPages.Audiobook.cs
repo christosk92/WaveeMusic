@@ -167,6 +167,7 @@ public sealed class AudiobookScreen : Component
                     {
                         Load = PageReadiness.Stopped(book.HeadState) ? PodcastLoad.Failed : PodcastLoad.Pending,
                         Uri = UriText, ArtUrl = ArtOf(show), Kind = Loc.Get(PP.KindAudiobook), Title = book.Title,
+                        Subtitle = book.Subtitle,   // it comes joined to the name: whoever said the one said the other
                         ByLabel = Loc.Get(PP.By), Authors = [.. book.Authors.Select(static a => new AudiobookPersonVm(a.Name, a.Uri))],
                         InLibrary = saved, LibraryLabel = LibraryLabelOf(saved),
                     },

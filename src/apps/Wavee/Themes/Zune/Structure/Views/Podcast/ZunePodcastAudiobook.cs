@@ -13,7 +13,8 @@
 //        about     About this book (the house rich text, "read more"), the sample, the facts, the rating (or "you finished this book · how was it?")
 //        more      the house cards
 //
-// The live place binds only in the leaves that move. Loading: the same column over `AudiobookView.Placeholder`, derived flat. Numbers: `ZunePodcastRules`.
+// The live place binds only in the leaves that move. Loading: the name as far as the page already knows it, over the same column of
+// `AudiobookView.Placeholder`, derived flat. Numbers: `ZunePodcastRules`.
 
 using System.Collections.Immutable;
 using FluentGpu.Controls;
@@ -40,10 +41,19 @@ internal static class ZunePodcastAudiobook
 
     enum Pivot { Chapters, About, More }
 
+    /// <summary>What the loading page is derived from. No subtitle: many books have none, and only the book can say.</summary>
+    static readonly AudiobookView s_seed = AudiobookView.Placeholder with { Subtitle = "" };
+
     sealed class PageHost : Component
     {
         readonly Signal<int> _pivot = new(0);
         Action<int>? _select;
+
+        /// <summary>How many lines of the name (the title, then the subtitle) stand over the loading region: the ones the page could say when it began to
+        /// load, because a card or the library's list had. They are the same elements once the book lands, so they stay put. A line that only the
+        /// book's own answer brings comes in with the rest, inside the region: over it, it would push down the placeholder that is fading out.</summary>
+        int _standing = 2;
+        bool _loading;
 
         public override Element Render()
         {
@@ -55,33 +65,55 @@ internal static class ZunePodcastAudiobook
             float gutter = embedded ? 0f : ZuneTiers.GutterOf(in facts);
             _select ??= i => _pivot.Value = i;
             var v = p.View.Value;
+            bool loading = v.Load == PodcastLoad.Pending;
+            if (loading && !_loading) _standing = v.Title.Length == 0 ? 0 : v.Subtitle.Length == 0 ? 1 : 2;
+            _loading = loading;
             // Nothing of the book is here to stand beside the error: it has the whole page (the library's column), where the podcast's stands.
             if (v.Load == PodcastLoad.Failed)
                 return embedded ? Controls.Vacancy(Controls.VacancyVoice.Error, Controls.VacancyScale.Compact, onAction: p.Retry)
                     : ZuneDetailKit.PageVacancy(Controls.Vacancy(Controls.VacancyVoice.Error, onAction: p.Retry), gutter);
             bool playing = p.Playing.Value;
-            var shown = v.Load == PodcastLoad.Pending ? AudiobookView.Placeholder : v;
             int pivot = _pivot.Value;
-            if (pivot == (int)Pivot.More && shown.Similar.IsDefaultOrEmpty) pivot = (int)Pivot.Chapters;
-            var items = ImmutableArray.CreateBuilder<K.PivotItem>(3);
-            // The count is the book's own as soon as something states it (before the chapters themselves are here).
-            int chapterCount = Math.Max(shown.ChapterCount, shown.Chapters.Length);
-            items.Add(new K.PivotItem(Loc.Get(Strings.Podcast.Pages.Chapters),
-                chapterCount > 0 ? chapterCount.ToString(System.Globalization.CultureInfo.CurrentCulture) : ""));
-            items.Add(new K.PivotItem(Loc.Get(Strings.Podcast.Pages.About), ""));
-            if (!shown.Similar.IsDefaultOrEmpty) items.Add(new K.PivotItem(Loc.Get(Strings.Podcast.Pages.MoreByTheAuthor), ""));
+            if (pivot == (int)Pivot.More && v.Similar.IsDefaultOrEmpty) pivot = (int)Pivot.Chapters;
+
+            Element[] Name(AudiobookView of) => of.Subtitle.Length == 0
+                ? [K.Title(of.Title, lay, gutter, embedded)]
+                : [K.Title(of.Title, lay, gutter, embedded), K.Sub(of.Subtitle, gutter, embedded)];
+            // What comes in with the book: the lines of the name nobody had said yet, the pivots, the hero and the pivot's body.
+            Element Rest(AudiobookView of, int lit, Element column)
+            {
+                var name = Name(of);
+                return new BoxEl
+                {
+                    Direction = 1, MinWidth = 0f,
+                    Children = [.. name[Math.Min(_standing, name.Length)..], K.Pivots("zb-pivots", PivotsOf(of), lit, _select, lay, gutter, embedded), column],
+                };
+            }
 
             Action? openFull = UseContext(PodcastPagePlace.OpenFull);   // in another page's column (the library's): the way to the book's own page
-            Element real = Column(v, p, lay, playing, pivot, openFull);
+            Element real = Rest(v, pivot, Column(v, p, lay, playing, pivot, openFull));
             var region = new SkelRegionEl(
                 Pending: () => p.View.Value.Load == PodcastLoad.Pending, Failed: static () => false,
-                Content: () => real, ShimmerSource: () => Column(AudiobookView.Placeholder, p, lay, false, (int)Pivot.Chapters),
-                OnFailed: null, Reveal: SkelReveal.Soft, Style: SkeletonStyle.Default, Group: null, SmoothResize: false);
-            var kids = new List<Element>(4) { K.Title(shown.Title, lay, gutter, embedded) };
-            if (shown.Subtitle.Length > 0) kids.Add(K.Sub(shown.Subtitle, gutter, embedded));
-            kids.Add(K.Pivots("zb-pivots", items.ToImmutable(), pivot, _select, lay, gutter, embedded));
-            kids.Add(region);
-            return K.Page(p.RouteKey, new BoxEl { Key = "zune-book-column", Direction = 1, MinWidth = 0f, Children = kids.ToArray() }, gutter);
+                Content: () => real, ShimmerSource: () => Rest(s_seed, (int)Pivot.Chapters, Column(s_seed, p, lay, false, (int)Pivot.Chapters)),
+                OnFailed: null, Reveal: SkelReveal.Soft, Style: SkeletonStyle.Default with { DeriveComponents = true }, Group: null, SmoothResize: false);
+            var said = Name(v);
+            return K.Page(p.RouteKey, new BoxEl
+            {
+                Key = "zune-book-column", Direction = 1, MinWidth = 0f, Children = [.. said[..Math.Min(_standing, said.Length)], region],
+            }, gutter);
+        }
+
+        static ImmutableArray<K.PivotItem> PivotsOf(AudiobookView v)
+        {
+            var items = ImmutableArray.CreateBuilder<K.PivotItem>(3);
+            // The count is the book's own as soon as something states it (before the chapters themselves are here), never the placeholder's. While it is on
+            // its way it keeps the room of two figures, what most books take: the chapters land a moment after the book, and "about" stays where it is.
+            int chapterCount = v.Load == PodcastLoad.Pending ? 0 : Math.Max(v.ChapterCount, v.Chapters.Length);
+            items.Add(new K.PivotItem(Loc.Get(Strings.Podcast.Pages.Chapters),
+                chapterCount > 0 ? chapterCount.ToString(System.Globalization.CultureInfo.CurrentCulture) : v.ChaptersUnsized ? "\u2007\u2007" : ""));
+            items.Add(new K.PivotItem(Loc.Get(Strings.Podcast.Pages.About), ""));
+            if (!v.Similar.IsDefaultOrEmpty) items.Add(new K.PivotItem(Loc.Get(Strings.Podcast.Pages.MoreByTheAuthor), ""));
+            return items.ToImmutable();
         }
     }
 
