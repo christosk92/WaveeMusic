@@ -77,8 +77,9 @@ public static partial class Stage
 
         /// <summary>A film or a photograph has the screen: the stage is dark in every theme, because its words are read against the picture. A video in
         /// its frame beside a panel leaves the stage its own ground.</summary>
-        public static bool DarkensStage(PictureKind shown, PaneKind pane)
-            => shown is PictureKind.Canvas or PictureKind.Artist || shown == PictureKind.Video && pane == PaneKind.None;
+        public static bool DarkensStage(PictureKind shown, PaneKind pane, Visualizer.Kind face)
+            => shown is PictureKind.Canvas or PictureKind.Artist || shown == PictureKind.Video && pane == PaneKind.None
+            || shown == PictureKind.Visualizer && Visualizer.Catalog.IsPhotos(face);
 
         /// <summary>What the audio analysis must deliver for the picture: a visualizer's own needs, the spectrum where one is drawn on the cover or
         /// the photo, else nothing (the stage's ground does not move).</summary>

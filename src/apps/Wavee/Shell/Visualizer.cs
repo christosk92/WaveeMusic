@@ -124,6 +124,9 @@ public static partial class Visualizer
         /// picture's column beside a panel. The others are a ground: they have the whole stage and know where its middle is (<c>FaceSpec.Subject</c>).</summary>
         public static bool IsFramed(Kind k) => k is Kind.Bars or Kind.Orbit or Kind.Timeline or Kind.Classic or Kind.Kaleido or Kind.Scope or Kind.Drift or Kind.Type or Kind.Flow;
 
+        /// <summary>A wall of covers and the artist's photos: the full screen is dark over them in every theme, as over any photograph.</summary>
+        public static bool IsPhotos(Kind k) => k is Kind.Mosaic or Kind.Spotlight;
+
         /// <summary>What each face reads (viz-app-plan §2.20). A legacy kind answers for its successor.</summary>
         public static Need NeedsOf(Kind k) => Successor(k) switch
         {

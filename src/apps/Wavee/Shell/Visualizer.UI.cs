@@ -227,10 +227,15 @@ public static partial class Visualizer
     /// <summary>The box a face fills and how it is shown. <see cref="Preview"/>: a gallery tile (fewer parts, no blur, no
     /// per-frame sim if avoidable); <see cref="Poster"/>: a FROZEN tile bound to the poster slab — mount no sim, no ticker.
     /// The SAFE rect (stage coordinates, <c>Stage.Layout.Subject</c>) is where a stage face centres its subject: the picture's column beside a panel,
-    /// else the stage between the words and the title; 0/0/0/0 (a preview) means the whole box.</summary>
+    /// else the stage between the words and the title; 0/0/0/0 (a preview) means the whole box. <see cref="Dark"/>: the stage is dark in every theme under this
+    /// one (<see cref="Catalog.IsPhotos"/>).</summary>
     public readonly record struct FaceSpec(float W, float H, bool Preview, string? CoverUrl,
-        bool Poster = false, float SafeLeft = 0f, float SafeTop = 0f, float SafeRight = 0f, float SafeBottom = 0f)
+        bool Poster = false, float SafeLeft = 0f, float SafeTop = 0f, float SafeRight = 0f, float SafeBottom = 0f,
+        bool Dark = false)
     {
+        /// <summary>The stage's inks this face is drawn in.</summary>
+        internal StageArmView Arm => R.StageArm.For(Dark ? ThemeKind.Dark : R.Kind);
+
         /// <summary>Where a face's square subject of side <paramref name="size"/> sits (audit B3, V2): no larger than the SAFE rect, centred
         /// on it and lifted <paramref name="lift"/> of its height above that centre, then held inside it. Without a safe rect (a preview) the
         /// rect is the face's whole box, so the subject sits where the face has always put it.</summary>

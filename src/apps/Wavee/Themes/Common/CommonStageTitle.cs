@@ -124,7 +124,9 @@ internal static class CommonStageTitle
             var facts = p.Facts();
             var voice = k.Style.Artist;
             var c = k.C;
-            ColorF rest = k.Style.ArtistAbove ? c.Accent : c.Soft, over = k.Style.ArtistAbove ? c.Ink : c.Accent;
+            // on a photograph no accent is sure to read: the line is the ink there
+            bool accent = k.Style.ArtistAbove && !Stage.PictureRules.DarkensStage(st.PictureNow.Value, st.Pane.Value, st.Kind.Value);
+            ColorF rest = accent ? c.Accent : k.Style.ArtistAbove ? c.Ink : c.Soft, over = accent ? c.Ink : c.Accent;
             bool wordless = st.Words.Value == Stage.LyricState.None && !st.PicturesOpen.Value
                 && (st.PictureNow.Value == Stage.PictureKind.Video ? st.VideoPanelPicked.Value : st.PanelPicked.Value) == Stage.PaneKind.Lyrics;
             float em = voice.Size.At(k.U);

@@ -129,7 +129,7 @@ internal static class CommonStage
             var box = framed ? place : new Stage.Box(0f, 0f, _l.W, _l.H);
             var spec = framed ? new Visualizer.FaceSpec(box.W, box.H, Preview: false, CoverUrl: url.Length > 0 ? url : null)
                 : new Visualizer.FaceSpec(box.W, box.H, Preview: false, CoverUrl: url.Length > 0 ? url : null,
-                    SafeLeft: place.X, SafeTop: place.Y, SafeRight: place.Right, SafeBottom: place.Bottom);
+                    SafeLeft: place.X, SafeTop: place.Y, SafeRight: place.Right, SafeBottom: place.Bottom, Dark: Visualizer.Catalog.IsPhotos(kind));
             Visualizer.UseScopeReader(Context, st.Slab, Visualizer.Catalog.UsesScope(kind));
             return Stage.Layer with
             {

@@ -261,7 +261,7 @@ public static partial class Visualizer
         if (!preview)
         {
             // one veil per COLUMN (not per tile): the column's band clears it — 12 nodes, quantised by the slab
-            ColorF veil = Ink.Veil;
+            ColorF veil = spec.Arm.Veil;
             for (int c = 0; c < cols; c++)
             {
                 var band = slab.Bands[Covers.Tiles.BandOf(c, cols)];
@@ -594,14 +594,15 @@ public static partial class Visualizer
     public static Element SpotlightFace(Slab slab, in Palette pal, in FaceSpec spec)
     {
         float w = spec.W, h = spec.H;
-        bool preview = spec.Preview, dark = Ink.IsDark;
-        // the scrim: clear over the top third, toward the accent mixed into Deep (dark) or the Veil (light) at the foot, so the stage ink on top reads in either
-        // arm. On the full screen a light one starts under the artist's name, which is white on the photo there
-        ColorF a = pal.A, foot = ColorF.Lerp(pal.A, dark ? pal.Deep : Ink.Veil, dark ? 0.55f : 0.7f);
+        var arm = spec.Arm;
+        bool preview = spec.Preview, dark = spec.Dark || Ink.IsDark;
+        // the scrim: clear over the top third, toward the accent mixed into Deep (dark) or the Veil (light) at the foot,
+        // so the stage ink on top reads in either arm
+        ColorF a = pal.A, foot = ColorF.Lerp(pal.A, dark ? pal.Deep : arm.Veil, dark ? 0.55f : 0.7f);
         var scrim = new GradientSpec(GradientShape.Linear, 90f,
         [
-            new GradientStop(0f, a with { A = 0f }), new GradientStop(dark || spec.SafeBottom <= 0f ? 0.35f : 0.5f, a with { A = 0f }),
-            new GradientStop(0.7f, foot with { A = dark || spec.SafeBottom <= 0f ? 0.5f : 0.7f }), new GradientStop(1f, foot with { A = 0.88f }),
+            new GradientStop(0f, a with { A = 0f }), new GradientStop(0.35f, a with { A = 0f }),
+            new GradientStop(0.7f, foot with { A = 0.5f }), new GradientStop(1f, foot with { A = 0.88f }),
         ]);
         // the size is a re-pushed prop, never a key: a resized tile keeps its photo, its pan and the name's drift
         return FaceFrame(spec,
@@ -612,7 +613,7 @@ public static partial class Visualizer
                 Width = w, Height = h, Gradient = scrim, HitTestVisible = false,
                 Opacity = preview ? 1f : Prop.Of(() => Covers.Spot.ScrimAlpha(slab.Level.Value)),
             }),
-            new CanvasChild(0f, 0f, Embed.Comp(new SpotlightType.Props(w, h, preview, spec.SafeRight > 0f ? spec.SafeRight : w, spec.SafeBottom), static () => new SpotlightType())),
+            new CanvasChild(0f, 0f, Embed.Comp(new SpotlightType.Props(w, h, preview, spec.SafeRight > 0f ? spec.SafeRight : w, spec.SafeBottom, arm.Ink with { A = 0.9f }), static () => new SpotlightType())),
         ]);
     }
 
@@ -783,7 +784,7 @@ public static partial class Visualizer
     /// line ends at <c>Foot</c>, 0 = a picture without one), and beside a panel in the picture's column (it runs out at <c>Right</c>).</summary>
     sealed class SpotlightType : Component
     {
-        public sealed record Props(float W, float H, bool Preview, float Right, float Foot);
+        public sealed record Props(float W, float H, bool Preview, float Right, float Foot, ColorF Color);
 
         public override Element Render()
         {
@@ -806,7 +807,7 @@ public static partial class Visualizer
                     Canvas.Create(W, H,
                     [
                         new CanvasChild(Preview ? -0.03f * W : -30f * k, top,
-                            Embed.Comp(new SpotlightName.Props(name, size, Preview ? 0f : 60f * k, Preview, p.Foot > 0f ? R.OnMedia.Ink : Ink.Ink with { A = 0.9f }), static () => new SpotlightName()) with { Key = "name:" + name }),
+                            Embed.Comp(new SpotlightName.Props(name, size, Preview ? 0f : 60f * k, Preview, p.Color), static () => new SpotlightName()) with { Key = "name:" + name }),
                     ]),
                 ],
             };

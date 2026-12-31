@@ -501,7 +501,7 @@ public static partial class Stage
         {
             var ctx = _ctx;
             Stage.PublishColours(ctx, ctx.Art.Value,
-                dark: !Theming.Roles.R.IsLight || PictureRules.DarkensStage(ctx.PictureNow.Value, ctx.Pane.Value));
+                dark: !Theming.Roles.R.IsLight || PictureRules.DarkensStage(ctx.PictureNow.Value, ctx.Pane.Value, ctx.Kind.Value));
         }
 
         /// <summary>The stage's keys: Esc, F11 and F leave; L, Q and A press the panels' words, G the list of all pictures; N next, S save, M the mini
