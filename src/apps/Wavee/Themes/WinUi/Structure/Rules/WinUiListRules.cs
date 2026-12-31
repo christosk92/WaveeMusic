@@ -128,6 +128,12 @@ public static class WinUiListRules
         TransitionDynamics.Tween(WinUiDiscoveryMotion.ReflowMs, Easing.SmoothOut), SizeMode.Reveal,
         Enter: new EnterExit(Opacity: 0f, Active: true), Exit: new EnterExit(Opacity: 0f, Active: true));
 
+    /// <summary>A standing row getting its artists (they answered after it was drawn without them: the connection is back): the subline opens through real layout, so
+    /// the title that stood centred over nothing rises to its place above it instead of stepping there. Not the disclosure motion (Design.Reveal): that one carries
+    /// only what stands below, and here the part that moves is above.</summary>
+    public static readonly LayoutTransition SublineOpen = new(TransitionChannels.Size,
+        TransitionDynamics.Tween(Design.Motion.Standard, Easing.FluentDecelerate), SizeMode.Reflow, Anchor: SizeAnchor.Leading, Axes: SizeAxes.Height);
+
     // ── the chrome (header, command bar, filter card, group head, unavailable bar) ───────────────────────────────────────
 
     /// <summary>The header's sort caret and the sort glyph; the caret's pop-in seed scale and the title word's rise on a swap.</summary>
