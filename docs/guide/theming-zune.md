@@ -28,9 +28,10 @@ public sealed partial class ZuneStructure
 }
 ```
 
-The registrars are `RegisterFrame` (Z2a), `RegisterBand` (Z2b), `RegisterLists` (Z3), `RegisterPlayer` (Z4a), `RegisterStage` (Z4b),
-`RegisterStageMore` (Z4c), `RegisterDiscovery` (Z5), `RegisterDetail` (Z6a1), `RegisterArtist` (Z6a2), `RegisterPlaylistLiked` (Z6b1),
-`RegisterShowEpisodeConcert` (Z6b2), `RegisterCollection` (Z7), `RegisterOverlays` (Z8a) and `RegisterScreens` (Z8b).
+The registrars are `RegisterFrame` (Z2a), `RegisterBand` (Z2b), `RegisterLists` (Z3), `RegisterPlayer` (Z4a, the mini player with it),
+`RegisterStage` (Z4b: the full screen, the lyrics view, video), `RegisterDiscovery` (Z5), `RegisterDetail` (Z6a1), `RegisterArtist` (Z6a2),
+`RegisterPlaylistLiked` (Z6b1), `RegisterShowEpisodeConcert` (Z6b2), `RegisterCollection` (Z7), `RegisterOverlays` (Z8a) and
+`RegisterScreens` (Z8b).
 `ZuneStructure.RegisterOwn` runs them all, then `CommonBlocks.Register` and Nothing (`CommonNothing`) for `Shell.NarrowDrawer` and
 `Shell.Masthead`. Template ids start with `zune.`.
 
@@ -53,8 +54,9 @@ A view reads them through `ZuneOptions` (tracked); a policy hook gets them as `Z
 widening and held 24 on narrowing (Compact 300-639, Small 640-1007, Standard 1008-1919, Huge 1920-3199, Huge 4K from 3200; narrowing
 commits below 616 / 984 / 1896 / 3176). Height: Short below 700, held 24. ShortFloor 126 (330 less the 48 title bar, the 84 band and the
 72 bar). Rungs `pane.second` (1920) and `pane.third` (3200) on the window axis. A family adds its own ladders and rungs in
-`Rules\Tiers.<Family>.cs` through the partial hooks `Ladders<Family>` / `Rungs<Family>` (Frame, Band, Lists, Player, Stage, Discovery,
-Detail, Artist, Collection, Overlays, Screens); they run inside `ZuneTiers.Policy`'s initializer, so keep their numbers in their own class.
+`Rules\Tiers.<Family>.cs` through the partial hooks `Ladders<Family>` / `Rungs<Family>` (Frame, Band, Lists, Player, Discovery, Detail,
+Artist, Collection, Overlays, Screens; the full screen and the mini player read no tier, so `LaddersStage` has no user); they run inside
+`ZuneTiers.Policy`'s initializer, so keep their numbers in their own class.
 
 | window tier | gutter | title bar | band (collapsed) | play bar |
 |---|---|---|---|---|
@@ -69,8 +71,8 @@ Detail, Artist, Collection, Overlays, Screens); they run inside `ZuneTiers.Polic
 **Policies** (`ZunePolicies.For(ZuneParameters)`, one bundle per value set): no nav pane at any tier (NarrowMode and TinyMode `None`,
 not resizable; the Wide band's pane never mounts because NavTree is off), `ZuneTiers.Policy`, and every other policy at the core's
 Standard value (Classic's numbers) passed through a family hook: `BandPolicy`, `FramePolicy`, `PanelPolicyFor`, `PlayerPolicy`,
-`StagePolicyFor`, `ListsPolicy`, `DetailPolicyFor`, `ArtistPolicy`, `CollectionPolicy`, `ArtworkPolicy`, `OverlaysPolicy`. A lane
-implements its hook in `Rules\ZunePolicies.<Family>.cs`.
+`ListsPolicy`, `DetailPolicyFor`, `ArtistPolicy`, `CollectionPolicy`, `ArtworkPolicy`, `OverlaysPolicy`. A lane implements its hook in
+`Rules\ZunePolicies.<Family>.cs`. The stage policy is a constant of `ZunePolicies`: Zune's plan of the full screen (Z4b).
 
 **Motion** (`ZuneMotion`): `PivotSlide` (250), `TitleScale` (200, the larger line height reserved), `ColumnFade` (120) then
 `ColumnCollapse` (200), `GridCrossFade` (160) and `SwapFade`.
@@ -175,7 +177,7 @@ Classic's stand-in key by key. The pictures are `Structure\Lists\Zune*.cs`, ever
 | `EagerTrackRow` | The same cells over a bare hover container. |
 | `EpisodeRow` | Square cover (Cover 2), the accent disc, bar, rule, "new" and "left" (Zune's one accent, not the page tone); no hairlines. |
 | `Surface` | Tiles and plates radius 0, covers 2, people round; washes, never strokes; selected = 2-DIP accent border over the accent wash. |
-| `LyricsLines` | Line level only (no word wipe), the active line in the accent, the core's opacity ramp, the translation at 0.625 in 300. |
+| `LyricsLines` | The side pane's lines. Line level only (no word wipe), the active line in the accent, the core's opacity ramp, the translation at 0.625 in 300. |
 | `ArtistChart` | 60-DIP touching rows, the rank in NumeralLarge (28·300), the 48 cover, the heading in the Heading role, square pager chevrons. |
 | `TrackDrawer` | Flat and square under its row, Zune's type, the self row on the wash. |
 
@@ -185,23 +187,23 @@ Small, every lane from Standard). The row height is the style's density (44 / 52
 user's density (P5 decision 3).
 
 Density: the "..." menu's "Row size" lists Zune's three densities and checks the PUBLISHED rung (`ThemeHost.Metrics`), never the style's
-option cell, so nothing under Zune reads `style.density` as Classic's `RowDensity`. The resync pill is the lyrics view's (Z4c), not the lines'.
+option cell, so nothing under Zune reads `style.density` as Classic's `RowDensity`. The resync pill is the lyrics view's (Z4b), not the lines'.
 `Track.RowState.OnThisPc` is not drawn (Z9).
 
 ## Z4a: the player
 
-`ZuneStructure.Player.cs` registers `Player.Bar`, `.SeekRail`, `.SeekChapters`, `.ChapterTip`, `.SeekReadout`, `.TimeLabel`, `.DevicePicker`,
-`.OnMediaTransport`, `.NowPlayingHero`, `.DeckStyleFlyout`, `.LyricsPeek`, `Panel.Friends`, `Panel.LyricsHeader`, `Panel.NextUp` and
-`Queue.Panel` as `zune.player.*` / `zune.panel.*` / `zune.queue.panel` (views in `Structure\Views\Player\*`, `Views\Panel\*` but the panel's
-frame, `Views\Queue\ZuneQueuePanel.cs`). Every number is in `Rules\PlayerBarLayout.cs`; the levels and the per-tier records in
-`Rules\Tiers.Player.cs`; the policies in `Rules\ZunePolicies.Player.cs`.
+`ZuneStructure.Player.cs` registers `Player.Bar`, `.SeekRail`, `.SeekChapters`, `.ChapterTip`, `.SeekReadout`, `.SeekPreview`, `.SeekLyric`,
+`.TimeLabel`, `.DevicePicker`, `.OnMediaTransport`, `.NowPlayingHero`, `.LyricsPeek`, `Panel.Friends`, `Panel.LyricsHeader`, `Panel.NextUp`
+and `Queue.Panel` as `zune.player.*` / `zune.panel.*` / `zune.queue.panel` (views in `Structure\Views\Player\*`, `Views\Panel\*` but the
+panel's frame, `Views\Queue\ZuneQueuePanel.cs`), and the shared mini player in Zune's look (`Player.Mini`, Z4b). Every number is in
+`Rules\PlayerBarLayout.cs`; the levels and the per-tier records in `Rules\Tiers.Player.cs`; the policies in `Rules\ZunePolicies.Player.cs`.
 
 **The play bar** (Z-PlayBar, Z-Part-PlayBar, Z-PlayBar-Small / -Huge / -Compact, Z-Light-PlayBar): flat and square on the player-bar layer, a
 2-px seek line along its top edge (full width; its 12 hit box reaches 5 either side, the 12 round accent thumb on hover) over the transport
 row: the identity column (art · "playing on …" in the accent · title · artists · heart), the transport centred (previous · the round accent
 disc · next, or −10 · disc · +10 · the speed word for an episode; the times under it) and the tools as words and glyphs (shuffle · repeat ·
-mute · the volume line · lyrics · video ▾ · queue · devices · full screen · "…"). A level that drops a tool puts it in "…" (the core's
-overflow). The `seekTimes` parameter at AtSliderEnds makes the seek row 16 tall with the times at its two ends.
+mute · the volume line · lyrics · video ▾ · queue · devices · "…" · mini player · full screen). A level that drops a tool puts it in "…" (the
+core's overflow). The `seekTimes` parameter at AtSliderEnds makes the seek row 16 tall with the times at its two ends.
 
 | level | from | window tier | identity column | art | disc | tools |
 |---|---|---|---|---|---|---|
@@ -217,9 +219,9 @@ frame's reserved 72 at every tier (88 at Huge 4K): the mini bar (64) sits at the
 One element tree for every level and both forms: the art, the meta, the disc and each tool keep their keys and FLIP on a crossing; a tool
 lights or dims by opacity; a line or a time that comes or goes fades. No key names a level or a form.
 
-**The transport pieces** are shared with the stage's plate (Z4b) and the strip over a video: the seek rail (also the DVR edge, the breathing
-live line, the mini bar's inert hairline), the chapter ticks hanging from the line, the tip and the readout on square raised plates, the time
-labels (12/16, slot 40; the live slot's words lowercase).
+**The transport pieces** are shared with the strip over a video: the seek rail (also the DVR edge, the breathing live line, the mini bar's
+inert hairline), the chapter ticks hanging from the line, the tips and the readout on square raised plates, the time labels (12/16, slot 40;
+the live slot's words lowercase). The full screen's progress line opens the same tips; the line and the times there are the look's (Z4b).
 
 **The panel's bodies** (Z-Part-Panel, Queue; the frame and the pivot head are Z2a's):
 
@@ -230,7 +232,7 @@ labels (12/16, slot 40; the live slot's words lowercase).
   The lane's slot extents are exact (`ZuneQueueRules.RowExtent`, `Header`, `MoreExtent`).
 - `Panel.Friends`: the 40 round avatar, the name, the track in the accent while live, the context, the time or the accent equalizer.
 - `Player.NowPlayingHero` (no board): the cover (or, in developer mode, the deck) at the column's width, the title, the artists and album as
-  links, the heart, the lyrics peek; `Player.DeckStyleFlyout` lists the presets and options as words.
+  links, the heart, the lyrics peek.
 - `Panel.NextUp`: the shared surface at the 36 art and 52 floor. `Player.LyricsPeek`: two 28 lines on a 2-px square accent spine.
 - `Player.DevicePicker` (Z-PlayBar-Huge's "play on"): 340 wide, 52 device rows with the accent dot on the one in use.
 
@@ -240,76 +242,52 @@ count (the core docks at most 2 until ZT2).
 
 Loc: `theme.zune.player.{devices,playingOn,playOn,playingFrom,nextUpFrom,translate}`.
 
-## Z4b: the stage frame, Card and LargeArt
+## Z4b: the full screen, the mini player, the lyrics view and video
 
-`ZuneStructure.Stage.cs` registers `Stage.Root`, `.TopBar`, `.Transport`, `.Options`, `.Gallery`, `.Caption`, `.Backdrop`, `.Face`,
-`.FaceScrim`, `.Spectrum`, `.NowPlayingCard`, `.Identity` and `.Pane` as `zune.stage.*` (views in `Structure\Views\Stage\ZuneStage*.cs`).
-The faces are core (owner Q21; Bloom is the default face, NQ3): Zune draws the frame around them. Z4c's keys (`Stage.Hero`, `.ArtistName`,
-`.ArtistPane`, `Queue.StagePane`, `Lyrics.View`, `Video.*`) keep their slots in Zune's root.
+**The full screen and the mini player** are one design for every theme, drawn in `Themes\Common` (`theming.md`, "The full-screen and the mini
+player"). `ZuneStructure.Stage.cs` registers the one (`CommonStage.Register(views, "zune.stage", ZunePlayerRules.Stage,
+CommonPlayerLyricsRules.Zune)`), `ZuneStructure.Player.cs` the other (`CommonMini.Register(views, "zune.player.mini", ZunePlayerRules.Mini)`).
+Zune has no view of its own for either: its look is `Rules\ZunePlayerRules.cs`, its plan the stage policy in `Rules\ZunePolicies.cs`. The boards
+Z-NowPlaying*, Z-Lyrics and Z-Queue-Page draw an earlier stage and are no reference for them. What Zune states:
 
-**Policy** (`Rules\ZunePolicies.Stage.cs`, `ZuneStageTiers.Policy`): the core class edges; the full-bleed 112 plate at gutter 0 on Small,
-Standard, Huge and Huge 4K (the allocator clears the plate exactly); Compact keeps the core's 104 stacked card at 16, the identity card and the
-gallery on request. Lyrics type 36-64 (Small 30-36, Huge 48).
+- **Black or white and one accent.** The ground is pure black, or white in light mode, without a wash and without a shadow under the picture. A
+  cover colours the accent and nothing else, and only while "Colour from the cover" is on (slot 2 of the stored choice, off by default).
+- **Thin lowercase type.** The words of the top row, the headings and the names are the display face (`R.Type.NowPlayingDisplay`) at 300 in lower
+  case; the chosen word is the full ink, without an underline. Rows and reading text keep the body face.
+- **The title is the poster.** The song's name is one line at 11.6 units of the stage (60 to 330 DIP; 167 on a 1440 window), whatever its length:
+  it runs off the edge of the screen (`TitleBleeds`) and is never shrunk or cut to fit. The artist stands over it in the accent
+  (`ArtistAbove`). The plan gives the name the whole width under the picture and the panel (`TitleAcross`, a block of 14.3 units), a narrower
+  picture for it (`PictureColumn` 30, against the shared 36.4), and centres nothing.
+- **No corners.** Every corner is 0; the play button is an accent ring that fills under the pointer (`PlayRing`); the progress line is a 2
+  hairline whose thumb is there only under the pointer, in a drag and with the focus (`PlayerRailLook.ThumbOnHot`).
+- **Lyrics** at 300 and a little larger than the other themes' (3.1 units, 24 to 92): the words fill with the accent as they are sung, and
+  nothing glows, rises or blurs (`CommonPlayerLyricsLook.Flat`).
+- **The mini player**: covers flush with the window's edges (`Flush`), the name at 26, 34, 28 and 46 in Strip, Wide, Square and Tall, running off
+  the edge in the tall one, the artist in the accent, lyrics at 25.
 
-**Record** (`ZuneStageTiers.Stage(tier)`, `ZuneStageLayout`): the frame's gutter, the top bar's targets (40 at Compact), its right padding, the
-pivots' size / line / gap (14/20/16, 20/28/20, 20/28/24, 22/28/28, 28/36/36), the label and look words, the glyph box, the disc (56 at
-Standard, 52 Small, 72 Huge, capped by its row) and the volume line (128, 88 under Standard).
+**Lyrics view** (`Views\Lyrics\ZuneLyrics.cs`, numbers `Rules\ZuneLyricsRules.cs`): the same tree for the side pane, the full screen's panel and the
+mini player's drawer. The lines are the mount's: the pane's are Z3's (`ZuneLyricsLines`: the sung line in the accent), the players' the shared
+rows (`CommonPlayerLyrics`). The view adds the "resync" pill (a flat plate with the countdown ring and the word in the accent, a target of
+the window tier's height), the accent breathing dots, the pane's video note, and the AI disclosure under the layers.
 
-**Frame** (Z-NowPlaying, Z-Lyrics, Z-Queue-Page): the 48 top bar (label · lowercase pivots, 350 / 600 from `FacetTitleStyle` · word actions:
-`layout · …` and `face · …` in Visualizer mode where `LookWordsFit`, `options` (the TeachingTip anchor), `exit full screen`; glyphs on the
-icon-only classes), the flat transport plate (the stage veil at 0.85 over a face, opaque under a pane; seek row 36; disc in the accent;
-heart · mute · volume line · device word · "…"; stacked when the clusters do not fit), the 2-px resting progress line.
+**Video** (`Views\Video\ZuneVideo*.cs`, numbers `Rules\ZuneVideoRules.cs`: `ZuneStageVideoRules` with its per-window-tier `ZuneStageVideoLayout`):
+`Video.Docked`, `.Pip`, `.PopOut`, `.Fullscreen`, `.JoinPoster` and `.PlacementMenu`. The core keeps the media pipeline and every decision. The
+docked card is the hollow reservation (the hole rule: no transition, opacity or scale on an ancestor of the picture) and the watch page's 16:9
+frame; the docked overlay's hover strip is words ("mini player", "full screen") and a close glyph; the video's mini player is square with the flyout
+shadow and no ring, a 32 strip (the drag surface and the close glyph) and the eight resize zones; the pop-out keeps its OS caption band; the
+poster dims the cover to 0.4 and shows the ring or the fault in lowercase label words; the placement menu is `MenuFlyout.Create` over the
+core's decided rows (the plate is Zune's menu style). Compact shows the chrome at rest with 40 targets.
 
-**Arrangements** (`Rules\StageGeometry.Arrangement.cs`, `ZuneStageGeometry.Arrange`, pure and shared by every stage view):
-`Plate` (the allocator's geometry), `Card` (Visualizer + Card on a wide stage, Z-NowPlaying-Card: the 600 x 376 well card at the bottom-left
-gutter with the 220 cover, the bottom-aligned title column and the controls inside; mute · volume · device at the bottom-right; the caption
-rises above the card; the face's safe rect stays above it) and `Column` (Visualizer + Large art on a wide stage, Z-NowPlaying-LargeArt: the
-cover from 96 to the foot's gutter, the column 56 right of it with "playing from …", the lyrics pane, and the 368 foot block of titles and
-controls; the spectrum under the cover or ringing it). An arrangement that does not fit is `Plate`. A switch keeps the stage root and the
-transport's slot: the plates cross-fade (`ZuneMotion.SwapFade`) and the one cover node springs to its rect.
+A video's full screen is the full-screen player with the video as its picture (`StagePolicy.VideoStage`), and what stands over a video that has
+ended there ("up next in 5") is the shared end card (`CommonStageEndCard`). `Video.Fullscreen` is the 48 bar of Z-Video ("video · full
+screen", the title, "switch to audio", "exit full screen"; at Compact a page with the placement list under the picture); it shows only where a
+structure does not state `VideoStage`.
 
-**Undrawn surfaces** (built from Zune's parts, Q18): the options popover, the gallery, the caption, the face chip. **Loc:**
-`theme.zune.stage.{options,layoutWord,faceWord}`.
+**Loc:** `theme.zune.stage.{options,videoFullScreen,videoKind,videoSwitchToAudio,videoMiniPlayerWord,videoPlayHeading}`.
 
-## Z4c: the rest of the stage
-
-`ZuneStructure.StageMore.cs` registers eleven keys, each winning over Classic's stand-in: `Stage.Hero`, `.ArtistName`, `.ArtistPane`
-(`Structure\Views\Stage\ZuneHero.cs`, `ZuneArtistName.cs`, `ZuneArtistPane.cs`), `Queue.StagePane` (`ZuneUpNext.cs`), `Lyrics.View`
-(`Views\Lyrics\ZuneLyrics.cs`) and `Video.Docked`, `.Pip`, `.PopOut`, `.Fullscreen`, `.JoinPoster`, `.PlacementMenu` (`Views\Video\ZuneVideo*.cs`). The numbers
-are `Rules\ZuneStageMoreRules.cs` (`ZuneStageHeroRules`, `ZuneStageArtistRules`, `ZuneStageUpNextRules`, `ZuneStageLyricsRules`, `ZuneStageVideoRules` with its per-window-tier
-`ZuneStageVideoLayout`). The core keeps every decision, hook and state machine (the hero's facts, the pane's facts, the lane, the lyrics clock and follow, the media
-pipeline); Zune changes the picture.
-
-**Hero and name** (Z-NowPlaying-Artist): the stage's choreography is kept whole (the Ken Burns on a posed box, the cross-fade over the old artist, the blurred
-cover until the overview answers, the next header decoded hidden in the last ten seconds). The scrims are Zune's: the stage veil at 0.35 at the top, clear by a
-quarter, 0.3 at 60 %, the "Image dimming" foot; with the lyrics over the image, the left veil. The name is the display face at 300, -0.02 em, the ink at 0.92, a
-quarter of the stage's height (72 to 300), two lines at most, bottom-anchored above the identity row; no eyebrow.
-
-**Artist pane**: "about the artist" as the board has it (20/28 at 600, the bio 14/21 in the secondary ink, the word actions "follow" and "go to artist" under
-it); the name, credits, Popular, Where people listen and Fans also like are built from Zune's parts (no plates, lowercase headings through the heading case, flat
-rows, the 2-px accent line for the cities, square covers).
-
-**Up next** (Z-Queue-Page): the "autoplay" word as the toggle; per section a heading in the display face (26/32 at 300) with a quiet word beside it ("clear" on
-the user's queue, "from <context> · n more" on the continuation, the count on autoplay); 60-tall flat rows (the position in the display face, the 44 square cover,
-17/22 title over 13/18 artists, the duration, a 40 remove target); the glass lights a row on hover. Every metric scales by the stage's queue scale and is rounded
-as rendered (the lane's drag maths needs exact slot heights).
-
-**Lyrics view** (Z-Lyrics): the same tree for the panel and the stage's reading column (left-anchored, capped at 1000 times the type scale). The lines are Z3's
-(`ZuneLyricsLines`: the sung line in the accent). The view adds the "resync" pill (a flat plate with the countdown ring and the word in the accent, a target of
-the window tier's height), the accent breathing dots, the video note, and the AI disclosure under the layers.
-
-**Video**: the docked card is the hollow reservation (the hole rule: no transition, opacity or scale on an ancestor of the picture) and the watch page's 16:9
-frame; the docked overlay's hover strip is words ("mini player", "full screen") and a close glyph; the mini player is square with the flyout shadow and no ring,
-a 32 strip (the drag surface and the close glyph) and the eight resize zones; the fullscreen bar is the 48 bar of Z-Video ("video · full screen", the title, "exit
-full screen"); the pop-out keeps its OS caption band; the poster dims the cover to 0.4 and shows the ring or the fault in lowercase label words; the placement menu is
-`MenuFlyout.Create` over the core's decided rows (the plate is Zune's menu style). Compact shows the chrome at rest with 40 targets.
-
-**Loc:** `theme.zune.stage.{aboutArtist,upNextFrom,upNextMore,videoFullScreen,videoMiniPlayerWord}`.
-
-**Gaps (no verb or prop reaches the view):** the lyrics "translate" word (the secondary-line choice has no verb on `ILyricsHost`; the lines draw the secondary line
-when the user's choice says so); the Up next "shuffle" and "repeat" words (the transport has them; `QueueStagePaneProps` carries only the queue verbs); the Artist
-pane's "more like this"; the fullscreen bar's "switch to audio"; the mini player's title and "back to wavee" and its bottom control bar (the on-media transport is
-its own key); the docked strip's "turn off video" is a glyph, not a word, to fit the 296 card.
+**Gaps (no verb or prop reaches the view):** the lyrics view's "translate" word (the second line's choice has no verb on `ILyricsHost`; the pane's
+header and the full screen's panel settings carry it); the video mini player's title and "back to wavee" and its bottom control bar (the
+on-media transport is its own key); the docked strip's "turn off video" is a glyph, not a word, to fit the 296 card.
 
 ## Z5: discovery
 
@@ -605,24 +583,14 @@ Z-Shell-Short, Z-Part-TitleBar, Z-Part-Band and Z-Sizes-Breakpoints. The records
 - **Gaps.** The wide bar's "playing from" line has no source fact in `PlayerBarProps` (the sheet's `PanelTransportProps.Source` is the
   panel's), and the board's friends tool at wide and 4K has no `PlayerBarSlots` member: both need a core seam.
 
-## ZT3: stage tiers
+## ZT3: the full screen, the mini player and video
 
-The stage's per-window-tier numbers live in `Rules\Tiers.Stage.cs`: the allocator's metrics (`ZuneStageTiers.Policy`) and the views'
-record (`ZuneStageLayout`, with the Card, Column, Centered and Stack records and the voice each draws in). Views read
-`ZuneStageTiers.StageOf(ctx.Tier())`; nothing compares a width.
+Neither player reads a tier. Every length of the full screen is a multiple of its unit with a floor and a ceiling (`Stage.Layout`, the plan's and the
+look's `StageSize`), and the mini player's shape is its own window's size, so there is no Zune record per tier for them.
 
-| Tier | Head | Plate | Arrangements |
-|---|---|---|---|
-| Compact | 48 bar (exit chevron, "now playing", options) over a 48 pivot row (28/36, the lit pivot rotated to the front, edge-fade scroll) | 152 stack: seek 36, cluster 68 spread across (56 disc), heart · device · "…" 44 | Visualizer + Card layout: the Stack (cover at 0.76 of the width, 40/48 title, 64 disc, face and layout words at the foot); every target at least 40 |
-| Small | 48 bar, pivots lead (20/28), look words, "…" and exit glyphs | 96: seek 30, heart · cluster (48 disc) · device · "…" | Large art: the 360 column (no volume row; the aside sits under the block); Centered at its Small record |
-| Standard | Z4b's 48 bar | Z4b's 112 | Z4b's Card and Column; Centered with the 76 gradient foot |
-| Huge | 56 bar, 64 gutter, pivots 22/28 | 120: seek 40, row 80, 44 targets, 64 disc, 160 volume | the 860 card (360 cover, 64/72 title, 72 disc) under the 150/160 display title; the 440 Up next column beside the lyrics |
-| Huge 4K | 72 bar, 96 gutter, pivots 28/36, words 17 | 280 (from the stage's own `stage.huge4k` rung): seek 72, row 160, 56 targets, 96 disc, 220 volume | the 1120 card (480 cover), the larger column and Centered records; the 560 Up next column |
-
-Every rect the allocator hangs under its 48 bar (the identity card, a Portrait or Compact identity, the pane, the 460 card, the face
-chip, the docked gallery) moves down by the tier's `Drop` (the head's height above 48). An arrangement that does not fit its tier tries
-Standard's, then the plate. Crossings re-key nothing: the stage root, the transport's layer and the cover keep their nodes; the plates
-cross-fade, the cover and the pane spring.
+The video surfaces keep one per window tier (`ZuneStageVideoRules.Of`, `ZuneStageVideoLayout`): the strips and their targets (28 glyphs in a 32
+strip; at Compact 40, with the chrome at rest), the bar of `Video.Fullscreen` (48; 56 at Huge, 72 at Huge 4K; its label left out at Small) and
+Compact's page form (the 16:9 picture under the bar, then the title, the transport and the placement list).
 
 ## ZT4: discovery tiers
 

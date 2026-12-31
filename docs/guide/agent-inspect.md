@@ -76,7 +76,7 @@ mount w=400 h=860 theme=zune
     (gutter|right-edge|...)`, `'rules' names nothing`, `bad value 'crtl' for mods (ctrl, shift, alt or win, joined by +:
     ctrl+shift)`. A value out of range is refused, not clamped. A choice matches in any case and reaches the verb in its
     declared spelling (`theme=ZUNE` is `zune`); a bool takes `true`/`false`, `on`/`off`, `yes`/`no` or `1`/`0`, and so does
-    an enum with a yes and a no among its choices (`setup=1` is `setup=true`, `gallery=no` is `gallery=false`).
+    an enum with a yes and a no among its choices (`setup=1` is `setup=true`, `marquee=no` is `marquee=false`).
   - An arg that only applies beside another: `'every' applies only beside trace=` (the trace options on a settling verb;
     `trace=0` traces nothing, so beside it they are refused too: `applies only beside trace=N with N > 0`), `'fromMs' applies
     only beside video=` (`mount`), `'nth' applies only beside key=` (a pointer verb: `nth` and `force` pick among a key's
@@ -254,7 +254,7 @@ without `theme` or `kind` keeps the active ones.
 | `scale` | DPI scale, 1 by default, at most 4. |
 | `theme` | `classic`, `zune` or `winui` (default: the active theme; a fresh server is on Classic). Zune turns Developer mode on; the others turn it off. |
 | `kind` | `dark` or `light`. |
-| `grade` | Cover grading: `hue` (a hue per uri), `grey`/`gray` (every cover grey), `greynow` (only the playing one grey), or one test colour for every cover in both halves (`InspectKit.NamedCover`): `dark` (a deep navy), `teal` (#396b7a), `white` (near-white) or `yellow` (saturated): the grounds a cover-tinted surface (the stage's palette, its caption veil, the audio face's field) must hold its inks over. |
+| `grade` | Cover grading: `hue` (a hue per uri), `grey`/`gray` (every cover grey), `greynow` (only the playing one grey), or one test colour for every cover in both halves (`InspectKit.NamedCover`): `dark` (a deep navy), `teal` (#396b7a), `white` (near-white) or `yellow` (saturated): the grounds a cover-tinted surface (the two players' colours, the veil under the full screen's sung line) must hold its inks over. |
 | `gpu` | `hardware` (default: the machine's hardware adapter, WARP when it has none; `devices` reads `offscreen (D3D12)`, or `offscreen (D3D12 (WARP))` on the fallback) or `warp` (WARP forced): the offscreen D3D12 surface, so `render` works. `none`: DirectWrite over the recording device (no pixels; motion checks that render nothing). Same lint and crossing counts on either surface, pixels within anti-aliasing, hardware 1.5-5x faster (10-24: Zune album 1440 3.4 s against 8.0 s). |
 | `images` | `fake` (default): the engine's deterministic decoder paints every image as a per-image gradient. `real`: the app's own pipeline (WIC behind the disk-first fetcher) decodes the bundled photographs as they are, so text over a photograph renders, and lints, over the real picture. The fake artist `ar9` (The Longtime) carries a bright header photograph (`assets/covers/header-bright.jpg`, a white sky over a pale ground): the worst case for text on a photograph. |
 | `motion` | `full` (default) or `reduced`: Windows' Animation effects off for this mount (`Motion.ReducedMotion`), which a headless server never reads from the OS. A structure with page motion then fades its page swaps (WinUI: ControlFaster each way) with no slide, zoom or stagger; Classic and Zune cut. |
@@ -270,7 +270,7 @@ without `theme` or `kind` keeps the active ones.
 | `player=scripted` (`videoOpenMs=`) | A video source that behaves like a real one, for the video joins and switches: a real engine `MediaPlayer` over a scripted session that follows the deck. Every video track the deck lands on (the deck's video facts) is a fresh open on the SAME player, an in-place switch as the host's Switch plan does: Opening and the declared size at once, metadata (Buffering) at half of `videoOpenMs` (default 240, on the 16 ms frame clock), then the first frame (the natural size, the surface, Playing) at `videoOpenMs`; a deck that leaves video stops it. tr26 is 1920x1080 and every other video track 1440x1080, so a held frame's geometry can be told from its successor's. It carries a play intent, so the presenter's chrome idles and hides; it keeps the resolved source published while it opens (the inspector's resolver never answers); its geometry half binds, sizes and places the slot like the clear session, deferring a slot that shows another picture until its own first frame. `[inspect.video] open|defer|take.over|first.frame|stop` lines say what it did, and while it lives the engine's `[media.chrome]`, `[video] pump` and `[video.surface]` lines are copied into the app log, so `status log=` reads them. `status log=` reads the lines since the LAST `status log=`, whatever its text: read one filter per step (`status log="video"` takes the join, pump and source lines together). Example: `mount gpu=none w=1440 h=960 theme=classic route=home video=docked player=scripted`, `transport do=add uri=spotify:track:tr39`, `transport do=next trace=60 prefix=media`, `status log="video"`. |
 | `seekPreview=on` | Beside `video=`: the video source carries seek sheets (two sizes, 246 frames at 1 s, as a real music video's manifest), so a rail's tip shows the picture under the pointer: `hover x=900 y=884` on the rail's line, or `drag`. The sheets are files, `<exe>/assets/seekpanels/<variant>/<panel>.jpg`, written beside the run copy by `python -I tools/seekpanels.py --out <run>/assets/seekpanels` (each frame carries its own time, so a render shows whether the picture and the tip's time agree); none are bundled, and without them the tip shows its plate and the time. Add `images=real` to see the frames. The picture's node is `seek-frame`; a narrow on-media rail (the mini player, a docked card at rest) keeps the time alone. `seekPreview=episode` plays an episode with chapters (`sh0e9`) instead of the video track, so the tip carries the picture and the chapter under the pointer. Precise seeking (pulling away from the rail slows the scrub) is traced with `trace 30 drag=-20 dragDy=-8 dragX=1200 dragY=884 dragFrames=24 keys=seek-frame`. Plan: `docs/plans/wavee/video-seek-preview-implementation.md`. |
 | `seekManifest=<file>` | Beside `video=`: a captured v9 video manifest (a JSON file). Its `seekpanels` block becomes the source's seek sheets and the sheets are FETCHED FROM THE NETWORK through the app's sheet store into the scratch profile (`cache/images/seekpanels`), the one thing a mount lets through the refused wire. The signed urls in the file must still be valid (about a week). A fetch lands on the wall clock, not on frames: wait between commands (a client that sleeps, not `frames`) before the render. |
-| `chrome=shown` | The chrome at rest with no auto-hide: Zune's hover-revealed video band, the video presenter's transport (`AutoHideTransportControls` off; the transport mounts only with a player: add `player=fake`) and the fullscreen stage's controls (its idle machine is off, so the card, Huge and 4K stage keep their chrome however long you wait: `mount ... stage=lyrics layout=card chrome=shown`, `play ...`, `key f11`). |
+| `chrome=shown` | The chrome at rest with no auto-hide: Zune's hover-revealed video band, the video presenter's transport (`AutoHideTransportControls` off; the transport mounts only with a player: add `player=fake`) and the full-screen player's controls (its idle machine is off, so they stay however long you wait; without it they fade after three seconds of playing: `mount ... stage=lyrics chrome=shown`, `play ...`, `key f11`). |
 
 The navigation args are the ones `goto` takes.
 
@@ -285,8 +285,58 @@ The navigation args are the ones `goto` takes.
 If the offscreen surface cannot be created (no D3D12 or WARP), `devices` reads `headless-gpu+dwrite (<reason>)`. The
 text is still true, but `render` answers `ok:false`.
 
-`mount` also takes the fullscreen stage's preferences: `stage=lyrics|visualizer|queue|artist`, `layout=card|large|centered|artist`,
-`gallery=on|off` and `heroLyrics=on|off` (the Artist layout's lyrics over the photo; off draws Z-NowPlaying-Artist's name) (set before the mount, the first-run tip marked seen), so `key f11` opens the stage straight on that look.
+**The full-screen player.** `mount` takes what it opens on, set before the mount with the first-time tip marked seen, so `key f11`
+opens it straight there (a later mount of the same server keeps it). `stage=` is the short form: `cover` (the cover alone), `lyrics`,
+`queue` or `artist` (the cover beside that panel), `visualizer` (the visualizer alone). `picture=cover|vinyl|cd|cassette|reel|canvas|artist|visualizer`
+and `panel=none|lyrics|queue|artist` say each part, over what `stage=` says; `panel=` is also the panel beside a music video.
+`stage=video` opens the full screen at the mount itself, on the music video when one is up (with `video=docked` or `floating`).
+
+| Keys to aim at | What |
+|---|---|
+| `stage:back`, `stage:front` | the two layers: the ground with a full picture or a video's place, and everything over it |
+| `top:cover`, `top:visualizer`, `top:video`, `top:all` | the picture's words, and the button of all pictures |
+| `top:lyrics`, `top:queue`, `top:artist`, `top:settings` | the panel's words, and the button of the lyrics' or Up next's settings (it opens `stage:sheet`: `set:size`, `set:timing`, `set:autoplay`, ...) |
+| `top:mini`, `top:exit` | the window's two buttons |
+| `stage:cover`, `stage:title`, `stage:panel`, `stage:caption`, `stage:endcard` | the picture, the title's block, the panel, the sung line over a full picture, "Up next in 5" |
+| `pictures:list` | all pictures (`click key=top:all` or `key g`): tiles (`picture:1` vinyl, `viz:9` Bloom: the `Stage.PictureKind` or `Visualizer.Kind` number), and the settings of the chosen one (`set:spectrum`, `set:sensitivity`, ...) |
+| `stage:dock` | the controls: `dock:heart`, `dock:more` (the dots), `dock:shuffle`, `dock:previous`, `dock:play`, `dock:next`, `dock:repeat`, `dock:device`, `dock:mute`, `dock:volume`, and the progress `dock:seek` between `dock:elapsed` and `dock:remaining` |
+
+`key l`, `q` and `a` open and close the lyrics, Up next and the artist; `g` all pictures, `n` next, `s` save, `m` the mini player,
+`key 219` / `221` (`[` `]`) step the visualizer, `esc`, `f11` or `f` leave; space and the arrows are the player bar's.
+
+```text
+mount w=1440 h=960 theme=zune route=home stage=lyrics chrome=shown images=real
+play spotify:track:tr3 30000
+key f11
+key a                                  # the artist beside the same cover
+```
+
+**The mini player.** `mini=1` mounts its window's content alone at `w` × `h`; the size is the shape (460 × 64 Strip, 420 × 164 Wide,
+300 × 300 Square, 300 × 480 Tall, any size between). `face=` picks its picture by its stored number: 0 the cover, 2 Canvas, 4 vinyl,
+5 CD, 6 cassette, 7 reel, 8 the artist's photo, 16 + a visualizer's number (25 Bloom); without it the last one stays.
+`drawer=lyrics|queue` opens the drawer. Over the picture of a Square or a Tall it needs nothing more; a Strip or a Wide shares its
+window with it, and nothing can move this window, so `card=` says how high the player itself is and the drawer has the rest
+(`w=420 h=380 card=164`). `deskW=` and `deskH=` put the window in the bottom-right corner of a stand-in screen of that size: there it
+can move, so a click on `mini:lyrics` or on a shape really resizes it, and the menus that leave the window (the options, the device
+picker) render where they open.
+
+| Keys to aim at | What |
+|---|---|
+| `mini:root`, `mini:picture`, `mini:names` | the window's content, its picture, its two lines |
+| `mini:play`, `mini:previous`, `mini:next`, `mini:save`, `mini:lyrics`, `mini:queue`, `mini:options`, `mini:back` | the buttons; what a narrow window has no room for is in the options |
+| `mini:times`, `mini:edge` | the progress: between its two times, or along the card's foot |
+| `mini:drawer` | the open drawer (`drawer:page` in it) |
+| `mini:options:window` | the options: `pictures:list`, `shape:Strip`, `shape:Wide`, `shape:Square`, `shape:Tall`, `options:top`, `options:colour`, `options:device` |
+
+`key l` and `q` open and close the drawer's two pages, `n` is next, `s` saves, `esc` goes back to Wavee; space and the arrows are the
+player bar's.
+
+```text
+mount w=420 h=380 theme=classic mini=1 drawer=lyrics card=164     # a wide card and its open drawer, nothing moving
+mount w=420 h=164 theme=winui mini=1 deskW=1000 deskH=900         # the same window on a screen
+play spotify:track:tr3 30000
+click key=mini:lyrics trace=40 prefix=mini:                       # the window grows by the drawer, traced
+```
 
 ### `goto {route, arg?} | {uri} | {deeplink}`
 
@@ -381,14 +431,17 @@ Home, and makes Classic dark the active theme.
   `GlobalBar`, `false`), `canvas{shows, track, file, owner, bound, inView, run, state, natural, error?}` (Spotify Canvas: whether the
   playing track's canvas draws, which surface presents the one canvas player and whether it plays; `state`/`natural`/`error` are the
   engine player's, the only proof a canvas decodes, since a render shows the video's hole, not its frame. Fake canvases: tr3, tr20,
-  tr27, tr41, tr55, tr62; tr4 and tr5 have none), `memory{managedBytes, heapBytes, workingSetBytes, allocatedBytes, threadAllocatedBytes, gen0, gen1, gen2, pauseMs}` (the
+  tr27, tr41, tr55, tr62; tr4 and tr5 have none), `stage{open, offered, video, picture?, panel?, videosPlay?, follows, hold{phase, remainingMs,
+  card}, chrome{visible, cause, holds, menus, cursorHidden}?}` (the full-screen player: whether it is open, whether the playing song's music
+  video is offered to it and shown by it, what the one video presenter follows, and the countdown after a video; while it is open also the
+  picture and the panel it draws, whether its lists show the videos' stills, and its controls: shown or hidden, why, and what holds them), `memory{managedBytes, heapBytes, workingSetBytes, allocatedBytes, threadAllocatedBytes, gen0, gen1, gen2, pauseMs}` (the
   managed heap now, the GC heap at its last collection, the working set, the bytes allocated since start by every thread and by the UI thread alone (exact), the collections per
   generation and the total GC pause), the theme and kind, the route, the text backend and the network leaks. When something is
   mounted, it adds `overlays[{key, first}]` (the open overlay layers, top first, as `after` lists them), the mount facts,
   `animating` and `trimSource`. `status log=<text>` adds `log[...]`: the app log lines (the in-memory ring; the headless boot
   writes no log file) that contain the text, written since the last `status log=` (the newest 64). A structured event with no message is
   matched and listed in its one-line form (`status log="list."` reads the `list.open`, `list.meta` and `list.settle` lines). `status log="stage.chrome"`
-  (quoted: a bare `[...]` parses as a list) after a `hover`, `window active=false` or `frames` reads back the fullscreen stage's chrome edges (`exit as=left src=...`,
+  (quoted: a bare `[...]` parses as a list) after a `hover`, `window active=false` or `frames` reads back when the full-screen player's controls came and went (`exit as=left src=...`,
   `hold OverControls=0`, `hide cause=leave`).
 - `help` lists the verbs with their summaries; `help verb=<name>` and `help schema=json` describe the args (see Protocol).
 - `quit` unmounts and ends the server. A refused `quit` (`quit now=1`: it takes no args) ends nothing. `tools/inspect.py`
@@ -581,9 +634,9 @@ home do=undo
 ### `play {uri?, fromMs?, next?, ago?, remote?, context?, at?}`
 
 Plays one fake track or episode as its own context. This is the headless probe's recipe: `BuildContextQueue`, then
-`Queue.Replace`, then `Playback.PlayNow`. `next=N` (a `spotify:track:tr<k>` uri) adds the N tracks `tr<k+1>`... to the same context, so the
-stage's "up next" page has rows. The lyrics media clock runs in the harness frame clock's epoch (`Shell.Headless.Boot`), so a playing
-track follows its lyrics: render the stage while playing, no pause needed. `ago=N` backdates the play in the play log by N minutes (the Up next page's "played before this" reads it).
+`Queue.Replace`, then `Playback.PlayNow`. `next=N` (a `spotify:track:tr<k>` uri) adds the N tracks `tr<k+1>`... to the same context, so Up
+next has rows (the queue panel's and the two players'). The lyrics media clock runs in the harness frame clock's epoch (`Shell.Headless.Boot`), so a playing
+track follows its lyrics: render the stage while playing, no pause needed. `ago=N` backdates the play in the play log by N minutes (the library's Recents order reads it).
 `context=<uri>` plays the rows in that context as a row click on its page does, from row `at=` (0 = the uri's own row).
 
 `remote=<name>` turns the output remote on the live mount, as a Connect transfer does while playing (`remote=off` makes it local again); without a
@@ -594,7 +647,7 @@ format, then the audio host's own reducer input), after the load
 lands so the fake open's "OGG 320" cannot overwrite it; without a `uri` it restamps the playing load. A FLAC badge stands a lossless stream:
 `play uri=spotify:track:tr3`, then `play format="FLAC 24/96"`, and every theme's bar shows its Lossless mark after the artists (`np-lossless`, its
 tooltip the badge; Classic from Standard, WinUI in every full bar, Zune from its full level, 1240; the bar reads the opened format, the badge is its
-tooltip) and the stage its format chip. `setting id=sound.losslessBadge value=false` hides the mark at once (the host then hands the themes no
+tooltip) and the full screen's Artist panel names the format among the song's facts. `setting id=sound.losslessBadge value=false` hides the mark at once (the host then hands the themes no
 format). The fake load lands on the wall clock; `play uri=` waits for it (up to 5 s) before it settles and replies
 `phase` and `loadFrames` (above), so the next command reads the playing bar; the remote line shows through the load as the title and artists do.
 
@@ -720,7 +773,7 @@ the card stays Ready, with that language's own bar `ai:lang-failed` / `zs:ai:lan
 on a language's file: the whole card is the error, naming it), `error` (the whole feature: a shared file, the runtime, the NPU, the
 compile; the bar is `ai:error` / `zs:ai:error`), `timed` and `timing` (ready, and the PLAYING track timed by it: a finished job, or
 one running at a third of its lines, so the lyrics surfaces draw the AI disclosure, `ai-lyrics-footer-clip`, or its progress line;
-stage it after a `play`, e.g. the mini player: `mount w=420 h=420 mini=true face=1`, `play spotify:track:tr3 30000`,
+stage it after a `play`, e.g. in the mini player's drawer: `mount w=420 h=380 mini=1 drawer=lyrics card=164`, `play spotify:track:tr3 30000`,
 `state kind=ai ai=timed`) and `none` ("not started" again). `ai=timed words=on` also gives the playing track's lyrics a finished job's
 word timing (each line's words share its span: no aligner runs) through the store upgrade a cached result takes, so the lyrics surfaces
 draw the song word by word; on a line-synced fake (`mount lyrics=line`) that is the AI dial's whole effect. A view takes the upgrade at
@@ -904,7 +957,7 @@ in every theme:
 | `settings:dial:<dialId>` | a dial's row in a category body (`settings:dial:playback.crossfade`) | Classic, WinUI |
 | `zs:row:<dialId>` | a dial's row | Zune |
 | `settings:result:<id>` | a search result (a dial's id, or a pointer's: `settings:result:pointer.downloads`) | all |
-| `settings:explain:<dialId>` | a dial's explanation badge (only where its clips exist for the theme in both app modes: the registered dials per theme are listed in `tools/settings-explain/README.md`, Status; in every theme, Lyrics blur, Crossfade and its duration, Normalization, Loudness level, the next-video countdown, the AI lyrics, Player style and its finish, Full-screen layout, Spectrum, the mini player's face and colour) | all |
+| `settings:explain:<dialId>` | a dial's explanation badge (only where its clips exist for the theme in both app modes: the registered dials per theme are listed in `tools/settings-explain/README.md`, Status; in every theme, Lyrics blur, Crossfade and its duration, Normalization, Loudness level, the next-video countdown, the AI lyrics, Player style and its finish, the full screen's picture (once its clip is recorded) and spectrum, the mini player's picture, Colour from the cover) | all |
 
 `click key=settings:cat:sound` (Zune `click key=zs:link:sound`) opens a category, `type key=settings:search crossfade` types into the
 box, `key down` / `key enter` walk and open the results, `key esc` clears the box (an open suggestion list closes with it) and a second
@@ -1180,10 +1233,10 @@ hint show id=lossless-badge
 ### `find {key | prefix, visibleOnly?, depth?}`
 
 `find <key>` (or `key=`) lists the live nodes keyed exactly so; `prefix=` lists those whose key starts with it. The list is
-in reading order (top, then left). Two args cut a broad prefix down (`find prefix=stage:` alone lists 30 full-window layers):
-`visibleOnly=true` keeps only nodes that are shown and at least partly on screen, and `depth=N` leaves out a match nested inside
-more than N other matches (`depth=0`: the outermost matches only, so `find prefix=stage: depth=0 visibleOnly=true` lists the
-stage's top layers and not every part inside them). When they leave some out, `matched` is the count before they did. `find` used to be a prefix search, so an exact miss that `prefix=` would answer says so:
+in reading order (top, then left). Two args cut a broad prefix down (`find prefix=stage:` alone lists every full-window layer of
+the full-screen player): `visibleOnly=true` keeps only nodes that are shown and at least partly on screen, and `depth=N` leaves out
+a match nested inside more than N other matches (`depth=0`: the outermost matches only, so `find prefix=stage: depth=0 visibleOnly=true`
+lists `stage:back` and `stage:front` and not every part inside them). When they leave some out, `matched` is the count before they did. `find` used to be a prefix search, so an exact miss that `prefix=` would answer says so:
 `"hint":"0 nodes keyed exactly 'zune-band-pivot:'; 4 keys start with it: find prefix=zune-band-pivot:"`. Each entry has:
 
 | Field | Meaning |

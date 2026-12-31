@@ -15,8 +15,10 @@ explains Crossfade duration).
 ## Status
 
 A badge is registered (`s_clips` in `src/apps/Wavee/Screens/SettingsExplain.cs`) for a theme only when its clips exist
-there in both app modes, so the registry is the committed clip set, exactly. `clips.json` keeps the whole target list of
-DESIGN 6.5 with a `status` per entry.
+there in both app modes, so the registry is the committed clip set, exactly. One dial waits for its clip: **Full-screen
+picture** is registered and no clip of it is committed, so its badge does not show and a Release build fails its check
+until the six are recorded (delete `lyrics.stage.layout.webp`, whose dial no longer exists, then). `clips.json` keeps the
+whole target list of DESIGN 6.5 with a `status` per entry.
 
 | Dial | Classic | WinUI | Zune | How |
 |---|---|---|---|---|
@@ -26,12 +28,15 @@ DESIGN 6.5 with a `status` per entry.
 | Track list style, Sidebar layout, Marquee text | yes | | | Classic options (Marquee text is an app dial Classic lists) |
 | Background | | | yes | Zune option, on Home while a song plays |
 | Normalization, Loudness level, Crossfade (+ duration) | yes | yes | yes | drawn diagrams: no audio, ever |
-| Count down before the next video | yes | yes | yes | a video ending in full screen with another queued |
+| Count down before the next video | again | again | again | a video ending in full screen with another queued |
 | Lyrics blur | yes | yes | yes | the rail's blur swept 0 to 100 (Classic at scale 1: its rail blurs by device pixels, so at scale 2 the change hardly shows) |
 | Word-by-word AI lyrics | yes | yes | yes | a line-synced song timed word by word (see below) |
 | Player style, its finish | yes | yes | yes | the Now playing stage stepping through styles and finishes |
-| Full-screen layout, Spectrum | yes | yes | yes | the stage at 1280x720 in Visualizer mode (the layouts are its; Lyrics mode keeps its own) |
-| Mini player face, Colour from art | yes | yes | yes | the mini player window |
+| Full-screen picture | to record | to record | to record | the full-screen player at 1280x720 without a panel: the cover, a record, the artist's photo, a visualizer |
+| Full-screen spectrum | again | again | again | the same window: bars, then a ring, with the cover |
+| Mini player picture, Colour from the cover | again | again | again | the mini player window at 640x360 (its Wide shape) |
+
+**again**: a clip is committed and ships, but it shows the players' older design. Record it anew.
 
 Not registered yet, and why:
 
@@ -97,7 +102,7 @@ lacks a clip for a theme or mode it applies to, or a clip breaks the budget. A D
 
 - One fresh inspector process per clip x theme x mode, mounted at the entry's size and `scale` (2 by default), with
   `images=real` (`defaults.mountArgs`): covers are the bundled artwork, never the fake decoder's flat gradients. The fake
-  catalogue's covers cannot be graded, so a clip whose effect is a colour taken from the art (Colour from art, Zune's
+  catalogue's covers cannot be graded, so a clip whose effect is a colour taken from the art (Colour from the cover, Zune's
   Background) names the `grade` that matches its cover (tr8's ochre art and `grade=yellow`; tr3's teal and `grade=teal`).
 - The setup lines, then the before value through `setting id=<dial> value=<v>`: the dial's own writer, as a Settings view
   calls it. A rest, then `render` of the before frame.
@@ -172,8 +177,8 @@ whenever a sub-rectangle frame leaves pixels transparent, as on the shipped What
 
 The manifest expands to 122 clips (`--list`); 92 are committed, 30 pending. The committed set is 4.02 MB (45 KB a clip
 on average; per theme and mode: Classic 16 clips, about 755 KB; WinUI 17, about 745 KB; Zune 13, about 555 KB). Most run
-5-70 KB; the heavy ones are a page swap filmed twice (Fast navigation, 60-104 KB) and the full-screen layouts stepping
-through four arrangements (83-97 KB).
+5-70 KB; the heavy ones are a page swap filmed twice (Fast navigation, 60-104 KB) and the full screen stepping through
+four states (83-97 KB).
 
 ## Theme picker stills (`previews.py`)
 
