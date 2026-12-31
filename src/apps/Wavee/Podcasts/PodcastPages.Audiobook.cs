@@ -281,7 +281,7 @@ public sealed class AudiobookScreen : Component
             }
             string lineSub = state switch
             {
-                AudiobookState.InProgress => PP.LineSub(PP.DrawnToLength(chapterCount)),
+                AudiobookState.InProgress => PP.LineSub(chapterCount > AudiobookRules.MostDrawnToLength ? chaptersWord : PP.DrawnToLength(chapterCount)),
                 AudiobookState.Finished => finishedDate.Length > 0 ? PP.FinishedSub(finishedDate) : "",
                 _ => PP.LineSub(Loc.Get(PP.SelectToStart)),
             };
@@ -660,6 +660,10 @@ public static partial class AudiobookRules
     /// <summary>Spotify's Browse category of audiobooks (the official client's "Audiobooks" tile, `spotify:genre:0JQ5DAqbMKFETqK4t8f1n3` in its
     /// own logs): the hub the kind word opens. A book's genres (AUDIOBOOK_GENRE ids, 32 hex) name no Browse page, so they are not linked.</summary>
     public const string AudiobooksCategory = "spotify:page:0JQ5DAqbMKFETqK4t8f1n3";
+
+    /// <summary>The most chapters the book's line is said to draw "to length": as many as WinUI draws apart in its narrowest line beside the About card
+    /// (484 DIP). With more, a theme can draw the whole book as one line, and no chapter is seen on it.</summary>
+    public const int MostDrawnToLength = 80;
 
     /// <summary>The speed menu's rates.</summary>
     public static ReadOnlySpan<float> Speeds => [0.8f, 1f, 1.2f, 1.5f, 2f];
