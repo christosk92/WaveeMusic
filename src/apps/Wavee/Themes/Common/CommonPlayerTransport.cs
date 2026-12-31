@@ -112,9 +112,12 @@ internal static class CommonPlayerTransport
     /// <summary>What the heart says under the pointer.</summary>
     public static string HeartTip(bool saved) => Loc.Get(saved ? Strings.Menu.Saved : Strings.Menu.SaveToLiked);
 
+    /// <summary>A song's heart; an episode is kept with a plus and a tick, as everywhere.</summary>
+    public static string HeartGlyph(bool episode, bool saved) => ActionIcons.Resolve(episode ? ActionIcons.Save : ActionIcons.Heart, saved).Glyph ?? Icons.Heart;
+
     /// <summary>The heart: filled in the accent once the song is saved.</summary>
-    public static Element Heart(in StageLook k, bool saved, Action? like)
-        => ToolTip.Wrap(P.Plain(in k, saved ? Icons.HeartFill : Icons.Heart, like, new StageButton { Key = "dock:heart", On = saved, Enabled = like is not null, Glyph = S.ClusterGlyph })
+    public static Element Heart(in StageLook k, bool episode, bool saved, Action? like)
+        => ToolTip.Wrap(P.Plain(in k, HeartGlyph(episode, saved), like, new StageButton { Key = "dock:heart", On = saved, Enabled = like is not null, Glyph = S.ClusterGlyph })
             with { BlocksDragArm = true }, HeartTip(saved));
 
     /// <summary>The play button: a disc in the accent, or in a theme that draws no plates a ring that fills under the pointer.</summary>

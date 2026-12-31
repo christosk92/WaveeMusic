@@ -1687,6 +1687,15 @@ public static partial class Lyrics
             ? large ? new(20f, 30f, 6f, 64f, 500) : new(16f, 24f, 6f, 22f, 500)
             : large ? new(36f, 46f, 9f, 64f) : new(26f, 33f, 7f, 22f);
 
+        /// <summary>A transcript on a player: the large type at the full screen's scale; in the mini player's drawer, whose scale is its lyrics', the side pane's
+        /// own. A line stays as high as a finger needs.</summary>
+        public static RowMetrics Spoken(bool large, float scale)
+        {
+            var m = Timed(large, podcast: true).Scaled(large ? scale : 1f);
+            return m with { RowPad = MathF.Max(m.RowPad, MathF.Ceiling(0.5f * (SpokenRow - m.LineHeight))) };
+        }
+        const float SpokenRow = 40f;
+
         /// <summary>The UNSYNCED reading block: smaller reading type (19/26 · 28/36), the same side gutter.</summary>
         public static RowMetrics Unsynced(bool large, bool podcast = false) => podcast ? Timed(large, true)
             : large ? new(28f, 36f, 7f, 64f) : new(19f, 26f, 5f, 22f);

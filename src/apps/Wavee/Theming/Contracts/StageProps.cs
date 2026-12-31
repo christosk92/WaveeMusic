@@ -199,6 +199,10 @@ public readonly record struct StageTransportFacts(bool Playing, bool PrimaryEnab
     /// <summary>Shuffle may not be toggled now, and why (the playing context forbids it: the DJ): the button draws disabled with this
     /// tooltip. Null while it may be pressed.</summary>
     public string? ShuffleLock { get; init; }
+    /// <summary>The song could not be played: the play button tries it again (<c>IPlayerVerbs.Retry</c>).</summary>
+    public bool Retry { get; init; }
+    /// <summary>An episode plays: it is kept with a plus and a tick, as everywhere, not with a heart.</summary>
+    public bool Episode { get; init; }
     /// <summary>The repeat button's twin of <see cref="ShuffleLock"/>.</summary>
     public string? RepeatLock { get; init; }
     /// <summary>AI DJ plays here: its line ("DJ · Vibes") and "Let DJ pick". Null otherwise.</summary>

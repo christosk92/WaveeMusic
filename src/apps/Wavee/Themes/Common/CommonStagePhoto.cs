@@ -49,10 +49,9 @@ internal sealed class CommonStagePhoto : Component
         var st = p.Hero.Stage;
         _ = _dropped.Value;
         var l = st.Layout.Value;
-        var track = st.RowValue();
         int artist = p.Photo ? st.HeroArtist.Value : 0;
         bool known = p.Photo && st.HeroFact.Value == Stage.HeroState.Header && artist > 0;
-        string url = (known ? Controls.ArtUrl(new Artist(artist).HeaderId) : track.IsValid ? Controls.ArtUrl(track.ImageId) : null) ?? "";
+        string url = known ? Controls.ArtUrl(new Artist(artist).HeaderId) ?? "" : st.Art.Value;
         var shot = new Shot(known ? "photo:" + artist : "photo:cover", url, !known, artist);
         if (shot.Key == _shown.Key) _shown = shot;
         else if (url.Length > 0) { (_before, _shown) = (_shown, shot); _changes++; }

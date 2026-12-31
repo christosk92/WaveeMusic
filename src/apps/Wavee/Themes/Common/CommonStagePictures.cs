@@ -44,7 +44,7 @@ internal static class CommonStagePictures
         {
             if (item.IsFace) _p.Verbs.PickFace(item.Face);
             _p.Stage.SetPicture(item.Kind);
-        }, () => _p.Stage.RowValue() is { IsValid: true } track ? Controls.ArtUrl(track.ImageId) ?? "" : "");
+        }, () => _p.Stage.Art.Value);
 
         public override Element Render()
         {

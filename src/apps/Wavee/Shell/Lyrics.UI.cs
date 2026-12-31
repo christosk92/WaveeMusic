@@ -230,7 +230,7 @@ public static partial class Lyrics
         // The rail/stage survives song-to-episode switches. Resolve type from the current subject rather than
         // freezing music metrics in the constructor; ClearDocument resets measured extents/run lengths on switch.
         internal RowMetrics Metrics => !OnPlayer ? Surface.Timed(large: false, IsPodcast)
-            : (Rows is { } rows && !IsPodcast ? rows.Metrics(TypeScale) : Surface.Timed(Large, IsPodcast).Scaled(TypeScale)) with { SidePad = _gutter?.Value ?? 0f };
+            : (IsPodcast ? Surface.Spoken(Large, TypeScale) : Rows is { } rows ? rows.Metrics(TypeScale) : Surface.Timed(Large).Scaled(TypeScale)) with { SidePad = _gutter?.Value ?? 0f };
         /// <summary>A player's own focal band (the drawer's), or -1 for its style's.</summary>
         readonly float _bandOverride;
         /// <summary>A player's side gutter (it follows the window, so a row reading <see cref="Metrics"/> follows it).</summary>
@@ -477,7 +477,7 @@ public static partial class Lyrics
                 // decrease never stops part-way on a paused, tickerless surface.
                 Array.Fill(_dofCurrent, float.NaN);
             }
-            _haloScale = BlurPolicy.Scale(setting) * (InDrawer ? TypeScale : 1f);   // the drawer's halo scales with its type
+            _haloScale = BlurPolicy.Scale(setting) * (InDrawer && !IsPodcast ? TypeScale : 1f);   // the drawer's halo scales with its type
             HaloScale.Value = _haloScale;
             // Re-write every σ the strength scales IMMEDIATELY on a change: the DoF ramp, and the voice line's halo (word-synced, a
             // paint-driven σ only the frame step writes). It does not ride the ticker, so it lands paused too. A LAYOUT effect

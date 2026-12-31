@@ -44,7 +44,7 @@ internal static class CommonStageArtist
             UseEffect(() => pane.Demand(artist, track), DepKey.From(artist, track, (int)target.Epoch, 0));
             float bleed = CommonStagePanel.Bleed(in l), u = l.TextU;
             if (!target.Valid)
-                return new BoxEl { Padding = new Edges4(bleed, 0f, bleed, 0f), Children = [StageStyle.Active.Heading.One(Loc.Get(Strings.Player.NothingPlaying), u, st.Colours.Value.Ink)] };
+                return new BoxEl { Padding = new Edges4(bleed, 0f, bleed, 0f), Children = [StageStyle.Active.Heading.One(pane.Unlisted(), u, st.Colours.Value.Ink)] };
 
             var part = new Part(pane, artist, track, l.Panel.W, u, l.ListU, bleed);
             return new ScrollEl

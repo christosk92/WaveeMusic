@@ -120,6 +120,10 @@ public static partial class Visualizer
             _ => Group.Fluent,
         };
 
+        /// <summary>A picture with edges of its own (columns, rings, a line, words): on the full screen it stands between the top row and the title, or in the
+        /// picture's column beside a panel. The others are a ground: they have the whole stage and know where its middle is (<c>FaceSpec.Subject</c>).</summary>
+        public static bool IsFramed(Kind k) => k is Kind.Bars or Kind.Orbit or Kind.Timeline or Kind.Classic or Kind.Kaleido or Kind.Scope or Kind.Drift or Kind.Type or Kind.Flow;
+
         /// <summary>What each face reads (viz-app-plan §2.20). A legacy kind answers for its successor.</summary>
         public static Need NeedsOf(Kind k) => Successor(k) switch
         {

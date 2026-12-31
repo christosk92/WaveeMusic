@@ -307,7 +307,7 @@ public static partial class Stage
             var picture = UseComputed<PictureKind>(() => PictureRules.Shown(PictureRules.Asked(ctx.Picked.Value, ctx.CoverPicked.Value, ctx.WantVideo.Value),
                 ctx.WantVideo.Value, ctx.VideoOffered.Value, ctx.HasCanvas.Value, ctx.HeroFact.Value));
             var pane = UseComputed<PaneKind>(() => PaneRules.Shown(picture.Value == PictureKind.Video ? ctx.VideoPanelPicked.Value : ctx.PanelPicked.Value,
-                ctx.PicturesOpen.Value, ctx.Words.Value));
+                ctx.PicturesOpen.Value, ctx.Words.Value, ctx.SongPlays()));
             var layout = UseComputed<Layout>(() =>
             {
                 var size = vp.Value;
@@ -330,7 +330,7 @@ public static partial class Stage
             });
             // The DJ's words take the line while it talks (plan-dj §2.8): a narration has no lyrics, but it has a line to show.
             UseSignalEffect(() => ctx.CaptionOn.SetIfChanged(PictureRules.ShowsCaption(ctx.PictureNow.Value, ctx.Pane.Value, ctx.LyricsOverlay.Value,
-                ctx.Words.Value == LyricState.Timed || Playback.Dj.CaptionNow().Length > 0, ctx.Kind.Value)));
+                ctx.Words.Value == LyricState.Timed && ctx.SongPlays() || Playback.Dj.CaptionNow().Length > 0, ctx.Kind.Value)));
 
             // ── THE END CARD (Playback.EndHold.cs): the stage offers the hold while it shows the video; its one countdown timer follows the hold.
             //    Closing the stage withdraws the offer, which cancels a running countdown (the unmount below). ──
@@ -500,8 +500,7 @@ public static partial class Stage
         void PublishColours()
         {
             var ctx = _ctx;
-            var track = ctx.RowValue();
-            Stage.PublishColours(ctx, track.IsValid ? Controls.ArtUrl(track.ImageId) ?? "" : "",
+            Stage.PublishColours(ctx, ctx.Art.Value,
                 dark: !Theming.Roles.R.IsLight || PictureRules.DarkensStage(ctx.PictureNow.Value, ctx.Pane.Value));
         }
 

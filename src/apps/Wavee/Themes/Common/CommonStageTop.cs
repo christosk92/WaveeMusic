@@ -85,14 +85,16 @@ internal static class CommonStageTop
             var st = UseProps<Props>().P.Stage;
             var k = StageLook.Of(st);
             var chosen = st.PicturesOpen.Value ? Stage.PaneKind.None : st.PictureNow.Value == Stage.PictureKind.Video ? st.VideoPanelPicked.Value : st.PanelPicked.Value;
-            bool wordless = st.Words.Value == Stage.LyricState.None;
+            var words = st.Words.Value;
+            bool song = st.SongPlays();
+            bool Faint(Stage.PaneKind pane) => Stage.PaneRules.IsEmpty(pane, words, song);
             // up to the window's buttons; on an upright stage in a row of their own, under a cover that has the stage to itself in its middle
             bool own = k.L.Upright, middle = own && !k.L.Panelled && k.L.TitleCentred && k.L.Shape != Stage.PictureShape.Full;
             return Group(in k, k.L.PanelWordsTop, middle ? 0f : k.L.Left - WordAir(in k), own ? k.L.W : k.L.PanelWordsRight,
                 middle ? FlexJustify.Center : own ? FlexJustify.Start : FlexJustify.End, WordGap(in k),
-                Word(in k, "top:lyrics", Strings.Stage.Mode.Lyrics, chosen == Stage.PaneKind.Lyrics, () => st.TogglePanel(Stage.PaneKind.Lyrics), faint: wordless),
+                Word(in k, "top:lyrics", Strings.Stage.Mode.Lyrics, chosen == Stage.PaneKind.Lyrics, () => st.TogglePanel(Stage.PaneKind.Lyrics), Faint(Stage.PaneKind.Lyrics)),
                 Word(in k, "top:queue", Strings.Stage.Mode.Queue, chosen == Stage.PaneKind.Queue, () => st.TogglePanel(Stage.PaneKind.Queue)),
-                Word(in k, "top:artist", Strings.Stage.Mode.Artist, chosen == Stage.PaneKind.Artist, () => st.TogglePanel(Stage.PaneKind.Artist)),
+                Word(in k, "top:artist", Strings.Stage.Mode.Artist, chosen == Stage.PaneKind.Artist, () => st.TogglePanel(Stage.PaneKind.Artist), Faint(Stage.PaneKind.Artist)),
                 CommonStageSheet.Button(UseProps<Props>().P));
         }
     }
@@ -145,7 +147,7 @@ internal static class CommonStageTop
             return new BoxEl
             {
                 Height = S.UnderlineH, Corners = CornerRadius4.All(S.UnderlineCorner), Fill = p.Ink, OffsetY = p.Drop, HitTestVisible = false,
-                TransformOriginX = 0.5f, BrushTransitionMs = S.GroundMs,
+                ScaleX = to, TransformOriginX = 0.5f, BrushTransitionMs = S.GroundMs,   // the rest value: the next song's colours draw it again
             };
         }
     }

@@ -14,6 +14,9 @@ public sealed record StageArtistPaneProps
     /// <summary>The artist and track the pane shows (the rail's resolver); subscribes to the track key, the scope and the credits edge.</summary>
     public required Func<StageArtistTarget> Target { get; init; }
 
+    /// <summary>What it says of a song without an artist's page (a file of your own): the line under the song's name.</summary>
+    public required Func<string> Unlisted { get; init; }
+
     /// <summary>Ask for what the pane paints once per (artist, track, scope): the overview, the popular and related edges, the credits.</summary>
     public required Action<int, int> Demand { get; init; }
 
@@ -47,7 +50,7 @@ public sealed record StageArtistPaneProps
     public required Action<Action<string>?, string> OpenLink { get; init; }
 }
 
-/// <summary>The artist the pane shows. <paramref name="Valid"/> false = nothing playing / no artist (the pane says so).</summary>
+/// <summary>The artist the pane shows. <paramref name="Valid"/> false = the song has no artist's page (<see cref="StageArtistPaneProps.Unlisted"/>).</summary>
 public readonly record struct StageArtistTarget(bool Valid, int Artist, int Track, uint Epoch);
 
 /// <summary>The header band's facts.</summary>

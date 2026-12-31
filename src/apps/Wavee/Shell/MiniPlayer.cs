@@ -209,33 +209,6 @@ public static partial class MiniPlayer
 
     // ══ 3. STATE AND VERBS ═══════════════════════════════════════════════════════════════════════════════════════════
 
-    /// <summary>The playing item's cover url, read live (the options panel's pictures and accent).</summary>
-    static string? NowArtUrl()
-    {
-        var r = Playback.Current.Value;
-        if (r.IsNone) return null;
-        _ = Entities.ScopeEpoch.Value;   // FIRST (G-179): a scope switch re-points the table read below
-        switch (r.Kind)
-        {
-            case EntityKind.Track:
-            {
-                _ = Entities.Current.Tracks.Changed.Value;
-                var t = new Track(r.Slot);
-                if (!t.IsValid) return null;
-                return Modules.RadioSongFor(t.Uri.Text)?.ArtworkUrl
-                    ?? (t.Knows(TrackFields.Image) ? Controls.ArtUrl(t.ImageId) : null);
-            }
-            case EntityKind.Episode:
-            {
-                _ = Entities.Current.Episodes.Changed.Value;
-                var e = new Episode(r.Slot);
-                return e.IsValid && e.Knows(EpisodeFields.Image) ? Controls.ArtUrl(e.ImageId) : null;
-            }
-            default:
-                return null;
-        }
-    }
-
     /// <summary>The mini player is open (the main window is hidden while it is).</summary>
     public static readonly Signal<bool> IsOpen = new(false);
     /// <summary>The mini window is up (open, or leaving on the return's fade): what moves in it gates on it, so a picture keeps playing
@@ -386,15 +359,6 @@ public static partial class MiniPlayer
         return MathF.Max(0f, over ? MathF.Max(bounds.Y - work.Y, work.Y + work.H - bounds.Y - bounds.H) : work.H) / frame.Scale;
     }
 
-    /// <summary>Something that can be saved plays: a song, an episode, or a radio song that is in the catalogue.</summary>
-    static bool CanSave()
-    {
-        if (Playback.Current.Value is not { IsNone: false, Kind: EntityKind.Track or EntityKind.Episode } current)
-            return false;
-        string? uri = Shell.NowPlayingFace.UriOf(current);
-        return !Modules.IsRadioPlayable(uri) || Modules.RadioSongFor(uri)?.MatchedTrack is { IsValid: true };
-    }
-
     /// <summary>What the window's views are given; <paramref name="body"/> owns the state and the root box.</summary>
     static MiniPlayerProps PropsFor(Body body) => new()
     {
@@ -418,7 +382,7 @@ public static partial class MiniPlayer
         },
         ArtistText = ArtistText,
         SpokenText = static () => Playback.Dj.CaptionNow(),
-        CanSave = CanSave,
+        CanSave = static () => Shell.FaceSaving().Can,
         ToggleDevicePicker = static (overlay, anchor, handle) => Shell.EscapedToggleDevicePicker(overlay, anchor, handle, MenuRoom(over: false)),
         Drawer = s_drawer,
         Drawn = s_drawn,
@@ -428,7 +392,6 @@ public static partial class MiniPlayer
         Picture = s_picture,
         // The options' rows are the Settings dials themselves (one writer each), recorded as written from the mini player.
         SetPicture = static p => { if (PlayerPictures.IndexOf(p) is >= 0 and int at) SettingsSpec.Dial("lyrics.mini.face").WriteChoice(at, SettingsSurfaces.MiniPlayerOptions); },
-        ArtUrl = NowArtUrl,
         OnTop = s_onTop,
         SetOnTop = static on => SettingsSpec.Dial("lyrics.mini.onTop").WriteToggle(on, SettingsSurfaces.MiniPlayerOptions),
         CoverColour = ColourFromCover,
@@ -462,7 +425,7 @@ public static partial class MiniPlayer
         public Body()
         {
             _props = PropsFor(this);
-            _publish = () => Wavee.Stage.PublishColours(_ctx, NowArtUrl() ?? "", dark: !Theming.Roles.R.IsLight);
+            _publish = () => Wavee.Stage.PublishColours(_ctx, _ctx.Art.Value, dark: !Theming.Roles.R.IsLight);
             _moved = s_move.Peek();
         }
 

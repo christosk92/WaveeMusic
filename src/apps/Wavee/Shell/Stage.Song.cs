@@ -15,7 +15,7 @@ namespace Wavee;
 
 public static partial class Stage
 {
-    /// <summary>The playing song, into <paramref name="ctx"/>: its row, whether it has a Canvas, what is known of its lyrics.
+    /// <summary>What plays, into <paramref name="ctx"/>: what is stated of it, the song's row, whether it has a Canvas, what is known of its lyrics.
     /// <para>The playing ROW, narrowed: ONE subscription to Tracks.Changed, ONE write when the slot or its Version moved; every consumer reads
     /// <c>ctx.TrackKey</c> and re-renders only then.</para></summary>
     internal static void UseSong(RenderContext rc, StageCtx ctx)
@@ -34,8 +34,10 @@ public static partial class Stage
             }
             ctx.TrackKey.SetIfChanged(key);
         });
+        rc.UseSignalEffect(() => ctx.Shown.SetIfChanged(Shell.FaceRow()));
+        rc.UseSignalEffect(() => ctx.Art.SetIfChanged(Shell.FaceArt()));
         rc.UseSignalEffect(() => ctx.HasCanvas.SetIfChanged(CanvasVideo.Expected()));
-        rc.UseSignalEffect(() => ctx.Words.SetIfChanged(WordsOf(ctx.RowValue())));
+        rc.UseSignalEffect(() => ctx.Words.SetIfChanged(Playback.Current.Value is { Kind: EntityKind.Episode, IsNone: false } r ? WordsOf(new Episode(r.Slot)) : WordsOf(ctx.RowValue())));
     }
 
     /// <summary>How the visualizers move, into <paramref name="ctx"/>: one set of settings for both players.</summary>
@@ -81,6 +83,16 @@ public static partial class Stage
         return id.Length == 0 || Lyrics.Store.Answered(id) && !Lyrics.Store.AnsweredOffline(id) ? LyricState.None : LyricState.Pending;
     }
 
+    /// <summary>The same of an episode's transcript, which is always timed. The view itself says when it could not be had.</summary>
+    static LyricState WordsOf(Episode episode)
+    {
+        _ = Entities.ScopeEpoch.Value;                    // FIRST: a scope switch re-points the table read below
+        _ = Entities.Current.Episodes.Changed.Value;
+        if (!episode.IsValid) return LyricState.None;
+        if (Platform.Args.Fake) return LyricState.Timed;  // the fixture has one for every episode, and no address
+        return !episode.Knows(EpisodeFields.Transcript) ? LyricState.Pending : episode.TranscriptUrl.Length > 0 ? LyricState.Timed : LyricState.None;
+    }
+
     /// <summary>What a player's pictures need and nobody sees: the artist's photo, looked up only while <paramref name="photo"/> holds, and the
     /// visualizers' clock.</summary>
     internal static Element PictureMachinery(Func<bool> photo) => new BoxEl
@@ -89,8 +101,8 @@ public static partial class Stage
         Children = [Flow.Show(photo, Embed.Comp(static () => new HeroFacts())), Embed.Comp(static () => new Visualizer.Clock())],
     };
 
-    /// <summary>Zero-size. Asks for the playing song's lyrics on its change (after the paint: the ask may read a cached file); what comes back is
-    /// <c>ctx.Words</c>.</summary>
+    /// <summary>Zero-size. Asks for the playing song's lyrics, or whether the episode has a transcript, on its change (after the paint: the ask may read a
+    /// cached file); what comes back is <c>ctx.Words</c>.</summary>
     sealed class LyricFacts : Component
     {
         public override Element Render()
@@ -98,6 +110,8 @@ public static partial class Stage
             var ctx = UseContext(StageContext)!;
             var track = ctx.RowValue();
             UseEffect(() => { if (track.IsValid) Lyrics.Store.Ensure(track); }, DepKey.From(track.Slot));
+            int episode = Playback.Current.Value is { Kind: EntityKind.Episode, IsNone: false } r ? r.Slot : 0;
+            UseEffect(() => { if (new Episode(episode) is { IsValid: true } e) Entities.Ensure(e, EpisodeFields.Transcript | EpisodeFields.Duration); }, DepKey.From(episode));
             return new BoxEl { Width = 0f, Height = 0f, HitTestVisible = false };
         }
     }

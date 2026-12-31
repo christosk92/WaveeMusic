@@ -41,8 +41,7 @@ internal static class CommonStagePicture
             var kind = st.PictureNow.Value;
             if (k.L.Shape == Stage.PictureShape.Square || _l.W <= 0f) (_l, _kind) = (k.L, kind);
             var spectrum = _kind == Stage.PictureKind.Cover ? Stage.PictureRules.SpectrumOf(_kind, st.SpectrumPref.Value) : Stage.SpectrumStyle.Off;
-            var track = st.RowValue();
-            string url = track.IsValid ? Controls.ArtUrl(track.ImageId) ?? "" : "";
+            string url = st.Art.Value;
             return Stage.Layer with
             {
                 HitTestVisible = false, HitTestPassThrough = false,

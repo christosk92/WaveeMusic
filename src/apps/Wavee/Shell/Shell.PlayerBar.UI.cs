@@ -289,6 +289,45 @@ public static partial class Shell
             Tracks: [t], ArtUrl: Controls.ArtUrl(t.ImageId));
     }
 
+    // ── the same face on the full screen and the mini player ──────────────────────────────────
+
+    /// <summary>The song or episode every player states; still the last one while the next one's name is not known (<see cref="BarFaceNow"/>).</summary>
+    internal static EntityRef FaceRow() => BarFaceNow().Ref;
+
+    /// <summary>Its name, or the word for why there is none.</summary>
+    internal static string FaceTitle() => BarTitleText();
+
+    /// <summary>Its cover ("" = none): a radio's song has the song's.</summary>
+    internal static string FaceArt() => BarArtUrl(BarFaceNow().Ref) ?? "";
+
+    /// <summary>Who is under its name: a song's artists, an episode's show.</summary>
+    internal static PlayerCredits FaceCredits() => BarCredits();
+
+    /// <summary>The page behind that line: the first artist's, the show's.</summary>
+    internal static Route FaceCreditRoute()
+    {
+        var r = BarFaceNow().Ref;
+        if (r.Kind == EntityKind.Episode)
+            return new Episode(r.Slot) is { IsValid: true, Show: { IsValid: true } show } ? For(show.Uri, show.Title) : Route.None;
+        return r.Kind == EntityKind.Track && new Track(r.Slot) is { IsValid: true } t ? LinkFor(t, LinkSlot.Artist) : Route.None;
+    }
+
+    /// <summary>What a player's heart says: there is something to save (a song, an episode, a radio's song that is in the catalogue; not what the DJ says), it is
+    /// saved, and it is an episode (a plus and a tick).</summary>
+    internal static (bool Can, bool Saved, bool Episode) FaceSaving()
+    {
+        var r = BarFaceNow().Ref;
+        if (r.Kind == EntityKind.Episode)
+        {
+            var e = new Episode(r.Slot);
+            return (e.IsValid && Spotify.Podcasts.SavedReady && !Spotify.Podcasts.SavedBusy, Spotify.Podcasts.IsSaved(e), true);
+        }
+        string? uri = NowPlayingFace.UriOf(r);
+        if (Modules.IsRadioPlayable(uri)) uri = Modules.RadioSongFor(uri)?.MatchedTrack is { IsValid: true } matched ? matched.Uri.Text : null;
+        if (uri is not { Length: > 0 } || Playback.Dj.IsNarrationRow(r) || Controls.Library is not { } library) return default;
+        return (true, library.IsSaved(uri), false);
+    }
+
     // ══ 3. THE CREDITS LINE ══════════════════════════════════════════════════════════════════════════════════════════
 
     // The line's PICTURE (the links, their separators, the "+N" chip and where its menu opens) is the structure's (`ClassicPlayerBar.Credits.cs`,

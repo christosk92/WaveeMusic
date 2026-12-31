@@ -96,10 +96,10 @@ internal static class CommonStageDock
             float hang = -0.5f * (k.L.B - S.Glyph.At(k.U));   // the end buttons' pictures stand on the content's edges, not their boxes
             var cluster = new StageButton { Glyph = S.ClusterGlyph };
 
-            var heart = T.Heart(in k, f.Saved, f.Like);
+            var heart = T.Heart(in k, f.Episode, f.Saved, f.Like);
             var more = CommonStageSheet.More(p, in k);
             var previous = P.Button(in k, SegoeGlyphs.PreviousSolid, Loc.Get(Strings.Player.Previous), v.Previous, cluster with { Key = "dock:previous", Enabled = f.PrevEnabled });
-            var play = T.Play(in k, "dock:play", in S.PlayGlyph, f.Playing, f.PrimaryEnabled, () => v.TogglePlay("stage.button"));
+            var play = T.Play(in k, "dock:play", in S.PlayGlyph, f.Playing, f.PrimaryEnabled, f.Retry ? v.Retry : () => v.TogglePlay("stage.button"));
             var next = P.Button(in k, SegoeGlyphs.NextSolid, Loc.Get(Strings.Player.Next), v.Next, cluster with { Key = "dock:next", Enabled = f.NextEnabled });
 
             Element[] left = narrow ? [heart] : [heart, more];

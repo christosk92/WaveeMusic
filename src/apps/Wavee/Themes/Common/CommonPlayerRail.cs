@@ -176,6 +176,7 @@ internal static class CommonPlayerRail
                 Width = look.Thumb, Height = look.Thumb, Corners = Radii.Circle(look.Thumb), Fill = look.ThumbFill(p.Colours),
                 BorderWidth = look.ThumbRing, BorderColor = look.ThumbRingInk, Shadow = look.ThumbShadow, HitTestVisible = false,
                 AlignItems = FlexAlign.Center, Justify = FlexJustify.Center, TransformOriginX = 0.5f, TransformOriginY = 0.5f,
+                ScaleX = to, ScaleY = to,   // the rest values: the next song's colours draw it again
                 Children = look.ThumbDot > 0f
                     ? [new BoxEl { Width = look.ThumbDot, Height = look.ThumbDot, Corners = Radii.Circle(look.ThumbDot), Fill = p.Colours.Accent, HitTestVisible = false }]
                     : [],

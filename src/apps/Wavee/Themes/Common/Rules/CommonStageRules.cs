@@ -58,8 +58,9 @@ internal static class CommonStageRules
     /// the blur of the cover that stands in while the photo is looked up (sigma, and the size it is baked at).</summary>
     public const float PhotoRatio = 7f / 3f, PhotoFocusY = 0.3f, BehindBlur = 40f, BehindScale = 0.5f;
 
-    /// <summary>A visualizer takes another's place, and finds its middle again beside a panel.</summary>
-    public const float FaceMs = 550f, FaceScale = 0.97f;
+    /// <summary>A visualizer takes another's place, and finds its middle again beside a panel; one that has a place of its own runs out at its edges over this many
+    /// units.</summary>
+    public const float FaceMs = 550f, FaceScale = 0.97f, FaceEdge = 3f;
 
     /// <summary>The shades behind the words on a picture that fills the stage. At the foot: the ground rising to it, with a middle step, and
     /// clear at <see cref="FootClear"/> (shares of the height from the foot); taller where a panel stands under an upright picture. At the top: from its

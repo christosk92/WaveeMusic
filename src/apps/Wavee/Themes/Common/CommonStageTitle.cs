@@ -28,7 +28,7 @@ internal static class CommonStageTitle
 
         Stage.Box _place;
         bool _centred, _glides;
-        int _song = -1;
+        EntityRef _song;
 
         public override Element Render()
         {
@@ -36,14 +36,14 @@ internal static class CommonStageTitle
             var st = p.Stage;
             var k = StageLook.Of(st);
             var overlay = UseContext(Overlay.Service);
-            var track = st.RowValue();
+            var song = st.Shown.Value;
             string name = p.Title();
             var place = k.L.Title;
             bool centred = k.L.TitleCentred;
             // the lines glide for a new place, never for a new song: another name's width moves a centred block, and the words change by their own swap
-            if (track.Slot != _song) _glides = false;
+            if (song != _song) _glides = false;
             else if (place != _place || centred != _centred) _glides = true;
-            (_song, _place, _centred) = (track.Slot, place, centred);
+            (_song, _place, _centred) = (song, place, centred);
 
             var voice = k.Style.Title(name);
             var title = Name(in k, voice, name, place.W, centred, p.Marquee());
@@ -68,7 +68,7 @@ internal static class CommonStageTitle
                             new BoxEl
                             {
                                 Key = "title:lines", Direction = 1, MinWidth = 0f, MaxWidth = k.Style.TitleBleeds ? float.NaN : place.W, Shrink = 0f, Layout = _glides ? s_glide : null,
-                                Children = [Stage.TrackSwap(Stage.SwapKey(track), lines)],
+                                Children = [Stage.TrackSwap(Stage.SwapKey(song), lines)],
                             },
                         ],
                     },

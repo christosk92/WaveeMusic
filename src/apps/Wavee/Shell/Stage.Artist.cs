@@ -30,6 +30,7 @@ public static partial class Stage
         {
             Stage = ctx,
             Target = facts.Target,
+            Unlisted = () => ShownArtists(ctx).Line,
             Demand = Demand,
             Header = ArtistFacts.Header,
             About = facts.About,

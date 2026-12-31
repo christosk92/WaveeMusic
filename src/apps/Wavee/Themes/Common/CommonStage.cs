@@ -106,7 +106,9 @@ internal static class CommonStage
     }
 
     /// <summary>The visualizer. Another one, and the same one beside a panel, comes in over the last: a visualizer finds its middle when it is built
-    /// (<c>Stage.Layout.Subject</c>). A resize lays the same one out again; the live palette re-renders it once per change, never per tick.</summary>
+    /// (<c>Stage.Layout.Subject</c>). One with edges of its own (<c>Visualizer.Catalog.IsFramed</c>) is drawn in that place, so it never runs behind the song's
+    /// name and the buttons; the others have the whole stage. A resize lays the same one out again; the live palette re-renders it once per change, never per
+    /// tick.</summary>
     sealed class Face : Component
     {
         static readonly LayoutTransition s_swap = new(TransitionChannels.Bounds, TransitionDynamics.Tween(S.FaceMs, Easing.FluentDecelerate),
@@ -121,20 +123,23 @@ internal static class CommonStage
             if (st.PictureNow.Value == Stage.PictureKind.Visualizer || _l.W <= 0f) _l = l;
             var kind = st.Kind.Value;
             var palette = st.Palette.Value;
-            var track = st.RowValue();
-            string? url = track.IsValid ? Controls.ArtUrl(track.ImageId) : null;
+            string url = st.Art.Value;
             var place = _l.Subject;
+            bool framed = Visualizer.Catalog.IsFramed(kind);
+            var box = framed ? place : new Stage.Box(0f, 0f, _l.W, _l.H);
+            var spec = framed ? new Visualizer.FaceSpec(box.W, box.H, Preview: false, CoverUrl: url.Length > 0 ? url : null)
+                : new Visualizer.FaceSpec(box.W, box.H, Preview: false, CoverUrl: url.Length > 0 ? url : null,
+                    SafeLeft: place.X, SafeTop: place.Y, SafeRight: place.Right, SafeBottom: place.Bottom);
             Visualizer.UseScopeReader(Context, st.Slab, Visualizer.Catalog.UsesScope(kind));
             return Stage.Layer with
             {
                 HitTestVisible = false, HitTestPassThrough = false,
                 Children =
                 [
-                    new BoxEl
+                    P.At(box) with
                     {
-                        Key = "viz:" + (int)kind + (_l.Panelled ? ":p" : ""), Width = _l.W, Height = _l.H, Layout = s_swap,
-                        Children = [Visualizer.Face(kind, st.Slab, in palette, new Visualizer.FaceSpec(_l.W, _l.H, Preview: false, CoverUrl: url,
-                            SafeLeft: place.X, SafeTop: place.Y, SafeRight: place.Right, SafeBottom: place.Bottom))],
+                        Key = "viz:" + (int)kind + (_l.Panelled ? ":p" : ""), Layout = s_swap, EdgeFade = framed ? new EdgeFadeSpec(_l.Panelled ? EdgeMask.All : EdgeMask.Vertical, S.FaceEdge * _l.U) : null,
+                        Children = [Visualizer.Face(kind, st.Slab, in palette, in spec)],
                     },
                 ],
             };

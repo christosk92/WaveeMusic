@@ -65,12 +65,18 @@ public static partial class Stage
         /// <summary>The list of all pictures stands in the panel's place.</summary>
         public readonly Signal<bool> PicturesOpen = new(false);
 
-        // ── what the playing song has ───────────────────────────────────────────────────────────────────────────────
+        // ── what plays, and what it has ───────────────────────────────────────────────────────────────────────────────
 
         /// <summary>(slot ≪ 32) | the row's Version for the playing TRACK; 0 = nothing playing, or not a track.</summary>
         public readonly Signal<long> TrackKey = new(0L);
         /// <summary>The playing track's row from the key: <c>Value</c> subscribes the caller to the KEY (one write per slot or version change).</summary>
         public Track RowValue() { int slot = (int)(TrackKey.Value >> 32); return slot > 0 ? new Track(slot) : default; }
+        /// <summary>A song plays, not an episode and not nothing (subscribes to the key).</summary>
+        public bool SongPlays() => TrackKey.Value != 0L;
+        /// <summary>What the player states (<c>Shell.FaceRow</c>): a song or an episode, still the last one while the next one's name is not known; and its cover
+        /// ("" = none).</summary>
+        public readonly Signal<EntityRef> Shown = new(default);
+        public readonly Signal<string> Art = new("");
         /// <summary>Its music video is on, in this window: the stage can show it now.</summary>
         public readonly Signal<bool> VideoOffered = new(false);
         /// <summary>It has a music video, on or not: the word Video is there.</summary>

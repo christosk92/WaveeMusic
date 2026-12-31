@@ -52,7 +52,7 @@ internal static partial class CommonMini
             bool canvas = kind == Stage.PictureKind.Canvas && !strip;
             var face = st.Kind.Value;
             var palette = st.Palette.Value;
-            string url = p.P.ArtUrl() ?? "";
+            string url = st.Art.Value;
             Visualizer.UseScopeReader(Context, st.Slab, kind == Stage.PictureKind.Visualizer && Visualizer.Catalog.UsesScope(face));
 
             string key;
@@ -138,7 +138,7 @@ internal static partial class CommonMini
             var second = look.Artist.Set(under, u, away || look.ArtistAccent ? c.Accent : c.Soft) with { Wrap = TextWrap.NoWrap, MaxLines = 1, Shrink = 0f };
             // nothing plays: the one line stands beside the middle of the buttons (the other two shapes have rows under it, which stay where they are)
             bool lone = n.Idle && under.Length == 0 && n.Shape is (MiniShape.Strip or MiniShape.Square);
-            return Stage.TrackSwap(Stage.SwapKey(st.RowValue()), new BoxEl { Direction = 1, MinWidth = 0f, Children = lone ? [first] : [first, Cut(second)] });
+            return Stage.TrackSwap(Stage.SwapKey(st.Shown.Value), new BoxEl { Direction = 1, MinWidth = 0f, Children = lone ? [first] : [first, Cut(second)] });
         }
 
         static Element Cut(TextEl line) => new BoxEl { Direction = 0, MinWidth = 0f, ClipToBounds = true, EdgeFade = new EdgeFadeSpec(EdgeMask.Right, M.NameFade), Children = [line] };
@@ -176,7 +176,7 @@ internal static partial class CommonMini
         => ToolTip.Wrap(P.Plain(m.K, glyph, press, new StageButton { Key = key, Glyph = size ?? M.Glyph, Font = font, On = on, Enabled = press is not null }), tip);
 
     /// <summary>The heart; an episode is kept with a plus and a tick, as everywhere.</summary>
-    static string SaveGlyph(PlayerBarView v) => ActionIcons.Resolve(v.FaceIsEpisode ? ActionIcons.Save : ActionIcons.Heart, v.Liked).Glyph ?? Icons.Heart;
+    static string SaveGlyph(PlayerBarView v) => T.HeartGlyph(v.FaceIsEpisode, v.Liked);
 
     static Element Save(in Look m)
         => Button(in m, "mini:save", SaveGlyph(m.V), T.HeartTip(m.V.Liked), m.P.CanSave() ? m.P.Bar.Verbs.ToggleLike : null, m.V.Liked);
@@ -214,7 +214,7 @@ internal static partial class CommonMini
     static Element OverButton(in Look m, string key, string glyph, string tip, Action? press, bool on, bool plate)
     {
         var c = m.C;
-        ColorF accent = !plate || c.Dark ? c.Accent : PlayerPalette.Of(m.P.ArtUrl() ?? "", dark: true).Accent;
+        ColorF accent = !plate || c.Dark ? c.Accent : PlayerPalette.Of(m.P.Stage.Art.Value, dark: true).Accent;
         ColorF ink = on ? accent : plate ? M.OnPlate : c.Ink;
         ColorF hot = plate ? M.PlateInk with { A = M.PlateHotA } : c.Wash;
         return ToolTip.Wrap(new BoxEl

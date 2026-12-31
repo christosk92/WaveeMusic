@@ -136,9 +136,6 @@ public sealed record MiniPlayerProps
     public required IReadSignal<PlayerPicture> Picture { get; init; }
     public required Action<PlayerPicture> SetPicture { get; init; }
 
-    /// <summary>The playing item's cover url (null for none). A tracked read.</summary>
-    public required Func<string?> ArtUrl { get; init; }
-
     public required IReadSignal<bool> OnTop { get; init; }
     public required Action<bool> SetOnTop { get; init; }
 

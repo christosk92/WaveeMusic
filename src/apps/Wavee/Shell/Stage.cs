@@ -139,10 +139,14 @@ public static partial class Stage
         /// <summary>A stored or hand-edited int → a panel; anything else is the lyrics.</summary>
         public static PaneKind Coerce(int stored) => (uint)stored < Stored ? (PaneKind)stored : PaneKind.Lyrics;
 
-        /// <summary>The panel DRAWN: the list of pictures over everything, then the stored one; the lyrics give way to nothing for a song that has
-        /// none (still being looked for, they keep their place).</summary>
-        public static PaneKind Shown(PaneKind stored, bool picturesOpen, LyricState lyrics)
-            => picturesOpen ? PaneKind.Pictures : stored == PaneKind.Lyrics && lyrics == LyricState.None ? PaneKind.None : stored;
+        /// <summary>The panel DRAWN: the list of pictures over everything, then the stored one while there is something in it.</summary>
+        public static PaneKind Shown(PaneKind stored, bool picturesOpen, LyricState lyrics, bool song)
+            => picturesOpen ? PaneKind.Pictures : IsEmpty(stored, lyrics, song) ? PaneKind.None : stored;
+
+        /// <summary>A panel with nothing to show: the lyrics of a song that has none (still being looked for, they keep their place), the artist where no
+        /// <paramref name="song"/> plays.</summary>
+        public static bool IsEmpty(PaneKind pane, LyricState lyrics, bool song)
+            => pane == PaneKind.Lyrics && lyrics == LyricState.None || pane == PaneKind.Artist && !song;
 
         /// <summary>Pressing a panel's word: opens it, or closes the open one (the picture then has the screen).</summary>
         public static PaneKind Toggle(PaneKind stored, PaneKind pressed) => stored == pressed ? PaneKind.None : pressed;

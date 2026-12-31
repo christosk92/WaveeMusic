@@ -91,7 +91,7 @@ internal static partial class CommonMini
             var style = StageStyle.Active;
             var place = p.Place.Value;
             var face = new PlayerSettingsFace(st.Colours, M.RowText, M.RowH, M.RowPad, style.RowCorner, style.Sliders);
-            _source ??= new CommonPlayerPictures.Source(() => p.Picture.Value, p.SetPicture, () => p.ArtUrl() ?? "");
+            _source ??= new CommonPlayerPictures.Source(() => p.Picture.Value, p.SetPicture, () => st.Art.Value);
 
             // the chosen picture has an outline: every tile keeps the room for it, and the pictures keep the window's edges
             const float ring = CommonPlayerPictures.Ring;
