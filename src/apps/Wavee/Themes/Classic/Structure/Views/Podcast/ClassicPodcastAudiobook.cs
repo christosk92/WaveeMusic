@@ -384,7 +384,7 @@ internal static class ClassicPodcastAudiobook
             ],
         };
         var view = p.View;
-        // Drawn to length once every length is known (the chapters land before their lengths: segments cut evenly would be re-cut under the eye).
+        // Drawn to length once no length is still to come (the chapters land before their lengths: segments cut evenly would be re-cut under the eye).
         // Until then the band stands empty, and the segments fade in where they belong.
         Element segments = new SkelRegionEl(
             Pending: () => !view.Value.LineKnown, Failed: static () => false,
@@ -408,22 +408,24 @@ internal static class ClassicPodcastAudiobook
     static Element Segments(float width, ImmutableArray<AudiobookChapterVm> chapters, IReadSignal<AudiobookPlace> place, Action<int> play, bool progress,
         bool finished, bool seek, ColorF accent)
     {
-        int n = chapters.Length;
-        if (n == 0 || width <= 0f) return new BoxEl { Height = P.BookSegBand };
+        // A chapter that has no length is left out, as the book's length and its percentage leave it out.
+        int n = chapters.Length, drawn = 0;
         long total = 0;
-        foreach (var c in chapters) total += Math.Max(1, c.LengthMs);
-        float avail = Math.Max(0f, width - P.BookSegGap * (n - 1));
+        foreach (var c in chapters) if (c.LengthMs > 0) { drawn++; total += c.LengthMs; }
+        if (drawn == 0 || width <= 0f) return new BoxEl { Height = P.BookSegBand };
+        float avail = Math.Max(0f, width - P.BookSegGap * (drawn - 1));
         var widths = new float[n];
         float sum = 0f;
-        for (int i = 0; i < n; i++) { widths[i] = Math.Max(P.BookSegMin, avail * Math.Max(1, chapters[i].LengthMs) / total); sum += widths[i]; }
+        for (int i = 0; i < n; i++) if (chapters[i].LengthMs > 0) { widths[i] = Math.Max(P.BookSegMin, avail * chapters[i].LengthMs / total); sum += widths[i]; }
         float scale = sum > avail && sum > 0f ? avail / sum : 1f;
         var starts = new float[n];
         float x = 0f;
-        var kids = new Element[n];
+        var kids = new List<Element>(drawn);
         for (int i = 0; i < n; i++)
         {
+            starts[i] = Math.Min(x, width);   // where the thumb stands in a chapter left out: between its neighbours
+            if (chapters[i].LengthMs <= 0) continue;
             widths[i] *= scale;
-            starts[i] = x;
             x += widths[i] + P.BookSegGap;
             int index = i;
             float segW = widths[i];
@@ -444,13 +446,13 @@ internal static class ClassicPodcastAudiobook
                 Children = [new BoxEl { Width = segW, Height = P.BookSegH, ZStack = true, Corners = CornerRadius4.All(P.SegRadius), ClipToBounds = true,
                     Fill = Tok.TextPrimary with { A = P.BookSegTrackAlpha }, Children = [fill] }],
             };
-            kids[i] = ToolTip.Wrap(seek
+            kids.Add(ToolTip.Wrap(seek
                 ? seg with
                 {
                     Cursor = CursorId.Hand, Role = AutomationRole.Button, Focusable = true, OnClick = () => play(index),
                     Fill = Tok.FillSubtleTransparent, HoverFill = Tok.FillSubtleSecondary, PressedFill = Tok.FillSubtleTertiary,
                 }
-                : seg with { HitTestVisible = false }, chapters[i].Label);
+                : seg with { HitTestVisible = false }, chapters[i].Label));
         }
         var thumb = new BoxEl
         {
@@ -469,7 +471,7 @@ internal static class ClassicPodcastAudiobook
         return new BoxEl
         {
             ZStack = true, Height = P.BookSegBand,
-            Children = [new BoxEl { Direction = 0, Gap = P.BookSegGap, Height = P.BookSegBand, Children = kids }, thumb],
+            Children = [new BoxEl { Direction = 0, Gap = P.BookSegGap, Height = P.BookSegBand, Children = kids.ToArray() }, thumb],
         };
     }
 

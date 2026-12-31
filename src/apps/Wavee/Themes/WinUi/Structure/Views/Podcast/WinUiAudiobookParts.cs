@@ -77,7 +77,7 @@ internal static class WinUiAudiobookParts
             ],
         };
         var view = p.View;
-        // Drawn to length once every length is known (the chapters land before their lengths: segments cut evenly would be re-cut under the eye).
+        // Drawn to length once no length is still to come (the chapters land before their lengths: segments cut evenly would be re-cut under the eye).
         // Until then the band stands empty, and the segments fade in where they belong. A region's own run can come before the page's re-render
         // hands it new closures, so what it mounts reads the view as it is NOW.
         Element segments = new SkelRegionEl(
@@ -100,25 +100,27 @@ internal static class WinUiAudiobookParts
     static Element Segments(float width, ImmutableArray<AudiobookChapterVm> chapters, IReadSignal<AudiobookPlace> place, Action<int> play,
         bool progress, bool finished, bool seek)
     {
-        int n = chapters.Length;
-        if (n == 0 || width <= 0f) return new BoxEl { Height = AB.SegBand };
+        // A chapter that has no length is left out, as the book's length and its percentage leave it out.
+        int n = chapters.Length, drawn = 0;
         long total = 0;
-        foreach (var c in chapters) total += Math.Max(1, c.LengthMs);
-        float avail = Math.Max(0f, width - AB.SegGap * (n - 1));
+        foreach (var c in chapters) if (c.LengthMs > 0) { drawn++; total += c.LengthMs; }
+        if (drawn == 0 || width <= 0f) return new BoxEl { Height = AB.SegBand };
+        float avail = Math.Max(0f, width - AB.SegGap * (drawn - 1));
         var widths = new float[n];
         float sum = 0f;
-        for (int i = 0; i < n; i++) { widths[i] = Math.Max(AB.SegMin, avail * Math.Max(1, chapters[i].LengthMs) / total); sum += widths[i]; }
+        for (int i = 0; i < n; i++) if (chapters[i].LengthMs > 0) { widths[i] = Math.Max(AB.SegMin, avail * chapters[i].LengthMs / total); sum += widths[i]; }
         float scale = sum > avail && sum > 0f ? avail / sum : 1f;
         var starts = new float[n];
         float x = 0f;
-        var kids = new Element[n + 1];
+        var kids = new List<Element>(drawn);
         // ONE tooltip over the line, its text the hovered segment's (a hundred-chapter book drew a hundred tooltip hosts that re-rendered with the page).
         var hover = new Signal<int>(-1);
         var labels = new string[n];
         for (int i = 0; i < n; i++)
         {
+            starts[i] = Math.Min(x, width);
+            if (chapters[i].LengthMs <= 0) continue;
             widths[i] *= scale;
-            starts[i] = x;
             x += widths[i] + AB.SegGap;
             int index = i;
             float segW = widths[i];
@@ -148,17 +150,17 @@ internal static class WinUiAudiobookParts
                 Corners = CornerRadius4.All(AB.SegRadius),
             };
             // One tree at every tier (a crossing keeps the segments): only the verb comes and goes.
-            kids[i] = seek
+            kids.Add(seek
                 ? seg with
                 {
                     Cursor = CursorId.Hand, Role = AutomationRole.Button, Focusable = true, OnClick = () => play(index),
                     Fill = Tok.FillSubtleTransparent, HoverFill = Tok.FillSubtleSecondary, PressedFill = Tok.FillSubtleTertiary,
                     OnHoverMove = _ => hover.SetIfChanged(index),
                 }
-                : seg with { OnHoverMove = _ => hover.SetIfChanged(index) };
+                : seg with { OnHoverMove = _ => hover.SetIfChanged(index) });
         }
-        // the thumb: one node over the row, placed at your place on the current chapter's segment
-        kids[n] = new BoxEl
+        // the thumb: one node over the row, placed at your place on the current chapter's segment (where it would stand, for a chapter left out)
+        var thumb = new BoxEl
         {
             Width = AB.ThumbOuter, Height = AB.ThumbOuter, HitTestVisible = false, AlignSelf = FlexAlign.Center,
             Corners = CornerRadius4.All(AB.ThumbOuter / 2f), Fill = Tok.FillControlStrong, BorderWidth = 1f, BorderColor = Tok.StrokeControlDefault,
@@ -172,8 +174,8 @@ internal static class WinUiAudiobookParts
             }),
             Children = [new BoxEl { Width = AB.ThumbInner, Height = AB.ThumbInner, Corners = CornerRadius4.All(AB.ThumbInner / 2f), Fill = Tok.AccentDefault }],
         };
-        var row = new BoxEl { Direction = 0, Gap = AB.SegGap, Height = AB.SegBand, Children = kids[..n], OnPointerExit = () => hover.SetIfChanged(-1) };
-        return ToolTip.Wrap(new BoxEl { ZStack = true, Height = AB.SegBand, Children = [row, kids[n]] },
+        var row = new BoxEl { Direction = 0, Gap = AB.SegGap, Height = AB.SegBand, Children = kids.ToArray(), OnPointerExit = () => hover.SetIfChanged(-1) };
+        return ToolTip.Wrap(new BoxEl { ZStack = true, Height = AB.SegBand, Children = [row, thumb] },
             Prop.Of<string?>(() => hover.Value >= 0 && hover.Value < labels.Length ? labels[hover.Value] : null));
     }
 
