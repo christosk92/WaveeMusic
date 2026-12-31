@@ -193,6 +193,7 @@ public readonly partial struct User
                 Title = Loc.Get(Strings.Detail.LikedSongs),
                 CoverUrl = null,
                 PaletteUrl = LikedToneAnchorUrl(),
+                CoverGenerated = true,
                 Eyebrow = Detail.Text.Eyebrow(DetailKind.Liked, BadgeStyle.None, AlbumKind.Album, 0,
                                               collaborative: false, isPublic: true, visibilityKnown: true),
                 Meta = metaLoading ? null : Detail.Text.LikedMeta(liked.Total(slot), totalMs, durationsKnown),

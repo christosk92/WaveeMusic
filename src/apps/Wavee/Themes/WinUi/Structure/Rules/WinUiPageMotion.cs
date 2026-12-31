@@ -249,12 +249,15 @@ public static class WinUiPageMotion
     /// <summary>The longest a landed flyer stands in for a header picture that is not drawable yet (a cold page loading its cover) before it
     /// fades out and the page's own entrance takes over.</summary>
     public const float ConnectedHandOffWaitMs = 2500f;
+    /// <summary>The flyer's fade over the header picture it has landed on (ControlFast). The two are one picture, so on a header that shows its cover whole nothing
+    /// is seen of it; a cover that bleeds into its page (<see cref="WinUiCoverBleed"/>) has a melted foot, and the flyer, whose foot is straight, melts into that.</summary>
+    public const float ConnectedHandOffFadeMs = 167f;
     /// <summary>The smallest picture that flies (its shorter edge, DIP): rows' 40 px art and up; a sidebar's 16 px thumb does not.</summary>
     public const float ConnectedMinSourceEdge = 40f;
 
     static readonly FluentGpu.Animation.ConnectedNavSpec s_connected = new(ConnectedResponseMin, ConnectedResponseMax, ConnectedResponsePerDip,
         ConnectedBackScale, ConnectedMinVisible, ConnectedPendingMs, ConnectedAbandonFadeMs, ConnectedHandOffWaitMs,
-        HandOffFadeMs: 0f, MinSourceEdge: ConnectedMinSourceEdge);
+        ConnectedHandOffFadeMs, ConnectedMinSourceEdge);
 
     // ── A SECTION'S "SEE ALL" GROWS OUT OF THE SECTION ─────────────────────────────────────────────────────────────────────
     // The owner, 2026-11-18, on a recording of "See all": "a LOT more smooth and less out of body experience, something with connected or
