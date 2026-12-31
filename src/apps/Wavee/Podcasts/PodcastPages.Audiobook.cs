@@ -273,8 +273,9 @@ public sealed class AudiobookScreen : Component
             string contentsSub = length.Length > 0 && chapterCount > 0 ? PP.ContentsSub(chapterCount, length) : chaptersWord;   // no "100 chapters ·" before the length
             if (!named && n > 0) contentsSub += " · " + Loc.Get(PP.NoTitles);
 
-            // ── access: the Premium line (the plan's allowance, never hours left) or the price pair ──
-            bool included = book.Access.Included || book.Price is null;
+            // ── access: the Premium line (the plan's allowance, never hours left), the price pair, or neither ──
+            // A book counts as the plan's until its price has answered. One that is not in the plan and has no price says neither.
+            bool included = book.Access.Included || !show.Knows(ShowFields.Price);
             string premium = "";
             if (included)
             {
@@ -286,6 +287,8 @@ public sealed class AudiobookScreen : Component
             }
             string price = !included && book.Price is { } bp ? bp.Final.Formatted : "";
             string listPrice = !included && book.Price is { } lp && lp.List.Amount > 0 && lp.List.Amount != lp.Final.Amount ? lp.List.Formatted : "";
+            // Spotify's own words for the button stand without a price; the app's need one.
+            string buyLabel = included ? "" : book.BuyLabel.Length > 0 ? book.BuyLabel : book.Price is null ? "" : Loc.Get(PP.Buy);
 
             // ── the sample ──
             Episode sample = book.Preview is { } pv ? pv.Sample : default;
@@ -333,7 +336,7 @@ public sealed class AudiobookScreen : Component
                 SampleSub: sampleLength.Length > 0 ? PP.SampleSub(sampleLength) : "",
                 InLibrary: saved, LibraryLabel: LibraryLabelOf(saved),
                 PremiumLine: premium, CheckHoursLabel: Loc.Get(PP.CheckHours), TopUpLabel: Loc.Get(PP.TopUp),
-                Price: price, ListPrice: listPrice, BuyLabel: included ? "" : book.BuyLabel.Length > 0 ? book.BuyLabel : Loc.Get(PP.Buy),
+                Price: price, ListPrice: listPrice, BuyLabel: buyLabel,
                 Chapters: rows.ToImmutable(), NamesMissing: !named && n > 0, ContentsTitle: Loc.Get(PP.Contents), ContentsSub: contentsSub,
                 StartsAtLabel: Loc.Get(PP.StartsAt),
                 LineTitle: Loc.Get(state == AudiobookState.Finished ? PP.Finished : PP.WholeBook), LineSub: lineSub, LineRight: length,

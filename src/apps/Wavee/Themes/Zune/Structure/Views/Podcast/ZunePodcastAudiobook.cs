@@ -125,7 +125,9 @@ internal static class ZunePodcastAudiobook
             Pivot.More => K.Body("zb-body:more", K.Cards("zb-more", v.Similar, p.OpenUri, lay.Stacked, p.SimilarMenu, p.PlaySimilar)),
             _ => K.Body("zb-body:chapters", new BoxEl { Direction = 1, Gap = Z.SectionGap, MinWidth = 0f, Children = [BookLine(v, p, lay), Contents(v, p, lay)] }),
         };
-        return new BoxEl { Direction = 1, MinWidth = 0f, Children = [Hero(v, p, lay, playing, openFull), body] };
+        // The hero's last line (the plan's, or the price) can leave when a late price answer lands. The hero's height eases then, and the body goes up with
+        // its foot on the same clock.
+        return new BoxEl { Direction = 1, MinWidth = 0f, Children = [Hero(v, p, lay, playing, openFull), body with { Layout = ZuneMotion.PivotSlide }] };
     }
 
     // ══ THE HERO ════════════════════════════════════════════════════════════════════════════════════════════════════════════

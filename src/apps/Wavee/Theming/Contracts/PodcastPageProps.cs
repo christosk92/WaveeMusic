@@ -453,8 +453,9 @@ public readonly record struct AudiobookPlace(int PositionMs, float Fraction, int
 
 /// <summary>The audiobook page's snapshot. Credits are separate lists (authors, narrators) and the facts are labelled rows; a row the data cannot fill is
 /// left off. <see cref="Included"/> false = the book is for sale: <see cref="Price"/> / <see cref="ListPrice"/> and <see cref="BuyLabel"/> replace the
-/// Premium line. The hero's label: <see cref="UpTitle"/> (semibold, "Chapter 9 of 19 · " in the secondary ink when in progress) + <see cref="UpName"/>,
-/// <see cref="UpSub"/> under it (the place binds over it while in progress).</summary>
+/// Premium line. All three are empty for a book that is neither in the plan nor for sale: nothing stands there. The hero's label:
+/// <see cref="UpTitle"/> (semibold, "Chapter 9 of 19 · " in the secondary ink when in progress) + <see cref="UpName"/>, <see cref="UpSub"/> under it
+/// (the place binds over it while in progress).</summary>
 public sealed record AudiobookView(
     PodcastLoad Load, string Uri, string Title, string Subtitle, string? ArtUrl, uint Tone,
     string Kind, ImmutableArray<string> Genres, bool Included, string IncludedTag,
