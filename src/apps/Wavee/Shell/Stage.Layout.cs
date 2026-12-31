@@ -63,8 +63,9 @@ public static partial class Stage
         /// <summary>The upright stage: its picture beside the title, a video's or a full picture's row, and the gaps around its second row of words.</summary>
         const float UprightPicture = 18.3f, UprightVideoRow = 28.3f, UprightFullRow = 20f, UprightTitleGap = 2.4f, UprightWordsGap = 1.4f, UprightPanelGap = 0.6f;
         const float UprightPad = 3.4f, UprightPadDip = 6f, UprightTitleGapDip = 4f, UprightWindowOverhang = 10f, UprightTitleOver = 1.7f;
-        /// <summary>The title's width over a full picture (the sung line stands beside it) and that line's place.</summary>
-        const float FullTitleUnits = 44f, CaptionFrom = 46f;
+        /// <summary>The title's width over a full picture (the sung line stands beside it) and that line's place; over a name that runs across the stage, how far
+        /// under the block's top its foot stands (level with the artists' line).</summary>
+        const float FullTitleUnits = 44f, CaptionFrom = 46f, CaptionOver = 2.6f;
         /// <summary>A stage this short gives up air, continuously, down to the second height.</summary>
         const float ShortFrom = 560f, ShortTo = 420f;
         /// <summary>The least height a picture keeps on a stage too short for the plan.</summary>
@@ -133,6 +134,8 @@ public static partial class Stage
         public float TextU => IsMini || !Narrow && H > 520f ? U : 9f;
         /// <summary>The mini player's card (<see cref="Mini"/>): everything on it is set in its own unit.</summary>
         public bool IsMini { get; init; }
+        /// <summary>The song's name runs across the stage, not in the picture's column (<c>StagePlan.TitleAcross</c>).</summary>
+        public bool NameAcross { get; init; }
         /// <summary>A finger's reach around the time at the line's end stands this much higher than the time (DIP), where the buttons under it are close.</summary>
         public float TimeLift { get; init; }
 
@@ -140,31 +143,31 @@ public static partial class Stage
         public float LyricsTypeScale => LyricsType / LyricsBaseType;
         const float LyricsBaseType = 36f;
 
-        /// <summary>The line being sung over a full picture without a panel: beside the title on a landscape stage, above it on an upright one.
-        /// It stands on the box's foot.</summary>
+        /// <summary>The line being sung over a full picture without a panel: beside the title on a landscape stage, above it on an upright one and where the
+        /// name runs across the stage. It stands on the box's foot.</summary>
         public Box Caption
         {
             get
             {
                 if (Upright) return new Box(Left, MathF.Max(0f, Title.Y - Title.H - U), Right - Left, Title.H);
                 float x = Left + CaptionFrom * U;
-                return new Box(x, Title.Y, MathF.Max(1f, Right - x), Title.H);
+                return new Box(x, NameAcross ? MathF.Max(0f, Title.Y + CaptionOver * U - Title.H) : Title.Y, MathF.Max(1f, Right - x), Title.H);
             }
         }
 
         /// <summary>The sung line's type over a picture (size, line height), and its neighbours' above and below it.</summary>
-        static readonly StageSize CaptionType = new(2.4f, 24f, 72f);
+        static readonly StageSize CaptionType = new(2.4f, 24f, 72f), CaptionSmall = new(2.4f, 18f, 24f);
         /// <summary>The line being sung takes this many rows at most; the air between it and the lines around it.</summary>
         public const int CaptionActiveMaxLines = 2;
         public const float CaptionLineGap = 8f;
         const float CaptionLine = 1.25f, CaptionContextOf = 0.45f, CaptionContextMin = 14f, CaptionContextLine = 1.3f, CaptionContextFrom = 600f;
-        public (float Size, float Line) CaptionFont { get { float s = MathF.Round(CaptionType.At(U)); return (s, MathF.Round(s * CaptionLine)); } }
+        public (float Size, float Line) CaptionFont { get { float s = MathF.Round((H < CaptionContextFrom ? CaptionSmall : CaptionType).At(U)); return (s, MathF.Round(s * CaptionLine)); } }
         public (float Size, float Line) CaptionContextFont
         {
             get { float s = MathF.Max(CaptionContextMin, MathF.Round(CaptionFont.Size * CaptionContextOf)); return (s, MathF.Round(s * CaptionContextLine)); }
         }
-        /// <summary>The line before and the one after stand with it; a small stage keeps the sung one alone.</summary>
-        public bool CaptionContext => !Narrow && H >= CaptionContextFrom;
+        /// <summary>The line before and the one after stand with it; a small stage, and the narrow place over a name across the stage, keep the sung one alone.</summary>
+        public bool CaptionContext => !Narrow && H >= CaptionContextFrom && (Upright || !NameAcross);
         /// <summary>The caption's block at its tallest: two rows of the sung line, and its neighbours.</summary>
         public float CaptionMaxH => CaptionActiveMaxLines * CaptionFont.Line + (CaptionContext ? 2f * (CaptionContextFont.Line + CaptionLineGap) : 0f);
 
@@ -223,7 +226,7 @@ public static partial class Stage
             {
                 W = w, H = h, U = u, B = b, Upright = upright, Panelled = panel, Shape = shape, Left = left, Right = right, Top = top,
                 PanelWordsTop = top, PanelWordsRight = windowRight - 2f * b - WordsBeforeWindow * u, WindowRight = windowRight,
-                Dock = new Box(left, dockTop, content, dockH), LineH = lineH, LineGap = lineGap, PlaySize = play,
+                NameAcross = plan.TitleAcross, Dock = new Box(left, dockTop, content, dockH), LineH = lineH, LineGap = lineGap, PlaySize = play,
                 LyricsType = (shape == PictureShape.Wide ? plan.LyricsBesideVideo : plan.Lyrics).At(u),
             };
             return upright ? Stacked(in layout, plan, cellTop, dockTop, titleH, content, full)

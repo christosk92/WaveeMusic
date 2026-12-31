@@ -35,14 +35,14 @@ internal static class CommonStageFront
                 P.While(() => st.In(1) && Stage.PictureRules.ShowsSpectrum(st.PictureNow.Value, st.SpectrumPref.Value) && st.PictureNow.Value == Stage.PictureKind.Artist, "front:strip",
                     Embed.Comp(new Props(st), static () => new PhotoStrip())),
                 CommonStagePicture.Square(st),
-                P.OnBeat(st, 1, "front:title", P.Fades(() => !P.Bare(st), Stage.Layer with { Key = "stage:title", Children = [CommonStageTitle.Block(p.Title)] })),
-                P.OnBeat(st, 2, "front:panel", p.Pane()),
                 Flow.Show(() => st.In(1) && st.CaptionOn.Value, Stage.Layer with
                 {
-                    // the line moves with the singing: its own slice, so nothing around it is drawn again
+                    // under the title: its veil is no veil over the song's name. The line moves with the singing: its own slice, so nothing around it is drawn again
                     Key = "stage:caption", HitTestVisible = false, HitTestPassThrough = false, RepaintBoundary = true,
                     Enter = new EnterExit(Dy: S.CaptionRise, Opacity: 0f, Active: true), Exit = P.Faded, Transition = S.Swap, Children = [p.Caption()],
                 }),
+                P.OnBeat(st, 1, "front:title", P.Fades(() => !P.Bare(st), Stage.Layer with { Key = "stage:title", Children = [CommonStageTitle.Block(p.Title)] })),
+                P.OnBeat(st, 2, "front:panel", p.Pane()),
                 P.While(() => st.In(1) && st.EndCard.Value, "front:endcard", p.EndCard()),
                 P.OnBeat(st, 2, "front:dock", CommonStageDock.Controls(p)),
                 Flow.Show(() => st.In(2) && P.Bare(st), P.Still("front:hair", new BoxEl
