@@ -359,7 +359,8 @@ internal static class WinUiTrackTable
         var subline = oneLine ? null : Subline(r, setArtist, setAlbum, compact, oneLineMark);
         sublineShown = subline is null ? false : subline.Visible;
         // With notes the column keeps the card's room under the subline: the card itself is drawn there by the row's band, or here when the row has none.
-        Element[] lines = subline is null ? [line] : [line, subline];
+        Element[] lines = subline is null ? [line]
+            : [line, Flow.Show(ArtistsArrived(r), subline with { Layout = WinUiListRules.SublineOpen }, subline)];
         var column = new BoxEl
         {
             Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, Gap = WinUiListRules.TitleGap,
@@ -434,6 +435,22 @@ internal static class WinUiTrackTable
                     },
                 },
             ],
+        };
+    }
+
+    /// <summary>Did the song in this slot stand here without its artists before they came (the connection is back)? Its subline then opens, and the title over it rises
+    /// instead of stepping (<see cref="WinUiListRules.SublineOpen"/>). The motion is declared for that song only: a slot that turns to another one (a sort, a scroll) shows
+    /// that song's line at once.</summary>
+    static Func<bool> ArtistsArrived(BoundRow r)
+    {
+        Track bare = default;   // the song that stands here without its artists
+        return () =>
+        {
+            var song = r.P.Track.ForDisplay;
+            bool known = song.Knows(TrackFields.Artists);
+            if (known && song == bare) return true;
+            bare = known ? default : song;
+            return false;
         };
     }
 

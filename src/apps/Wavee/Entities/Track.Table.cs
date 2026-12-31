@@ -773,6 +773,15 @@ public readonly partial struct Track
         static readonly Signal<bool> s_neverSelecting = new(false);
         Memo<bool>? _hotSettled;
         Memo<bool>? _rowsPending;
+        /// <summary>WHAT THIS TABLE HAS SHOWN of its list, where the structure reveals rows together (<see cref="RowsTogether"/>: there a request in flight
+        /// for a row's credits holds the row, and a hot row's holds the whole list). Once the list has opened with nothing more coming for its first page it
+        /// stays open (<see cref="_listShown"/>), and a row drawn without its credits stays drawn (<see cref="_drawnBare"/>, by track: a change of the list
+        /// rebinds the slots): what the returning connection asks for fills in place, it never puts a skeleton back over what the user is looking at. All of
+        /// it belongs to one list in one scope (<see cref="KeepShownOf"/>).</summary>
+        bool _listShown;
+        readonly HashSet<EntityId> _drawnBare = new();
+        Track.TableSource? _shownOf;
+        uint _shownScope;
         BoundItemsSource<Track>? _rowItems;
         /// <summary>B2 (plan §3.2): the parallel episode-row projection over the SAME view/index space as
         /// <see cref="_rowItems"/> — invalid (<c>default</c>) at every index that isn't an episode row.</summary>
@@ -919,7 +928,8 @@ public readonly partial struct Track
         /// given and nothing is out for it (<see cref="TableRules.RowUnsettled"/>)? Re-evaluated on the membership and on every
         /// track publication (a row landing; a settle, a failure or an answer that did not name a row, whose mark moves publish
         /// the table too). Equality-gated, so the host re-renders on the flip
-        /// only. Twelve rows at most, never per frame.</summary>
+        /// only. Twelve rows at most, never per frame. Where rows reveal together, a list that has been shown stays settled
+        /// (<see cref="_listShown"/>); one nobody has answered yet starts over.</summary>
         bool ComputeHotSettled()
         {
             var src = _args.Value!.Source;
@@ -927,13 +937,50 @@ public readonly partial struct Track
             _ = Entities.Current.Tracks.Changed.Value;   // a row landing, and a settle or failure (a mark move publishes the table)
             int hot = TableRules.HotRows(src.Count);
             bool credits = RowsTogether();
+            if (credits)
+            {
+                KeepShownOf(src, src.State != EdgeState.Unknown);
+                if (_listShown) return true;
+            }
+            bool final = credits && hot > 0;
             for (int i = 0; i < hot; i++)
             {
                 var t = src.At(i);
                 bool paints = TableRules.RowPaints(t.Knows(TrackFields.Face), t.Knows(TrackFields.Artists), t.InFlight, credits);
                 if (t.IsValid && TableRules.RowUnsettled(paints, t.InFlight, t.Answered)) return false;
+                final = final && (!t.IsValid || RowFinal(t));
             }
+            _listShown = final && !TableRules.RowsPending(src.State, src.Count, src.Total);
             return true;
+        }
+
+        /// <summary>What the table has shown (<see cref="_listShown"/>, <see cref="_drawnBare"/>) is <paramref name="src"/>'s, in this scope; for any other list,
+        /// or this one unanswered again (<paramref name="answered"/> false), it is forgotten, so that list opens the way every list does.</summary>
+        void KeepShownOf(TableSource src, bool answered)
+        {
+            uint scope = Entities.ScopeEpoch.Peek();
+            if (answered && scope == _shownScope && src.Equals(_shownOf)) return;
+            _shownOf = src;
+            _shownScope = scope;
+            _listShown = false;
+            _drawnBare.Clear();
+        }
+
+        /// <summary>Is nothing more coming for the face and the credits of this row (<see cref="TableRules.RowFinal"/>)?</summary>
+        static bool RowFinal(Track t) => TableRules.RowFinal(Entities.Current.Tracks.StateOf(t.Slot, (uint)(TrackFields.Face | TrackFields.Artists)));
+
+        /// <summary>Does a mounted row draw its song, where rows reveal together (<see cref="TableRules.RowPaints"/>)? Asked once the table's gate is open, so a row
+        /// it answers for is on screen: one drawn with something missing and nothing coming for it is remembered, and stays drawn while the rest is asked again
+        /// (<see cref="_drawnBare"/>), as long as it can name its song. A row this list has not drawn yet waits as every row does.</summary>
+        internal bool RowDraws(Track t)
+        {
+            if (!t.IsValid) return false;
+            KeepShownOf(_latest.Source, answered: true);
+            bool whole = t.Knows(TrackFields.Face | TrackFields.Artists);
+            bool drawn = !whole && t.Knows(TrackFields.Title) && _drawnBare.Contains(t.Id);
+            bool paints = TableRules.RowPaints(t.Knows(TrackFields.Face), t.Knows(TrackFields.Artists), t.InFlight, withCredits: true, drawn);
+            if (paints && !whole && RowFinal(t)) _drawnBare.Add(t.Id);
+            return paints;
         }
 
         Shape ComputeShape()
@@ -3540,8 +3587,7 @@ public readonly partial struct Track
                 {
                     var t = row.Presentation.Value.Track;
                     _ = Entities.Current.Tracks.Changed.Value;   // an answer that names no field still ends the wait: its settle publishes the table
-                    bool paints = TableRules.RowPaints(t.Knows(TrackFields.Face), t.Knows(TrackFields.Artists), t.InFlight, withCredits: true);
-                    return !TableRules.RowHasData(t.IsValid, paints) || host.RowGateClosed();
+                    return host.RowGateClosed() || !host.RowDraws(t);
                 },
                 Failed: static () => false,
                 Content: () => content,
