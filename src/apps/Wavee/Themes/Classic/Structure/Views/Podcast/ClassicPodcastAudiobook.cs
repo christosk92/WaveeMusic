@@ -108,6 +108,9 @@ internal static class ClassicPodcastAudiobook
         var lay = a.Lay;
         var tags = v.Included && v.IncludedTag.Length > 0 ? new[] { ClassicPodcastKit.Tag(v.IncludedTag, null, Design.Palette.ReadableInk(a.Accent)) } : [];
         string? route = v.KindRoute;
+        // The credits and the facts say more once the book's details and every chapter's length are in, and can take another line then: that line opens, and
+        // what stands under it rides it. The line itself eases, not the block around both: the block's edge covered the facts while the credits opened.
+        LayoutTransition? grows = stage.Pinned ? null : ClassicTierMotion.Resize;
         var words = new List<Element>(6)
         {
             stage.Lead("cp-head:kind", ClassicPodcastKit.Kind(v.Kind, route is { Length: > 0 } ? () => p.OpenRoute(route) : null, tags)),
@@ -118,7 +121,7 @@ internal static class ClassicPodcastAudiobook
         Credit(credits, v.ByLabel, v.Authors, p.OpenUri);
         if (v.Authors.Length > 0 && v.Narrators.Length > 0) credits.Add(new TextSpan("\n"));
         Credit(credits, v.NarratedByLabel, v.Narrators, p.OpenUri);
-        if (credits.Count > 0) words.Add(stage.Words("cp-head:credits", ClassicPodcastKit.Line([.. credits]) with { Key = "cpa-credits" }));
+        if (credits.Count > 0) words.Add(stage.Words("cp-head:credits", ClassicPodcastKit.Line([.. credits]) with { Key = "cpa-credits" }) with { Layout = grows });
         var meta = new List<TextSpan>(4);
         if (v.Rating.Length > 0)
         {
@@ -126,19 +129,14 @@ internal static class ClassicPodcastAudiobook
             meta.Add(new TextSpan(Stars(v)));
         }
         if (v.Meta.Length > 0) meta.Add(new TextSpan((meta.Count > 0 ? P.Dot : "") + string.Join(P.Dot, v.Meta)));
-        if (meta.Count > 0) words.Add(stage.Facts("cp-head:facts", ClassicPodcastKit.Line([.. meta])));
+        if (meta.Count > 0) words.Add(stage.Facts("cp-head:facts", ClassicPodcastKit.Line([.. meta])) with { Layout = grows });
         return
         [
             ClassicPodcastHead.Cover("cpa-cover", stage, new BoxEl
             {
                 Draggable = p.CoverDrag, Children = [Controls.Artwork(v.ArtUrl, lay.Cover, lay.Cover, P.CoverRadius, decodePx: P.CoverDecode)],
             }),
-            // The book's length joins its facts once every chapter's is known, and can take them to a second line: the words ease to the new height, and what
-            // stands under them rides it.
-            stage.Holds(new BoxEl
-            {
-                Key = "cpa-id", Direction = 1, Gap = P.FactsRowGap, MinWidth = 0f, Layout = stage.Pinned ? null : ClassicTierMotion.Resize, Children = words.ToArray(),
-            }),
+            stage.Holds(new BoxEl { Key = "cpa-id", Direction = 1, Gap = P.FactsRowGap, MinWidth = 0f, Children = words.ToArray() }),
         ];
     }
 
