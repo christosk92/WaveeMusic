@@ -1,0 +1,64 @@
+diff --git a/src/FluentGpu.Engine/Media/Playback/Audio/PcmAudioPlayer.cs b/src/FluentGpu.Engine/Media/Playback/Audio/PcmAudioPlayer.cs
+index 79ab536..589bb29 100644
+--- a/src/FluentGpu.Engine/Media/Playback/Audio/PcmAudioPlayer.cs
++++ b/src/FluentGpu.Engine/Media/Playback/Audio/PcmAudioPlayer.cs
+@@ -851,6 +851,9 @@ public sealed partial class PcmAudioSession : IMediaSession
+     private WsolaAudioSource? _activeRateSource;
+     private readonly System.Collections.Generic.Dictionary<long, WsolaAudioSource> _rateSources = new();
+     private long _clockAnchorPosition;
++    // Where on the content clock _position is anchored (0, or the frame a seek became audible at). A voice's start is counted from the session's
++    // first frame, the clock since the anchor: SetActiveVoice brings the start into the clock's count.
++    private long _clockAnchorIndex;
+ 
+     /// <summary>The SESSION's desired pitch-preserving rate (0.5 through 3; the podcast speed); retained while paused. A voice with its
+     /// own rate (#48 E4, <see cref="SetVoiceRatePlan"/>) plays at this × its factor.</summary>
+@@ -875,6 +878,14 @@ public sealed partial class PcmAudioSession : IMediaSession
+         }
+     }
+ 
++    /// <summary>The published position, in frames, at the active voice's own source frame 0: position minus this is where that voice is in its own
++    /// media, whatever joined it, stretched it or was seeked before it. Control thread, after <see cref="SetActiveVoice"/>.</summary>
++    public long ActiveOriginFrames
++        => _clockAnchorPosition + _activeMixerStart - (Volatile.Read(ref _activeRateSource)?.InitialSourceFrame ?? 0);
++
++    /// <summary>The mixer frame the position is counted from: 0, or the frame the last seek became audible at. Control thread.</summary>
++    public long PositionAnchorFrame => _clockAnchorIndex;
++
+     private double ContentFrameAt(double clockFrame)
+     {
+         var source = Volatile.Read(ref _activeRateSource);
+@@ -1192,7 +1203,7 @@ public sealed partial class PcmAudioSession : IMediaSession
+                 _ratePlans.Remove(previousVoice);
+             }
+         }
+-        _activeMixerStart = _voiceStarts.TryGetValue(voiceId, out long start) ? start : 0;
++        _activeMixerStart = _voiceStarts.TryGetValue(voiceId, out long start) ? Math.Max(0, start - _clockAnchorIndex) : 0;
+         if (_rateSources.TryGetValue(voiceId, out var rateSource)) Volatile.Write(ref _activeRateSource, rateSource);
+         _voice = voice;
+         _duration = duration;
+@@ -1373,6 +1384,7 @@ public sealed partial class PcmAudioSession : IMediaSession
+             _position.Reset();
+             _position.Rebase(0, installedPosition);
+             _clockAnchorPosition = installedPosition;
++            _clockAnchorIndex = 0;
+             _sink?.Duration(prepared.Duration);
+             _sink?.Position(TimeSpan.FromSeconds((double)installedPosition / Format.SampleRate));
+             _sink?.SettleTransport();
+@@ -2635,7 +2647,8 @@ public sealed partial class PcmAudioSession : IMediaSession
+     private void RebaseAtSubmit(long submitIndex, long positionFrames)
+     {
+         _activeMixerStart = 0;
+-        _position.Rebase(ContentIndexAt(submitIndex), positionFrames);
++        _clockAnchorIndex = ContentIndexAt(submitIndex);
++        _position.Rebase(_clockAnchorIndex, positionFrames);
+         _clockAnchorPosition = positionFrames;
+         _sink?.SettleTransport();
+     }
+@@ -2701,6 +2714,7 @@ public sealed partial class PcmAudioSession : IMediaSession
+             _position.Reset();
+             _position.Rebase(0, achieved);
+             _clockAnchorPosition = achieved;
++            _clockAnchorIndex = 0;
+             _sink?.Position(TimeSpan.FromSeconds((double)achieved / _format.SampleRate));
+             _sink?.SettleTransport();
+             _seekRebufferActive = false;
