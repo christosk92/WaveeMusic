@@ -231,8 +231,8 @@ public static class ClassicLibraryTiers
         };
     }
 
-    /// <summary>The artist reader's STACKED verb row (Y3) folds shuffle and ↗ into one ⋯ menu when its measured lane is narrower than the whole
-    /// row (<see cref="Artist.ReaderShape.ActionsW"/>, 316), so the row never clips (the Small board's "More: Shuffle, Open artist page").
-    /// An unmeasured lane (≤ 0) folds: the first frame never overflows.</summary>
+    /// <summary>The artist reader's STACKED verb row (Y3) folds shuffle and ↗ into one ⋯ menu when its lane (the reader's form width less the band's
+    /// pads) is narrower than the whole row (<see cref="Artist.ReaderShape.ActionsW"/>, 316), so the row never clips (the Small board's "More: Shuffle,
+    /// Open artist page").</summary>
     public static bool FoldVerbs(float laneWidth) => laneWidth < Artist.ReaderShape.ActionsW;
 }

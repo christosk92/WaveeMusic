@@ -3,8 +3,9 @@
 // What `Entities\Artist.Reader.cs` held beside the picture it draws: the spine's dot and its pitch, the block rows' lane set and options, and the sizes of the
 // head's shimmer bars. They are data, not decisions (WVTH003 allows literals only in `Rules\**`). The band, block and head METRICS that the extent estimator also
 // reads (`Artist.ReaderShape`: the avatar, the circles, the paddings, the stated heights, the two width arms) stay core and the view reads them: renderer ==
-// estimator by identity.
+// estimator by identity. How the reader's parts go from one arm to the next is `ClassicReaderGlide`, below the numbers.
 
+using FluentGpu.Animation;
 using FluentGpu.Dsl;
 using FluentGpu.Foundation;
 
@@ -52,4 +53,41 @@ internal static class ClassicLibraryReaderRules
 
     /// <summary>The meta bar and the title bar of the counted skeleton's head: sized boxes (the deriver needs a measurable shape).</summary>
     public const float ShimmerMetaW = 90f, ShimmerMetaH = 16f, ShimmerTitleW = 180f;
+}
+
+/// <summary>How Classic's artist reader goes from one of its forms to the next (wide, medium, narrow): its parts keep their nodes and glide. All on the docked panel's own slide
+/// (<see cref="ClassicFrameRules.PanelReserveAnim"/>): opening the queue beside the reader is the crossing a user sees most, and page and panel then move as one.</summary>
+internal static class ClassicReaderGlide
+{
+    /// <summary>A width that differs between two forms (a cover's column, Play all folded) eases through real layout, so the songs' right edge stays with the page's on every frame. Nothing is
+    /// cut meanwhile: a cover's shadow reaches outside its box.</summary>
+    public static readonly LayoutTransition Width = ClassicFrameRules.PanelReserveAnim with { ReflowUnclipped = true };
+
+    /// <summary><see cref="Width"/> for a height (an album's head), and for the artist's picture, which changes both and its place.</summary>
+    public static readonly LayoutTransition Height = Width with { Axes = SizeAxes.Height }, Picture = Width with { Axes = SizeAxes.Both, Channels = TransitionChannels.Bounds };
+
+    /// <summary>The same for a slot that cuts what it has no room for yet: the spine's, the one beside an album's title, and the band, whose lower row comes out from behind the word rail.</summary>
+    public static readonly LayoutTransition SlotWidth = ClassicFrameRules.PanelReserveAnim, SlotHeight = SlotWidth with { Axes = SizeAxes.Height };
+
+    /// <summary>A part that only stands elsewhere in the next form (the names, a title, an album's buttons).</summary>
+    public static readonly LayoutTransition Move = new(TransitionChannels.Position, Width.Dynamics);
+
+    static readonly TransitionDynamics s_quick = Width.Dynamics with { DurationMs = ClassicPanelLayout.SlideMs / 2f };
+
+    /// <summary>In half the time, where two parts trade places and the first must be out of the way: an album's buttons that leave a long title's line (and the height that opens for them), the
+    /// title's tail that gives the line back to them, the line under an artist's name that takes a second one.</summary>
+    public static readonly LayoutTransition QuickMove = Move with { Dynamics = s_quick }, QuickHeight = Height with { Dynamics = s_quick }, QuickSlotWidth = SlotWidth with { Dynamics = s_quick };
+
+    /// <summary>The band's verbs stand in two places, so the row of one form gives way to the other's: it comes in on the arms' fade and goes in half of it, so a long name that takes the place
+    /// is not read through it. <paramref name="enters"/> is false on the slot's first render, where the band comes in as one.</summary>
+    public static LayoutTransition VerbsSwap(bool enters) => enters ? s_swap : s_leave;
+    static readonly LayoutTransition s_leave = new(TransitionChannels.None, ClassicArtistTiers.ArmFadeMotion.ToDynamics(), Exit: ClassicTierMotion.SwapFade,
+        ExitDynamics: MotionTok.ControlFaster.ToDynamics());
+    static readonly LayoutTransition s_swap = s_leave with { Enter = ClassicTierMotion.SwapFade };
+
+    /// <summary>The room the artist's name is laid out in while a docked panel's slide changes its own (<paramref name="width"/>). STACKED, where it may take two lines, that is the room it
+    /// <paramref name="lands"/> in: it wraps and takes its size once, on the slide's first frame, instead of at every width on the way (the engine does that only for a text of one size). On one
+    /// line its trim follows the box. NaN: its own.</summary>
+    public static float NameRoom(float lands, float width, bool stacked) => stacked && MathF.Abs(lands - width) > RoomSlack ? lands : float.NaN;
+    const float RoomSlack = 0.5f;
 }
