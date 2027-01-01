@@ -230,7 +230,7 @@ public static partial class Playback
         /// context on this device; the "Let DJ pick" label the session states (<c>dj.interactivity.localized_jump_button</c>, "" = none), the
         /// product's name (<c>context_description</c>, "DJ"), the playing row's segment label (<c>station_subtitle</c>), whether a later segment
         /// is loaded to jump to, and the button's colours (<c>narration.jump.{background,border,icon}.color</c>, ARGB, 0 = not stated).
-        /// <see cref="Remote"/>: another device plays the DJ (its cluster's locks say <c>dj-disallow</c>); this device only controls it, so
+        /// <see cref="Remote"/>: another device plays the DJ (its cluster names a song and its locks say <c>dj-disallow</c>); this device only controls it, so
         /// "Let DJ pick" is the <c>jump</c> signal to it; its labels, the playing row's segment and whether a jump may be sent are what its
         /// cluster states (<see cref="RemoteNow"/>).</summary>
         public readonly record struct Facts(bool Active, string Pick, string Name, string Segment, bool CanJump, uint PickFill, uint PickBorder, uint PickInk,
@@ -241,8 +241,10 @@ public static partial class Playback
         {
             if (s.Own.Kind == Owner.Foreign)
             {
-                if (!s.HasCurrent || s.LiveLockReason != LockReason.Dj) return default;
-                RemoteDj r = RemoteNow;   // the owner's cluster, read by NoteRemoteDj (Playback.Dj.Surfaces.cs)
+                // The owner's DJ is on this deck once its cluster names the song (NoteRemoteDj, Playback.Dj.Surfaces.cs). Its locks alone do
+                // not say so: a push may state them before the first song, and a claim that expires (Ownership.Tick) brings the last ones back
+                // with no push at all. Either way the deck still holds the row from before.
+                if (!s.HasCurrent || s.LiveLockReason != LockReason.Dj || RemoteNow is not { } r) return default;
                 return new Facts(true, r.Pick, r.Name, r.Segment, r.CanJump, r.PickFill, r.PickBorder, r.PickInk, Remote: true);
             }
             if (s_session is not { } x || !x.Context.Equals(s.Context) || !s.HasCurrent) return default;
