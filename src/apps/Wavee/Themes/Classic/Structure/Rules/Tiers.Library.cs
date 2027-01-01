@@ -25,7 +25,7 @@
 // THE NAVIGATOR'S RESTING WIDTH PER TIER (`Policy`, contract 1.21): while the user has never dragged the grip (the stored width is unset or the key's default), the
 // navigator rests at the tier's width: 560 at Huge (C-Library-Huge: the 4-column grid), the artists' reader list 400 (C-LibraryList-Huge); 240 at Small for every kind
 // (C-Library-Small / C-LibraryList-Small, contract 1.22); the key's own 340 / 280 at Standard. The host applies it (it never writes the store); the first drag makes
-// the width the user's for good.
+// the width the user's for good. Between two rests it glides on the docked panel's slide (`NavWidthMotion`): opening the queue narrows the page past a tier's edge.
 //
 // THE GRID'S CELL FLOOR AT SMALL (`Policy.SmallCardCellMin`, contract 1.22): the full grid's size-S cell is 96 there (C-Library-Small: two 96 cells in the 240 navigator;
 // the core's 116 would fit one). The S/M/L steps stay the core's; it moves the mounted grid's floor, never its mount key, so a crossing re-fits the grid in place.
@@ -209,7 +209,7 @@ public static class ClassicLibraryTiers
     public static LibraryTierPolicy Policy { get; } = new()
     {
         HugeNavWidth = HugeNavWidth, HugeReaderNavWidth = HugeReaderNavWidth,
-        SmallNavWidth = SmallNavWidth, SmallReaderNavWidth = SmallNavWidth, SmallCardCellMin = SmallCardCellMin,
+        SmallNavWidth = SmallNavWidth, SmallReaderNavWidth = SmallNavWidth, SmallCardCellMin = SmallCardCellMin, NavWidthMotion = ClassicFrameRules.PanelReserveAnim,
         CompactGridGaps = s_compact.GridGaps, SmallGridGaps = s_small.GridGaps, StandardGridGaps = s_standard.GridGaps, HugeGridGaps = s_huge.GridGaps,
     };
 

@@ -13,7 +13,8 @@
 // Only the list views split (the library's navigator is a list); the grids keep the drill-in.
 // THE NAVIGATOR is the library navigator's: the WinUI ListView item chrome (`SelectorVisualsBound.AccentPill`: the plate and the accent pill) over
 // bound rows (40 art, the 14/20 semibold title over the 12/16 line), one ItemsView mount per row form; its width rests at the library's own (the
-// user's library width once they dragged it there, else the structure's width for the tier); a drag here is this session's.
+// user's library width once they dragged it there, else the structure's width for the tier) and glides between two rests as the library's does; a drag here is this
+// session's.
 // THE SELECTION is the core's (`LocalCollectionPageProps.Selected/Pick`, remembered): a pick writes it, the list's selection model follows it, a key
 // the shown set lacks adopts the first row (the library's rule), and the pane (`Pane`: the library album pane over the local data) re-pushes its key.
 
@@ -114,6 +115,10 @@ internal static partial class CommonLocalCollectionParts
 
         string KindKey => _sp?.Kind ?? "albums";
 
+        /// <summary>The navigator's glide to the next tier's resting width (the structure's, as the library's); null once the width is the user's, here or in the library: no tier
+        /// moves it then.</summary>
+        LayoutTransition? NavGlide() => _navDragged || LibraryViewPrefs.LeftWCustomized(KindKey) ? null : _facts!.Peek().Policies.LibraryTiers.NavWidthMotion;
+
         /// <summary>The navigator's resting width: the library's own for this kind (the user's, once they dragged the library's), else the structure's for
         /// the content tier, else the library key's default.</summary>
         float RestingNav(ThemeFacts facts)
@@ -139,7 +144,7 @@ internal static partial class CommonLocalCollectionParts
             _shown = UseComputed(_compute);
             _items ??= BoundItems.Project(_shown, static s => s.Length, static (s, i) => (uint)i < (uint)s.Length ? s[i] : default, default(NavItem));
             UseEffect(_syncSel);
-            UseEffect(_restNav);
+            UseSignalEffect(_restNav);   // eager, as the library's: the width is written in the commit that crosses, so its glide starts with the docking panel's slide
             UseEffect(_syncDrag);
 
             bool list = page.ListView().Value < 2;
@@ -197,7 +202,8 @@ internal static partial class CommonLocalCollectionParts
                 };
             Element nav = new BoxEl
             {
-                Key = K.NavKey, Direction = 1, Width = _navW!, Shrink = 1f, MinWidth = K.NavMin, MinHeight = 0f, ClipToBounds = true, Animate = Design.Reveal.Resize,
+                Key = K.NavKey, Direction = 1, Width = _navW!, Shrink = 1f, MinWidth = K.NavMin, MinHeight = 0f, ClipToBounds = true,
+                Animate = NavGlide() ?? Design.Reveal.Resize,
                 Children =
                 [
                     new BoxEl
