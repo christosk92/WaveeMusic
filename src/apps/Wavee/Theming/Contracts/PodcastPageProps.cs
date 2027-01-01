@@ -454,8 +454,9 @@ public readonly record struct AudiobookPlace(int PositionMs, float Fraction, int
 /// <summary>The audiobook page's snapshot. Credits are separate lists (authors, narrators) and the facts are labelled rows; a row the data cannot fill is
 /// left off. <see cref="Included"/> false = the book is for sale: <see cref="Price"/> / <see cref="ListPrice"/> and <see cref="BuyLabel"/> replace the
 /// Premium line. All three are empty for a book that is neither in the plan nor for sale: nothing stands there. The hero's label:
-/// <see cref="UpTitle"/> (semibold, "Chapter 9 of 19 · " in the secondary ink when in progress) + <see cref="UpName"/>, <see cref="UpSub"/> under it
-/// (the place binds over it while in progress).</summary>
+/// <see cref="UpTitle"/> (semibold, "Chapter 9 of 19 · " in the secondary ink when in progress) + <see cref="UpName"/> (empty while that chapter's title is
+/// still to come, or when it has none), <see cref="UpSub"/> under it (the place binds over it while in progress). <see cref="NamesMissing"/>: the publisher
+/// sent no chapter titles, said once none is still to come.</summary>
 public sealed record AudiobookView(
     PodcastLoad Load, string Uri, string Title, string Subtitle, string? ArtUrl, uint Tone,
     string Kind, ImmutableArray<string> Genres, bool Included, string IncludedTag,
@@ -487,10 +488,11 @@ public sealed record AudiobookView(
     /// <summary>The chapters are on their way and nothing has said how many: what stands under the contents has no place of its own yet. A theme
     /// holds it back (a placeholder) and draws it when the count is known, where it will stay: content a listener can read never moves.</summary>
     public bool ChaptersUnsized => ChaptersPending && ChapterCount == 0;
-    /// <summary>Every chapter is here and knows its length: the line can be drawn to length (before that it would be re-cut as the lengths land).</summary>
+    /// <summary>Every chapter is here and no length is still to come: the line can be drawn to length (before that it would be re-cut as the lengths land).
+    /// It leaves out a chapter that has none (<see cref="AudiobookChapterVm.LengthMs"/> 0): Spotify answered without one, or left the chapter out.</summary>
     public bool LineKnown { get; init; }
-    /// <summary>The line will not come by itself: a length is missing and none is on its way (Spotify has none, refused it, or its servers failed). A theme
-    /// leaves the line's place empty then and stops saying that it loads. False while <see cref="LineKnown"/>.</summary>
+    /// <summary>The line will not come by itself: lengths are missing and none is on its way (Spotify refused them, its servers failed, or it has none at all).
+    /// A theme leaves the line's place empty then and stops saying that it loads. False while <see cref="LineKnown"/>.</summary>
     public bool LineStopped { get; init; }
 
     /// <summary>How many placeholder rows stand for the chapters while nothing has said how many (the loading page's own count).</summary>

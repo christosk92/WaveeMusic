@@ -221,7 +221,11 @@ internal static class ClassicPodcastAudiobook
         where = new BoxEl { Key = "cpa-where", Direction = 1, MinWidth = 0f, Layout = ClassicTierMotion.Resize, Children = [where] };
         var tools = new List<Element>(3);
         if (v.State == AudiobookState.NotStarted && v.SampleId is not null)
-            tools.Add(Button.Create(v.SampleButton, p.PlaySample, glyph: Icons.Play) with { Key = "cpa-sample", Height = lay.Target, Shrink = 0f, MinWidth = 0f, Layout = Design.Reveal.Join });
+            tools.Add(Button.Create(v.SampleButton, p.PlaySample, glyph: Icons.Play) with
+            {
+                // Its own length comes last and makes it wider: cut at the growing edge, so its words never lie over the speed button.
+                Key = "cpa-sample", Height = lay.Target, Shrink = 0f, MinWidth = 0f, ClipToBounds = true, Layout = Design.Reveal.Join,
+            });
         tools.Add(Embed.Comp(p, static () => new SpeedHost()) with { Key = "cpa-speed", Layout = Design.Reveal.Shift });
         tools.Add(Embed.Comp(p, static () => new SleepHost()) with { Key = "cpa-sleep", Layout = Design.Reveal.Shift });
         // The sample can join after the page is up and send the last button to a second line. The row's reveal hides what is past its moving edge, and a
@@ -382,9 +386,9 @@ internal static class ClassicPodcastAudiobook
             ],
         };
         var view = p.View;
-        // Drawn to length once every length is known (the chapters land before their lengths: segments cut evenly would be re-cut under the eye).
-        // Until then the band stands empty, and the segments fade in where they belong. When a length will not come it stays empty, and the page stops
-        // saying that it loads.
+        // Drawn to length once no length is still to come (the chapters land before their lengths: segments cut evenly would be re-cut under the eye).
+        // Until then the band stands empty, and the segments fade in where they belong. After a refusal or a server fault it stays empty, and the page
+        // stops saying that it loads.
         Element segments = new SkelRegionEl(
             Pending: () => !view.Value.LineKnown, Failed: () => view.Value.LineStopped,
             Content: () => SegmentsOf(a with { V = view.Value }), ShimmerSource: static () => new BoxEl { Height = P.BookSegBand },
@@ -408,22 +412,24 @@ internal static class ClassicPodcastAudiobook
     static Element Segments(float width, ImmutableArray<AudiobookChapterVm> chapters, IReadSignal<AudiobookPlace> place, Action<int> play, bool progress,
         bool finished, bool seek, ColorF accent)
     {
-        int n = chapters.Length;
-        if (n == 0 || width <= 0f) return new BoxEl { Height = P.BookSegBand };
+        // A chapter that has no length is left out, as the book's length and its percentage leave it out.
+        int n = chapters.Length, drawn = 0;
         long total = 0;
-        foreach (var c in chapters) total += Math.Max(1, c.LengthMs);
-        float avail = Math.Max(0f, width - P.BookSegGap * (n - 1));
+        foreach (var c in chapters) if (c.LengthMs > 0) { drawn++; total += c.LengthMs; }
+        if (drawn == 0 || width <= 0f) return new BoxEl { Height = P.BookSegBand };
+        float avail = Math.Max(0f, width - P.BookSegGap * (drawn - 1));
         var widths = new float[n];
         float sum = 0f;
-        for (int i = 0; i < n; i++) { widths[i] = Math.Max(P.BookSegMin, avail * Math.Max(1, chapters[i].LengthMs) / total); sum += widths[i]; }
+        for (int i = 0; i < n; i++) if (chapters[i].LengthMs > 0) { widths[i] = Math.Max(P.BookSegMin, avail * chapters[i].LengthMs / total); sum += widths[i]; }
         float scale = sum > avail && sum > 0f ? avail / sum : 1f;
         var starts = new float[n];
         float x = 0f;
-        var kids = new Element[n];
+        var kids = new List<Element>(drawn);
         for (int i = 0; i < n; i++)
         {
+            starts[i] = Math.Min(x, width);   // where the thumb stands in a chapter left out: between its neighbours
+            if (chapters[i].LengthMs <= 0) continue;
             widths[i] *= scale;
-            starts[i] = x;
             x += widths[i] + P.BookSegGap;
             int index = i;
             float segW = widths[i];
@@ -444,13 +450,13 @@ internal static class ClassicPodcastAudiobook
                 Children = [new BoxEl { Width = segW, Height = P.BookSegH, ZStack = true, Corners = CornerRadius4.All(P.SegRadius), ClipToBounds = true,
                     Fill = Tok.TextPrimary with { A = P.BookSegTrackAlpha }, Children = [fill] }],
             };
-            kids[i] = ToolTip.Wrap(seek
+            kids.Add(ToolTip.Wrap(seek
                 ? seg with
                 {
                     Cursor = CursorId.Hand, Role = AutomationRole.Button, Focusable = true, OnClick = () => play(index),
                     Fill = Tok.FillSubtleTransparent, HoverFill = Tok.FillSubtleSecondary, PressedFill = Tok.FillSubtleTertiary,
                 }
-                : seg with { HitTestVisible = false }, chapters[i].Label);
+                : seg with { HitTestVisible = false }, chapters[i].Label));
         }
         var thumb = new BoxEl
         {
@@ -469,7 +475,7 @@ internal static class ClassicPodcastAudiobook
         return new BoxEl
         {
             ZStack = true, Height = P.BookSegBand,
-            Children = [new BoxEl { Direction = 0, Gap = P.BookSegGap, Height = P.BookSegBand, Children = kids }, thumb],
+            Children = [new BoxEl { Direction = 0, Gap = P.BookSegGap, Height = P.BookSegBand, Children = kids.ToArray() }, thumb],
         };
     }
 
@@ -563,17 +569,37 @@ internal static class ClassicPodcastAudiobook
                 Key = "cpa-about-text", Direction = 1, MinWidth = 0f,
                 Children = [Controls.ExpandableRichTextFlex(v.AboutHtml, Body("").Size, Tok.TextSecondary, Tok.AccentTextPrimary, P.AboutLines, "cpa-about", p.OpenRoute)],
             });
-        var side = new List<Element>(3);
-        if (v.SampleId is not null && v.State != AudiobookState.NotStarted)
-            side.Add(Button.Create(v.SampleButton, p.PlaySample, glyph: Icons.Play) with { Key = "cpa-about-sample", Shrink = 0f, AlignSelf = FlexAlign.Start });
-        if (v.Facts.Length > 0) side.Add(ClassicPodcastKit.Facts(v.Facts, "cpa-facts", grow: ClassicTierMotion.Resize));   // the book's length comes last
+        bool sample = v.SampleId is not null && v.State != AudiobookState.NotStarted;
+        var side = new List<Element>(2)
+        {
+            // The sample and most facts come in answers of their own, often after the page. The box around both opens for them and the rating rides under it;
+            // inside, the sample's slot (the gap under it included) opens and the facts ride under that. One box for both: the engine lands a reveal that
+            // starts below the window's edge at once, and the facts can start there when a sample joins over them, with the rating still in view.
+            new BoxEl
+            {
+                Key = "cpa-about-told", Direction = 1, MinWidth = 0f, Layout = Design.Reveal.Resize,
+                Children =
+                [
+                    new BoxEl
+                    {
+                        Key = "cpa-about-offer", Direction = 1, MinWidth = 0f, Padding = new Edges4(0f, 0f, 0f, sample ? P.ColumnGap : 0f), Layout = Design.Reveal.Resize,
+                        Children = sample
+                            ? [Button.Create(v.SampleButton, p.PlaySample, glyph: Icons.Play) with { Key = "cpa-about-sample", Shrink = 0f, AlignSelf = FlexAlign.Start }]
+                            : [],
+                    },
+                    ClassicPodcastKit.Facts(v.Facts, "cpa-facts", grow: ClassicTierMotion.Resize),   // the book's length comes last
+                ],
+            },
+        };
         if (Rating(a) is { } rating) side.Add(rating);
+        // The column opens as well: a rating that joins would otherwise start the section's own size tween, and while that runs the boxes in here move nothing
+        // that stands under the section, so the similar books would jump.
         var sideBox = new BoxEl
         {
             // Stacked under the text it takes the column's width (the parent aligns Start, which would hug the widest unwrapped child, the sample
             // button, and break the facts' values mid-word).
             Key = "cpa-about-side", Direction = 1, Gap = P.ColumnGap, MinWidth = 0f, Width = a.Lay.AboutBeside ? P.AboutW : float.NaN, Shrink = 0f,
-            AlignSelf = a.Lay.AboutBeside ? FlexAlign.Start : FlexAlign.Stretch,
+            AlignSelf = a.Lay.AboutBeside ? FlexAlign.Start : FlexAlign.Stretch, Layout = Design.Reveal.Resize,
             Children = side.ToArray(),
         };
         return new BoxEl
