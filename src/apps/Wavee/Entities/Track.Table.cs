@@ -3487,6 +3487,7 @@ public readonly partial struct Track
         IReadSignal<Track>? _trackItem;
         IReadSignal<Episode.RowItem>? _episodeItem;
         Element? _seam;
+        float _seamUnder;   // the height of the row the transition lane last stood under
 
         public override Element Render()
         {
@@ -3548,9 +3549,12 @@ public readonly partial struct Track
                 var shost = _host;
                 var sscope = _scope;
                 int sstart = _start;
-                // Mix off: the lane fades out as the rows close over it (ReRow's FLIP); its arrival is drawn by the lane itself (MixSeamProps.Reveal).
-                seam = _seam ??= Embed.Comp(() => new MixSeamLane(() => sscope.Index.Value - sstart, shost.OriginalAt, shost.MixPlaylistSlot, shost.SeamGeometry,
-                    shost.SeamRevealDelay)) with { Key = "mix:seam:host", Layout = MixSeams.LaneExit };
+                // Mix off: the lane fades out as the rows close over it (ReRow's FLIP); its arrival is drawn by the lane itself (MixSeamProps.Reveal). Across a row-height
+                // change it keeps to its row, and only then has it a motion for its place: a drawer that opens or closes over it takes it along on the drawer's own.
+                _seam ??= Embed.Comp(() => new MixSeamLane(() => sscope.Index.Value - sstart, shost.OriginalAt, shost.MixPlaylistSlot, shost.SeamGeometry,
+                    shost.SeamRevealDelay)) with { Key = "mix:seam:host" };
+                seam = _seam.Value with { Layout = shape.RowH == _seamUnder ? MixSeams.LaneExit : MixSeams.LaneShift };
+                _seamUnder = shape.RowH;
             }
             var kids = new List<Element>(4);
             if (head is not null) kids.Add(head.Value);

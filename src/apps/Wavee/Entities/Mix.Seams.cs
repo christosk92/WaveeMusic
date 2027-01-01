@@ -19,6 +19,7 @@
 // Each theme draws the chip and the connector in its own voice (ViewKeys.MixSeam).
 
 using System.Globalization;
+using FluentGpu.Animation;
 using FluentGpu.Dsl;
 using FluentGpu.Foundation;
 using FluentGpu.Hooks;
@@ -48,6 +49,12 @@ public static class MixSeams
     /// <summary>A lane leaving (Mix off, a sort): it fades out while the rows close over it.</summary>
     public static readonly LayoutTransition LaneExit = new(TransitionChannels.Opacity, TransitionDynamics.Tween(Design.Motion.Faster, Easing.FluentAccelerate),
         Exit: new EnterExit(Opacity: 0f, Active: true));
+
+    /// <summary>A lane under a row whose height a window tier changes: it goes to its new place on the rows' own placement motion.</summary>
+    public static LayoutTransition LaneShift => LaneExit with
+    {
+        Channels = TransitionChannels.Position | TransitionChannels.Opacity, Dynamics = MotionTok.ItemPlacement.ToDynamics(), ExitDynamics = LaneExit.Dynamics,
+    };
 
     /// <summary>What one pair's chip says.</summary>
     public readonly record struct Face(bool Shown, MixSeamKind Kind, string Label, string Note);
@@ -119,8 +126,8 @@ internal sealed class MixSeamLane(Func<int> display, Func<int, int> originalAt, 
     Func<int, float> revealDelay) : Component
 {
     readonly Func<int, float> _revealDelay = revealDelay;
-    /// <summary>Decided once, at the lane's first render: −1 born at rest, else the delay its timeline draws in after.</summary>
-    float _reveal = float.NaN;
+    /// <summary>The chip has been drawn: from then on the lane is at rest, and only shifts with the rows.</summary>
+    bool _drawn;
     readonly Func<int> _display = display;
     readonly Func<int, int> _originalAt = originalAt;
     readonly Func<int> _playlist = playlistSlot;
@@ -149,13 +156,15 @@ internal sealed class MixSeamLane(Func<int> display, Func<int, int> originalAt, 
         }).Value;
         _pl = s.Playlist;
         _index = s.Index;
-        if (float.IsNaN(_reveal)) _reveal = _revealDelay(_display());
         if (!s.Face.Shown || g.Lane <= 0f) return new BoxEl { Key = "mix:seam:none", Height = g.Lane, Shrink = 0f };
+        // −1: at rest; else the delay its timeline draws in after, for a lane that came with Mix turning on.
+        float reveal = _drawn ? -1f : _revealDelay(_display());
+        _drawn = true;
         var props = new MixSeamProps
         {
             Label = s.Face.Label, Kind = s.Face.Kind, Note = s.Face.Note, Selected = s.Selected, Open = _open,
             Name = Strings.Mix.Seam.Name(s.Face.Note.Length > 0 ? s.Face.Label + " · " + s.Face.Note : s.Face.Label),
-            LaneHeight = g.Lane, Indent = g.Indent, Lead = g.Lead, Reach = g.Reach, Touch = g.Touch, Reveal = _reveal,
+            LaneHeight = g.Lane, Indent = g.Indent, Lead = g.Lead, Reach = g.Reach, Touch = g.Touch, Reveal = reveal,
         };
         return new BoxEl
         {

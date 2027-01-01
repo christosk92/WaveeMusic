@@ -162,7 +162,7 @@ internal static partial class WinUiDetailFrame
         // The whole square, standing `lift` above the page's top.
         BoxEl Square(Element cover) => new()
         {
-            Key = "square", Direction = 1, Width = width, Height = width, Shrink = 0f, Margin = new Edges4(0f, -lift, 0f, 0f), Animate = HeroLiftMotion,
+            Key = "square", Direction = 1, Width = width, Height = width, Shrink = 0f, Margin = new Edges4(0f, -lift, 0f, 0f), Animate = HeroPlaceMotion,
             Children = [Embed.Comp(new ZoomProps(id.CoverUrl ?? "", cover), static () => new CoverZoom())],
         };
     }
