@@ -107,6 +107,10 @@ internal sealed class ShyStage
     /// <summary>A photograph has gone from under the words and the buttons on it: they take the page's own colours.</summary>
     public bool Paper { get; private set; }
 
+    /// <summary>The page has left its top, so the pieces are on their ways, outside the boxes they are laid out in: a box that eases to another size may not clip to it
+    /// meanwhile, or it cuts them away. As of this render: a head that goes over to another form is drawn anew, and leaving the top alone draws nothing.</summary>
+    public bool UnderWay { get; private set; }
+
     /// <summary>The head stands in the bar, or opens for an edit begun on the way there: its rows do not glide to another arrangement (that would carry the pieces off their
     /// ways), nor clip what has left them.</summary>
     public bool Pinned { get; private set; }
@@ -144,7 +148,7 @@ internal sealed class ShyStage
         _turning = new ShyInput(Prop.Of(() => !turned.Value), _reopenTurned);
         _docking = new ShyInput(Prop.Of(() => !docked.Value), _reopenDocked);
         (_docked, _turned, _barred, _yields) = (ShyTakes.From(docked), ShyTakes.From(turned), ShyTakes.From(barred), Prop.Of(() => !barred.Value));
-        (Travel, Moved, Gone, Barred, Paper, Pinned) = (travel, moved, gone, barred, paper.Value, travel is not null && (gone.Value || edits));
+        (Travel, Moved, Gone, Barred, Paper, UnderWay, Pinned) = (travel, moved, gone, barred, paper.Value, travel is not null && moved.Peek(), travel is not null && (gone.Value || edits));
     }
 
     /// <summary>The head is <paramref name="height"/> tall now. A list keeps its rows in place when what stands over them grows, and takes that from the page's offset: the
