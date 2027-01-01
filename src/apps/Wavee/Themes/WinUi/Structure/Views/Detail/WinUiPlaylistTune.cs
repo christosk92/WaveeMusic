@@ -1,6 +1,6 @@
 // ── Themes/WinUi/Structure/Views/Detail/WinUiPlaylistTune.cs — WinUI's Tune strip (owner, 2026-11-18: "not a dialog but a nicer experience") ────────────
 //
-// Inline under the list bar while Tune is open, in place of the old centred dialog: a card on the layer wearing the AI stroke (`WinUiTuneRules`), its head
+// Inline under the list bar while Tune is open, in place of the old centred dialog: a card on the layer (its measures: `WinUiTuneRules`), its head
 // (the sparkle tile; "Tune this mix" over the line that says what the mix follows, that it is rebuilding, or that the last pick failed; Reset while tuned;
 // the close), then the directions as the stock filter chips. A chip applies at once: the mix's own direction is on, and while one applies that one is on,
 // the others wait and the head's ring turns. The strip stays open after a pick, so the next direction is one click away.
@@ -56,7 +56,7 @@ internal static class WinUiPlaylistTune
         return new BoxEl
         {
             Key = "tune-strip", Direction = 1, Gap = T.StripGap, Padding = Edges4.All(T.StripPad), MinWidth = 0f,
-            Corners = Radii.CardAll, Fill = Prop.Of(static () => Tok.FillCardDefault), BorderBrush = T.Stroke, BorderWidth = T.StrokeWidth,
+            Corners = Radii.CardAll, Fill = Prop.Of(static () => Tok.FillCardDefault), BorderColor = Prop.Of(static () => Tok.StrokeCardDefault), BorderWidth = 1f,
             Children =
             [
                 new BoxEl { Key = "tune-strip:head", Direction = 0, Gap = T.HeadGap, AlignItems = FlexAlign.Center, MinWidth = 0f, Children = head.ToArray() },
@@ -65,11 +65,11 @@ internal static class WinUiPlaylistTune
         };
     }
 
-    /// <summary>The sparkle tile: the AI wash under the sparkle.</summary>
+    /// <summary>The sparkle on its tile.</summary>
     static Element Tile() => new BoxEl
     {
         Width = T.TileEdge, Height = T.TileEdge, Shrink = 0f, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center,
-        Corners = Radii.ControlAll, Gradient = T.LitWash,
+        Corners = Radii.ControlAll, Fill = Prop.Of(static () => R.Layer.RowHover),
         Children = [Icon(Icons.RefineSparkle, T.TileGlyph, T.Sparkle)],
     };
 

@@ -152,7 +152,7 @@ public static class WinUiHeroBalance
     /// <summary>The forms, roomiest first: everything worded; Share in "…"; glyphs; Tune in "…" too.</summary>
     static readonly Fold[] s_worded = [new(true, false, false), new(true, true, false), new(false, true, false), new(false, true, true)];
 
-    /// <summary>The stacked (Compact) hero's forms: its actions are glyphs already.</summary>
+    /// <summary>The Compact hero's forms: its actions are glyphs already.</summary>
     static readonly Fold[] s_glyphs = [new(false, false, false), new(false, true, false), new(false, true, true)];
 
     /// <summary>The forms a hero steps through (<paramref name="worded"/>: the horizontal hero, whose roomiest form carries words).</summary>
@@ -188,12 +188,6 @@ public static class WinUiHeroBalance
             n++;
         }
     }
-
-    /// <summary>Do the words beside the cover hold the row in its tightest form (glyphs, Share and Tune in the "…") in <paramref name="measure"/>?
-    /// No: the side-by-side hero stacks instead (a short window too narrow for the short hero). <paramref name="stacked"/> (the last answer was
-    /// stacked) asks <see cref="WinUiDetailRules.FoldHold"/> more to come back beside, so the hero never flips on a pixel.</summary>
-    public static bool FitsBeside(in Parts p, float measure, bool stacked)
-        => Width(in p, s_worded[^1]) <= measure - WinUiDetailRules.FoldSlack - (stacked ? WinUiDetailRules.FoldHold : 0f);
 
     /// <summary>The roomiest form whose row fits <paramref name="measure"/> (with <see cref="WinUiDetailRules.FoldSlack"/>); a form roomier than
     /// <paramref name="previous"/> (the last answer, -1: none) must fit <see cref="WinUiDetailRules.FoldHold"/> more. The last form when none fits.</summary>
