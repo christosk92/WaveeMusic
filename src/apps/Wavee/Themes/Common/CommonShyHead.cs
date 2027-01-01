@@ -38,9 +38,10 @@ internal readonly record struct ShyPlace(string Key, ScrollHandle Scroll, Action
 internal static class CommonShyHead
 {
     /// <summary><paramref name="host"/> (a <see cref="ShyHeadHost"/>) pinned to the page's top: a child of the page's own column, or a list's slot. It keeps the head's
-    /// whole height in the layout, so it lets the pointer through to what has scrolled under it.</summary>
-    public static BoxEl Pin(string key, Element host)
-        => new BoxEl { Key = key, Direction = 1, MinWidth = 0f, EntranceGroup = true, HitTestPassThrough = true, Children = [host] }.Sticky(0f);
+    /// whole height in the layout, so it lets the pointer through to what has scrolled under it. In a box of its own within the page it names the page
+    /// (<paramref name="scope"/>, the <c>ScrollScope</c> it stays pinned for): without one it lets go at the end of the box it stands in.</summary>
+    public static BoxEl Pin(string key, Element host, string? scope = null)
+        => new BoxEl { Key = key, Direction = 1, MinWidth = 0f, EntranceGroup = true, HitTestPassThrough = true, Children = [host] }.Sticky(0f, scope);
 }
 
 /// <summary>A head's plan, its input and the boxes its pieces go in: each on its way into the bar, measured where the plan reads it, with the input it has while it can be

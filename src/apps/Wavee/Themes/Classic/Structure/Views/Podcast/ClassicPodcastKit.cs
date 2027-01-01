@@ -4,7 +4,8 @@
 //
 //   Page(...)        the cover-tone ground under the page; from Small up a row of [the cover column (the rail's layer fill, its own scroller, as Classic's
 //                    detail rail) | the list column (the page's scroller)]; at Compact one scroller, the column stacked over the list, its first parts the
-//                    page's pinned head (`ClassicPodcastHead`). The two forms are a declared swap (`ClassicTierMotion.SwapFade`).
+//                    page's pinned head (`ClassicPodcastHead`). The two forms are a declared swap (`ClassicTierMotion.SwapFade`). A book in the library's column takes
+//                    them by its own room, and there one opens as the other closes (`ClassicPodcastLayout.Slides`).
 //   Kind / Title / Sub / Line   the column's words: the kind line (a link where it has a hub) with its tags, the 28/36 title (22/28 for an episode),
 //                    the 14/20 secondary sub, the 12/18 lines.
 //   Ledger(...)      the listened bar: played, in progress, to go, new, each a segment drawn to its count, and its words under it.
@@ -73,11 +74,13 @@ internal static class ClassicPodcastKit
     public const string PageScope = "cp-page";
 
     /// <summary>The episode's and the book's page (see the file header). Beside the list the cover column is <paramref name="column"/> (no padding). Over it
-    /// (Compact) that is null, <paramref name="head"/> (<see cref="ClassicPodcastHead.Of"/>) is pinned to the top of the one scroller, and what follows it of the
+    /// (<see cref="ClassicPodcastLayout.Stacked"/>) that is null, <paramref name="head"/> (<see cref="ClassicPodcastHead.Of"/>) is pinned to the top of the one scroller, and what follows it of the
     /// column (<paramref name="rest"/>) scrolls under its band with the list column's content, <paramref name="main"/> (no padding).
-    /// <paramref name="scroll"/> is the list scroller's handle (at Compact: the one scroller's). ONE tree at every tier: the list scroller, the pinned box and
-    /// the list keep their places (and the scroll) across a crossing, and the column's parts are a declared swap.</summary>
-    public static Element Page(string key, ClassicPodcastLayout lay, uint tone, Element? column, Element head, Element? rest, Element main, ScrollHandle scroll)
+    /// <paramref name="scroll"/> is the list scroller's handle (stacked: the one scroller's). ONE tree at every tier: the list scroller, the pinned box and
+    /// the list keep their places (and the scroll) across a crossing, and the column's parts are a declared swap. On a page whose forms trade places in motion
+    /// (<see cref="ClassicPodcastLayout.Slides"/>) <paramref name="trade"/> says that they are, and how.</summary>
+    public static Element Page(string key, ClassicPodcastLayout lay, uint tone, Element? column, Element head, Element? rest, Element main, ScrollHandle scroll,
+        FormTrade trade = FormTrade.None)
     {
         BoxEl mainBox = new()
         {
@@ -85,8 +88,23 @@ internal static class ClassicPodcastKit
             Padding = new Edges4(lay.MainPad, 0f, lay.MainPad, P.MainFoot + R.Space.DockReserve), Children = [main],
         };
         if (lay.Stacked) mainBox = mainBox.StickyClip(lay.BandH);
-        Element place = CommonShyHead.Pin("cp-head-place", head);
-        Element body = new BoxEl { Direction = 1, MinWidth = 0f, Children = rest is null ? [place, mainBox] : [place, Rest(rest, lay.BandH), mainBox] };
+        Element place = CommonShyHead.Pin("cp-head-place", head, lay.Slides ? PageScope : null);
+        Element[] over = rest is null ? [place] : [place, Rest(rest, lay.BandH)];
+        // In the library's column what stands over the list is one box (beside the cover column: the list's top space). It opens and closes whole, and the list rides its
+        // foot; over a list that is scrolled it opens out of sight, and the scroller holds the line that is read. Between two trades it has no motion of its own: a part in
+        // it that grows carries the list itself, as at Compact.
+        if (lay.Slides)
+            over =
+            [
+                new BoxEl
+                {
+                    Key = "cp-over", Direction = 1, MinWidth = 0f, MinHeight = P.ColumnPadTop, Children = over,
+                    // Closed, it cuts what still fades in it: the head in the band, which would stand on the rows that come out from under it.
+                    ClipToBounds = !lay.Stacked,
+                    Layout = trade == FormTrade.Seen ? ClassicTierMotion.Resize : null,
+                },
+            ];
+        Element body = new BoxEl { Direction = 1, MinWidth = 0f, Children = [.. over, mainBox] };
         return ListPage(key, lay, tone, column is null ? null : new BoxEl
             {
                 Key = "cp-column-wide", Direction = 1, Gap = P.ColumnGap, MinWidth = 0f, Enter = ClassicTierMotion.SwapFade, Exit = ClassicTierMotion.SwapFade,
@@ -96,7 +114,20 @@ internal static class ClassicPodcastKit
             {
                 Key = "cp-scroll:" + key, ScrollKey = "cp-scroll:" + key, Grow = 1f, Basis = 0f, MinWidth = 0f, MinHeight = 0f, Handle = scroll,
                 EdgeCues = ScrollEdgeCues.None,
+                // The scroller picks the line it holds a frame before it has to: beside the cover column it always has one. With the cover over the list it holds only
+                // while that opens; what grows there later moves the list in motion.
+                Anchoring = lay.Slides && trade == (lay.Stacked ? FormTrade.Unseen : FormTrade.None),
             });
+    }
+
+    /// <summary>The two forms of a page trading places in motion (<see cref="Page"/>).</summary>
+    public enum FormTrade : byte
+    {
+        None,
+        /// <summary>What stands over the list opens or closes, and the list rides its foot.</summary>
+        Seen,
+        /// <summary>It opens over a list that is scrolled, out of sight: there at once, and the scroller holds the line that is read.</summary>
+        Unseen,
     }
 
     /// <summary>What follows the pinned head of a column that stands over the list: cut at the foot of its <paramref name="band"/>, on the column's layer fill, which goes on
@@ -122,9 +153,20 @@ internal static class ClassicPodcastKit
 
     /// <summary>The show page's form of <see cref="Page"/>: the list column is ONE virtualised list (the page's scroller at every tier). From Small up the
     /// cover column stands beside it in its frame; at Compact the frame is empty and hidden and the list's first items carry the column. One row at
-    /// every tier, so a crossing never re-parents the list (its scroll and its mounted rows survive).</summary>
+    /// every tier, so a crossing never re-parents the list (its scroll and its mounted rows survive). Where the two forms trade places in motion
+    /// (<see cref="ClassicPodcastLayout.Slides"/>) the frame stays and closes to no width instead.</summary>
     public static Element ListPage(string key, ClassicPodcastLayout lay, uint tone, Element? column, Element list)
-        => new BoxEl
+    {
+        Element? held = column is null ? null : ScrollView(new BoxEl
+        {
+            Direction = 1, Gap = P.ColumnGap, MinWidth = 0f,
+            Padding = new Edges4(P.ColumnPadStart, P.ColumnPadTop, P.ColumnPadEnd, P.ColumnPadBottom + R.Space.DockReserve),
+            Children = [column],
+        }) with { Key = "cp-column-scroll:" + key, Grow = 1f, MinHeight = 0f, EdgeCues = ScrollEdgeCues.None };
+        // A column that closes keeps what it holds while it does: the scroller fades out whole.
+        if (lay.Slides && held is not null)
+            held = new BoxEl { Key = "cp-column-held", Direction = 1, Grow = 1f, MinWidth = 0f, MinHeight = 0f, Exit = ClassicTierMotion.SwapFade, Children = [held] };
+        return new BoxEl
         {
             Key = "cp-page:" + key, Direction = 0, Grow = 1f, MinWidth = 0f, MinHeight = 0f, ClipToBounds = true, Fill = Ground(tone), AlignItems = FlexAlign.Stretch,
             ScrollScope = PageScope,
@@ -132,21 +174,14 @@ internal static class ClassicPodcastKit
             [
                 new BoxEl
                 {
-                    Key = "cp-column", Direction = 1, Width = lay.Stacked ? 0f : lay.ColumnW, Visible = !lay.Stacked, Shrink = 0f, MinHeight = 0f, ClipToBounds = true,
-                    Fill = Tok.FillLayerDefault,
-                    Children = column is null ? [] :
-                    [
-                        ScrollView(new BoxEl
-                        {
-                            Direction = 1, Gap = P.ColumnGap, MinWidth = 0f,
-                            Padding = new Edges4(P.ColumnPadStart, P.ColumnPadTop, P.ColumnPadEnd, P.ColumnPadBottom + R.Space.DockReserve),
-                            Children = [column],
-                        }) with { Key = "cp-column-scroll:" + key, Grow = 1f, MinHeight = 0f, EdgeCues = ScrollEdgeCues.None },
-                    ],
+                    Key = "cp-column", Direction = 1, Width = lay.Stacked ? 0f : lay.ColumnW, Visible = !lay.Stacked || lay.Slides, Shrink = 0f, MinHeight = 0f, ClipToBounds = true,
+                    Fill = Tok.FillLayerDefault, Layout = lay.Slides ? ClassicTierMotion.WidthReflow : null,
+                    Children = held is null ? [] : [held],
                 },
                 list,
             ],
         };
+    }
 
     // ══ 2. THE COLUMN'S WORDS ═══════════════════════════════════════════════════════════════════════════════════════════════
 

@@ -1,13 +1,19 @@
 // ── Themes/Classic/Structure/Rules/Tiers.Podcast.cs — Classic's podcast pages v2 per window tier (the show, the episode, the audiobook) ─────────────
 //
 // The concept `winui-podcast-v2.html` (theme=classic): an album page. A cover column on the left that stays while the list scrolls (280 from 1008, 240
-// below), stacked over the list at Compact (one scroller; a 120 cover, a 200 still). The episode page keeps the chapters and the transcript side by side
+// below), stacked over the list at Compact (one scroller; a 120 cover, a 200 still) and, for a book, in a narrow library column. The episode page keeps the chapters and the transcript side by side
 // only at Standard and up; below, the transcript is a tab. A row click opens its episode at every
 // width. Compact targets are 40 (owner rule), 32 elsewhere (Classic's control height).
 //
 // The WINDOW tier (`ctx.Tier().Window`): Compact < 528, Small 528-1007, Standard 1008-1919, Huge >= 1920 (Classic's ladder, `ClassicTiers`). A view reads
 // `ClassicPodcastTiers.Of(ctx.Tier())` and never compares a width (WVTH013).
+//
+// A BOOK IN THE LIBRARY'S COLUMN (`PodcastPagePlace.Embedded`) reads `InColumn` instead: beside the list of books the window says nothing about its room (376 of a 680
+// window, 524 of a 1060 one). Where the cover column would leave the chapters less than `MainMinW` it stands over them, as at Compact. The page picks that form from its
+// own width (`Form`); the rung (`Beside`) is the same edge on the facts, for its first frame. Only the arrangement follows the room: the controls keep the window
+// tier's sizes.
 
+using FluentGpu.Foundation;
 using Wavee.Theming;
 using Wavee.Theming.Contracts;
 using P = Wavee.Themes.Classic.ClassicPodcastRules;
@@ -18,7 +24,8 @@ namespace Wavee.Themes.Classic;
 public sealed record ClassicPodcastLayout
 {
     public required WidthTier Tier { get; init; }
-    /// <summary>The cover column stands over the list (Compact): one scroller, the column's parts in a narrower form, the first of them the page's pinned head.</summary>
+    /// <summary>The cover column stands over the list (Compact, and a narrow library column): one scroller, the column's parts in a narrower form, the first of them the
+    /// page's pinned head.</summary>
     public required bool Stacked { get; init; }
     /// <summary>The band that head ends in: what the page's scroller has pinned at its top (0 beside the list).</summary>
     public float BandH => Stacked ? Detail.BandLayout.Height : 0f;
@@ -29,7 +36,7 @@ public sealed record ClassicPodcastLayout
     public required float StillW { get; init; }
     /// <summary>A control's height: 32, Compact's 40.</summary>
     public required float Target { get; init; }
-    /// <summary>The list's side padding (24; 16 at Compact).</summary>
+    /// <summary>The list's side padding (24; 16 when stacked, the column's own).</summary>
     public required float MainPad { get; init; }
     /// <summary>A row shows its one line of description (not at Compact).</summary>
     public required bool RowDescription { get; init; }
@@ -43,6 +50,13 @@ public sealed record ClassicPodcastLayout
     public required bool FollowGlyph { get; init; }
     /// <summary>The filters are a 40 menu button (Compact) instead of the words rail.</summary>
     public required bool FilterMenu { get; init; }
+    /// <summary>A row of the book's contents (36; Compact's 44).</summary>
+    public required float TocRowH { get; init; }
+    /// <summary>A chapter's segment of the whole book's line plays it (not at Compact: too small to touch).</summary>
+    public required bool SegmentsPlay { get; init; }
+    /// <summary>The two forms trade places on a page where nothing else moves (the library's column): the cover column closes and opens through layout and the list rides
+    /// it. On a route the content card glides at that edge and carries the page.</summary>
+    public bool Slides { get; init; }
 }
 
 /// <summary>Classic's podcast pages' tier records.</summary>
@@ -52,7 +66,7 @@ public static class ClassicPodcastTiers
     {
         Tier = WidthTier.Standard, Stacked = false, ColumnW = P.ColumnW, Cover = P.ColumnW - P.ColumnPadStart - P.ColumnPadEnd,
         StillW = P.ColumnW - P.ColumnPadStart - P.ColumnPadEnd, Target = P.Target, MainPad = P.MainPad, RowDescription = true,
-        TwoCards = true, CardsH = P.CardsH, AboutBeside = true, FollowGlyph = true, FilterMenu = false,
+        TwoCards = true, CardsH = P.CardsH, AboutBeside = true, FollowGlyph = true, FilterMenu = false, TocRowH = P.TocRowH, SegmentsPlay = true,
     };
 
     public static readonly ClassicPodcastLayout Huge = Standard with { Tier = WidthTier.Huge };
@@ -66,8 +80,21 @@ public static class ClassicPodcastTiers
     public static readonly ClassicPodcastLayout Compact = Small with
     {
         Tier = WidthTier.Compact, Stacked = true, ColumnW = 0f, Cover = P.CoverStacked, StillW = P.StillStacked, Target = P.TargetCompact,
-        MainPad = P.MainPadCompact, RowDescription = false, CardsH = P.CardsHCompact, FollowGlyph = true, FilterMenu = true,
+        MainPad = P.MainPadCompact, RowDescription = false, CardsH = P.CardsHCompact, FollowGlyph = true, FilterMenu = true, TocRowH = P.TocRowHCompact, SegmentsPlay = false,
     };
+
+    /// <summary>The rung from which the library's column holds a book's cover column beside its chapters: that column, the list's padding and <see cref="P.MainMinW"/>
+    /// (640). A narrower column gives it up at once, a wider one takes it back with the detail page's hold. One rung for every window tier, though Small's cover column
+    /// is 40 narrower: there the list of books grows by 100 at a content width of 880, so an edge of its own would trade the two forms four times within 150 DIP.</summary>
+    public static NamedRung Beside { get; } = new("classic.podcast.beside",
+        new TierEdge(P.ColumnW + P.MainPad + P.MainPad + P.MainMinW, NarrowHold: 0f, WidenHold: ClassicDetailTiers.ModeHold), RungAxis.Content);
+
+    /// <summary>The same edge as a ladder, for the page that picks its form from its own width: 0 the cover over the chapters, 1 beside them.</summary>
+    public static TierLadder Form { get; } = TierLadder.Of(Beside.Edge);
+
+    /// <summary>What that page picks its form from until it has a width: one on the side of the edge the library measured its column on.</summary>
+    public static float FormSeed(in TierFacts facts)
+        => facts.Policy is { } policy && policy.IndexOfRung(Beside.Id) >= 0 && facts.Rung(Beside.Id) ? Beside.Edge.At : 0f;
 
     /// <summary>The window tier's record; where the CONTENT region is narrower than Standard (an inline panel beside a Standard window: the queue), the
     /// side-by-side forms of the list column (the chapters beside the transcript, About beside the facts) give way, so nothing is squeezed.</summary>
@@ -76,6 +103,17 @@ public static class ClassicPodcastTiers
         if (facts.Policy is null) return Standard;
         var l = For(facts.Window);
         return l.TwoCards && facts.Content < WidthTier.Standard ? l with { TwoCards = false, AboutBeside = false } : l;
+    }
+
+    /// <summary>The record of a book in the library's column in one <paramref name="form"/> (<see cref="Form"/>): <see cref="Of"/>'s, with the cover over the chapters
+    /// where the column is too narrow to hold both.</summary>
+    public static ClassicPodcastLayout InColumn(in TierFacts facts, int form)
+    {
+        var l = Of(in facts) with { Slides = true };
+        return l.Stacked || form > 0 ? l : l with
+        {
+            Stacked = true, ColumnW = 0f, Cover = P.CoverStacked, StillW = P.StillStacked, MainPad = P.MainPadCompact, TwoCards = false, AboutBeside = false,
+        };
     }
 
     public static ClassicPodcastLayout For(WidthTier tier) => tier switch

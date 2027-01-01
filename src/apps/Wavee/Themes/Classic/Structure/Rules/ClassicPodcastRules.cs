@@ -18,6 +18,13 @@ internal static class ClassicPodcastRules
     public const float ColumnW = 280f, ColumnSmallW = 240f;
     public const float ColumnPadTop = 24f, ColumnPadEnd = 12f, ColumnPadBottom = 24f, ColumnPadStart = 16f, ColumnPadStacked = 16f, ColumnGap = 12f;
     public const float MainPad = 24f, MainPadCompact = 16f, MainFoot = 40f;
+    /// <summary>The narrowest a book's chapters stand beside its cover in the library's column: a row keeps its number, a name you can read, the time left and its
+    /// start. Any narrower and the cover goes over them.</summary>
+    public const float MainMinW = 312f;
+    /// <summary>The step such a page reads its own width in: the library column's, so that both find the edge at the same window.</summary>
+    public const float RoomStep = 8f;
+    /// <summary>How long the two forms take to trade places there: the glide, and a few frames for the crossing's own.</summary>
+    public const float TradeMs = ClassicTierMotion.ReflowMs + 48f;
     public const float CoverStacked = 120f, StillStacked = 200f, CoverRadius = 8f, StillAspect = 16f / 9f;
     public const int CoverDecode = 512;
     /// <summary>The cover-tone ground under the whole page (dark: the cover's hue sunk to the dark background; light: a whisper of it).</summary>
