@@ -75,8 +75,6 @@ public sealed class PodcastShowScreen : Component
         _rater ??= new PodcastRater(hp.Subject, m.RateFacts);
         var rateState = UseComputed(_rater.Compute);
         UseEffect(m.Demand, DepKey.From((int)epoch));
-        UseEffect(m.DemandRows);
-        UseEffect(m.DemandTrailer);
         UseEffect(m.SeedSelection);
         UseEffect(_syncLease);
         UseEffect(_cleanup, DepKey.Empty);
@@ -125,7 +123,7 @@ public sealed class PodcastShowScreen : Component
             CoverDrag = PodcastPages.CoverDrag(hp.Subject),
             CardMenu = m.CardMenu,
             PlayCard = m.PlayCard,
-            Retry = hp.Subject.IsValid ? () => PodcastPages.Retry(hp.Subject) : null,
+            Retry = hp.Subject.IsValid ? () => PodcastPages.Retry(hp.Subject, trailer: true) : null,
         };
         return Slots.View(ViewKeys.PodcastShowPage, _props);
     }
@@ -245,8 +243,7 @@ sealed class ShowModel
     public readonly Func<PodcastShowView> ComputeView;
     public readonly Func<string?> ComputePlaying;
     public readonly Action<PodcastFilter> SetFilter;
-    public readonly Action ToggleSort, MarkFreshPlayed, ClearFilter, LoadMore, ToggleFollow, PlayTrailer, PlaySmart, Demand, DemandRows, DemandTrailer,
-        SeedSelection;
+    public readonly Action ToggleSort, MarkFreshPlayed, ClearFilter, LoadMore, ToggleFollow, PlayTrailer, PlaySmart, Demand, SeedSelection;
     public readonly Action? Share;
     public readonly Action<string?> Select;
     public readonly Action<PodcastPaneTab> SetPaneTab;
@@ -427,7 +424,7 @@ sealed class ShowModel
             var show = ShowOf();
             if (!show.IsValid) return;
             Fetch.Resume(show.Id);
-            PodcastPages.Open(show);
+            PodcastPages.Open(show, trailer: !plain);
             Entities.Ensure(show, ShowFields.All);
             if (Entities.Current.Edges.ShowEpisodes.State(show.Slot) == EdgeState.Unknown) return;
             string uri = show.Uri.Text;
@@ -435,25 +432,6 @@ sealed class ShowModel
             if (verdict != ListFreshness.Verdict.Paint)
                 Entities.RefreshEdge(FetchEdge.ShowEpisodes, show.Slot,
                     verdict == ListFreshness.Verdict.PaintThenRevalidate ? FetchPriority.Prefetch : FetchPriority.Visible);
-        };
-        DemandRows = () =>
-        {
-            _ = Entities.ScopeEpoch.Value;
-            var scope = Entities.Current;
-            _ = scope.Edges.ShowEpisodes.Changed.Value;
-            if (!Subject.IsValid || !scope.Shows.TryGetSlot(Subject.Id, out int show)) return;
-            var slots = scope.Edges.ShowEpisodes.Targets(show);
-            if (slots.Length > 0) Entities.Ensure(scope.Episodes, slots, (uint)ShowListRules.RowDemand);
-        };
-        DemandTrailer = () =>
-        {
-            _ = Entities.ScopeEpoch.Value;
-            var scope = Entities.Current;
-            _ = scope.Shows.Changed.Value;
-            var show = ShowOf();
-            if (!show.IsValid || !show.Knows(ShowFields.Facts) || show.TrailerId.IsEmpty) return;
-            var trailer = new Episode(scope.Episodes.Slot(show.TrailerId));
-            if (trailer.IsValid) Entities.Ensure(trailer, EpisodeFields.Row | EpisodeFields.About);
         };
         // The selection seeds ONCE, when the page first knows its smart action: the up-next episode; none when caught up or on a serial's first visit
         // (nothing played, nothing in progress): the pane then shows About the show.
