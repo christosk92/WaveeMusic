@@ -1,7 +1,7 @@
 // ── Themes/Classic/Structure/Views/Podcast/ClassicPodcastHead.cs — the pinned head of a narrow podcast page (the show, the episode, the audiobook) ──────
 //
-// From Small up the cover column stands beside the list and stays: nothing collapses there (`ClassicPodcastKit.ListPage`). At Compact, and for a book in a narrow
-// library column, it stands over the list, and its first parts, down to the primary, are the page's pinned head (`CommonShyHead`): the cover, the title and the line
+// From Small up the cover column stands beside the list and stays: nothing collapses there (`ClassicPodcastKit.ListPage`). At Compact, and on a book's page too
+// narrow for both, it stands over the list, and its first parts, down to the primary, are the page's pinned head (`CommonShyHead`): the cover, the title and the line
 // under it travel into Classic's 56 band (`ClassicShyBar`), and the primary, as wide as the page, goes up with it and leaves its word in the band. The rest of the
 // column scrolls under the band, as the list does.
 //

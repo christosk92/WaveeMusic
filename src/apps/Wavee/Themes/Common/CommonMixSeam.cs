@@ -8,7 +8,11 @@
 // When Mix turns on, each lane draws its stretch in, staggered down the screen (the core's `MixSeamProps.Reveal`): the upper segment grows
 // down from the artwork, the theme's chip arrives, the lower segment grows on down to the next artwork. A theme picks the ink, the stroke and
 // its chip's own entrance; under reduced motion the engine lands every track at once.
+//
+// A window tier that changes the rows changes the lane with them: the chip grows to a touch target or back, and the line runs on to the artwork of a taller row. A theme lets these parts
+// go over with the rows (`Shift`): at their new place and size at once they lie over the next row, which has yet to make room.
 
+using FluentGpu.Animation;
 using FluentGpu.Dsl;
 using FluentGpu.Foundation;
 using Wavee.Theming.Contracts;
@@ -41,6 +45,11 @@ public static class MixSeamTimeline
         => p.Reveal < 0f ? null
         : new LayoutTransition(TransitionChannels.Opacity, TransitionDynamics.Tween(TL.SeamChipMs, Easing.FluentDecelerate),
             Enter: gesture with { Active = true, DelayMs = p.Reveal + TL.SeamDrawMs * 0.5f });
+
+    /// <summary>How a part of a lane at rest goes over to the rows' other form: on the rows' own placement motion, so it keeps to the room between two of them. The chip lays its words out
+    /// again as it grows (<paramref name="size"/>: Relayout), so they stay in its middle.</summary>
+    public static LayoutTransition Shift(SizeMode size = SizeMode.Reveal)
+        => new(TransitionChannels.Position | TransitionChannels.Size, MotionTok.ItemPlacement.ToDynamics(), size, Axes: SizeAxes.Height);
 
     static LayoutTransition? Draw(float reveal, float after)
         => reveal < 0f ? null

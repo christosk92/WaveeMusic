@@ -17,7 +17,7 @@
 //
 // The numbers are `WinUiDetailRules` and the tier's `WinUiDetailTier`; the form (tall, short, bleeding) is the tier's and the window's height (`TierFacts.Height`).
 // LOADING: the hero list has no loading band (audit B7 r2); while the page's header is unread the hero shimmers its words in place (`SkeletonWords`: the same
-// rows at the same sizes, unfilled) beside the real cover and list bar, and the header's landing eases the words' height, the rows riding it.
+// rows at the same sizes, unfilled) beside the real cover and list bar, and the header's landing eases the hero's height, the rows riding it.
 
 using System.Globalization;
 using FluentGpu.Animation;
@@ -55,8 +55,13 @@ internal static partial class WinUiDetailFrame
     static readonly LayoutTransition HeroHeightMotion = new(
         TransitionChannels.Size, TransitionDynamics.Tween(280f, Easing.SmoothOut), Size: SizeMode.Reflow, Anchor: SizeAnchor.Leading, Axes: SizeAxes.Height);
 
-    /// <summary>How far a bleeding cover stands above the page's top, which goes by the hero's height: it glides with it.</summary>
-    static readonly LayoutTransition HeroLiftMotion = new(TransitionChannels.Position, TransitionDynamics.Tween(280f, Easing.SmoothOut));
+    /// <summary>A part that glides in place alone: how far a bleeding cover stands above the page's top (it goes by the hero's height, and glides with it), the words' column
+    /// (<see cref="Words"/>), and a row of the hero while the page is scrolled (<see cref="Arranges"/>).</summary>
+    static readonly LayoutTransition HeroPlaceMotion = new(TransitionChannels.Position, TransitionDynamics.Tween(280f, Easing.SmoothOut));
+
+    /// <summary>How a row of the hero goes over to another arrangement. Its size is a clip that eases, so while the pieces are on their ways into the bar, outside their rows, it
+    /// glides in place alone; once they stand in the bar it does not glide at all.</summary>
+    static LayoutTransition? Arranges(ShyStage stage) => stage.Pinned ? null : stage.UnderWay ? HeroPlaceMotion : HeroReflowMotion;
 
     /// <summary>The hero's style, as the table reads it (<see cref="StyleKeys.DetailHero"/>): no loading band (the words shimmer in place, audit B7 r2); the
     /// list's page inset eases through real layout when a tier changes it (audit B9: the rows, the chrome and the tail ride it instead of stepping).</summary>
@@ -583,7 +588,7 @@ internal static partial class WinUiDetailFrame
         bool foldShare = fold.Share && share is not null && acts.More is not null;
         var shown = foldTune || foldShare ? acts with { More = FoldedMore(acts.More!, foldTune ? tune : null, foldShare ? share : null) } : acts;
         IReadOnlyList<Element> fixedGroup = WinUiDetailKit.FixedActions("vhero-", id, cfg.Heart != HeartMode.None, shown, target, fold.Words,
-            shuffleGlyph: ShuffleGlyph(tier, id.Kind), invite: acts.Invite, tune: foldTune ? null : tune, share: !foldShare);
+            shuffleGlyph: ShuffleGlyph(tier, id.Kind), invite: acts.Invite, tune: tune, foldTune: foldTune, foldShare: foldShare);
         // Two boxes travel: Play, and the others as one. They go together where the bar has room for the row; where it has not, the others leave (and the split,
         // where the bar's own Play goes on without its menu half).
         BoxEl play = stage.Play("vhero-play", primary);
@@ -632,7 +637,7 @@ internal static partial class WinUiDetailFrame
         {
             // It FLIPs with the cover and the words (a form change moves it: the short form's smaller cover and title): laid out at its new place at
             // once, it sat under the still-shrinking cover on the 720 crossing.
-            Key = "hero-toolbar", Direction = 1, Margin = new Edges4(0f, form.ListGap, 0f, 0f), Animate = stage.Pinned ? null : HeroReflowMotion,
+            Key = "hero-toolbar", Direction = 1, Margin = new Edges4(0f, form.ListGap, 0f, 0f), Animate = Arranges(stage),
             Padding = new Edges4(MathF.Max(0f, tier.InsetX - WinUiDetailRules.BarInset), 0f, MathF.Max(0f, tier.InsetX - WinUiDetailRules.BarInset), 0f),
             // A list with no list bar at all (its body is the page: the DJ) reserves no row; the list gap above stays the head's air.
             Children = parts.NoListBar ? []
@@ -640,8 +645,9 @@ internal static partial class WinUiDetailFrame
         };
 
     /// <summary>The words' loading boundary: the words once the header has answered, else their shimmer (<see cref="SkeletonWords"/>), one cross-dissolve
-    /// when it lands. Each side is the words' own column (the info box's gap and alignment); the rows the data brings (a description) open with the swap
-    /// (SmoothResize: the region's height eases through real layout, so the list bar and the rows under the hero ride it).</summary>
+    /// when it lands. Each side is the words' own column (the info box's gap and alignment). Rows that come or go (a description the data brings, another form) move the others, and
+    /// the whole column where it stands on the cover's foot: each glides to its place, and what follows the words rides the hero's own height. The region eases no height itself: at
+    /// its old height it stood lower on that foot, so the words leapt when a window became wider, and its clip cut out the pieces that had left it for the bar.</summary>
     static readonly Func<bool> s_never = static () => false;
 
     static Element Words(WinUiHeroForm form, Element[] words, Func<bool> pending, Func<Element[]> shimmer, ShyStage stage)
@@ -651,7 +657,10 @@ internal static partial class WinUiDetailFrame
             Pending: pending, Failed: s_never,
             Content: () => Column(words),
             ShimmerSource: () => Column(shimmer()),
-            OnFailed: null, Reveal: SkelReveal.FadeOnly, Style: Design.Skeleton, Group: null, SmoothResize: true);
+            OnFailed: null, Reveal: SkelReveal.FadeOnly, Style: Design.Skeleton, Group: null, SmoothResize: false)
+        {
+            Layout = stage.Pinned ? null : HeroPlaceMotion,
+        };
     }
 
     /// <summary>The hero's arrangement from its parts: the words beside the cover (bottom-aligned while they fit beside it, top-aligned once taller), or alone from the gutter
@@ -659,7 +668,7 @@ internal static partial class WinUiDetailFrame
     static Element Compose(WinUiHeroForm form, Edges4 padding, Element? cover, bool rendered, Element[] words, Element toolbar, float hang, ShyStage stage,
         Func<bool>? pending = null, Func<Element[]>? shimmer = null)
     {
-        LayoutTransition? glide = stage.Pinned ? null : HeroReflowMotion;
+        LayoutTransition? glide = Arranges(stage);
         // The words FLIP with the cover's resize (the same 280 ms): laid out at the new cover's edge at once, they sat on the still-shrinking cover
         // (W1920 widening and narrowing) until it caught up.
         Element info = stage.Holds(new BoxEl
