@@ -8,6 +8,277 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 Releases are cut from the `wavee-v*` tag prefix — see `docs/guide/releasing-wavee.md`. (The FluentGpu engine/gallery
 versions separately under `v*` and is not tracked in this file.)
 
+## [0.4.5] - unreleased
+
+### Added
+
+- **Your podcast and audiobook lists say what's new and how far you are (WinUI, Zune).** In Library > Podcasts a dot
+  marks a podcast with an episode that came out since you last listened to it. It's there without opening the podcast
+  first; Zune's dot used to wait for that. In Library > Audiobooks, WinUI shows next to the author how much of a book
+  you've heard, or "Finished". Podcasts you haven't listened to in the last six months get no dot.
+
+### Changed
+
+- **Artist pages settle in instead of jumping (WinUI).** The card keeps its place and its size. The name, the buttons
+  and the songs come in first, then the photo fades in while it eases into its frame, already at its final width and
+  shading; it used to land across the whole card, narrow a moment later and darken after that. The page you came from
+  fades out instead of vanishing, and Back shows the artist as you left it. In every theme an artist also opens a little
+  sooner: the page no longer waits for songs that stand on later pages of the Popular chart.
+- **The tabs on an artist page move smoothly (WinUI).** One underline slides from tab to tab, and the page glides all
+  the way to the section you pick, so on the way back to Overview the header unfolds instead of jumping. Overview lights
+  up as soon as you click it.
+- **The full-screen player keeps everything in one place.** The picture, the title and the buttons stay where they are,
+  and lyrics, up next and the artist open in a panel on the right, each with one button or key (L, Q, A). All pictures
+  (G) is one list: the cover, vinyl, CD, cassette, the reel, Canvas, a photo of the artist and the nineteen visualizers.
+  The colours come from the cover, and the controls fade after three seconds of music; a switch behind the dots keeps
+  them. Classic and WinUI share one design now, and Zune has the same plan in its own type and colours. The row of
+  covers made way for Up next, with "Clear" beside what you queued yourself. "Go to album" and "Go to artist" leave the
+  full screen for the page now, where it used to open unseen behind it.
+- **Library > Audiobooks starts at the chapter you're in (WinUI).** The column beside your books has the heading of
+  Library > Podcasts (cover, name, author, Continue with the time left, "Open book") over the book's chapters, and the
+  ones you've played fold into one line. A book you don't have yet shows its price and a button to buy it. The
+  description and the timeline are on the book's own page, one click away; speed and sleep timer are in the heading's
+  "..." menu too.
+- **Library > Podcasts shows which podcast you're in, and what's next (WinUI).** The episodes now stand under the
+  podcast's cover, name and publisher, as an album's songs do, with how many you have to go. Resume plays the next one
+  and shows how much of it is left, and "Open show" takes you to the podcast's own page; a click on the heading does
+  too. Every episode has a play button you can see without pointing at it: a ring shows how far you are, a check that
+  you've played it. A podcast meant to be heard in order starts with part 1. As you scroll, the heading folds into a bar
+  that keeps the name, the play button and "Open show" in reach. A podcast you've caught up with says so, with the day
+  its next episode is likely. In a narrow window the path above a list lines up with the rest of the page.
+- **Your Episodes shows where you are in each episode (WinUI).** The ones you've started come first, under "Continue
+  listening"; the rest follow under "This week" and "Earlier". A row has the episode's cover, its podcast (click the
+  name to open it), its date, and a play button with the same ring or check as in Library > Podcasts. Show only the
+  unplayed ones or the ones in progress, and put the newest or the oldest first. An episode's description is on its own
+  page.
+- **The mini player has four shapes, and its buttons no longer hide.** Strip, Wide, Square and Tall are behind the dots,
+  and dragging the window's edge changes the shape too. Lyrics and up next open in a drawer under the player, or over
+  the picture in Square and Tall, without a second window. The arrows at the top right and Esc go back to Wavee; a click
+  on the cover does nothing any more. A right-click opens the options, the wheel still turns the volume and Ctrl+Alt+M
+  still opens it. The same design in every theme, with Zune's own type and colours.
+- **The player bar ends in two buttons: mini player and full screen.** They are the last two in every theme, in that
+  order, instead of one button with an arrow menu. In a narrow window both are in the "…" menu, as before.
+- **The top of a page folds into its pinned bar as you scroll (WinUI and Classic).** On an album, playlist, Liked Songs,
+  artist, profile, podcast, episode or audiobook page the cover shrinks into the bar, the title and the line under it
+  become the bar's text, and the page's own buttons slide to its end, instead of the whole top sliding away under a
+  second bar that fades in. In Classic, Play and Follow turn into the bar's words on the way, and the bar's Play now
+  says Pause while the page's list plays. It follows the wheel, a finger and the scroll bar, stops where you stop, and
+  runs back the way it came. A click on the small cover takes you to the top of the page. WinUI's artist page keeps this
+  bar above its tabs, and Classic's podcast pages have it in a narrow window too. With animations turned off, the bar
+  fades in as before.
+- **In a small window the cover fills the whole top of an album or a playlist (WinUI).** It runs from edge to edge,
+  melts into its own colour under the title and then into the page; Liked Songs has it too. What stood above the title
+  ("Album · 2010") is now in the line under it, and a cover with a printed border is drawn a little larger, so the
+  border does not show. As you scroll, a small cover fades into the pinned bar. On your own playlists "Change cover" is
+  a button in the corner of the picture, like "Cover style" on Liked Songs. Tune is calmer in windows of every size: a
+  plain button with an accent icon, softly filled only while the list is tuned or the choices are open.
+
+### Fixed
+
+- **Album and artist names load again for cached playlist tracks.** Reopening a cached playlist after relaunch now
+  restores each track's referenced album title and artist credits from the local cache instead of showing `—`
+  placeholders and blank artist names until the album is opened, and re-fetches any missing or evicted album or artist
+  row cleanly. A community contribution from @0dm, thank you. (#409)
+- **Albums no longer slide around while they open.** What stands under the songs ("About this album", the artist, more
+  from them) waits until the page knows how long the album is, then fades in where it belongs. On singles and other
+  short releases it used to start most of a screen too low and slide up, or to be pushed down while it was still
+  arriving. The grey rows an album turns out not to need fade out in place. The title and the buttons no longer step
+  down when the release type or the artists arrive a moment later, and in a wide window the column beside the songs
+  comes in as one piece. In every theme.
+- **One chapter without a length no longer empties "The whole book".** When Spotify gave no length for a chapter, the
+  line that shows all chapters on an audiobook's page stayed empty for good, in every theme. It now shows the others,
+  just as the book's length and percentage count them.
+- **In Classic and Zune, the buttons on an audiobook's page no longer jump while the book loads.** When the price, the
+  free sample or your place in the book arrived a moment after the page did, the buttons hopped aside, down or to the
+  next line, just as you reached for them. They now glide to their new place, on the book's own page and beside your
+  audiobooks in the library, and the sample button fades in once there is room for it. In Zune they also glide when you
+  start or pause the book.
+- **A book you're in the middle of says Continue from the first moment.** An audiobook's chapters arrive before their
+  lengths, and until those came its page said "Start listening", then changed to "Continue" under your pointer. The page
+  now names the chapter you're in right away, in every theme.
+- **An audiobook's page no longer jumps when the book's details arrive.** The page opens first; the narrator, the free
+  sample and most of the facts about the book follow a moment later. In WinUI they pushed the book's rating down in a
+  single frame, the words beside the play button aside, and in a narrow window the play button and everything under it;
+  in Classic they pushed down the rating and the similar books. What stands around them now glides to make room.
+- **An audiobook no longer shows a wrong length while it loads.** For about half a second its page, and its column in
+  Library > Audiobooks, added up only the chapters that had arrived: "1 hr 46 min", "88%" and "13 min left" for a book
+  of 5 hr 20 min that you were 29% into. These lines now stay empty until Spotify has given the length of every chapter,
+  and nothing around them jumps when they fill in. This goes for WinUI, Classic and Zune.
+- **The loading line at the top of an audiobook's page stops when nothing is left to load.** When Spotify had no length
+  for one chapter, refused it or failed to send it, the line kept moving for as long as the page was open.
+- **"The whole book" shows where you are in an audiobook with hundreds of chapters.** The bar on the book's page and in
+  the library was empty or nearly invisible for such a book, and in WinUI and Classic its round marker stood in the
+  wrong place. When the chapters no longer fit side by side, the bar is now one unbroken line, filled to your place.
+  Point at it to read a chapter's name, and select it to play that chapter.
+- **An audiobook's own page has room for its chapters in a narrow window (Classic).** In a window a little wider than a
+  phone-sized one, and in a larger one with the queue open, the cover left the chapters so little space that their names
+  shrank to a few letters and the times ran over the edge. The cover now moves above the chapters when there isn't room
+  for both, and goes back beside them when there is, as it does for a book you open in the library. The parts glide when
+  that happens, and if you're further down the chapters you keep your place.
+- **An audiobook no longer says it has no chapter titles while they load.** For a moment its page said "the publisher
+  sent no chapter titles" beside the number of chapters, and took it back when the titles arrived. It now says so only
+  when no title is still on its way, so a book that really has none still tells you. And when only some of a book's
+  chapters have a title, the chapter you're in is no longer named twice ("Chapter 3 of 350 · Chapter 3"). This goes for
+  every theme.
+- **An audiobook without a price opens.** If Spotify gave no price for a book, Wavee closed when you opened it, on the
+  book's own page and beside your audiobooks in the library. It opens now, in every theme, and nothing stands where the
+  price would be: no empty amount, no buy button, and no "Included in Premium" for a book that is not in your plan.
+- **An audiobook is called an audiobook in the library.** Its menu said "Podcast", the empty column beside your
+  audiobooks asked you to select a show, and in a narrow window the path above a book began with "Podcast". Each now
+  says what it is, in every theme, and the path above a podcast begins with "Podcasts", the page it leads back to.
+- **Songs keep their length after a restart.** A card on Home could write over what Wavee had already saved about a
+  song, so the next launch showed "—" for its time, dropped its explicit tag and never looked either up again. An
+  album's type and song count and a playlist's song count could be lost the same way. Wavee now keeps the complete
+  answer. The first launch of this version also finds the entries an earlier version damaged, and loads each one again
+  when a page needs it.
+- **"About this book" stays on screen while an audiobook opens in Classic's library.** The heading was missing for about
+  a fifth of a second while the last chapters faded in above it. Also in Classic, the top of an artist's page no longer
+  flashes when you go from there to an album or to Home, and "Filter" and "Date added" are there from the start when you
+  go to Liked Songs.
+- **Opening the queue no longer makes Classic's library list jump.** In Albums, Artists, Podcasts and Audiobooks the
+  list on the left lost up to 100 pixels in one frame when a panel opened beside the page, and got them back the same
+  way when it closed. It now glides with the panel, and the album or podcast next to it moves along. So do the album and
+  artist lists in Local files. A width you set yourself stays as you set it.
+- **The filter buttons in Classic's notifications panel are back.** All, Updates, Spotify, New and Activity were there,
+  but their row took no width, so the strip under the title looked empty.
+- **"Jump to" on a podcast lands on the year you pick in Classic.** It stopped a little too early, with the last episode
+  of the year after it at the top.
+- **The "Sample" button under "About this book" no longer jumps to a new width (Classic).** For an audiobook you have
+  started, it became half as wide again in a single frame once Spotify had sent how long the sample is. It now glides
+  there.
+- **Your profile picture no longer touches the search box in Classic.** There is a gap between the two at every window
+  width. The search box and the buttons beside it keep their size.
+- **No crash when the DJ starts on another device.** Wavee could close between the DJ starting on your phone or another
+  computer and its first song. It could also close after "Play on this PC" while a DJ played elsewhere, when Spotify did
+  not confirm the move in time. The player bar now keeps the song it showed, paused, until the DJ's first song arrives.
+  In every theme.
+- **A podcast episode that doesn't load lets you try again.** When Spotify refused its details, the episode's page said
+  that something went wrong but had no Retry button. It has one now, and an episode that failed because the connection
+  was gone loads by itself once you're back online. The page also kept asking Spotify without end for whatever it had
+  refused, even after you had gone to another page; it now asks once.
+- **The full-screen player knows what a podcast is.** It shows the episode, its show and its cover, and the plus keeps
+  the episode, where it used to say "Nothing playing" and its play button was grey. A radio song shows its own name and
+  cover. The play button also no longer turns grey for a moment on every skip.
+- **The album beside your library list changes size smoothly when the queue opens.** Opening or closing the queue
+  swapped the cover and the title for smaller or larger ones in a single frame, and every song under them blinked out
+  and faded back in. The cover, the title and the buttons now glide to their new size together with the queue, and the
+  songs stay in view (Classic and WinUI, also for albums and artists in Local files; in Zune the songs no longer blink
+  either).
+- **Opening the queue no longer makes the artist in your library jump.** In Library > Artists, the artist beside the
+  list changed its layout in one step in the middle of the queue's slide: the albums and their songs dropped 64 pixels,
+  the column of small covers vanished and Follow was drawn anew. Every part now glides to its new place along with the
+  queue, both ways, and the page opens in the right layout from the start. In Classic and WinUI.
+- **An audiobook you open in Library > Audiobooks has room in a narrow window (Classic).** Beside the list of books its
+  chapters were squeezed into what the cover left over, until their names were gone and the times ran over the edge. The
+  cover now moves above the chapters when there isn't room for both, as it does in a phone-sized window, and goes back
+  beside them when there is. The parts glide when that happens, also when the queue opens or closes, and if you're
+  further down the chapters you keep your place.
+- **An audiobook's chapters no longer jump up while they load (WinUI).** In Library > Audiobooks the chapters you've
+  played fold into one line. The first time you opened a book on this PC they stood there one by one, then vanished
+  behind that line, and all the chapters below jumped up. The line is now there from the start, even while Spotify is
+  slow or doesn't answer. When Wavee learns only later how far you are in the book, the chapters close up behind the
+  line before your eyes.
+- **In WinUI, the top of a picked audiobook or podcast stays put when the library opens.** In Library > Audiobooks and
+  Library > Podcasts the cover, the title and the buttons were there at once, but when the chapters or episodes arrived
+  they vanished and slid up into place a second time. They now stay where they are.
+- **The list you're looking at stays put when your connection comes back (WinUI).** When some detail of one of its first
+  songs had never been saved, its artists for example, the whole list turned back into grey placeholders for about half
+  a second and then drew itself again. Playlists, Liked Songs and albums did this. The songs now stay where they are,
+  and the missing artists appear in place.
+- **A list that starts with one of your own files opens at once (WinUI).** With a local file among the first twelve
+  songs of Liked Songs or a playlist, the whole list stayed on its placeholders while Wavee was connecting, and for a
+  few seconds after that, although everything was already saved on your PC. Wavee was waiting for Spotify's answer about
+  a file that only you have; it no longer asks.
+- **Lyric lines come into focus evenly.** When a line's turn came, or you scrolled the lyrics, its blur stopped part of
+  the way and then went all at once. It now eases away to the end. Scrolling the lyrics is lighter on the graphics card
+  too: lines out of sight are no longer blurred for it.
+- **The line under a playlist's title stays put when your connection comes back.** When the name of the playlist's owner
+  or the length of one of its songs had never been saved, the whole line ("60 songs · 3 hr 29 min") went away for up to
+  a second and then came back; Classic and Zune showed a loading bar in its place. The line now stays where it is, and
+  what was missing is added to it.
+- **The mini player's window keeps up with its drawer.** Its lower edge was empty for a moment while lyrics or up next
+  opened. The taskbar and Alt+Tab name the song, a double-click on the picture no longer fills the screen, and a song
+  you drag far down in up next lands where you let it go.
+- **Wavee's window is no longer empty when it comes back by itself.** When a link, the tray icon or a second start of
+  Wavee brought it back while the mini player was open, it showed only its background.
+- **An open playlist no longer keeps your PC busy while you're offline.** When some detail of one of its songs had never
+  been saved, its artists for example, Wavee kept asking Spotify for it and redrew the window all the time, which cost
+  CPU and battery. It now asks once, stays still, and fills the detail in when the connection is back. Albums and
+  podcast episodes did the same. Retry still tries right away.
+- **The title of your own playlist no longer has an empty line around it.** At some window widths, in Classic and WinUI,
+  the title took one line more than its words need, so it stood away from the lines above and below it.
+- **Resizing the panel on the right no longer flickers.** Dragging the edge of Queue or Lyrics too narrow made the panel
+  open and close on every movement, and the page trailed behind it. It now closes once, smoothly, and the song list
+  stays in view while you drag.
+- **A podcast or audiobook that loaded only in part finishes loading when you open it again.** When Spotify's servers
+  failed for a few seconds, the episodes they had not sent stayed without a title, and an audiobook's length and the
+  time left in it were wrong, however often you came back to the page. Each time you open it, Wavee now asks Spotify
+  once more for what is missing, in every theme.
+- **A podcast or audiobook that loaded only in part finishes loading when your connection comes back.** When Spotify's
+  servers or your connection failed while its page was open, the page stayed incomplete until you opened it again. It
+  now asks for what is missing as soon as you're back online, in every theme, and so do the episodes and chapters beside
+  your library's lists. A podcast's trailer shows its length again too: after such a failure that line stayed empty even
+  when you came back.
+- **A podcast's page no longer jumps while its episodes load.** The page opens with the show and its list; the episodes'
+  names, dates and your progress arrive a moment later. The buttons then dropped or hopped aside just as you reached for
+  them, and the rows moved, by up to a few rows where the months came in between them. What can keep its place now keeps
+  it, and the rest glides: the button that turns into Resume, the words beside it, the months and the rows that make
+  room for them. That includes a show you opened before, and a page that failed and fills in later. In every theme.
+- **A podcast's own page has room for its episodes in a narrow window (Classic).** In a window a little wider than a
+  phone-sized one, and in a larger one with the queue open, the cover left the episodes so little space that their names
+  shrank to a few letters and ran into the dates and the buttons. The cover now moves above the episodes when there
+  isn't room for both, and goes back beside them when there is. An episode's page does the same for its chapters and for
+  what comes next in the show. The parts glide when that happens, and if you're further down the list you keep your
+  place.
+- **A podcast or audiobook that doesn't load says so, and lets you try again.** When Spotify refused its details, its
+  page and its column in your library stayed on grey placeholders for good, with the loading bar running. They now show
+  the error with a Retry button, and so does a podcast whose episodes didn't come. An audiobook like that also kept
+  asking Spotify without end; it now asks once.
+- **An open playlist no longer asks Spotify for the same song over and over.** When Spotify refused to give the details
+  of one of its songs, Wavee asked again several times a second for as long as the playlist stayed open, which cost CPU,
+  battery and data. It now asks once and stays still. It asks again when you open the playlist again, when you're back
+  online and when it has renewed its sign-in, and Retry still tries right away. Albums, upcoming releases and the Canvas
+  of the song that's playing did the same, and so did Home's feed, even while another page was open. Home now also says
+  so when Spotify refuses its feed or a filter such as Following, instead of loading forever, and opening Home again
+  tries once more. Retry on your library's Playlists page asks Spotify again instead of doing nothing.
+- **The Notes row in Settings > Appearance has its own icon in Classic.** It showed a gear, because the speech bubble it
+  asks for was missing from the icon list.
+- **Pages that fade in get sharp evenly.** Several pages, such as a profile, a concert or the library's albums, come in
+  slightly blurred. That blur stayed until the page was almost there and then went all at once; it now eases away with
+  the fade. With "Lyrics blur" set below 80 %, the lines beside the sung one are a little sharper than before.
+- **The mini player and the video window keep their size on a second screen.** When that screen has another scale than
+  the main one, both opened too small, and the mini player shrank a little more each time. One that has already shrunk
+  stays small until you drag its edge or pick a shape behind the dots.
+- **Songs you can't play are greyed out as soon as a list opens (WinUI).** When a list opened before its songs had
+  loaded, the ones that can't be played appeared at full brightness and stayed that way until something redrew them:
+  songs that aren't available, your own files that aren't on this PC and, offline, every song that isn't saved on it.
+  They now fade in greyed, as they already did in Classic and Zune.
+- **Closing the queue no longer makes WinUI's library list jump.** In Albums, Artists, Podcasts and Audiobooks, in a
+  window a little too narrow for the queue beside them (about 1200 to 1360 pixels), the list on the left sprang to its
+  full width or lost up to 60 pixels and got them back, all in the first moment of the queue's slide. It now glides to
+  its width, when the queue opens too. So does a list in Classic whose edge you dragged.
+- **"All episodes" no longer stands on top of the words beside it on a podcast episode in a narrow WinUI window.** The
+  words end in dots where the link begins.
+- **A profile page no longer draws its numbers and its Follow button over the playlists in a narrow WinUI window.** The
+  head is now as tall as what it holds when the picture stands above the name.
+- **Resizing a small window no longer flickers (WinUI).** When you made it taller, the closed queue showed over the play
+  bar for a moment. On an album or playlist that was scrolled down, Play, Shuffle and the other buttons vanished from
+  the bar at the top for a third of a second each time the page changed between its wide and its small form, also when
+  the queue opened beside it. At the top of the page the title and the buttons jumped down over the list before they
+  glided into place. And in a mixed playlist the transitions between the songs changed their size at once and lay over
+  the next song. All of it now stays in place or glides there.
+- **The window buttons stay on screen in WinUI with tabs turned off.** In a window about 1010 to 1220 wide, the search
+  box kept its full width and pushed maximize and close past the edge. The search box now gives way.
+- **The WinUI title bar shows Wavee's logo.** With tabs turned off, a plain square in the accent colour stood beside the
+  app's name.
+- **In Zune, an audiobook no longer shows made-up words while it loads.** Its page, and its column in Library >
+  Audiobooks, said "placeholder title" in huge type until the book arrived, and then the tabs jumped up. They now show
+  the book's own name as soon as Wavee knows it, with grey bars for the rest, and the tabs stay where they are.
+- **Podcasts, episodes and audiobooks open without a jump in Zune.** While one loaded, an empty strip stood under home,
+  browse, library, recents and playlists, and the whole page moved up when the name arrived. The strip is gone, and a
+  page that couldn't load no longer keeps it either. An episode's name and tabs now fade in where they belong; in a
+  narrow window a long name pushed the tabs down.
+
 ## [0.4.4] - 2026-12-30
 
 ### Added

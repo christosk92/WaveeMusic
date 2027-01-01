@@ -10,6 +10,55 @@ version by hand.
 The history before 2026-11-20 was written by hand in `ContractVersion.cs`. It is kept below as it was written, oldest
 first: a version that names a branch (`pinned-home 1.117`) was numbered on that branch before it merged.
 
+## 3.0 (Wavee 0.4.5)
+
+- `AlbumAsideProps.Arrival` (new enum `AsideArrival`): an album's aside waits for the facts it opens on, then comes in
+  as one piece; `DetailTierLayout.ReleaseInRail`: the release facts stay in the identity column while the aside is
+  docked
+- ArtistPageProps gains OnlyMeasuring (the body waits for the page's first measure alone) and Opening (how many times
+  the page was opened), both optional
+- `AudiobookView.LineKnown` can be true while a chapter has no length (`AudiobookChapterVm.LengthMs` 0): leave that
+  chapter out of the line
+- AudiobookPlace gains None: no place in the book, with empty texts instead of null ones
+- AudiobookView gains LineStopped, optional: a chapter's length is missing and none is on its way, so a theme stops
+  saying that the book's line loads
+- `AudiobookView.NamesMissing` is false until no chapter's title is still to come
+- `AudiobookView.Included` can be false with `Price`, `ListPrice` and `BuyLabel` all empty: a book that is neither in
+  the plan nor for sale states nothing there
+- `LibraryTierPolicy.NavWidthMotion` and `LibraryPageProps.LeftWMotion`, both optional: how the library's list goes from
+  one tier's resting width to the next while the user has not set a width
+- PodcastEpisodePageProps gains Retry, optional: asks again for an episode that did not come
+- One set of full-screen views for every theme: a theme states StagePolicy.Plan, StageStyle and its LyricsPlayerRows.
+  Gone: the view keys Queue.StageShelf and Stage.ArtistName, Backdrop, Face, FaceScrim, Hero, Identity, NowPlayingCard,
+  Options, PictureChrome, Spectrum, TopBar and Transport; StagePolicy's aspect classes and tier metrics;
+  StageCaptionVeil; the on-media members of LyricsInkRoles; ILyricsHost.OnStage (now OnPlayer) and Accent. New:
+  Stage.Foreground, the style keys Player.Stage and Player.Lyrics, PlayerColours, PlayerSeekRequest,
+  VideoPipProps.StagedCorner
+- `IArtistReaderHost.FormWidth()`: the width the library's artist reader takes its form for, for a fold a view decides
+  itself
+- New view key Library.BookChapters (Classic and Zune register the book's page for it); AudiobookPageProps gains
+  PlayingChapter, ChapterMenu, ColumnMenu and Retry, AudiobookView gains CanPlay and FinishedOn, AudiobookChapterVm
+  gains NumberedName, Playable, Heard and Left, all optional
+- AudiobookChapterVm gains Reached (optional): the listener has been in the chapter, and its length is not known yet
+- LibraryTierPolicy gains NewEpisodeMarks and BookProgressMarks, LibraryNavMetrics gains NewMark and BookMark, all
+  optional: a structure can mark the library's lists, and the app asks for what the marks need only then
+- LibraryShowEpisodesProps gains PlaySmart, ShowMenu, CoverDrag and Retry, and PodcastSmart gains NextOn, all optional:
+  what a library column headed with its show plays, opens as a menu, drags and asks for again
+- LibrarySavedEpisodesProps gains PlayFrom, OpenShow, EpisodeMenu, EpisodeDrag, RetryEpisode, Retry and OldestFirst,
+  LibraryEpisodesFeed gains Load, LibraryEpisodeRow gains Episode, Load, ShowUri and PlayedAt, and LibraryNavMetrics
+  gains EpisodeTrail, all optional: a structure can draw Your Episodes as a list of its own
+- One mini player for every theme: MiniPlayerProps and MiniPlayerStyle are rewritten (MiniShape, MiniDrawer, MiniPlace,
+  MiniLyricsView are new; the old faces, rail, deck and flyout members are gone). MiniLyricsState and MiniLyricsFrame
+  moved to HomeBoardProps
+- RightSlot.View and PlayerBarSlots.ViewSplit are NowPlaying, PlayerBarView.ViewMenu is gone, and the bar's order ends
+  in Mini, Expand; VolumeSlider.Create takes the slider's parts
+- PodcastShowPageProps gains Retry, optional: asks again for a show whose facts or episodes did not come
+- HeroParts.BandVerbs (a list's band words without Play), ArtistTierPolicy.ProfileBandClearance (a profile that pins
+  another bar than the artist page)
+- `LibraryNavMetrics.LeadW` and `LibraryNavMetrics.WidthMotion`, both optional: how wide the lead before the library's
+  list is, and how the list goes to the width the page has room for; `LibraryPageProps.LeftWMotion` is there for a width
+  the user has set, too
+
 ## 2.13 (Wavee 0.4.4)
 
 - Deck.BleedFitsPane (a context, unset by default): under it a panel's edge-to-edge canvas and the layers that end it
