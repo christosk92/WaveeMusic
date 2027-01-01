@@ -57,11 +57,11 @@ internal static partial class ClassicLibraryPage
         // The layout tier's record: the structure's ladder (the host's tier signal, `props.Collapsed`) decides the one-column drill-in, the content tier the split's numbers.
         cache.Layout = ClassicLibraryTiers.Of(ctx.Tier(), props.Collapsed);
         cache.Prepare();
-        // The navigator glides to a tier's resting width (contract 1.21: 340 -> 240 when the queue opens beside it, while it was never dragged); a grip drag must track
-        // the pointer 1:1, so layout transitions are held off for the drag's length (the shell does the same for its sidebar seam), and from the press on the width is
-        // the user's: it gives way to the pane.
+        // The width the page LANDS at: its own, and while a panel slides in or out beside it the width it has then. The navigator's resting width is decided for it (`SideWidth`).
+        cache.Lands = ctx.Hooks.UseStructureWidth();
+        // The navigator glides to its next resting width (another tier's, or what a page the queue opened beside leaves it); a grip drag must track the pointer 1:1, so
+        // layout transitions are held off for the drag's length (the shell does the same for its sidebar seam).
         ctx.Hooks.UseEffect(cache.SyncDrag);
-        cache.NavGlide = cache.Dragging.Value ? null : props.LeftWMotion;
 
         Element inner;
         if (props.Collapsed)
@@ -79,21 +79,21 @@ internal static partial class ClassicLibraryPage
                     : [Led(cache, "lib:savedrow", new BoxEl
                     {
                         Direction = 1, Grow = 1f, MinHeight = 0f, AlignItems = FlexAlign.Stretch, Children = [Toolbar(props, cache), SavedBody(props, cache)],
-                    }, fills: true)],
+                    })],
             };
         else
         {
             bool artists = props.Entity == EntityKind.Artist;
             Element right = props.FullSearch
                 ? (artists ? SearchArtistColumns(props, cache) : SearchAlbumDetail(props, cache))
-                : (artists ? ReaderColumn(props, cache.Layout) : DetailColumn(props, cache.Layout));
+                : (artists ? ReaderColumn(props) : DetailColumn(props));
             // KEYED, and so is `Collapsed`'s root: see the note in the file header.
             inner = new BoxEl
             {
                 // Shrink and MinHeight 0 (and on the root): the card owns the page's height, so a height easing inside a pane never grows the page past it.
                 Key = "lib:wide", Animate = s_arm,
                 Direction = 0, Grow = 1f, Shrink = 1f, MinHeight = 0f, AlignItems = FlexAlign.Stretch,
-                Children = [Led(cache, "lib:navrow", LeftColumn(props, cache), fills: false), cache.LeftGrip ??= LeftGrip(props, cache.Dragging), right],
+                Children = [LeftSide(props, cache), cache.LeftGrip ??= LeftGrip(props, cache.Dragging), right],
             };
         }
         // The page publishes no shell material and tints nothing: the library is the app's accent-neutral browser. A borrowing structure's head (contract 1.88) stands
@@ -120,8 +120,8 @@ internal static partial class ClassicLibraryPage
         public Action<RectF>? OnBounds;
         public Func<int, Element>? NavContent;
         public Func<Element>? NavNoMatch, NavShimmer;
-        /// <summary>The navigator's glide while a tier sets its width; null while the width is the user's, and under a structure that rests at one width.</summary>
-        public LayoutTransition? NavGlide;
+        /// <summary>The width the page lands at (0 until its first layout).</summary>
+        public IReadSignal<float> Lands = null!;
         /// <summary>The navigator grip is being dragged (the splitter writes it); <see cref="SyncDrag"/> holds layout transitions off meanwhile.</summary>
         public readonly Signal<bool> Dragging = new(false);
         public readonly Action SyncDrag;
@@ -168,31 +168,43 @@ internal static partial class ClassicLibraryPage
 
     // ══ THE LEFT COLUMN AND THE SEAMS ════════════════════════════════════════════════════════════════════════════════
 
-    /// <summary>The navigator column. KEYED: its <c>Width</c> is the persisted <c>LeftW</c> SIGNAL — a bound channel, wired once at mount — so this node may only ever be paired with
-    /// another <c>lib:nav</c>. Anything else reusing it inherits a width nothing will ever write again.</summary>
-    static Element LeftColumn(LibraryPageProps p, PageCache c) => Section with
+    /// <summary>The navigator's side of the split: the navigator column, and under a borrowing structure (contract 1.109, <see cref="LibraryNavMetrics"/>) its lead air before it, in ONE
+    /// row, so the column's edge stands on the structure's page column and a tier crossing glides it. The side's OUTER box has the width and glides it (<see cref="SideWidth"/>), so the seam
+    /// keeps one pace whatever the lead does inside; the column reveals the height a borrowing structure's head leaves it. Both boxes are KEYED: a bound <c>Width</c> may only ever be
+    /// paired with its own.</summary>
+    static Element LeftSide(LibraryPageProps p, PageCache c)
     {
-        Key = "lib:nav",
-        // The remembered width (`library.<kind>.leftw`, written only by the grip's release), which gives way by flex, down to the grip's floor, when the pane's floor
-        // (`RightMin`) would not fit beside it: the tier never rewrites the stored width.
-        // A tier's resting width (an undragged navigator: 240 at Small, 560 at Huge) glides instead of snapping. It never gives way: at rest it fits beside its tier's floor, and while
-        // a panel leaves (the page still narrow) a squeezed column would glide to the room it had and step the rest. Without a glide the column reveals the height a borrowing structure's
-        // head leaves it; that reveal is vertical only and lands a width at once.
-        Width = p.LeftW(), Shrink = c.NavGlide is null ? 1f : 0f, MinWidth = ClassicLibraryRules.LeftMin, Animate = c.NavGlide ?? Design.Reveal.Resize,
-        // C-Library-Huge tints the navigator column over the card (the record's `NavTinted`); the tuned tiers leave it clear. A STATIC fill both ways (never a
-        // bound one: a static <-> bound flip on this keyed node would never re-wire), eased across a crossing.
-        Fill = c.Layout.NavTinted && c.Nav is null ? ClassicLibraryRules.NavTint : ColorF.Transparent, BrushTransitionMs = Design.Motion.Fast,
-        Children = [Toolbar(p, c), p.FullSearch ? LeftSearchBody(p, c) : ListBody(p, c)],
-    };
+        var column = Section with { Key = "lib:nav", Animate = Design.Reveal.Resize, Children = [Toolbar(p, c), p.FullSearch ? LeftSearchBody(p, c) : ListBody(p, c)] };
+        var side = c.Nav is not { } nav ? column : new BoxEl
+        {
+            Key = "lib:navrow", Direction = 0, MinHeight = 0f, AlignItems = FlexAlign.Stretch, Children = [nav.LeadAir, column with { Grow = 1f, Basis = 0f, MinWidth = 0f }],
+        };
+        return side with
+        {
+            // It never shrinks by flex: the width already holds what the pane's floor leaves it. While a panel leaves, the page is still narrow and the wider tier's floor already
+            // there, so flex squeezed the list on the slide's first frame and let it go on the next; and a glide on a box that flex may squeeze aims at the squeezed width.
+            Width = SideWidth(p, c), Animate = c.Nav?.WidthMotion ?? p.LeftWMotion ?? side.Animate,
+            // C-Library-Huge tints the navigator over the card (the record's `NavTinted`); the tuned tiers leave it clear. A STATIC fill, eased across a crossing.
+            Fill = c.Layout.NavTinted ? ClassicLibraryRules.NavTint : ColorF.Transparent, BrushTransitionMs = Design.Motion.Fast,
+        };
+    }
 
-    /// <summary>A borrowing structure's column (contract 1.109, <see cref="LibraryNavMetrics"/>): its lead air before <paramref name="column"/>, in ONE row that carries the navigator's
-    /// tint, so the column's edge stands on the structure's page column and a tier crossing glides it; <paramref name="fills"/> stretches a column that has no width of its own
-    /// across the rest of the row. Without one (Classic) the column is returned as it is.</summary>
-    static Element Led(PageCache c, string key, Element column, bool fills) => c.Nav is not { } nav ? column : new BoxEl
+    /// <summary>The width the navigator's side rests at: the list's own (<c>LeftW</c>: the width the user set, written only by the grip, or the tier's) as far as the page it LANDS in has
+    /// room for it beside the pane (<see cref="ClassicLibraryTiers.NavWidth"/>), and the lead before it. Read live, so a window resize and a drag of the grip move it in their own frame.</summary>
+    static Prop<float> SideWidth(LibraryPageProps p, PageCache c)
     {
-        Key = key, Direction = 0, Grow = fills ? 1f : 0f, Shrink = 1f, MinHeight = 0f, AlignItems = FlexAlign.Stretch,
-        Fill = c.Layout.NavTinted && !fills ? ClassicLibraryRules.NavTint : ColorF.Transparent, BrushTransitionMs = Design.Motion.Fast,
-        Children = [nav.LeadAir, fills ? new BoxEl { Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, MinHeight = 0f, AlignItems = FlexAlign.Stretch, Children = [column] } : column],
+        float lead = c.Nav?.LeadW ?? 0f;
+        float beside = lead + Splitter.StripW + (p.HasSelection && !p.FullSearch ? c.Layout.RightMin : 0f);   // the floor is the pane's: the search columns and the placeholder ask for none
+        var (wanted, page) = (p.LeftW(), c.Lands);
+        return Prop.Of(() => lead + ClassicLibraryTiers.NavWidth(wanted.Value, page.Value, beside));
+    }
+
+    /// <summary>A borrowing structure's column (contract 1.109, <see cref="LibraryNavMetrics"/>) where it has the page to itself: its lead air, then <paramref name="column"/> across the
+    /// rest of the row. Without one (Classic) the column is returned as it is.</summary>
+    static Element Led(PageCache c, string key, Element column) => c.Nav is not { } nav ? column : new BoxEl
+    {
+        Key = key, Direction = 0, Grow = 1f, Shrink = 1f, MinHeight = 0f, AlignItems = FlexAlign.Stretch,
+        Children = [nav.LeadAir, new BoxEl { Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, MinHeight = 0f, AlignItems = FlexAlign.Stretch, Children = [column] }],
     };
 
     /// <summary>Your Episodes' table in a borrowing structure's led column (contract 1.109): its row plates hang <see cref="LibraryNavMetrics.EpisodeArtLead"/> left of G so
@@ -256,20 +268,22 @@ internal static partial class ClassicLibraryPage
 
     // ══ THE RIGHT COLUMN (BROWSE) ════════════════════════════════════════════════════════════════════════════════════
 
-    static Element DetailColumn(LibraryPageProps p, ClassicLibraryLayout layout)
+    static Element DetailColumn(LibraryPageProps p)
     {
         if (!p.HasSelection)
             return Placeholder(p.Entity != EntityKind.Show ? Strings.Library.SelectAlbum : p.IsPodcasts ? Strings.Library.SelectShow : Strings.Library.SelectAudiobook);
         // NO `Key` on the pane: a selection change RE-PUSHES its props and the pane re-skins in place (it owns its own crossfade).
-        return Section with { Key = "lib:detail", Grow = 1f, Basis = 0f, MinWidth = layout.RightMin, Children = [p.Pane()] };
+        return PaneColumn(p, "lib:detail");
     }
 
     /// <summary>The artists view's ONE right-hand rung (W3): the reader. There is no MidW here and no third pane — the reader is the leaf.</summary>
-    static Element ReaderColumn(LibraryPageProps p, ClassicLibraryLayout layout)
-    {
-        if (!p.HasSelection) return Placeholder(Strings.Library.SelectArtist);
-        return Section with { Key = "lib:reader", Grow = 1f, Basis = 0f, MinWidth = layout.RightMin, Children = [p.Pane()] };
-    }
+    static Element ReaderColumn(LibraryPageProps p)
+        => p.HasSelection ? PaneColumn(p, "lib:reader") : Placeholder(Strings.Library.SelectArtist);
+
+    /// <summary>The pane's column: what the navigator's side leaves it, which is its tier's floor (<c>RightMin</c>) or more (<see cref="SideWidth"/>). The floor stated here is the narrowest
+    /// split's, for a window dragged on past the fold, which commits only when the drag rests: the pane is clipped there, not crushed.</summary>
+    static Element PaneColumn(LibraryPageProps p, string key)
+        => Section with { Key = key, Grow = 1f, Basis = 0f, MinWidth = ClassicLibraryTiers.LeastRightMin, Children = [p.Pane()] };
 
     static Element Placeholder(string key) => Section with { Key = "lib:empty", Grow = 1f, Children = [EmptyCompact(Loc.Get(key))] };
 
@@ -310,7 +324,7 @@ internal static partial class ClassicLibraryPage
                 Children = [Toolbar(p, c), p.SavedEpisodesMode
                     ? SavedBody(p, c)
                     : (p.FullSearch ? LeftSearchBody(p, c) : ListBody(p, c))],
-            }, fills: true);
+            });
         else if (depth >= 2)
             body = Section with { Key = "col:tracks", Grow = 1f, Basis = 0f, Children = [TrackHits(p)] };
         else if (artists)
@@ -354,7 +368,7 @@ internal static partial class ClassicLibraryPage
             Led(c, "lib:crumbs:row", new BoxEl
             {
                 Padding = new Edges4(c.Nav is { } nav ? nav.ItemLead - 1f : Spacing.M, Spacing.S, Spacing.M, Spacing.S), Children = [BreadcrumbBar.Create(crumbs, onPick)],
-            }, fills: true),
+            }),
             new BoxEl { Height = 1f, Fill = Tok.StrokeDividerDefault },
         ],
     };
