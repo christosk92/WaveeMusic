@@ -3409,7 +3409,7 @@ public readonly partial struct Track
 
         /// <summary>A breakpoint cross narrated as ONE deal: realized rows rise 6 DIP and fade in top-down behind a capped
         /// stagger. Never the first tier a list measures, never within 200 ms of the last cross (the rapid-reversal gate —
-        /// the one sanctioned TickCount64 read, a gesture-rate debounce), never while a resize is in hand, never under reduced motion.</summary>
+        /// the one sanctioned TickCount64 read, a gesture-rate debounce), never while a resize is in hand, never in a library pane, never under reduced motion.</summary>
         /// <summary>The rows across a row-height change (audit B9: a crossing to or from WinUI's Compact two-line rows): every realized row keeps its node and
         /// glides from where it stood to where the new height puts it (a FLIP seed per row, the same channel a reorder uses), while its own height eases
         /// (<see cref="RowResize"/>). The hero list re-anchors its scroll on its first visible row, so the residual counts from there; an album's rows sit in
@@ -3447,7 +3447,11 @@ public readonly partial struct Track
             // A resize in hand (a seam or the window's edge) moves the page with the pointer, and so does the close a seam drag ends in: the columns change in place. A deal starts every row at
             // nothing, so the whole list blinked out under the drag at each tier it crossed.
             bool inHand = FluentGpu.Dsl.Motion.LayoutTransitionsSuppressed || Shell.Ui.RailDragMovesPage;
-            if (previous < 0 || reversal || rearranged || inHand || Design.Reduced || rowH <= 0f)
+            // A library pane's rows (embedded, one scroller with the band under them) stand too: what takes them past a tier is the queue sliding in beside the page, and the whole list blinked
+            // out in the middle of its glide. There is little to tell. An album's rows keep their lanes down to the narrowest tiers; an artist's on this PC lose one, Album, whose words go to
+            // the line under the title.
+            bool pane = _latest is { Embedded: true, Trailing: not null };
+            if (previous < 0 || reversal || rearranged || inHand || pane || Design.Reduced || rowH <= 0f)
             {
                 _flip.Clear(); _fade.Clear();   // never let a stale deal replay on an unrelated displacement bump
                 return;
