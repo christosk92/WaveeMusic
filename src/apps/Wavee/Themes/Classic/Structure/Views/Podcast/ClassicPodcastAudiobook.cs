@@ -221,7 +221,11 @@ internal static class ClassicPodcastAudiobook
         where = new BoxEl { Key = "cpa-where", Direction = 1, MinWidth = 0f, Layout = ClassicTierMotion.Resize, Children = [where] };
         var tools = new List<Element>(3);
         if (v.State == AudiobookState.NotStarted && v.SampleId is not null)
-            tools.Add(Button.Create(v.SampleButton, p.PlaySample, glyph: Icons.Play) with { Key = "cpa-sample", Height = lay.Target, Shrink = 0f, MinWidth = 0f, Layout = Design.Reveal.Join });
+            tools.Add(Button.Create(v.SampleButton, p.PlaySample, glyph: Icons.Play) with
+            {
+                // Its own length comes last and makes it wider: cut at the growing edge, so its words never lie over the speed button.
+                Key = "cpa-sample", Height = lay.Target, Shrink = 0f, MinWidth = 0f, ClipToBounds = true, Layout = Design.Reveal.Join,
+            });
         tools.Add(Embed.Comp(p, static () => new SpeedHost()) with { Key = "cpa-speed", Layout = Design.Reveal.Shift });
         tools.Add(Embed.Comp(p, static () => new SleepHost()) with { Key = "cpa-sleep", Layout = Design.Reveal.Shift });
         // The sample can join after the page is up and send the last button to a second line. The row's reveal hides what is past its moving edge, and a
@@ -563,17 +567,37 @@ internal static class ClassicPodcastAudiobook
                 Key = "cpa-about-text", Direction = 1, MinWidth = 0f,
                 Children = [Controls.ExpandableRichTextFlex(v.AboutHtml, Body("").Size, Tok.TextSecondary, Tok.AccentTextPrimary, P.AboutLines, "cpa-about", p.OpenRoute)],
             });
-        var side = new List<Element>(3);
-        if (v.SampleId is not null && v.State != AudiobookState.NotStarted)
-            side.Add(Button.Create(v.SampleButton, p.PlaySample, glyph: Icons.Play) with { Key = "cpa-about-sample", Shrink = 0f, AlignSelf = FlexAlign.Start });
-        if (v.Facts.Length > 0) side.Add(ClassicPodcastKit.Facts(v.Facts, "cpa-facts", grow: ClassicTierMotion.Resize));   // the book's length comes last
+        bool sample = v.SampleId is not null && v.State != AudiobookState.NotStarted;
+        var side = new List<Element>(2)
+        {
+            // The sample and most facts come in answers of their own, often after the page. The box around both opens for them and the rating rides under it;
+            // inside, the sample's slot (the gap under it included) opens and the facts ride under that. One box for both: the engine lands a reveal that
+            // starts below the window's edge at once, and the facts can start there when a sample joins over them, with the rating still in view.
+            new BoxEl
+            {
+                Key = "cpa-about-told", Direction = 1, MinWidth = 0f, Layout = Design.Reveal.Resize,
+                Children =
+                [
+                    new BoxEl
+                    {
+                        Key = "cpa-about-offer", Direction = 1, MinWidth = 0f, Padding = new Edges4(0f, 0f, 0f, sample ? P.ColumnGap : 0f), Layout = Design.Reveal.Resize,
+                        Children = sample
+                            ? [Button.Create(v.SampleButton, p.PlaySample, glyph: Icons.Play) with { Key = "cpa-about-sample", Shrink = 0f, AlignSelf = FlexAlign.Start }]
+                            : [],
+                    },
+                    ClassicPodcastKit.Facts(v.Facts, "cpa-facts", grow: ClassicTierMotion.Resize),   // the book's length comes last
+                ],
+            },
+        };
         if (Rating(a) is { } rating) side.Add(rating);
+        // The column opens as well: a rating that joins would otherwise start the section's own size tween, and while that runs the boxes in here move nothing
+        // that stands under the section, so the similar books would jump.
         var sideBox = new BoxEl
         {
             // Stacked under the text it takes the column's width (the parent aligns Start, which would hug the widest unwrapped child, the sample
             // button, and break the facts' values mid-word).
             Key = "cpa-about-side", Direction = 1, Gap = P.ColumnGap, MinWidth = 0f, Width = a.Lay.AboutBeside ? P.AboutW : float.NaN, Shrink = 0f,
-            AlignSelf = a.Lay.AboutBeside ? FlexAlign.Start : FlexAlign.Stretch,
+            AlignSelf = a.Lay.AboutBeside ? FlexAlign.Start : FlexAlign.Stretch, Layout = Design.Reveal.Resize,
             Children = side.ToArray(),
         };
         return new BoxEl
