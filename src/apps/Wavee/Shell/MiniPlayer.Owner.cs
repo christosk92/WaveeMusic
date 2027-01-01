@@ -144,7 +144,9 @@ public static partial class MiniPlayer
                 Material: material, MaterialDark: dark, DragAnywhere: true,
                 // The form IS the size, so the content follows an edge drag step by step (the engine's default for a composited
                 // window holds the old layout until mouse-up); the limits are a floor and a ceiling, nothing else.
-                LiveResize: true, MaxClientSizeDip: new Size2(Rules.MaxW, Rules.MaxH));
+                LiveResize: true, MaxClientSizeDip: new Size2(Rules.MaxW, Rules.MaxH),
+                // Its whole surface drags it, so a double-click on the picture would be one on a title bar and fill the screen.
+                Maximizable: false);
             ResetFrame(null, fresh: true);
             var window = hooks.OpenDetachedWindow?.Invoke(request);
             if (window is null)
