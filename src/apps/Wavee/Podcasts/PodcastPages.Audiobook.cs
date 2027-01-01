@@ -216,6 +216,7 @@ public sealed class AudiobookScreen : Component
                     NumberedName = generic || matter ? "" : AudiobookRules.NumberedName(c.DisplayTitle, c.Number),
                     Playable = e.IsValid && (e.Flags & EpisodeFlags.Unplayable) == 0,   // what `Episode.StartAt` plays
                     Heard = partly ? rest[i] / (float)len : 0f, Left = partly ? Episode.LeftLabel(rest[i], len) : "",
+                    Reached = c.State == PlayState.InProgress && len <= 0,
                 });
                 if (len <= 0)
                 {
