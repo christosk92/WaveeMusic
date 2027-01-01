@@ -252,14 +252,14 @@ internal static class ClassicPodcastKit
         };
 
     /// <summary>A label / value list (Topics, Order, Released): 12/18, the label tertiary. <paramref name="values"/>[i], when set, draws row i's value
-    /// instead of its text (the topics as links).</summary>
-    public static Element Facts(ImmutableArray<PodcastFact> facts, string key, Element?[]? values = null)
+    /// instead of its text (the topics as links). <paramref name="grow"/> eases a row whose value takes another line later on, and the rows under it ride it.</summary>
+    public static Element Facts(ImmutableArray<PodcastFact> facts, string key, Element?[]? values = null, LayoutTransition? grow = null)
     {
         var rows = new Element[facts.Length];
         for (int i = 0; i < rows.Length; i++)
             rows[i] = new BoxEl
             {
-                Direction = 0, Gap = P.FactsColGap, MinWidth = 0f,
+                Direction = 0, Gap = P.FactsColGap, MinWidth = 0f, Layout = grow,
                 Children =
                 [
                     new BoxEl { Width = P.FactLabelW, Shrink = 0f, Children = [new TextEl(facts[i].Label) { Size = P.LineSize, LineHeight = P.LineHeight, Color = Tok.TextTertiary }] },
