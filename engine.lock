@@ -1,4 +1,4 @@
 # The fluent-gpu commit this branch builds and releases with (the engine keeps its own flow; Wavee pins it here).
 # Bump it after the engine changes merge into fluent-gpu main or the matching engine hotfix branch.
 # The release runner checks the engine out at exactly this commit and tags it wavee-v<version> in fluent-gpu.
-9ac8f5436a81e249488d90a10324ede12ba4280b
+a59de3e4e2224d5d41dc0bf42b07afef1b4a44b8
