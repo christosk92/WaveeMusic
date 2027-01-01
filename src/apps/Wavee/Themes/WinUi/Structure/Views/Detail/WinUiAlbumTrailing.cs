@@ -28,6 +28,7 @@ using FluentGpu.Localization;
 using FluentGpu.Theming;
 using Wavee.Theming;
 using Wavee.Theming.Contracts;
+using Wavee.Themes.Common;
 using PageRules = Wavee.Album.PageRules;
 
 namespace Wavee.Themes.WinUi;
@@ -72,7 +73,10 @@ internal static class WinUiAlbumTrailing
         if (artists.Count > 0) kids.Add(AsideArtists(artists, p.AlbumTitle));
         if (p.Fans.Count > 0) kids.Add(Section(Loc.Get(Strings.Detail.FansAlsoLike), FansRow(p.Fans)));
         if (p.MoreBy is { } moreBy) kids.Add(Ctx.Provide(s_inAside, true, moreBy));
-        return new BoxEl { Direction = 1, Gap = WinUiDetailRules.AsideSectionGap, MinWidth = 0f, AlignSelf = FlexAlign.Stretch, Children = kids.ToArray() };
+        return CommonAlbumAside.Column(p.Arrival, new BoxEl
+        {
+            Direction = 1, Gap = WinUiDetailRules.AsideSectionGap, MinWidth = 0f, AlignSelf = FlexAlign.Stretch, Children = kids.ToArray(),
+        });
     }
 
     /// <summary>"Artists on this album": a 64 card per billed artist (the portrait, the name over the listeners or "Featured on", Follow).</summary>

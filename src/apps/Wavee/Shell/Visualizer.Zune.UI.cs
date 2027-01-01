@@ -168,19 +168,6 @@ public static partial class Visualizer
             }
             if (!Preview)
             {
-                if (track.IsValid)
-                {
-                    string line = artist.Length > 0 && title.Length > 0 ? artist + " · " + title : artist + title;
-                    kids.Add(new CanvasChild(Stage.Layout.NowPlayingCardX + 4f, Stage.Layout.NowPlayingCardY + Stage.Layout.NowPlayingCardH + 28f, new BoxEl
-                    {
-                        Direction = 1, HitTestVisible = false,
-                        Children =
-                        [
-                            new TextEl(ZuneLower(Loc.Get(Strings.Player.NowPlaying))) { Size = 20f, LineHeight = 28f, Weight = 600, FontFamily = R.Type.DisplayFace, Color = Ink.Ink with { A = 0.8f } },
-                            new TextEl(line) { Size = 20f, LineHeight = 28f, FontFamily = R.Type.DisplayFace, Color = Ink.Ink with { A = 0.55f }, MaxLines = 1, Trim = TextTrim.CharacterEllipsis, MaxWidth = Stage.Layout.NowPlayingCardW },
-                        ],
-                    }));
-                }
                 var tick = _tick;
                 kids.Add(new CanvasChild(0f, 0f, Embed.Comp(() => new ZunePacer { Tick = tick, Make = static t => new TypeFrames(t) })));
             }
@@ -255,7 +242,7 @@ public static partial class Visualizer
     // ══ 3. MOSAIC — the wall ═════════════════════════════════════════════════════════════════════════════════════════
 
     /// <summary>A Metro wall of the queue's and recently played covers (12 columns, ~14 % 2×2): on every beat two tiles flip (bound ScaleX, the source swapped edge-on), each column dims and brightens with
-    /// its band, and the title sits big over a bottom fade. Preview: a 6 × 3 static wall.</summary>
+    /// its band, and its foot fades out under the song's name. Preview: a 6 × 3 static wall.</summary>
     public static Element MosaicFace(Slab slab, in FaceSpec spec)
     {
         bool preview = spec.Preview;
@@ -274,7 +261,7 @@ public static partial class Visualizer
         if (!preview)
         {
             // one veil per COLUMN (not per tile): the column's band clears it — 12 nodes, quantised by the slab
-            ColorF veil = Ink.Veil;
+            ColorF veil = spec.Arm.Veil;
             for (int c = 0; c < cols; c++)
             {
                 var band = slab.Bands[Covers.Tiles.BandOf(c, cols)];
@@ -289,7 +276,6 @@ public static partial class Visualizer
                 Width = w, Height = 0.45f * h, HitTestVisible = false,
                 Gradient = new GradientSpec(GradientShape.Linear, 90f, [new GradientStop(0f, veil with { A = 0f }), new GradientStop(1f, veil with { A = 0.92f })]),
             }));
-            kids.Add(new CanvasChild(0f, 0f, Embed.Comp(new MosaicCaption.Props(slab, w, h), static () => new MosaicCaption())));
         }
         return FaceFrame(spec, kids);
     }
@@ -599,40 +585,6 @@ public static partial class Visualizer
         }
     }
 
-    /// <summary>The song's title at 150/300 over the bottom fade, the artist at 28/600 in the accent above it — both
-    /// kept above the transport.</summary>
-    sealed class MosaicCaption : Component
-    {
-        public sealed record Props(Slab Slab, float W, float H);
-
-        public override Element Render()
-        {
-            var (slab, W, H) = UseProps<Props>();
-            var ctx = UseContext(Stage.StageContext);
-            _ = Entities.ScopeEpoch.Value;
-            _ = Entities.Current.Artists.Changed.Value;
-            var track = ZuneTrack(ctx);
-            string title = ZuneLower(track.IsValid ? track.Title : ""), artist = ZuneLower(ZuneArtist(track));
-            float k = H / ZuneRefH, x = 56f * k, size = 150f * k;
-            float floor = MathF.Min(H - 40f * k, (ctx?.Layout.Value.TransportTop ?? H) - 16f);
-            float titleY = floor - size, artistY = titleY - 40f * k;
-            var kids = new List<CanvasChild>(2);
-            if (artist.Length > 0)
-                kids.Add(new CanvasChild(x + 8f * k, artistY, new TextEl(artist)
-                {
-                    Size = 28f * k, LineHeight = 36f * k, Weight = 600, FontFamily = R.Type.DisplayFace, Color = Prop.Bind(slab.A),
-                    MaxLines = 1, Trim = TextTrim.CharacterEllipsis, MaxWidth = W - 2f * x,
-                }));
-            if (title.Length > 0)
-                kids.Add(new CanvasChild(x, titleY, new TextEl(title)
-                {
-                    Size = size, LineHeight = size, Weight = 300, FontFamily = R.Type.DisplayFace, Color = Ink.Ink with { A = 0.92f },
-                    MaxLines = 1, Trim = TextTrim.Clip, MaxWidth = W - x,
-                }));
-            return new BoxEl { Width = W, Height = H, HitTestVisible = false, Children = [Canvas.Create(W, H, kids)] };
-        }
-    }
-
     // ══ 4. SPOTLIGHT — the artist's photos ═══════════════════════════════════════════════════════════════════════════
 
     /// <summary>The artist's gallery full-bleed: a Ken Burns pan per photo (keyframes), a cross-fade to the next ON every
@@ -642,10 +594,11 @@ public static partial class Visualizer
     public static Element SpotlightFace(Slab slab, in Palette pal, in FaceSpec spec)
     {
         float w = spec.W, h = spec.H;
-        bool preview = spec.Preview, dark = Ink.IsDark;
+        var arm = spec.Arm;
+        bool preview = spec.Preview, dark = arm.Dark;
         // the scrim: clear over the top third, toward the accent mixed into Deep (dark) or the Veil (light) at the foot,
         // so the stage ink on top reads in either arm
-        ColorF a = pal.A, foot = ColorF.Lerp(pal.A, dark ? pal.Deep : Ink.Veil, dark ? 0.55f : 0.7f);
+        ColorF a = pal.A, foot = ColorF.Lerp(pal.A, dark ? pal.Deep : arm.Veil, dark ? 0.55f : 0.7f);
         var scrim = new GradientSpec(GradientShape.Linear, 90f,
         [
             new GradientStop(0f, a with { A = 0f }), new GradientStop(0.35f, a with { A = 0f }),
@@ -660,7 +613,7 @@ public static partial class Visualizer
                 Width = w, Height = h, Gradient = scrim, HitTestVisible = false,
                 Opacity = preview ? 1f : Prop.Of(() => Covers.Spot.ScrimAlpha(slab.Level.Value)),
             }),
-            new CanvasChild(0f, 0f, Embed.Comp(new SpotlightType.Props(w, h, preview), static () => new SpotlightType())),
+            new CanvasChild(0f, 0f, Embed.Comp(new SpotlightType.Props(w, h, preview, spec.SafeRight > 0f ? spec.SafeRight : w, spec.SafeBottom, arm.Ink with { A = 0.9f }), static () => new SpotlightType())),
         ]);
     }
 
@@ -827,49 +780,37 @@ public static partial class Visualizer
         AlignSelf = FlexAlign.Stretch, JustifySelf = FlexAlign.Stretch, BakedBlur = blur ? new BakedBlurSpec(40f, 0.5f) : null,
     };
 
-    /// <summary>The artist name at 300/300, cropped by the bottom edge and drifting slowly; the title (22/600) and
-    /// "album · year" (20) above it. Stage ink at 0.9 over the scrim.</summary>
+    /// <summary>The artist's name at 300/300, drifting slowly: cropped by a small picture's lower edge; on the full screen over the song's name (what hangs under its
+    /// line ends at <c>Foot</c>, 0 = a picture without one), and beside a panel in the picture's column (it runs out at <c>Right</c>).</summary>
     sealed class SpotlightType : Component
     {
-        public sealed record Props(float W, float H, bool Preview);
+        public sealed record Props(float W, float H, bool Preview, float Right, float Foot, ColorF Color);
 
         public override Element Render()
         {
-            var (W, H, Preview) = UseProps<Props>();
+            var p = UseProps<Props>();
+            var (W, H, Preview) = (p.W, p.H, p.Preview);
             var ctx = UseContext(Stage.StageContext);
             _ = Entities.ScopeEpoch.Value;
             _ = Entities.Current.Artists.Changed.Value;
-            _ = Entities.Current.Albums.Changed.Value;
-            var track = ZuneTrack(ctx);
-            string name = ZuneLower(ZuneArtist(track));
-            float k = H / ZuneRefH, nameSize = Preview ? 0.5f * H : 300f * k;
-            // the line box is one em; its cap top sits ≈ 0.16 em down, and 20 % of the box hangs below the face's edge
-            float top = H - 0.80f * nameSize;
-            var kids = new List<CanvasChild>(3);
-            if (name.Length > 0)
+            string name = ZuneLower(ZuneArtist(ZuneTrack(ctx)));
+            if (name.Length == 0) return new BoxEl { Width = W, Height = H, HitTestVisible = false };
+            float k = H / ZuneRefH, size = Preview ? 0.5f * H : 300f * k;
+            // the line box is one em; its cap top sits ≈ 0.16 em down, a "g" hangs ≈ 0.12 em out of it, and 20 % of a small picture's is below its edge
+            float top = p.Foot > 0f ? p.Foot - 1.12f * size : H - 0.80f * size;
+            bool cut = p.Right < W;
+            return new BoxEl
             {
-                kids.Add(new CanvasChild(Preview ? -0.03f * W : -30f * k, top,
-                    Embed.Comp(new SpotlightName.Props(name, nameSize, Preview ? 0f : 60f * k, Preview), static () => new SpotlightName()) with { Key = "name:" + name }));
-            }
-            if (!Preview && track.IsValid)
-            {
-                string album = ZuneAlbum(track);
-                int year = track.Album.IsValid && track.Album.Year > 0 ? track.Album.Year : track.Year;
-                string meta = year > 0 ? (album.Length > 0 ? album + " · " : "") + year.ToString(CultureInfo.InvariantCulture) : album;
-                float x = 64f * k, metaY = top + 0.16f * nameSize - 20f * k - 28f * k, titleY = metaY - 30f * k;
-                kids.Add(new CanvasChild(x, titleY, new TextEl(ZuneLower(track.Title))
-                {
-                    Size = 22f * k, LineHeight = 30f * k, Weight = 600, FontFamily = R.Type.DisplayFace, Color = Ink.Ink with { A = 0.9f },
-                    MaxLines = 1, Trim = TextTrim.CharacterEllipsis, MaxWidth = W - 2f * x,
-                }));
-                if (meta.Length > 0)
-                    kids.Add(new CanvasChild(x, metaY, new TextEl(ZuneLower(meta))
-                    {
-                        Size = 20f * k, LineHeight = 28f * k, FontFamily = R.Type.DisplayFace, Color = Ink.InkSecondary,
-                        MaxLines = 1, Trim = TextTrim.CharacterEllipsis, MaxWidth = W - 2f * x,
-                    }));
-            }
-            return new BoxEl { Width = W, Height = H, HitTestVisible = false, Children = [Canvas.Create(W, H, kids)] };
+                Width = cut ? p.Right : W, Height = H, HitTestVisible = false, ClipToBounds = cut, EdgeFade = cut ? new EdgeFadeSpec(EdgeMask.Right, 60f * k) : null,
+                Children =
+                [
+                    Canvas.Create(W, H,
+                    [
+                        new CanvasChild(Preview ? -0.03f * W : -30f * k, top,
+                            Embed.Comp(new SpotlightName.Props(name, size, Preview ? 0f : 60f * k, Preview, p.Color), static () => new SpotlightName()) with { Key = "name:" + name }),
+                    ]),
+                ],
+            };
         }
     }
 
@@ -879,11 +820,11 @@ public static partial class Visualizer
     {
         const float LoopMs = 36_000f;
 
-        public sealed record Props(string Word, float Size, float Travel, bool Still);
+        public sealed record Props(string Word, float Size, float Travel, bool Still, ColorF Color);
 
         public override Element Render()
         {
-            var (Word, Size, Travel, Still) = UseProps<Props>();
+            var (Word, Size, Travel, Still, color) = UseProps<Props>();
             bool still = Still || Design.Reduced || Travel <= 0f;
             Keyframe[] keys = still
                 ? [new Keyframe(0f, 0f), new Keyframe(1f, 0f)]
@@ -897,8 +838,7 @@ public static partial class Visualizer
                 [
                     new TextEl(Word)
                     {
-                        Size = Size, LineHeight = Size, Weight = 300, FontFamily = R.Type.DisplayFace, Color = Ink.Ink with { A = 0.9f },
-                        Wrap = TextWrap.NoWrap, MaxLines = 1, Shrink = 0f,
+                        Size = Size, LineHeight = Size, Weight = 300, FontFamily = R.Type.DisplayFace, Color = color, Wrap = TextWrap.NoWrap, MaxLines = 1, Shrink = 0f,
                     },
                 ],
             };

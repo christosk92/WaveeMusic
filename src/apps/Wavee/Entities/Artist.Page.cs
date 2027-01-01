@@ -144,10 +144,11 @@ public readonly partial struct Artist
         readonly ArtistSection[] _plan = new ArtistSection[ArtistSections.Count];
         readonly ArtistSection[] _pivot = new ArtistSection[ArtistSections.Count];
         int _pivotCount, _pivotHash;
-        /// <summary>A pivot click's destination (its pivot index, −1 none) and when the hold lapses: while the click's glide travels, the spy keeps the clicked
+        /// <summary>A pivot click's destination (its pivot index, <c>NoSection</c> for the way home, <see cref="NoHold"/> none) and when the hold lapses: while the click's glide travels, the spy keeps the clicked
         /// tab lit instead of lighting every section the glide passes (About → Singles → Appears on → About, owner video 2026-10-25). The hold ends when the
         /// spy reaches the destination, or at the deadline (a wheel that takes over, a destination the glide cannot park under the band at the page's end).</summary>
-        int _spyHold = -1;
+        int _spyHold = NoHold;
+        const int NoHold = int.MinValue;
         long _spyHoldUntil;
 
         // ── colour ──
@@ -159,6 +160,8 @@ public readonly partial struct Artist
 
         // ── readiness ──
         bool _ready, _failed, _bodyReady, _heroGateOpened;
+        /// <summary>How many times this page was opened (<see cref="ArtistPageProps.Opening"/>).</summary>
+        int _opening;
         int _heroDecodeW, _heroDecodeH;
         (string? Url, int Width, int Height) _prefetchedHero;
         IOverlayService? _overlay;
@@ -266,8 +269,10 @@ public readonly partial struct Artist
             if (_latest is not { } current || next.Visit != current.Visit || next.RouteKey != current.RouteKey)
             {
                 _visitScrollKey = next.RouteKey + "/" + next.Visit.ToString(CultureInfo.InvariantCulture);
-                _spyHold = -1;
+                _spyHold = NoHold;
                 _active.SetIfChanged(Detail.BandLayout.NoSection);
+                // Back shows the page as it was left: that opens nothing.
+                if (Shell.Motion.Peek() != Shell.NavTransitionKind.Back) _opening++;
             }
             _latest = next;
             if (!_accentSeeded)
@@ -320,6 +325,7 @@ public readonly partial struct Artist
             // cut-off), so an unrelated artist's shelf landing elsewhere recomputes this cheaply without re-rendering
             // the whole page. See Stamp()'s doc for the exact dependency table.
             // The REVEAL GATE is its own tracked derivation (ReadGate), so the fold covers only what the page paints.
+            _facts = Theming.TierContext.DrawnIn(UseContext(Theming.ThemeFactsContext.Signal));   // before the gate, which asks the tiers how many rows the chart opens with
             _ = UseComputed(_stampFn).Value;
             Gate gate = UseComputed(_gateFn).Value;
             UseEffect(_demand, DepKey.From(a.Slot, (int)scopeEpoch));   // once per artist per scope
@@ -332,7 +338,6 @@ public readonly partial struct Artist
             // region the frame resolved the window tiers on (synchronous), so the first frame is already in its final sub-tier; the metrics are the
             // structure's record for that sub-tier in the window tier on screen (tracked: a window or height crossing re-renders the page).
             _viewportSize = UseContextSignal(Viewport.Size);
-            _facts = Theming.TierContext.DrawnIn(UseContext(Theming.ThemeFactsContext.Signal));
             _heroWidth = Context.UseStructureWidth(StructureQuantum);
             _heroTier = UseTier(Theming.ArtistLadders.Of(ShellPolicy.Now.Tiers, Theming.ArtistLadders.Hero), TierSource.Measured(_heroWidth, _heroSeed));
             var tierFacts = _facts.Value.Tiers;
@@ -431,6 +436,8 @@ public readonly partial struct Artist
                 Failed = _failedFn,
                 Retry = a.IsValid ? _retry : null,
                 BodyReady = _bodyReady,
+                OnlyMeasuring = !_bodyReady && !_measured && _ready && chartSettled,
+                Opening = _opening,
                 Width = _width,
                 Metrics = _metrics,
                 Measure = _measure,
@@ -579,6 +586,10 @@ public readonly partial struct Artist
         /// hero. A raw offset, not <see cref="GoToSection"/> — the top of the page has no section anchor to bring in.</summary>
         void ScrollToTop()
         {
+            // The way home lights at the click, as a section's tab does; without the hold every section the glide passes would light in turn.
+            _spyHold = Detail.BandLayout.NoSection;
+            _spyHoldUntil = Environment.TickCount64 + SpyHoldMs;
+            _active.SetIfChanged(Detail.BandLayout.NoSection);
             var scene = Context.Scene;
             double height = scene is not null && !_viewport.IsNull && scene.IsLive(_viewport) ? scene.AbsoluteRect(_viewport).H : _viewportH.Peek();
             var move = SectionMove(-_scroll.Offset.Peek(), height);
@@ -617,11 +628,11 @@ public readonly partial struct Artist
             if (viewportHeight <= 0f) viewportHeight = vp.H;
             int at = Detail.BandLayout.ActiveSection(tops[..n], _bandClear, viewportHeight, atEnd);
             if (at != _spyLogged) LogSpy(at, tops[..n], viewportHeight, atEnd);
-            if (_spyHold >= 0)
+            if (_spyHold != NoHold)
             {
                 // A pivot click's glide is travelling: the clicked tab stays lit until the spy reaches it (or the hold lapses).
                 if (at != _spyHold && Environment.TickCount64 < _spyHoldUntil) return;
-                _spyHold = -1;
+                _spyHold = NoHold;
             }
             if (at != -1) _active.SetIfChanged(at);   // −1 = no answer: hold what we had (D40); NoSection lights nothing
         }
@@ -719,6 +730,7 @@ public readonly partial struct Artist
             var popular = scope.Edges.ArtistPopular.Targets(slot);
             if (popular.Length > 0) Entities.Refresh(scope.Tracks, popular, (uint)(TrackFields.Row | TrackFields.Video));
             Demand();
+            Fetch.Resume(a.Id);   // the rest Spotify refused (the discography, the concerts), which a demand leaves alone
         }
 
         /// <summary>THE REVEAL GATE's compute (the <c>UseComputed</c> body; <see cref="Gate"/>): the overview's total state and the chart's verdict, every
@@ -730,7 +742,8 @@ public readonly partial struct Artist
             _ = _props.Value;
             var a = _artist;
             if (!a.IsValid) return new Gate(GroupState.Failed, ArtistReadiness.ChartVerdict.Pending, ArtistReadiness.ChartGateReason.ChartPending);
-            var chart = ArtistReadiness.Explain(a);
+            var tiers = _facts!.Value.Tiers;
+            var chart = ArtistReadiness.Explain(a, ArtistReadiness.ChartRowsAwaited(ShellPolicy.Tracked.ArtistTiers, in tiers));
             return new Gate(ArtistReadiness.OverviewState(a), chart.Verdict, chart.Reason);
         }
 

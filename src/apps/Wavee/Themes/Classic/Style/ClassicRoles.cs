@@ -108,8 +108,8 @@ public static class ClassicRoles
             SubPivot: new TextRole(TypeRung.Body),                                                   // the stock SelectorBar's word, 14/20/400
             Numeral: rowNumber,                                                                      // a track row's number, 12/16
             NumeralLarge: rowNumber,                                                                 // the artist chart's number is the row's (ClassicArtistChart)
-            NowPlayingDisplay: new TextRole(TypeRung.TitleLarge, Face: DisplayFace),                  // the stage hero's title, 40/52/600 display (Stage.TitleFont)
-            Wordmark: new TextRole(TypeRung.Caption, Weight: 600),                                   // the stage top bar's "Wavee", 12/16/600
+            NowPlayingDisplay: new TextRole(TypeRung.TitleLarge, Face: DisplayFace),                  // the song's name on the full screen, 40/52/600 display
+            Wordmark: new TextRole(TypeRung.Caption, Weight: 600),                                   // the app's name where a frame writes it, 12/16/600
             LyricsLine: new TextRole(TypeRung.Title, Size: 36f, LineHeight: 46f, Weight: 700),        // the stage's timed line (Lyrics.Surface.Timed(large)), 36/46/700
             Heading: railHeader,                                                                     // a section header, 20/28/600
             QuickplayHead: moduleHeader);                                                            // a Home module header, 20/28/600 display
@@ -275,7 +275,6 @@ public static class ClassicRoles
     //    and keeps the scrim ALPHAS (the sRGB transfer curve does the work: mixing toward black at a partial alpha destroys far more perceptual
     //    luminance than mixing toward white, so the light arm's alpha'd ink clears a HIGHER ratio than the dark arm already ships).
 
-    private const float StageScrimBaseA = 0.46f;
 
     private static bool ArmDark(ThemeKind k) => k == ThemeKind.Dark;
 
@@ -293,44 +292,16 @@ public static class ClassicRoles
     private static StageArmTable StageArm() => new(
         IsDark: ArmDark,
         Veil: ColorRole.By(ArmVeil),
-        Floor: ColorRole.By(ArmVeil),   // the floor IS the veil: the code once painted the solid base and flashed near-white under the dark scrim
         Ink: ColorRole.By(ArmInk),
         // The light arm's dark ink needs more alpha than the dark arm's light ink for the same ratio (a dark ink thinned over a light veil
         // greys fast): at the white ladder's 0.80 / 0.60 the queue's and the artist pane's meta read 3.6 to 4.4 : 1 over the light stage.
         InkSecondary: ColorRole.By(static k => ArmDark(k) ? Tok.OnMediaSecondary : Tok.MediaStage with { A = LightArmSecondaryA }),
         InkTertiary: ColorRole.By(static k => ArmDark(k) ? Tok.OnMediaTertiary : Tok.MediaStage with { A = LightArmTertiaryA }),
-        GlassRest: ColorRole.Fixed(ColorF.Transparent),
-        GlassHover: ColorRole.By(static k => ArmInk(k) with { A = 0.10f }),
-        GlassPressed: ColorRole.By(static k => ArmInk(k) with { A = 0.16f }),
         GlassPlate: ColorRole.By(static k => ArmInk(k) with { A = 0.14f }),
         GlassPlateHover: ColorRole.By(static k => ArmInk(k) with { A = 0.22f }),
         GlassPlatePressed: ColorRole.By(static k => ArmInk(k) with { A = 0.28f }),
-        ScrimRest: ColorRole.By(static k => ArmDark(k) ? Tok.MediaScrim : ArmVeil(k) with { A = Tok.MediaScrim.A }),
-        ScrimHover: ColorRole.By(static k => ArmDark(k) ? ScrimHoverC : ArmVeil(k) with { A = ScrimHoverC.A }),
-        ScrimPressed: ColorRole.By(static k => ArmDark(k) ? ScrimPressedC : ArmVeil(k) with { A = ScrimPressedC.A }),
         // The hairline inverts WITH the ink: a white hairline on a light plate is not a quiet ring, it is an absent one.
-        Stroke: ColorRole.By(static k => ArmDark(k) ? StrokeC : ArmInk(k) with { A = StrokeC.A }),
-        // Named ButtonFill: on a light stage the loudest affordance is a DARK disc. Same 0.08 / 0.157 ramp, mirrored direction.
-        ButtonFill: ColorRole.By(static k => ArmDark(k) ? Tok.OnMediaPrimary : ArmInk(k)),
-        ButtonFillHover: ColorRole.By(static k => ArmDark(k)
-            ? ColorRamp.Darken(Tok.OnMediaPrimary, LightHoverDrop) : ColorRamp.Lighten(ArmInk(k), LightHoverDrop)),
-        ButtonFillPressed: ColorRole.By(static k => ArmDark(k)
-            ? ColorRamp.Darken(Tok.OnMediaPrimary, LightPressedDrop) : ColorRamp.Lighten(ArmInk(k), LightPressedDrop)),
-        ButtonInk: ColorRole.By(static k => ArmDark(k) ? Tok.MediaStage : ArmVeil(k)),
-        SkeletonBar: ColorRole.By(static k => ArmInk(k) with { A = 0.12f }),
-        Plate: ColorRole.By(static k => ArmInk(k) with { A = 0.045f }),
-        PlateHover: ColorRole.By(static k => ArmInk(k) with { A = 0.075f }),
-        // The dark arm is the in-app base recipe; the light arm is its light-theme twin (WinUI's light AcrylicInAppFillColorBase).
-        Card: static k => ArmDark(k)
-            ? AcrylicSpec.InAppBase
-            : new AcrylicSpec(ColorF.FromRgba(0xF3, 0xF3, 0xF3), 0f, 30f, 0.02f, 0.90f, ColorF.FromRgba(0xEE, 0xEE, 0xEE)),
-        // Dark takes the CHROME accent as is. Light cannot (a lifted accent on a pale veil is a highlighter): it re-solves the SAME hue as INK
-        // against the brightest ground this stage can produce, the plateau veil over a white cover, so it never goes illegible on a pale sleeve.
-        AccentFrom: static (k, chrome) => ArmDark(k)
-            ? chrome
-            : ColorScience.TextInk(chrome, ThemeKind.Light, ColorContrast.Over(ArmVeil(k) with { A = StageScrimBaseA }, Tok.OnMediaPrimary)),
-        SelectedTileWash: new ModePair<float>(Light: 0.08f, Dark: 0.12f),
-        ScrimBaseA: StageScrimBaseA);
+        Stroke: ColorRole.By(static k => ArmDark(k) ? StrokeC : ArmInk(k) with { A = StrokeC.A }));
 
     // The shell material tint: LIGHT lifts the cover's TEXT role to a 5% whisper; DARK takes the tinted background role at 14%. Two different
     // ROLES of the grading, not one role at two alphas: a lifted background role in light is a pastel smear across the chrome.
@@ -387,12 +358,5 @@ public static class ClassicRoles
             ShellTintAlpha: new ModePair<float>(0.10f, 0.22f)),
     };
 
-    private static LyricsInkRoles Lyrics() => new(
-        ThemePlateAlpha: 0.92f,
-        RingTrackThemeAlpha: 0.55f,
-        RingTrackOnMediaAlpha: 0.30f,
-        // On a dark stage the ink (a halo adds luminance), on a light stage the VEIL (blurred near-black under near-black subtracts and
-        // reads as a smudge), and half of it survives on the light stage.
-        BloomOnMedia: ColorRole.By(static k => ArmDark(k) ? ArmInk(k) : ArmVeil(k)),
-        BloomScale: new ModePair<float>(0.5f, 1f));
+    private static LyricsInkRoles Lyrics() => new(ThemePlateAlpha: 0.92f, RingTrackThemeAlpha: 0.55f);
 }

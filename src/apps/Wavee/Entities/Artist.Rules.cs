@@ -52,12 +52,12 @@ public static class ArtistReadiness
 
     /// <summary>The track group every charted row must KNOW before the chart reveals, and whose stop fails it
     /// (<see cref="Explain(Artist)"/>). ONE constant so the gate and the evidence line can never disagree.
-    /// <para>What a chart row PAINTS: its face (title, album, duration, explicit, cover — <see cref="TrackFields.Face"/>,
-    /// which leaves out the credit line a disk-restored row withholds) and the availability verdict. NOT the play count:
-    /// kind 185 is a separate extension that fills into a visible row. Until 2026-09-25 this was
+    /// <para>What a chart row PAINTS: its face (title, duration, explicit, cover — <see cref="TrackFields.Face"/> less the
+    /// album: the overview gives a top track's album a uri and no name, and no chart row draws it) and the availability
+    /// verdict. NOT the play count: kind 185 is a separate extension that fills into a visible row. Until 2026-09-25 this was
     /// <see cref="TrackFields.Row"/>, so one track the play-count answer left out (the Oscar Dunbar page, slot 8682)
     /// held the whole chart and then failed it — "Something went wrong" over a row whose only gap was a number.</para></summary>
-    public const uint ChartRowGroup = (uint)(TrackFields.Face | TrackFields.Availability);
+    public const uint ChartRowGroup = (uint)((TrackFields.Face & ~TrackFields.Album) | TrackFields.Availability);
 
     /// <summary>THE CHART GATE: the chart transport answered (<see cref="ArtistFields.Chart"/>), the popular edge is
     /// complete, and every row has the fields the chart paints. TRACKED (it is <see cref="Explain(Artist)"/>).</summary>
@@ -99,12 +99,20 @@ public static class ArtistReadiness
         };
     }
 
+    /// <summary>How many charted rows the page and its chart wait for: the chart's first page in the tiers on screen, and at least the ten the
+    /// overview itself names (WinUI fits up to ten beside a tall side column). The list behind them runs to <see cref="ArtistSections.ChartMaxTracks"/>
+    /// songs on later pages, whose rows are a round trip of their own: waiting for all of them held a page that had everything it shows in its
+    /// skeleton for another 130 to 150 ms (three of the six first visits the owner recorded, 2026-12-30). A later row draws as it lands.</summary>
+    public static int ChartRowsAwaited(Theming.ArtistTierPolicy tiers, in Theming.TierFacts facts)
+        => Math.Max(ArtistPopularTracks.OverviewSeedCap, tiers.ChartMaxColumns(in facts) * tiers.ChartRows(in facts));
+
     /// <summary>THE chart gate and its failure twin, in one pass over the store's total state, TRACKED (the artist row,
     /// the popular relation and the track rows are all read through their <c>Observe</c>): the popular EDGE (Failed ⇒
-    /// stopped; not Complete ⇒ waiting), the artist's <see cref="ArtistFields.Chart"/> group, and every charted row's
+    /// stopped; not Complete ⇒ waiting), the artist's <see cref="ArtistFields.Chart"/> group, and the charted rows'
     /// <see cref="ChartRowGroup"/>. Not asked yet is waiting — the page's and the chart's own asks are about to go out —
-    /// and a group the store reads Absent or Failed is stopped: no answer can complete the chart, only a Retry.</summary>
-    public static ChartGateTrace Explain(Artist a)
+    /// and a group the store reads Absent or Failed is stopped: no answer can complete the chart, only a Retry.
+    /// Only the first <paramref name="awaited"/> rows are WAITED for (<see cref="ChartRowsAwaited"/>); a stopped row stops the chart wherever it stands.</summary>
+    public static ChartGateTrace Explain(Artist a, int awaited = int.MaxValue)
     {
         if (!a.IsValid) return new(ChartGateReason.ChartPending, -1, GroupState.Unasked);
         var scope = Entities.Current;
@@ -124,7 +132,7 @@ public static class ArtistReadiness
             int t = targets[i];
             GroupState row = t > Table.None && t < tracks.Count ? tracks.StateOf(t, ChartRowGroup) : GroupState.Absent;
             if (PageReadiness.Stopped(row)) return new(ChartGateReason.TargetStopped, i, row);
-            if (row != GroupState.Known && waiting < 0) { waiting = i; waitingState = row; }
+            if (row != GroupState.Known && waiting < 0 && i < awaited) { waiting = i; waitingState = row; }
         }
         if (chart != GroupState.Known) return new(ChartGateReason.ChartPending, -1, chart);
         if (edge != EdgeState.Complete) return new(ChartGateReason.EdgePending, -1, chart);
@@ -141,9 +149,9 @@ public static class ArtistReadiness
     public static bool ShelfPresent(EdgeState readiness, int count) => readiness != EdgeState.Complete || count > 0;
 
     /// <summary>When the page-level skeleton may swap to the real body: the overview (the data unit), a measured
-    /// page width, and the chart ready-or-stopped. NOT the hero photograph - a slow download would hold an otherwise
-    /// fully-known page at a shimmer, and the photo owns its own scale-and-fade entrance when its bitmap lands
-    /// (<c>ClassicArtistHero</c>'s photo), so the page never animates a tree whose picture is still arriving.
+    /// page width, and the chart ready-or-stopped (its first page: <see cref="ChartRowsAwaited"/>). NOT the hero photograph - a slow
+    /// download would hold an otherwise fully-known page at a shimmer, and the photo owns its own scale-and-fade entrance when its bitmap
+    /// lands (each structure's hero), so the page never animates a tree whose picture is still arriving.
     /// <para>The measured width and the settled chart are both there for the same reason: without them the page
     /// flashes default-Wide geometry, and then plays a SECOND top-tracks wave a moment after it has revealed.</para>
     /// Once revealed, the page stays revealed for this artist so a later image/size change cannot put the skeleton

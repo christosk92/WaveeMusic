@@ -9,16 +9,16 @@
 // Spec: ch 22 §9, restated under A12 (2,600 + the dropped Lyrics.Stage.UI.cs's 1,400, less the ~500 already inside Stage.UI.cs's 1,150)
 //
 // ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-// T7b MOVED THE PICTURE TO THE STRUCTURE. The layer stack, the overlays (the breathing dots, the resync pill, the video note) and the
-// stage's reading column are `Lyrics.View` (`Themes\Classic\Structure\Views\Lyrics\ClassicLyrics.cs`); the state
+// T7b MOVED THE PICTURE TO THE STRUCTURE. The layer stack, the overlays (the breathing dots, the resync pill, the video note) and their
+// column are `Lyrics.View` (`Themes\Classic\Structure\Views\Lyrics\ClassicLyrics.cs`); the state
 // line, the loading bars, the unsynced block, the synced list and its rows are the `StyleKeys.LyricsLines` style
-// (`Themes\Classic\Structure\Lists\ClassicLyricsLines.cs`). `ViewCore` below is the core host: it keeps the document slot, the clock, the
+// (`Themes\Classic\Structure\Lists\ClassicLyricsLines.cs`); in the players `StyleKeys.PlayerLyrics`. `ViewCore` below is the core host: it keeps the document slot, the clock, the
 // follow and resync machine, the cascade, the depth-of-field ramp, the word wipe and the nodes they write, and is the `ILyricsHost`
-// (`Lyrics.Host.UI.cs`) the template and the rows read. The blur strength (`Prefs.BlurStrength(OnStage, style)`: 0 on the stage unless the lines style asks for `StageDepthBlur`) is read here.
+// (`Lyrics.Host.UI.cs`) the template and the rows read.
 //
-// THE READING SURFACE, and nothing that decides. One component (`ViewCore`) renders BOTH surfaces — the 340-DIP rail
-// panel (`View()`) and the immersive stage's reading column (`StagePane()`); the only differences are `large` (type,
-// gutter, band, σ ladder) and the INK (`Ink`: theme rungs on the rail, the stage's own ladder on media). Every number
+// THE READING SURFACE, and nothing that decides. One component (`ViewCore`) renders every surface — the side pane (`View()`), the full
+// screen's panel (`StagePane()`) and the mini player's drawer (`MiniView()`). The side pane draws the theme's own rows in its inks; the two
+// players share one set of rows (type, rhythm, band and σ ladder are that style's) in the SONG'S colours (`Ink`). Every number
 // and every decision it draws with is `Lyrics.cs`'s — the ladders, the clocks, the emphasis word, the wipe, the
 // cascade, the motion-demand gate, the upgrade authority and §12b's geometry — so this file lays out and drives nodes.
 //
@@ -36,9 +36,9 @@
 //   5. A line hand-off is N springs on the LINES: the viewport LATCHES and every line carries a compensating translate
 //      that decays to 0 (`Cascade`), marked TransformDirty only.
 //
-// Props freeze at mount (component-props-contract.md): `ViewCore`'s (large, onMedia, visible, onStage) are genuine mount
-// config — each call site mounts one instance per surface for the app's life — and `accent` is a mount-time signal
-// INSTANCE (the stage's slab accent) whose VALUE is the only thing that changes. Every LIVE value a row reads is a signal.
+// Props freeze at mount (component-props-contract.md): `ViewCore`'s (large, visible, band, gutter) are genuine mount config — each call
+// site mounts one instance per surface for the app's life — and `colours` and `typeScale` are mount-time signal INSTANCES whose VALUES are
+// the only thing that changes. Every LIVE value a row reads is a signal.
 
 using System.Diagnostics;
 using FluentGpu.Animation;
@@ -53,6 +53,7 @@ using FluentGpu.Scroll.Runtime;
 using FluentGpu.Signals;
 using FluentGpu.Text;
 using LyricsContracts = Wavee.Theming.Contracts;
+using PlayerColours = Wavee.Theming.Contracts.PlayerColours;
 using ViewRegistry = FluentGpu.Theming.ViewRegistry;
 using ViewSlots = FluentGpu.Theming.Slots;
 
@@ -67,54 +68,40 @@ public static partial class Lyrics
     static readonly Func<bool> s_railVisible = static () =>
         Shell.Ui.RailOpen.Value && Shell.Ui.Mode.Value == Shell.RailMode.Lyrics && !Shell.Ui.ImmersiveLyrics.Value;
 
-    /// <summary>The stage column ticks only while the stage is up AND the pane region shows the lyrics (Lyrics mode, Large art, the
-    /// Artist hero with lyrics — <see cref="Stage.LyricsPaneShown"/>; any other pane parks it, the pane host keeps it mounted).
+    /// <summary>The full screen's column ticks only while the full screen is up AND its panel shows the lyrics
+    /// (<see cref="Stage.LyricsPaneShown"/>; another panel parks it, the panel host keeps it mounted).
     /// A render-time signal read (O8): nothing here touches the preference registry.</summary>
-    static readonly Func<bool> s_stageVisible = static () => Shell.Ui.ImmersiveLyrics.Value && Stage.LyricsPaneShown.Value && Stage.Picture.PaneOnScreen();
+    static readonly Func<bool> s_stageVisible = static () => Shell.Ui.ImmersiveLyrics.Value && Stage.LyricsPaneShown.Value;
 
     // MOUNT POINT (stage B contract)
     /// <summary>The rail's lyrics body (`RailMode.Lyrics`): the reading surface at rail metrics on theme ink. The header
     /// (title · 🌐 · ✦ · ⛶ · &lt;/&gt; · ✕) is the panel's `Panel.LyricsHeader` view; the AI disclosure under the reading layers is
     /// <see cref="AiLyrics.Footer"/>.</summary>
     public static Element View()
-        => Embed.Comp(static () => new ViewCore(large: false, onMedia: false, visible: s_railVisible)) with { Key = "lyrics:rail" };
+        => Embed.Comp(static () => new ViewCore(large: false, visible: s_railVisible)) with { Key = "lyrics:rail" };
 
     // MOUNT POINT (stage B contract)
-    /// <summary>The lyrics pane's BODY inside the stage's pane region (the frame, the KeepAlive and the entrance are
-    /// `Stage.UI.cs`'s). The SAME view at stage metrics on the stage's ink, with the ART ACCENT for the active-line pill.
-    /// <paramref name="accent"/> is a mount-time signal INSTANCE (the slab's <c>Accent</c>, stable for the stage's life —
-    /// the contract the Slider/ToggleSwitch signal instances follow): props freeze at mount, so only the signal's
-    /// VALUE ever changes. <paramref name="theatre"/>: Video mode's Theatre panel beside the picture, at the panel's type
-    /// (<see cref="Stage.Layout.TheatreLyricsTypeScale"/>).</summary>
-    public static Element StagePane(IReadSignal<ColorF> accent, bool theatre = false) => Embed.Comp(() => new StageColumn(accent, theatre, follow: false, s_stageVisible));
+    /// <summary>The lyrics in the full screen's panel (the panel's frame, its KeepAlive and its fade are `Stage.UI.cs`'s): the reading surface in
+    /// the players' rows and the song's colours. <paramref name="colours"/> is a mount-time signal INSTANCE (stable for the stage's life):
+    /// props freeze at mount, so only its VALUE ever changes.</summary>
+    public static Element StagePane(IReadSignal<PlayerColours> colours) => Embed.Comp(() => new StageColumn(colours));
 
-    // MOUNT POINT (video full screen, the audio face)
-    /// <summary>The stage's reading column in the picture's place while Video mode holds over an audio-only track (<c>Stage.StageCtx.AudioFace</c>):
-    /// the same view at the stage's type in Cinema and the Theatre panel's in Theatre (it follows <c>StageCtx.Theatre</c> in place), ticking only
-    /// while <paramref name="visible"/> reads true (its own gate: the pane region's lyrics, parked in Theatre's KeepAlive, keep theirs).</summary>
-    /// <remarks><paramref name="arm"/>: the stage arm the column's on-media inks resolve on (<c>StageLayers.PictureLyricsOn</c>: the arm the face's
-    /// colour field resolved to); null = the theme's.</remarks>
-    public static Element PictureLyrics(IReadSignal<ColorF> accent, Func<bool> visible, ThemeKind? arm = null)
-        => Embed.Comp(() => new StageColumn(accent, false, follow: true, visible, arm));
-
-    /// <summary>The stage's reading column. It reads the stage layout ITSELF (the pane KeepAlive may cache its builder)
-    /// for <see cref="Stage.Layout.LyricsTypeScale"/>: the type grows with a big stage, and the column's cap with it (the cap and the
-    /// gutter are the structure's, `Lyrics.View`). The scale reaches the view as a VALUE-GATED signal (tuned R1): a size step keeps the
-    /// column MOUNTED — the rows re-render at the new type in place, the run lengths and extents are re-measured and the follow re-latches
-    /// the active line at the band — instead of re-keying the view, which remounted it and made the text jump.</summary>
-    sealed class StageColumn(IReadSignal<ColorF> accent, bool theatre, bool follow, Func<bool> visible, ThemeKind? arm = null) : Component
+    /// <summary>The full screen's column. It reads the stage layout ITSELF (the panel's KeepAlive may cache its builder) for the type: the
+    /// allocator's (<see cref="Stage.Layout.LyricsTypeScale"/>) times the listener's own size. The scale reaches the view as a VALUE-GATED signal
+    /// (tuned R1): a size step keeps the column MOUNTED — the rows re-render at the new type in place, the run lengths and extents are
+    /// re-measured and the follow re-latches the active line at the band — instead of re-keying the view, which remounted it and made the
+    /// text jump.</summary>
+    sealed class StageColumn(IReadSignal<PlayerColours> colours) : Component
     {
-        readonly Signal<float> _typeScale = new(1f);
+        readonly Signal<float> _typeScale = new(1f), _gutter = new(0f);
 
         public override Element Render()
         {
-            var stage = UseContext(Stage.StageContext);
-            bool atTheatre = follow ? stage?.Theatre.Value ?? false : theatre;
-            float scale = stage is null ? 1f : atTheatre ? stage.Layout.Value.TheatreLyricsTypeScale : stage.Layout.Value.LyricsTypeScale;
+            _gutter.SetIfChanged(UseContext(LyricsContracts.LyricsBox.Context)?.Gutter ?? 0f);
+            float scale = UseContext(Stage.StageContext) is { } stage ? stage.Layout.Value.LyricsTypeScale * Stage.LyricsSizes.Scale(stage.LyricsSize.Value) : 1f;
             _typeScale.SetIfChanged(scale > 0f && float.IsFinite(scale) ? scale : 1f);
-            var typeScale = _typeScale;
-            return Embed.Comp(() => new ViewCore(large: true, onMedia: true, visible: visible, accent: accent, onStage: true, typeScale: typeScale, darkArm: arm == ThemeKind.Dark, onPicture: follow, lightArm: arm == ThemeKind.Light))
-                with { Key = "lyrics:stage" };
+            var (typeScale, gutter) = (_typeScale, _gutter);
+            return Embed.Comp(() => new ViewCore(large: true, visible: s_stageVisible, colours: colours, typeScale: typeScale, gutter: gutter)) with { Key = "lyrics:stage" };
         }
     }
 
@@ -124,75 +111,67 @@ public static partial class Lyrics
     public static Element NpvPeek() => Embed.Comp(static () => new PeekHost());
 
     // MOUNT POINT (#197)
-    /// <summary>The mini player's lyrics face: THE reading surface (the side pane's, the same rows, ink, wipe and follow) in a box of the
-    /// mini window, its type at <paramref name="typeScale"/> of the pane's, the active line held at <paramref name="band"/> of the box,
-    /// <paramref name="gutter"/> either side, on the stage's ink over imagery (<paramref name="onMedia"/>). It ticks while
+    /// <summary>The lyrics in the mini player's drawer: the players' rows at <paramref name="typeScale"/> of their 36 DIP, the sung line held at
+    /// <paramref name="band"/> of the drawer, <paramref name="gutter"/> either side, in <paramref name="colours"/>. It ticks while
     /// <paramref name="visible"/> reads true.</summary>
-    public static Element MiniView(bool onMedia, float typeScale, float band, float gutter, ColorF accent, Func<bool> visible)
-        => Embed.Comp(new MiniViewProps(onMedia, typeScale, band, gutter, accent, visible), static () => new MiniViewHost())
-            with { Key = onMedia ? "lyrics:mini:media" : "lyrics:mini" };
+    public static Element MiniView(PlayerColours colours, float typeScale, float band, float gutter, Func<bool> visible)
+        => Embed.Comp(new MiniViewProps(colours, typeScale, band, gutter, visible), static () => new MiniViewHost()) with { Key = "lyrics:mini" };
 
-    sealed record MiniViewProps(bool OnMedia, float TypeScale, float Band, float Gutter, ColorF Accent, Func<bool> Visible);
+    sealed record MiniViewProps(PlayerColours Colours, float TypeScale, float Band, float Gutter, Func<bool> Visible);
 
-    /// <summary>Holds the type scale as a value-gated signal (the stage column's way: a size step re-renders the rows in place, never a
-    /// remount) and mounts the view once per ink.</summary>
+    /// <summary>Holds the type scale and the colours as value-gated signals (the full screen's way: a step re-renders the rows in place, never a
+    /// remount).</summary>
     sealed class MiniViewHost : Component
     {
-        readonly Signal<float> _typeScale = new(1f);
-        readonly Signal<ColorF> _accent = new(default);
+        readonly Signal<float> _typeScale = new(1f), _gutter = new(0f);
+        readonly Signal<PlayerColours> _colours = new(default);
 
         public override Element Render()
         {
             var p = UseProps<MiniViewProps>();
             _typeScale.SetIfChanged(p.TypeScale > 0f && float.IsFinite(p.TypeScale) ? p.TypeScale : 1f);
-            _accent.SetIfChanged(p.Accent);
-            var typeScale = _typeScale;
-            var accent = p.OnMedia && p.Accent.A > 0f ? _accent : null;
-            return Embed.Comp(() => new ViewCore(large: false, onMedia: p.OnMedia, visible: p.Visible, accent: accent, typeScale: typeScale,
-                band: p.Band, gutter: p.Gutter, darkArm: p.OnMedia));
+            _colours.SetIfChanged(p.Colours);
+            _gutter.SetIfChanged(p.Gutter);
+            var (typeScale, colours, gutter) = (_typeScale, _colours, _gutter);
+            return Embed.Comp(() => new ViewCore(large: false, visible: p.Visible, colours: colours, typeScale: typeScale, band: p.Band, gutter: gutter));
         }
     }
 
     // ══ 1. THE INK SEAM ══════════════════════════════════════════════════════════════════════════════════════════════
 
-    /// <summary>WHICH ink a view paints with — the one seam between the two surfaces that mount the same view. A MODE,
-    /// not a captured colour: every rung resolves its token at the point of consumption, so a live theme flip re-reads
-    /// correctly on either surface (a <c>ColorF</c> frozen into a component would not).</summary>
-    public readonly record struct Ink(bool OnMedia, bool DarkArm = false, bool LightArm = false)
+    /// <summary>WHICH ink a view paints with — the one seam between the surfaces that mount the same view: the theme's rungs on the side pane, the
+    /// song's colours in a player (<paramref name="Colours"/>: the player's own signal). Every rung resolves at the point of consumption, so a
+    /// theme flip or the next song's colours re-render whoever read one (a <c>ColorF</c> frozen into a component would not follow).</summary>
+    public readonly record struct Ink(IReadSignal<PlayerColours>? Colours = null)
     {
-        /// <summary>The stage arm the on-media rungs resolve on: the active theme's, or always the dark one (<see cref="DarkArm"/>: the mini player
-        /// draws its lyrics over a darkened cover in either mode, #197), or always the light one (<see cref="LightArm"/>: a picture whose colour
-        /// field resolved on the light arm, <c>StageLayers.PictureLyricsOn</c>).</summary>
-        StageArmView Arm => StageInk.Arm(DarkArm ? ThemeKind.Dark : LightArm ? ThemeKind.Light : Tok.Theme);
-
         /// <summary>A sung glyph, the active line, a lit interlude dot.</summary>
-        public ColorF Primary => OnMedia ? Arm.Ink : Tok.TextPrimary;
+        public ColorF Primary => Colours?.Value.Ink ?? Tok.TextPrimary;
         /// <summary>An inactive line-synced line and the secondary layer.</summary>
-        public ColorF Secondary => OnMedia ? Arm.InkSecondary : Tok.TextSecondary;
+        public ColorF Secondary => Colours?.Value.Soft ?? Tok.TextSecondary;
         /// <summary>Meta captions that are not lyric text.</summary>
-        public ColorF Tertiary => OnMedia ? Arm.InkTertiary : Tok.TextTertiary;
+        public ColorF Tertiary => Colours?.Value.Dim ?? Tok.TextTertiary;
+        /// <summary>A word that is still to be sung.</summary>
+        public ColorF Unsung => Colours?.Value.Soft ?? Tok.TextPrimary with { A = Wipe.UnsungAlpha };
 
         /// <summary>The one plate the reading surface owns (the resync pill, the video note).</summary>
-        public ColorF Plate => OnMedia ? Arm.ScrimRest : Tok.FillSolidBase with { A = R.Lyrics.ThemePlateAlpha };
-        public ColorF PlateHover => OnMedia ? Arm.ScrimHover : Tok.FillSubtleSecondary;
-        public ColorF PlatePressed => OnMedia ? Arm.ScrimPressed : Tok.FillSubtleTertiary;
-        public ColorF PlateStroke => OnMedia ? Arm.Stroke : Tok.StrokeCardDefault;
+        public ColorF Plate => Colours?.Value.Sheet ?? Tok.FillSolidBase with { A = R.Lyrics.ThemePlateAlpha };
+        public ColorF PlateHover => Colours is { } c ? OnSheet(c.Value, PlayerColours.WashA) : Tok.FillSubtleSecondary;
+        public ColorF PlatePressed => Colours is { } c ? OnSheet(c.Value, PlayerColours.PressA) : Tok.FillSubtleTertiary;
+        public ColorF PlateStroke => Colours?.Value.Line ?? Tok.StrokeCardDefault;
+        static ColorF OnSheet(in PlayerColours c, float ink) => ColorF.Lerp(c.Sheet, c.Ink, ink);
 
-        /// <summary>The resync ring: the accent on a theme plate, plain ink on media.</summary>
-        public ColorF RingFill => OnMedia ? Arm.Ink : Tok.AccentDefault;
-        /// <summary>The active transcript line's SUNG glyph — the one place the wipe shows a highlight instead of
-        /// plain ink (<see cref="TranscriptPresentation.InkRung.Accent"/>). Same rung as <see cref="RingFill"/>.</summary>
-        public ColorF Accent => RingFill;
-        public ColorF RingTrack => OnMedia ? Arm.Ink with { A = R.Lyrics.RingTrackOnMediaAlpha } : Tok.StrokeControlDefault with { A = R.Lyrics.RingTrackThemeAlpha };
+        /// <summary>The accent: the resync ring, and the active transcript line's SUNG glyph (<see cref="TranscriptPresentation.InkRung.Accent"/>).</summary>
+        public ColorF RingFill => Accent;
+        public ColorF Accent => Colours?.Value.Accent ?? Tok.AccentDefault;
+        public ColorF RingTrack => Colours?.Value.Line ?? Tok.StrokeControlDefault with { A = R.Lyrics.RingTrackThemeAlpha };
 
         /// <summary>The loading bars.</summary>
-        public ColorF Skeleton => OnMedia ? Arm.SkeletonBar : Tok.FillSubtleSecondary;
+        public ColorF Skeleton => Colours?.Value.Wash ?? Tok.FillSubtleSecondary;
 
-        /// <summary>The held-note BLOOM: on a dark stage the ink (a halo adds luminance), on a light stage the VEIL —
-        /// blurred near-black under near-black subtracts and reads as a smudge.</summary>
-        public ColorF Bloom => OnMedia ? R.Lyrics.BloomOnMedia : Tok.TextPrimary;
-        /// <summary>…and how much of it survives: half on the light stage.</summary>
-        public float BloomScale => OnMedia ? R.Lyrics.BloomScale : 1f;
+        /// <summary>The held-note BLOOM: the ink on a dark player (a halo adds light), the ground's lit side on a light one (a dark halo under dark
+        /// text reads as a smudge), half as strong there.</summary>
+        public ColorF Bloom => Colours is { } c ? (c.Value.Dark ? c.Value.Ink : c.Value.Lit) : Tok.TextPrimary;
+        public float BloomScale => Colours is { } c && !c.Value.Dark ? 0.5f : 1f;
     }
 
     // ══ 2. THE VIEW ══════════════════════════════════════════════════════════════════════════════════════════════════
@@ -242,41 +221,34 @@ public static partial class Lyrics
         // ── mount config (frozen at mount — correct: one instance per surface for the app's life) ────────────────────
         internal readonly bool Large;
         internal readonly Ink InkMode;
-        /// <summary>The ART ACCENT the active-line pill fills with — the stage's slab signal INSTANCE (stable for the
-        /// stage's life); null on the rail/reader, which draw no pill. Only its VALUE changes after mount.</summary>
-        internal readonly IReadSignal<ColorF>? Accent;
-        /// <summary>The fullscreen stage's view — an EXPLICIT flag (V-U51): <c>onMedia</c> is also true for the rail's
-        /// on-media mode, which keeps its blur. The stage resolves blur strength 0 (<see cref="BlurPolicy.ResolveFor"/>).</summary>
-        internal readonly bool OnStage;
-        /// <summary>The stage's reading column in the picture's place (Video mode's audio face, <see cref="PictureLyrics"/>): mount config.</summary>
-        internal readonly bool OnPicture;
+        /// <summary>The lines stand in a player (the full screen's panel, the mini player's drawer), in the song's colours.</summary>
+        internal readonly bool OnPlayer;
+        /// <summary>The mini player's drawer: a few lines in a small window. They never depth-blur, their halo follows the type, and the developer
+        /// layer stays away.</summary>
+        bool InDrawer => OnPlayer && !Large;
         readonly Func<bool> _visible;
         // The rail/stage survives song-to-episode switches. Resolve type from the current subject rather than
         // freezing music metrics in the constructor; ClearDocument resets measured extents/run lengths on switch.
-        internal RowMetrics Metrics => StageRows is { } rows ? rows.Metrics(TypeScale)
-            : _gutter >= 0f ? Surface.Timed(Large, IsPodcast).Scaled(TypeScale) with { SidePad = _gutter }
-            : Surface.Timed(Large, IsPodcast).Scaled(TypeScale);
-        /// <summary>A mount's own focal band and side gutter (the mini player's), or -1 for the surface's.</summary>
-        readonly float _bandOverride, _gutter;
-        /// <summary>The structure's own stage rows (<c>LyricsLinesStyle.StageRows</c>): the stage's music rows only; null everywhere else and for a
-        /// style that leaves it unset (the core's metrics, band and ladder).</summary>
-        Wavee.Theming.Contracts.LyricsStageRows? StageRows => OnStage && !IsPodcast ? _linesStyle?.StageRows : null;
-        /// <summary>The focal band the follow centres the active row on: the structure's stage band, else the surface's.</summary>
-        internal float Band => StageRows?.FocalBand ?? _band;
-        /// <summary>The σ line <paramref name="index"/> is driven to (<see cref="DofRamp.Target"/>, through the structure's stage ladder when it has one).</summary>
+        internal RowMetrics Metrics => !OnPlayer ? Surface.Timed(large: false, IsPodcast)
+            : (IsPodcast ? Surface.Spoken(Large, TypeScale) : Rows is { } rows ? rows.Metrics(TypeScale) : Surface.Timed(Large).Scaled(TypeScale)) with { SidePad = _gutter?.Value ?? 0f };
+        /// <summary>A player's own focal band (the drawer's), or -1 for its style's.</summary>
+        readonly float _bandOverride;
+        /// <summary>A player's side gutter (it follows the window, so a row reading <see cref="Metrics"/> follows it).</summary>
+        readonly IReadSignal<float>? _gutter;
+        /// <summary>What the players' style states about its rows (<c>LyricsLinesStyle.Player</c>); null on the side pane.</summary>
+        LyricsContracts.LyricsPlayerRows? Rows => OnPlayer ? _linesStyle?.Player : null;
+        /// <summary>The focal band the follow centres the active row on.</summary>
+        internal float Band => _band;
+        /// <summary>The σ line <paramref name="index"/> is driven to (<see cref="DofRamp.Target"/> on the side pane, the style's own ladder in a player).</summary>
         float DofTarget(int index, int active, bool suppressed)
-            => StageRows is { } rows
-                ? suppressed || active < 0 ? 0f : rows.Sigma(Math.Min(Math.Abs(index - active), Emphasis.MaxBucket)) * _dofScale
-                : DofRamp.Target(index, active, Large, _dofScale, suppressed);
-        /// <summary>The stage's type scale over the authored stage metrics (<see cref="Stage.Layout.LyricsTypeScale"/>); 1 on the rail and
-        /// the reader. LIVE (tuned R1): a read inside a render subscribes it, so a row reading <see cref="Metrics"/> re-renders at the new
+            => !OnPlayer ? DofRamp.Target(index, active, large: false, _dofScale, suppressed)
+                : suppressed || active < 0 || Rows?.Sigma is not { } sigma ? 0f
+                : sigma(Math.Min(Math.Abs(index - active), Emphasis.MaxBucket)) * _dofScale * TypeScale;
+        /// <summary>The player's type scale over its rows' 36 DIP; 1 on the side pane. LIVE (tuned R1): a read inside a render subscribes it, so a row reading <see cref="Metrics"/> re-renders at the new
         /// type on a stage step while the view stays mounted.</summary>
         internal float TypeScale => _typeScale?.Value ?? 1f;
         readonly IReadSignal<float>? _typeScale;
-        float _band;   // the ctor's surface band; a rail under a style's `LyricsRailForm` takes the form's (Render)
-
-        /// <summary>The side pane's mount: not the stage (P6 fix, <c>ILyricsHost.OnRail</c>).</summary>
-        internal bool OnRail => !Large && !OnStage;
+        float _band;   // the surface's; the style's own where it states one (Render)
 
         /// <summary>The surface's MODEL (C5): the document slot, the clock, the active / voice lines, the follow state machine,
         /// the interlude bookkeeping, the second line, the AI state and the verbs. This view draws and drives nodes from it.</summary>
@@ -287,22 +259,18 @@ public static partial class Lyrics
         internal bool IsPodcast => M.IsPodcast;
         internal bool OwnsPlayback => M.OwnsPlayback;
 
-        internal ViewCore(bool large, bool onMedia, Func<bool> visible,
-            IReadSignal<ColorF>? accent = null, bool onStage = false, IReadSignal<float>? typeScale = null, float band = -1f, float gutter = -1f,
-            bool darkArm = false, bool onPicture = false, bool lightArm = false)
+        internal ViewCore(bool large, Func<bool> visible, IReadSignal<PlayerColours>? colours = null, IReadSignal<float>? typeScale = null, float band = -1f, IReadSignal<float>? gutter = null)
         {
-            OnPicture = onPicture;
             _bandOverride = band;
             _gutter = gutter;
             Large = large;
+            OnPlayer = colours is not null;
             _typeScale = typeScale;
-            InkMode = new Ink(onMedia, darkArm, lightArm);
-            Accent = accent;
-            OnStage = onStage;
+            InkMode = new Ink(colours);
             _visible = visible;
             _band = Surface.FocalBand(large);
             _wakeTick = WakeTick;
-            M = new LyricsModel(new LyricsSurface(large, onMedia, onStage, typeScale?.Peek() ?? 1f)) { Sink = this };
+            M = new LyricsModel(new LyricsSurface(large)) { Sink = this };
             _activeLine = M.ActiveLine;
             _voiceLine = M.VoiceLine;
             NowMs = M.NowMs;
@@ -461,7 +429,7 @@ public static partial class Lyrics
             _hooks = UseContext(InputHooks.Current);
             bool open = _visible();
             UseEffect(() => { if (!open) ResetFollowState(Context.Scene); }, DepKey.From(open));
-            if (OnStage)   // mount config: the hook never comes and goes
+            if (Large)   // mount config: the hook never comes and goes
                 UseEffect(() =>
                 {
                     Action resync = () => BeginResync(Context.Scene);
@@ -494,18 +462,13 @@ public static partial class Lyrics
             // Writing `Secondary`/`HaloScale` here is the 0.2.9 shape on purpose: this render does not READ either, and
             // the rows that do must re-render IN THIS flush so the re-arranged extents are what the next step latches on.
             int secondary = M.SyncSecondLine();
-            // The structure's lines style may ask for the depth blur on the stage too (P6 WK, `LyricsLinesStyle.StageDepthBlur`; bound above).
-            int strength = Prefs.BlurStrength(OnStage, _linesStyle?.StageDepthBlur == true);
-            // The structure's rail form (P6 fix, `LyricsLinesStyle.Rail`): its band. Every rail follows the user's blur strength.
-            if (OnRail) _band = _linesStyle?.Rail is { } railForm ? Math.Clamp(railForm.Band, 0.05f, 0.95f) : Surface.FocalBand(Large);
-            if (_bandOverride >= 0f) _band = Math.Clamp(_bandOverride, 0.05f, 0.95f);   // the layout's own clamp: a different band re-made it every read
-            // A mini mount (#197) is a picture of the song (ILyricsHost.FlatRows): its other lines are one calm ink, never depth-blurred; the
-            // active line's halo still follows the setting.
-            float miniHalo = BlurPolicy.Scale(strength) * TypeScale;
-            if (_gutter >= 0f) strength = 0;
+            int setting = Prefs.BlurStrength();
+            // the player's style states its band; the side pane's may (`LyricsLinesStyle.Rail`)
+            _band = Math.Clamp(_bandOverride >= 0f ? _bandOverride : Rows?.FocalBand ?? _linesStyle?.Rail?.Band ?? Surface.FocalBand(Large), 0.05f, 0.95f);
+            // the drawer's lines never blur; the sung line's halo still follows the setting
+            int strength = InDrawer ? 0 : setting;
             _strength = strength;
             float newScale = BlurPolicy.Scale(strength);
-            if (_gutter >= 0f) newScale *= TypeScale;   // a mini mount (#197): the depth blur and the halo scale with its type, as its rows do
             if (newScale != _dofScale)
             {
                 _dofScale = newScale;
@@ -514,7 +477,7 @@ public static partial class Lyrics
                 // decrease never stops part-way on a paused, tickerless surface.
                 Array.Fill(_dofCurrent, float.NaN);
             }
-            _haloScale = OnStage ? BlurPolicy.Scale(Prefs.BlurStrength(onStage: false)) : _gutter >= 0f ? miniHalo : newScale;
+            _haloScale = BlurPolicy.Scale(setting) * (InDrawer && !IsPodcast ? TypeScale : 1f);   // the drawer's halo scales with its type
             HaloScale.Value = _haloScale;
             // Re-write every σ the strength scales IMMEDIATELY on a change: the DoF ramp, and the voice line's halo (word-synced, a
             // paint-driven σ only the frame step writes). It does not ride the ticker, so it lands paused too. A LAYOUT effect
@@ -605,12 +568,12 @@ public static partial class Lyrics
                     Layout = Stage.TrackSwapText(swapped, drift: false),   // the old lines go first, then the next document fades in
                 };
             Element? ticker = open ? Embed.Comp(() => new Ticker(this)) with { Key = "lyrics-ticker:" + trackId } : null;
-            // The developer pill never rides a mount whose lines are a picture (the mini player's): it is the main window's affordance.
-            Element? debug = _gutter >= 0f ? null : Embed.Comp(() => new DebugLayer(this)) with { Key = "lyrics-debug:" + trackId };
+            // the developer pill is the main window's
+            Element? debug = InDrawer ? null : Embed.Comp(() => new DebugLayer(this)) with { Key = "lyrics-debug:" + trackId };
 
             // The layers, the overlays and the AI disclosure are the structure's (`Lyrics.View`).
             // The disclosure sits BELOW the reading layers — never a virtual-list item, the follow geometry assumes ItemCount == Lines.Count.
-            Element? footer = AiLyrics.Footer(InkMode, Surface.Timed(Large).SidePad);
+            Element? footer = AiLyrics.Footer(InkMode, Metrics.SidePad);
             return MountView(body: body, ticker: ticker, debug: debug, footer: footer);
         }
 
@@ -760,7 +723,7 @@ public static partial class Lyrics
 
             // SEEDED at the document's TRUE opening state (through the same interlude advance the frame lane uses), so
             // the PushEmphasis below is a silent no-op instead of fanning the whole document out on every load.
-            int seedActive = M.SeedActive(doc, posMs);
+            int seedActive = M.SeedActive(doc, Shift.Adjust(posMs));
             if (!keepRows)
             {
                 _interludeReserveLine = -1;
@@ -1082,8 +1045,8 @@ public static partial class Lyrics
         internal float DofShownFor(int index) => DofHidden(index) ? 0f : DofDeclaredFor(index);
 
         /// <summary>Can no pixel of line <paramref name="index"/> show while the viewport stays where the follow put it? Only
-        /// in the FOLLOWING state with a still viewport (a user scroll suppresses the DoF anyway; a glide or fling writes every
-        /// σ), from the line's rest rect, its cascade sweep and its blur reach (<see cref="CascadeRowMayShow"/>).</summary>
+        /// in the FOLLOWING state with a still viewport (a scroll by the user takes the blur away, <see cref="DriveDofRamp"/>; a glide
+        /// writes every σ), from the line's rest rect, its cascade sweep and its blur reach (<see cref="CascadeRowMayShow"/>).</summary>
         bool DofHidden(int index)
         {
             if (SuppressesDof(Follow_.Peek()) || Context.Scene is not { } scene) return false;
@@ -1102,10 +1065,11 @@ public static partial class Lyrics
 
         /// <summary>The viewport geometry moved since the last σ pass judged the hidden rows: run one pass NOW, so a row it
         /// brings into view carries its σ the frame it shows. Never holds the ramp pending by itself (the pass ends pending
-        /// only while a σ still eases or a cascade runs).</summary>
+        /// only while a σ still eases or a cascade runs). Not for a scroll by the user: the detach, in this same flush, takes
+        /// the blur away, and a pass before it would blur every hidden row first.</summary>
         void RejudgeHiddenRows()
         {
-            if (Context.Scene is not { } scene || _dofCurrent.Length == 0 || SuppressesDof(Follow_.Peek())) return;
+            if (Context.Scene is not { } scene || _dofCurrent.Length == 0 || SuppressesDof(Follow_.Peek()) || _scroll.Motion.Peek().UserDriven) return;
             if (CurrentGeometry(scene) == _dofJudged) return;
             _dofRampPending = true;
             DriveDofRamp(scene, FrameTime.NowMs);
@@ -1155,6 +1119,8 @@ public static partial class Lyrics
             // that could show again gets the model's σ written EXACTLY in the same step; while a hand-off cascade runs the
             // test re-runs every step (the cascade is what moves lines into view).
             bool gate = CascadeDeferrable(scene, out ScrollState sc, out double offset) && !suppress;
+            // Suppressed, every line eases to no blur, so one that carries none (hidden, just realized, re-rendered) gets none for the
+            // ramp: most of them are out of sight, and past the engine's layer budget each write blurs a whole tile.
             var hidden = _dofHidden;
             for (int i = 0; i < cur.Length; i++)
             {
@@ -1165,10 +1131,11 @@ public static partial class Lyrics
                 var h = (uint)i < (uint)_dofNodes.Length ? _dofNodes[i] : NodeHandle.Null;
                 if (h.IsNull || !scene.IsLive(h)) continue;
                 bool wasHidden = i < hidden.Length && hidden[i];
-                float shown = Offscreen.ShownSigma(c, gate, !gate || c <= 0f || CascadeRowMayShow(scene, i, i < _casComp.Length ? _casComp[i] : 0f, in sc, offset));
+                ref NodePaint p = ref scene.Paint(h);
+                float shown = suppress && p.BlurSigma <= 0f ? 0f
+                    : Offscreen.ShownSigma(c, gate, !gate || c <= 0f || CascadeRowMayShow(scene, i, i < _casComp.Length ? _casComp[i] : 0f, in sc, offset));
                 bool hide = shown != c;
                 if (i < hidden.Length) hidden[i] = hide;
-                ref NodePaint p = ref scene.Paint(h);
                 if (!DofRamp.ShouldWrite(p.BlurSigma, shown, Offscreen.ExactSigmaWrite(landed, hide, wasHidden))) continue;
                 p.BlurSigma = shown;
                 scene.Mark(h, NodeFlags.PaintDirty);
@@ -1994,6 +1961,7 @@ public static partial class Lyrics
                 _ = Playback.EpisodeSpeed.Value;
                 _ = Playback.CurrentId.Value;
                 _ = Playback.VideoActive.Value;   // a video starting or ending flips the sync suppression: step on the edge, no polling
+                _ = Shift.OffsetMs();            // the song's lines were moved
                 if (!_edgeSubscribed) { _edgeSubscribed = true; return; }
                 if (ViewCore.ProbeSyncMode && playing) return;
                 owner.OnFrame(forceVisual: !playing);
@@ -2267,7 +2235,7 @@ public static partial class Lyrics
 
         /// <summary>The playback position at the host's frame clock: the last authoritative sample extrapolated (the
         /// reducer's own <c>State.Position</c>), so the reel does not wait on the ~1 Hz position publication.</summary>
-        static long PositionNow() => Playback.Snap().Position(Playback.FrameNowMs());
+        static long PositionNow() => Shift.Adjust(Playback.Snap().Position(Playback.FrameNowMs()));
 
         void Tick()
         {

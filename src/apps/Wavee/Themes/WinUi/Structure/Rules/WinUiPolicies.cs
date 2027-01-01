@@ -78,13 +78,15 @@ public static partial class WinUiPolicies
         }
     }
 
+    /// <summary>The full-screen player: the shared plan, with a music video as its picture. One instance, so a republish is not a change.</summary>
+    static readonly StagePolicy s_stage = new() { VideoStage = true };
+
     private static ThemePolicies Build(WinUiParameters parameters)
     {
         NavPanePolicy nav = NavPaneFor(parameters.NavigationPane);
         PanelPolicy panel = PanelPolicy.Default;
         PlayerBarPolicy bar = PlayerBarPolicy.Default;
         ChromePolicy chrome = ChromePolicy.Default;
-        StagePolicy stage = StagePolicy.Default;
         ListPolicy lists = ListPolicy.Default with { TrackArtwork = parameters.ArtworkInRows };
         DetailPolicy detail = DetailPolicy.Default;
         ArtworkColorPolicy artwork = ArtworkColorPolicy.Default;
@@ -97,7 +99,6 @@ public static partial class WinUiPolicies
         FramePolicy(parameters, ref chrome);
         PanelPolicyFor(parameters, ref panel);
         PlayerPolicy(parameters, ref bar);
-        StagePolicyFor(parameters, ref stage);
         ListsPolicy(parameters, ref lists);
         DetailPolicyFor(parameters, ref detail, ref detailTiers);
         ArtistPolicy(parameters, ref artistTiers);
@@ -105,7 +106,7 @@ public static partial class WinUiPolicies
         ArtworkPolicy(parameters, ref artwork);
         OverlaysPolicy(parameters, ref overlays);
 
-        return new ThemePolicies(nav, panel, bar, chrome, stage)
+        return new ThemePolicies(nav, panel, bar, chrome, s_stage)
         {
             Tiers = WinUiTiers.Policy,
             Lists = lists,
@@ -133,9 +134,6 @@ public static partial class WinUiPolicies
 
     /// <summary>The player bar (W4a): Mini &lt; 641, Compact 641-859, Medium 860-1099, Full 1100-1919, Huge from 1920; 64 / 72.</summary>
     static partial void PlayerPolicy(WinUiParameters parameters, ref PlayerBarPolicy playerBar);
-
-    /// <summary>The fullscreen stage (W4b, W4c): the layouts each tier allows.</summary>
-    static partial void StagePolicyFor(WinUiParameters parameters, ref StagePolicy stage);
 
     /// <summary>The track lists (W3).</summary>
     static partial void ListsPolicy(WinUiParameters parameters, ref ListPolicy lists);

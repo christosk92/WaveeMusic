@@ -4,8 +4,9 @@
 //
 //   THE HERO is a r8 CARD inside the page's inset, 200 / 220 / 260 / 420 tall (Compact / Small / Standard / Huge): the photograph (flat neutral without one) under a
 //   veil (clear to 62 % black). The name gets one fitted line, with the listener count and the actions below it. At Compact the actions stand under the card.
-//   THE PIVOT is a SelectorBar (Overview · Albums · Singles & EPs · Compilations · Appears on · About), 40 tall, STICKY under the card; its 41 (the hairline) is the
-//   clearance a pivot click parks a section under, so the spy lights exactly the section on screen (`ArtistTierPolicy.BandClearance`).
+//   THE HEAD is pinned: over the scroll the card's pieces travel into WinUI's 48 bar (`WinUiShyBar`, the detail pages' own).
+//   THE PIVOT is a SelectorBar (Overview · Albums · Singles & EPs · Compilations · Appears on · About), 40 tall over a hairline, STICKY under that bar; the two, 48 + 41,
+//   are the clearance a pivot click parks a section under, so the spy lights exactly the section on screen (`ArtistTierPolicy.BandClearance`).
 //   THE OVERVIEW is two columns 36 apart, Popular (1.2) | the latest release card over the Discography preview (1), stacking below 1100; three at Huge, Popular |
 //   Discography | the latest release over About and Fans.
 //
@@ -98,19 +99,27 @@ public static class WinUiArtistRules
     /// <summary>The air between the hero card and the pivot.</summary>
     public const float HeroToPivot = 16f;
 
+    /// <summary>The head's height in a window tier: the inset, the card, the Compact actions row and the air over the pivot (what its first render collapses by; every
+    /// later one reads the layout).</summary>
+    public static float HeadHeightOf(WidthTier tier) => WinUiDetailRules.InsetTopOf(tier) + HeroHeightOf(tier)
+        + (tier == WidthTier.Compact ? ActionsRowTop + WinUiDetailRules.CompactTarget : 0f) + HeroToPivot;
+
     // ── the pivot ──
 
-    /// <summary>The pivot's height (the SelectorBar's 40 items) and its hairline: the sticky bar is 41 tall, which is the clearance a section parks under.</summary>
-    public const float PivotItemHeight = 40f, PivotHairline = 1f, PivotGap = 4f;
+    /// <summary>The pivot: the SelectorBar's 40 items over a hairline, 41 tall.</summary>
+    public const float PivotItemHeight = 40f, PivotHairline = 1f, PivotGap = 4f, PivotHeight = PivotItemHeight + PivotHairline;
     /// <summary>The pill's place in a pivot item (W-Artist: 3 tall, 4 above the 40's foot, under a word centred in the 40). The SelectorBar pads its items 4 down
     /// inside the 40 row, so the lift is the board's 4 plus that 4; the gap parts the pill from the word's line box.</summary>
-    public const float PivotPillLift = 8f, PivotPillGap = 4f;
+    public const float PivotPillLift = 8f, PivotPillGap = 4f, PivotPillWidth = 16f, PivotPillHeight = 3f;
+
+    /// <summary>The pill's foot above the strip's: the items hang 4 below the strip (the SelectorBar's own 4 of padding over a 40 item in a 40 strip).</summary>
+    public const float PivotPillFoot = PivotPillLift - 4f;
 
     /// <summary>A tab's padding (the board: 0 12 in a 40 item).</summary>
     public static readonly Edges4 PivotItemPadding = new(12f, 0f, 12f, 0f);
 
-    /// <summary>The clearance of a pivot click and the spy's band edge: the bar and its hairline.</summary>
-    public const float PivotClearance = PivotItemHeight + PivotHairline;
+    /// <summary>The clearance of a pivot click and the spy's band edge: the head's bar and the pivot under it.</summary>
+    public const float PivotClearance = WinUiDetailRules.BandHeight + PivotHeight;
 
     // ── the overview ──
 
@@ -351,17 +360,113 @@ public static class WinUiArtistMotion
     /// <summary>The action row arrives with the hero at its full height during page entry.</summary>
     public static readonly LayoutTransition CardActionsLanding = CardActions with { Enter = default };
 
-    /// <summary>The pivot's pill: it scales in under the lit tab (the stock 167 ms open from a quarter of its width) and the one it leaves goes at once, as WinUI's
-    /// SelectorBar snaps it. The scroll spy relights the pivot on every section a glide passes, and the stock reverse fade left a trail of fading pills under the
-    /// tabs behind it, two or three underlines at once (owner video 2026-10-25).</summary>
-    public static readonly LayoutTransition PivotPill = new(TransitionChannels.Opacity, TransitionDynamics.Tween(Motion.ControlFast, Easing.FluentPopOpen),
-        Enter: new EnterExit(Sx: PivotPillFrom, Opacity: 0f, Active: true));
+    /// <summary>How long the hero's words take to turn from the ink on the photograph to the page's own, once it has gone from under them (its buttons' plates take the
+    /// stock control's time, which is this).</summary>
+    public const float InkMs = Motion.ControlFaster;
 
-    /// <summary>The pill's opening width, a share of its own (the stock SelectorBar's 4-wide base under a 16-wide pill).</summary>
-    public const float PivotPillFrom = 0.25f;
+    /// <summary>The pivot's pill: ONE pill that slides from tab to tab and turns back from where it stands when the tab changes on the way (the owner's pick,
+    /// 2026-12-31: the Record Room's switcher). The scroll itself relights the pivot, so the slide runs during a scroll too. One pill leaves no trail of
+    /// fading ones behind a glide (owner video 2026-10-25).</summary>
+    public static readonly LayoutTransition PivotPill = LayoutTransition.Slide with { AnimateDuringScroll = true };
 
     /// <summary>A block inside the side column (the latest release, the upcoming card, the pick, the discography preview): it moves and resizes with the
     /// column inside one arrangement, the size laid out at once and revealed.</summary>
     public static readonly LayoutTransition Block = new(TransitionChannels.Position | TransitionChannels.Size,
         TransitionDynamics.Tween(RestackMs, Easing.SmoothOut), SizeMode.Reveal);
+
+    // ── the opening ──────────────────────────────────────────────────────────────────────────────────────────────────────
+    //
+    // The page stands still and what it holds settles into it (the owner's pick, 2026-12-30, on a recording where the photograph landed across the whole card,
+    // narrowed a frame later and darkened over the next hundred milliseconds):
+    //   A first visit   the content takes over from the loading page. The copy's lines, the tabs, what stands under them and the actions fade in and rise to
+    //                   their places a few frames apart, the card's plate and veil with the first of them. The photograph follows once it is decoded and its
+    //                   subject is known, so its width, its crop, its feather and its shading are final before it is ever drawn: one piece that fades in
+    //                   while it eases down into a card that does not move.
+    //   Seen before     nothing inside fades: under the page's own fade its parts rise together, and the photograph eases down a shorter way.
+    //   Going back      everything is at rest. An entrance belongs to opening the page, not to finding it where it was left.
+    // Reduced motion: the same parts fade in over ControlFaster; nothing moves.
+
+    /// <summary>One part of the opening: how long it fades and rises (<see cref="Expressive.DistBase"/>).</summary>
+    public const float OpenMs = 240f;
+
+    /// <summary>When each part starts, from the moment the content lands: the Verified line, the name, the tabs, the listeners, what stands under the tabs,
+    /// the actions.</summary>
+    public const float OpenVerifiedAtMs = 0f, OpenNameAtMs = 15f, OpenTabsAtMs = 20f, OpenMetaAtMs = 30f, OpenBodyAtMs = 40f, OpenActionsAtMs = 45f;
+
+    /// <summary>The card's plate and veil: ahead of the copy, which is light ink and needs them in the light theme.</summary>
+    public const float OpenPlateMs = 200f;
+
+    static LayoutTransition Rise(float atMs) => new(TransitionChannels.Opacity, TransitionDynamics.Tween(OpenMs, Easing.EaseOut),
+        Enter: new EnterExit(Dy: Expressive.DistBase, Opacity: 0f, Active: true, DelayMs: atMs));
+
+    static LayoutTransition FadeIn(float ms, float atMs = 0f) => new(TransitionChannels.Opacity, TransitionDynamics.Tween(ms, Easing.EaseOut),
+        Enter: new EnterExit(Opacity: 0f, Active: true, DelayMs: atMs));
+
+    static readonly LayoutTransition s_openReduced = FadeIn(WinUiPageMotion.RootFadeMs), s_openPlate = FadeIn(OpenPlateMs),
+        s_openVerified = Rise(OpenVerifiedAtMs), s_openName = Rise(OpenNameAtMs), s_openTabs = Rise(OpenTabsAtMs), s_openMeta = Rise(OpenMetaAtMs),
+        s_openBody = Rise(OpenBodyAtMs), s_openActions = Rise(OpenActionsAtMs);
+
+    static LayoutTransition Opening(in LayoutTransition full) => Design.Reduced ? s_openReduced : full;
+
+    /// <summary>The card's plate and its veil on a first visit.</summary>
+    public static LayoutTransition OpenPlate => Opening(in s_openPlate);
+
+    /// <summary>The copy's lines on a first visit.</summary>
+    public static LayoutTransition OpenVerified => Opening(in s_openVerified);
+
+    /// <inheritdoc cref="OpenVerified"/>
+    public static LayoutTransition OpenName => Opening(in s_openName);
+
+    /// <inheritdoc cref="OpenVerified"/>
+    public static LayoutTransition OpenMeta => Opening(in s_openMeta);
+
+    /// <summary>The actions on a first visit, in the card and in the Compact row under it.</summary>
+    public static LayoutTransition OpenActions => Opening(in s_openActions);
+
+    /// <summary>The pivot on a first visit.</summary>
+    public static LayoutTransition OpenTabs => Opening(in s_openTabs);
+
+    /// <summary>What stands under the pivot on a first visit (and the error vacancy, where the page could not load).</summary>
+    public static LayoutTransition OpenBody => Opening(in s_openBody);
+
+    /// <summary>The rise of a page opened again, every part at once, over <see cref="OpenMs"/>.</summary>
+    public static readonly Keyframe[] RiseAgain = [new(0f, Expressive.DistBase), new(1f, 0f, Easing.EaseOut)];
+
+    /// <summary>The photograph's fade; how long it waits before it starts, which its blurred backdrop needs to bake (one to three frames after the
+    /// bitmap), so the two arrive as one picture.</summary>
+    public const float PhotoFadeMs = 280f, PhotoWaitMs = 40f;
+
+    /// <summary>The photograph easing down into the card: from 108 % the first time, from 104 % on a page opened again.</summary>
+    public const float PhotoZoomMs = 650f, PhotoZoomFrom = 1.08f, PhotoAgainMs = 450f, PhotoAgainFrom = 1.04f;
+
+    /// <summary>The point of the card the zoom holds still: over the sharp photograph, which keeps the card's right end, near a face's height.</summary>
+    public const float PhotoOriginX = 0.72f, PhotoOriginY = 0.38f;
+
+    static readonly LayoutTransition s_photoStands = new(TransitionChannels.Opacity, TransitionDynamics.Tween(PhotoFadeMs, Easing.EaseOut),
+        Exit: new EnterExit(Opacity: 0f, Active: true));
+    static readonly LayoutTransition s_photoIn = s_photoStands with { Enter = new EnterExit(Opacity: 0f, Active: true, DelayMs: PhotoWaitMs) };
+    static readonly LayoutTransition s_photoReduced = s_openReduced with { Exit = s_photoStands.Exit };
+
+    /// <summary>A photograph that lands on a page already on screen; one that is there with its page. Either fades out under a photograph that replaces it.</summary>
+    public static LayoutTransition PhotoIn => Design.Reduced ? s_photoReduced : s_photoIn;
+
+    /// <inheritdoc cref="PhotoIn"/>
+    public static LayoutTransition PhotoStands => s_photoStands;
+
+    /// <summary>One run of the photograph's zoom: the scale's keys and their length.</summary>
+    public readonly record struct PhotoZoom(Keyframe[] Keys, float Ms);
+
+    static readonly PhotoZoom s_zoomRest = new([new(0f, 1f), new(1f, 1f)], WinUiPageMotion.RootFadeMs);
+    static readonly PhotoZoom s_zoomIn = new([new(0f, PhotoZoomFrom), new(PhotoWaitMs / (PhotoWaitMs + PhotoZoomMs), PhotoZoomFrom), new(1f, 1f, Easing.EaseOut)],
+        PhotoWaitMs + PhotoZoomMs);
+    static readonly PhotoZoom s_zoomAgain = new([new(0f, PhotoAgainFrom), new(1f, 1f, Easing.EaseOut)], PhotoAgainMs);
+
+    /// <summary>The photograph at rest (the page was gone back to; reduced motion).</summary>
+    public static PhotoZoom ZoomRest => s_zoomRest;
+
+    /// <summary>The photograph landing (<see cref="PhotoIn"/>'s zoom, after the same wait).</summary>
+    public static PhotoZoom ZoomIn => Design.Reduced ? s_zoomRest : s_zoomIn;
+
+    /// <summary>The photograph on a page opened again.</summary>
+    public static PhotoZoom ZoomAgain => Design.Reduced ? s_zoomRest : s_zoomAgain;
 }

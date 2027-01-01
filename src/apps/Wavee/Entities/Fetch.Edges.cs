@@ -8,11 +8,13 @@
 //
 //     Entities.EnsureEdge(FetchEdge.Rootlist, me)            ── one ask per (relation, parent, page) per scope
 //        │  WasAsked? → dedupe          (EdgeTableBase.Asked — the edge twin of Table.Asked)
+//        │  StillRefused? → left for `Resume` (Fetch.cs, "the refused asks"); a refresh asks all the same
 //        │  MarkAsked
 //        ├─ DISK FIRST (wave D2): a playlist's membership, first page, still Unknown, never offered to the disk this
 //        │  scope, store open ─→ MarkDiskAsked · Store.ReadList ─→ the persisted list lands through the wire's own
 //        │  commit, Complete, with its revision ─→ AfterDisk: THIS parent goes to its bucket below, found or not —
-//        │  and with a revision now held, `FillRevisions` makes that network ask the `/diff`
+//        │  and with a revision now held, `FillRevisions` makes that network ask the `/diff`. A list that is being read
+//        │  for somebody who asks no server (`ReadKeptEpisodes`) is waited for: its landing hands the ask on the same way
 //        ▼
 //     bucket (provider, Edge, parent kind, relation, offset) → the tick's Drain (Playback: now) → FetchBatch
 //        │   { Subject = Edge, Edge, Offset }, rows = the PARENTS (their ids, their text); held while CanSend refuses
@@ -22,7 +24,8 @@
 //        ├─ Answer: the commit lands the runs; a parent whose list is STILL Unknown was answered with nothing
 //        │          → MarkUnanswered (NoRoute, kept asked), so the surface shows a vacancy, not a skeleton forever
 //        └─ Failed: retryable → re-queued behind the backoff with the marks kept;
-//                   terminal → MarkFailed(status): un-asked (the next mount retries) and readable (G-050's banner)
+//                   terminal → MarkFailed(status): un-asked (the next mount retries; a refusal waits, StillRefused) and
+//                              readable (G-050's banner)
 //
 // The same planner owns both doors because they share everything that matters: the four-request ceiling, priority,
 // the tick's drain, the online gate, the scope drop (C7) and the backoff. A relation is one parent per request on every
@@ -35,8 +38,9 @@ namespace Wavee;
 public static partial class Fetch
 {
     /// <summary>"This relation of these parents, this page." THE edge door (through <c>Entities.EnsureEdge</c>).
-    /// Dedupes per (relation, parent, page) for the scope; <paramref name="refresh"/> forgets the parent's asks first —
-    /// what a dealer push, a pull-to-refresh or the login sync wants, and never what a page mount wants.
+    /// Dedupes per (relation, parent, page) for the scope, and leaves a page that was refused to
+    /// <see cref="Resume()"/> (<see cref="StillRefused"/>); <paramref name="refresh"/> forgets the parent's asks first —
+    /// what a dealer push, a Retry, a pull-to-refresh or the login sync wants, and never what a page mount wants.
     /// <para><b>DISK BEFORE NETWORK, for a list</b> (wave D2, plan §3.2): a playlist's membership that nothing has
     /// answered this scope is offered to the disk once (<see cref="EdgeTableBase.WasDiskAsked"/>) before anything goes
     /// out. The parent is marked asked FIRST, so the dedupe holds while the read is out; its continuation
@@ -72,7 +76,8 @@ public static partial class Fetch
             if (parent <= Table.None || parent >= table.Count) continue;
             s_planned++;
             if (refresh) edges.ForgetAsked(parent);
-            else if (edges.WasAsked(parent, offset)) { s_deduped++; continue; }
+            else if (edges.WasAsked(parent, offset)
+                     || (edges.IsFailed(parent) && StillRefused(table, parent, edge, offset, out _))) { s_deduped++; continue; }
 
             EntityId id = table.Id[parent];
             EntityProvider provider = ProviderFor(scope, SubjectOf(scope, table, parent), id);
@@ -85,6 +90,7 @@ public static partial class Fetch
                 continue;
             }
             edges.MarkAsked(parent, offset);
+            if (offset == 0 && edges.IsDiskReading(parent)) { s_deduped++; continue; }   // ReadKeptEpisodes hands it on
             if (!refresh && offset == 0 && edge is (FetchEdge.PlaylistTracks or FetchEdge.ShowEpisodes) && Store.IsOpen
                 && edges.State(parent) == EdgeState.Unknown && !edges.WasDiskAsked(parent))
             {
@@ -103,7 +109,32 @@ public static partial class Fetch
     /// that declares it, and here it is built only for a parent that really goes to the disk — once per playlist per
     /// session — never on <see cref="PlanEdge"/>'s every call.</summary>
     static bool AskDisk(Scope scope, FetchEdge edge, int parent, EntityId id, FetchPriority priority)
-        => Store.ReadList(scope, edge == FetchEdge.ShowEpisodes ? EdgeRelation.ShowEpisodes : EdgeRelation.PlaylistTracks, id, _ => AfterDisk(scope, edge, parent, id, priority));
+    {
+        if (!Store.ReadList(scope, edge == FetchEdge.ShowEpisodes ? EdgeRelation.ShowEpisodes : EdgeRelation.PlaylistTracks, id, _ =>
+            {
+                Landed(priority);
+                AfterDisk(scope, edge, parent, id, priority);
+            })) return false;
+        s_reading++;
+        return true;
+    }
+
+    /// <summary>The episode list the disk kept of a show, and no server: for whoever last time's list is good enough for (the library's marks of its books). Once per show and scope,
+    /// like the disk leg of <see cref="PlanEdge"/>, which does not read it again. An ask for the server's word that comes meanwhile waits for the landing, so that the server is asked what
+    /// changed and not for the whole list.</summary>
+    public static void ReadKeptEpisodes(Scope scope, int show)
+    {
+        DropStaleScope(scope);
+        var lists = scope.Edges.ShowEpisodes;
+        bool reading = Store.ReadList(scope, EdgeRelation.ShowEpisodes, scope.Shows.Id[show], _ =>
+        {
+            Landed(FetchPriority.Idle);
+            lists.MarkDiskAsked(show);
+            if (lists.WasAsked(show, 0)) AfterDisk(scope, FetchEdge.ShowEpisodes, show, scope.Shows.Id[show], FetchPriority.Visible);
+        });
+        if (reading) s_reading++;
+        lists.MarkDiskAsked(show, reading);
+    }
 
     /// <summary>The disk answered about one parent's list — it landed, or there was none (UI thread, from the store's
     /// post). Either way THIS parent's network leg is bucketed now for the tick's drain, bypassing the ask mark
@@ -143,6 +174,7 @@ public static partial class Fetch
         {
             int parent = batch.Slots[i];
             if (parent <= Table.None || parent >= table.Count || table.Id[parent] != batch.Ids[i]) continue;
+            s_refused.Remove((table, parent, batch.Edge, batch.Offset));   // an older refusal of it is over (`Forget`, for a relation)
             if (edges.State(parent) != EdgeState.Unknown) edges.MarkAnswered(parent);
             else edges.MarkUnanswered(parent, batch.Offset);
             if (batch.Edge == FetchEdge.ShowEpisodes && edges.State(parent) == EdgeState.Complete)
@@ -157,8 +189,8 @@ public static partial class Fetch
     /// says "unchanged" instead of at its 1 500 ms budget. UI thread; null = nobody listens (every unit test by default).</summary>
     public static Action<FetchEdge, int, bool>? ListSettled { get; set; }
 
-    /// <summary>A terminal edge failure: un-ask each parent's page so the next mount really retries, and record the
-    /// status so the mount that is showing now can say so (G-050).</summary>
+    /// <summary>A terminal edge failure: un-ask each parent's page so the next mount really retries (a refused page waits for
+    /// <see cref="Resume()"/> or a refresh), and record the status so the mount that is showing now can say so (G-050).</summary>
     static void EdgesFailed(FetchBatch batch, Table table, int status)
     {
         EdgeTableBase? edges = EdgeTableOf(Entities.Current, batch.Edge);
@@ -216,6 +248,17 @@ public static partial class Fetch
             FetchEdge.ProfileFollowing => e.ProfileFollowing,
             _ => null,
         };
+    }
+
+    /// <summary>The songs and episodes <paramref name="subject"/>'s page lists, each as the slot of its own table.</summary>
+    static ReadOnlySpan<int> Listed(Scope scope, EntityId subject)
+    {
+        Edges e = scope.Edges;
+        if (scope.Playlists.TryGetSlot(subject, out int slot)) return e.PlaylistTracks.Targets(slot);
+        if (scope.Albums.TryGetSlot(subject, out slot)) return e.AlbumTracks.Targets(slot);
+        if (scope.Artists.TryGetSlot(subject, out slot)) return e.ArtistPopular.Targets(slot);
+        if (scope.Users.TryGetSlot(subject, out slot)) return e.Liked.Targets(slot);
+        return scope.Shows.TryGetSlot(subject, out slot) ? e.ShowEpisodes.Targets(slot) : default;
     }
 
     /// <summary>The table a relation's PARENTS live in.</summary>

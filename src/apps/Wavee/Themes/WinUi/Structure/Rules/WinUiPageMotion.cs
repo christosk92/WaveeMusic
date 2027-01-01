@@ -31,9 +31,14 @@
 //
 // Reduced motion ("Animation effects" off): a quick cross-fade (ControlFaster each way), no slide, no scale, no stagger.
 //
-// THE ARTIST PAGE'S TABS scroll (SectionJump): a section within one viewport glides there; a farther one cuts to a lead short of it on the side the
-// user comes from and decelerates in, while what the page shows fades in from 40 % over 100 ms (the same-kind swap's numbers). The pinned pivot
-// neither moves nor fades. Reduced motion jumps and keeps the fade. (They used to jump and slide the section in sideways: the owner, 2026-11-15:
+// AN ARTIST PAGE (ArtistEntrance, ArtistExit) opens where it stands: no slide, no zoom. The page it covers fades out while it fades in, both from the click,
+// and its contents carry the rest (`WinUiArtistMotion`, "the opening"). It used to take the same-kind swap, which drops the old page on the click: from a page of
+// another kind that read as a cut (the owner's recording, 2026-12-30). An artist opened from an artist keeps that swap: two photographs never stand on each other.
+//
+// THE ARTIST PAGE'S TABS scroll (SectionJump): a section within six viewports glides the whole way, so the page is seen to travel and on the way to
+// Overview the head unfolds out of its bar (owner, 2026-12-31: the Record Room's switcher). A farther one cuts to a lead of more than one screen short
+// of it, on the side the user comes from, and decelerates in, while what the page shows fades in from 40 % over 100 ms (the same-kind swap's numbers):
+// the lead is longer than the head's whole travel, so the unfolding is never cut. The pinned pivot neither moves nor fades. Reduced motion jumps and keeps the fade. (They used to jump and slide the section in sideways: the owner, 2026-11-15:
 // "things just randomly scroll and appear. i would expect scrolls".)
 //
 // Literal numbers are allowed in this file (WVTH003 exempts `Rules\**`).
@@ -136,8 +141,10 @@ public static class WinUiPageMotion
     static readonly EntranceCascade s_fromLeftUnits = Units(new EnterExit(Dx: -SlideInDx, Opacity: 0f), InDelayMs) with { KeepInRoot = true };
     static readonly EntranceCascade s_drillUnits = Units(new EnterExit(Dy: DrillUnitDy, Opacity: 0f), DrillUnitDelayMs);
     static readonly EntranceCascade s_drillBackUnits = Units(new EnterExit(Opacity: 0f), DrillUnitDelayMs);
-    // Artist pages fade in at their destination. Only their content units take a small rise.
-    static readonly EntranceCascade s_artistUnits = Units(new EnterExit(Dy: Expressive.DistBase), 0f);
+    // Artist pages fade in at their destination over the page they cover, which fades out under them: no cascade, their parts carry the rest (WinUiArtistMotion).
+    static readonly LayoutTransition s_artist = new(TransitionChannels.Opacity, Tween(Design.Nav.HandOverEnterMs, Design.Nav.ContinuousEnterEasing),
+        Enter: new EnterExit(Opacity: 0f, Active: true), Exit: new EnterExit(Opacity: 0f, Active: true),
+        ExitDynamics: Tween(Design.Nav.ExitDurationMs, Design.Nav.ContinuousExitEasing), DelayMs: 0f, ExitDelayMs: 0f);
 
     /// <summary>The page root's recipe for a kind; null (Neutral) keeps the core's fade.</summary>
     public static LayoutTransition? RecipeFor(PageSwap kind) => kind switch
@@ -148,7 +155,7 @@ public static class WinUiPageMotion
         PageSwap.DrillBack => s_drillBack,
         PageSwap.SlideFromRight => s_slideFromRight,
         PageSwap.SlideFromLeft => s_slideFromLeft,
-        PageSwap.ArtistEntrance or PageSwap.ArtistExit => Design.Nav.SameKindSwap,
+        PageSwap.ArtistEntrance or PageSwap.ArtistExit => s_artist,
         _ => null,
     };
 
@@ -161,17 +168,16 @@ public static class WinUiPageMotion
         PageSwap.DrillBack => s_drillBackUnits,
         PageSwap.SlideFromRight => s_fromRightUnits,
         PageSwap.SlideFromLeft => s_fromLeftUnits,
-        PageSwap.ArtistEntrance => s_artistUnits,
         _ => null,
     };
 
     // ── the artist page's tabs (SectionJump; see the header) ────────────────────────────────────────────────────────────
-    /// <summary>A section at most one viewport away glides the full distance.</summary>
-    public const float SectionNearViewports = 1f;
+    /// <summary>A section at most this many viewports away glides the full distance.</summary>
+    public const float SectionNearViewports = 6f;
     /// <summary>A farther section arrives from this share of the viewport's height, clamped to [<see cref="SectionLeadMin"/>,
-    /// <see cref="SectionLeadMax"/>]: the tail of a real scroll, long enough to read as one.</summary>
-    public const float SectionLeadViewports = 0.2f;
-    public const float SectionLeadMin = 80f, SectionLeadMax = 144f;
+    /// <see cref="SectionLeadMax"/>]: longer than the head's travel from its bar to the hero (under 480 in every tier).</summary>
+    public const float SectionLeadViewports = 1.25f;
+    public const float SectionLeadMin = 640f, SectionLeadMax = 1400f;
 
     static readonly SectionJump s_sectionJump = new(SectionNearViewports, SectionLeadViewports, SectionLeadMin, SectionLeadMax);
 
@@ -243,12 +249,15 @@ public static class WinUiPageMotion
     /// <summary>The longest a landed flyer stands in for a header picture that is not drawable yet (a cold page loading its cover) before it
     /// fades out and the page's own entrance takes over.</summary>
     public const float ConnectedHandOffWaitMs = 2500f;
+    /// <summary>The flyer's fade over the header picture it has landed on (ControlFast). The two are one picture, so on a header that shows its cover whole nothing
+    /// is seen of it; a cover that bleeds into its page (<see cref="WinUiCoverBleed"/>) has a melted foot, and the flyer, whose foot is straight, melts into that.</summary>
+    public const float ConnectedHandOffFadeMs = 167f;
     /// <summary>The smallest picture that flies (its shorter edge, DIP): rows' 40 px art and up; a sidebar's 16 px thumb does not.</summary>
     public const float ConnectedMinSourceEdge = 40f;
 
     static readonly FluentGpu.Animation.ConnectedNavSpec s_connected = new(ConnectedResponseMin, ConnectedResponseMax, ConnectedResponsePerDip,
         ConnectedBackScale, ConnectedMinVisible, ConnectedPendingMs, ConnectedAbandonFadeMs, ConnectedHandOffWaitMs,
-        HandOffFadeMs: 0f, MinSourceEdge: ConnectedMinSourceEdge);
+        ConnectedHandOffFadeMs, ConnectedMinSourceEdge);
 
     // ── A SECTION'S "SEE ALL" GROWS OUT OF THE SECTION ─────────────────────────────────────────────────────────────────────
     // The owner, 2026-11-18, on a recording of "See all": "a LOT more smooth and less out of body experience, something with connected or

@@ -11,8 +11,11 @@
 // seam (`IArtistReaderHost`) its slots read live state through, in THEIR render, as the old nested components read the owner.
 //
 // THE PLANES ARE THE OLD TREE. The sub-rail is a RAW element returned straight into the scroller's content (a sticky root returned from a component never pins); every other
-// slot is a component. The band's two arms and the list are keyed so a swap is a remount; the lane's two children are keyed so toggling the spine never pairs the spine against
-// the list host. Stable delegates and the cached rail live in the view's `Holder` (a hook ref), the one place the old component kept them as fields.
+// slot is a component. The list is keyed, so a swap of it is a remount. Stable delegates and the cached rail live in the view's `Holder` (a hook ref), the one place the old
+// component kept them as fields.
+//
+// A FORM IS NEVER A REMOUNT. The wide, the medium and the narrow reader are one tree: a part keeps its node and glides to where the next form has it (`ClassicReaderGlide`, on the docked
+// panel's own slide). Only what stands in two different places swaps, one fading in while the other fades out: the band's verbs, and the spine's covers in a slot that opens and closes.
 
 using FluentGpu.Controls;
 using FluentGpu.Dsl;
@@ -40,12 +43,15 @@ internal static partial class ClassicLibraryArtistReader
         public float Trail = ClassicTiers.PaneInset, RailTrail = ClassicTiers.PaneInset;
         /// <summary>The borrowing structure's choice controls (contract 1.85), null in Classic.</summary>
         public LibraryControlsStyle? Controls;
+        /// <summary>The view has drawn the reader before: a spine that comes now comes with a new form and fades in; one the page opened with arrives with the page.</summary>
+        public bool Drawn;
     }
 
     /// <summary>The registered template of <see cref="ViewKeys.LibraryArtistReader"/>.</summary>
     public static Element Template(LibraryArtistReaderProps props, in ViewContext ctx)
     {
         var h = ctx.Hooks.UseRef(new Holder()).Value;           // before the guard: one hook order on every path
+        h.Drawn = ClassicTierMotion.Rendered(ctx.Hooks);
         var registry = ctx.Hooks.UseContext(ViewRegistry.Context);
         h.Controls = registry is not null && registry.TryGetStyle(StyleKeys.LibraryControls, out var controls) ? controls : null;
         h.Trail = h.Controls?.Nav is { } nav ? nav(Wavee.Theming.TierContext.Tier(ctx)).PaneTrail : ClassicTiers.PaneInset;
@@ -63,17 +69,13 @@ internal static partial class ClassicLibraryArtistReader
         };
         // A borrowing structure's page trail (contract 1.109): the band's verbs and the blocks' commands end on it (their own 20 is the rest).
         if (h.Controls?.Nav is not null) list = Ctx.Provide(s_trailPad, MathF.Max(0f, h.Trail - Artist.ReaderShape.BandPadX), list);
-        // MEDIUM: under the edge the spine is GONE, not hidden — a collapsed node still renders. The two lane children are KEYED so that toggling the breakpoint never
-        // positionally pairs the spine against the list host: an unkeyed pair would hand the list host's node to the spine on the way down and remount the whole list (a lost
-        // offset and a cold realize) for a 24-DIP drag.
-        Element[] lane = props.Spine
-            ? new Element[] { Spine(props, h), ListHost(list) }
-            : new Element[] { ListHost(list) };
+        // MEDIUM: under the edge the spine is GONE, not hidden — a collapsed node still renders. Its slot stays and eases between the spine's width and none, so the list beside it
+        // glides over instead of stepping 56 DIP.
         // The reader's outer tree IS the lane: the band and the sub-rail are items 0 and 1 of the list.
         return new BoxEl
         {
             Direction = 0, Grow = 1f, Basis = 0f, MinHeight = 0f, MinWidth = 0f, ClipToBounds = true,
-            AlignItems = FlexAlign.Stretch, OnBoundsChanged = props.OnBounds, Children = lane,
+            AlignItems = FlexAlign.Stretch, OnBoundsChanged = props.OnBounds, Children = [SpineSlot(props, h), ListHost(list)],
         };
     }
 
@@ -94,80 +96,95 @@ internal static partial class ClassicLibraryArtistReader
     /// the wide arm, left-aligned. The reason is arithmetic rather than taste: one row spends <see cref="Artist.ReaderShape.WideBandFixedW"/> (460 DIP, with the 56-DIP spine beside it) on what
     /// never shrinks, and the name column — the only flexible child — is what pays.</para>
     ///
-    /// <para>Each arm's root is KEYED ("band:w" / "band:s") as a CHILD of the slot's root — a single-child slot's own Key is inert — so the swap is a real remount, played as the
-    /// declared tier cross-fade (<see cref="ClassicTierMotion.SwapFade"/>: two compositions, never one with a flag); and each DECLARES
-    /// <see cref="Artist.ReaderShape.BandHeight"/>, the number the extent table seeds and the core corrects to. With stated heights inside, the declaration restates the measurement rather
-    /// than overriding it, and the core's chrome check says so if it ever does not.</para></summary>
-    static Element Band(IArtistReaderHost host, in ArtistReaderBand band)
+    /// <para>ONE tree in both arms: the avatar and the name keep their nodes and glide to their new places. Only the verbs stand in two different rows, so they swap: each row is keyed, and one
+    /// fades in while the other fades out (<see cref="ClassicTierMotion.SwapFade"/>). <paramref name="swaps"/> is false on the slot's first render, where the whole band enters as one.</para>
+    ///
+    /// <para>The outer box is the height the rows below ride: it eases between the two heights and cuts the verbs' row it has no room for yet. What it holds is laid out at the arm's
+    /// own height at once and DECLARES <see cref="Artist.ReaderShape.BandHeight"/>, the number the extent table seeds, so the core's chrome check judges the form, never the way to it.</para></summary>
+    static Element Band(IArtistReaderHost host, in ArtistReaderBand band, bool folded, bool swaps)
     {
         var a = band.Artist;
-        bool named = band.Named;
+        bool named = band.Named, stacked = band.Stacked;
         string uri = a.IsValid ? a.Uri.Text : "";
         string? name = named ? a.Name : null;
-        if (!band.Stacked)
-            return new BoxEl
-            {
-                Key = "band:w", Direction = 0, Gap = Artist.ReaderShape.BandGap, AlignItems = FlexAlign.Center, Shrink = 0f,
-                Enter = ClassicTierMotion.SwapFade, Exit = ClassicTierMotion.SwapFade, Transition = ClassicArtistTiers.ArmFadeMotion,
-                Height = Artist.ReaderShape.BandH, MinWidth = 0f, OnBoundsChanged = host.OnBandBounds,
-                Padding = new Edges4(Artist.ReaderShape.BandPadX, Artist.ReaderShape.BandPadTop, Artist.ReaderShape.BandPadX, Artist.ReaderShape.BandPadBottom),
-                Children =
-                [
-                    Avatar(a, named, Artist.ReaderShape.AvatarEdge),
-                    NameColumn(host, a, named, band.Shape, stacked: false),
-                    Verbs(host, uri, name, stacked: false),
-                ],
-            };
+        float padX = stacked ? Artist.ReaderShape.BandStackPadX : Artist.ReaderShape.BandPadX;
+        float padTop = stacked ? Artist.ReaderShape.BandStackPadTop : Artist.ReaderShape.BandPadTop;
+        float gap = stacked ? Artist.ReaderShape.BandStackGap : Artist.ReaderShape.BandGap;
+        LayoutTransition swap = ClassicReaderGlide.VerbsSwap(swaps);
+        Element avatar = Avatar(a, named, stacked ? Artist.ReaderShape.AvatarEdgeStacked : Artist.ReaderShape.AvatarEdge);
+        Element names = NameColumn(host, a, named, band.Shape, stacked, gap);
+        Element identity = new BoxEl
+        {
+            Key = "band:id", Direction = 0, AlignItems = FlexAlign.Center, Shrink = 0f, MinWidth = 0f, Layout = ClassicReaderGlide.Move,
+            Height = stacked ? Artist.ReaderShape.NameColumnH : Artist.ReaderShape.AvatarEdge, Margin = new Edges4(padX, padTop, padX, 0f),
+            Children = stacked ? [avatar, names] :
+            [
+                avatar, names,
+                new BoxEl
+                {
+                    Key = "band:verbs", Shrink = 0f, Margin = new Edges4(gap, 0f, 0f, 0f), Layout = swap,
+                    Children = [VerbRow(host, uri, name, folded: false, swap)],
+                },
+            ],
+        };
         return new BoxEl
         {
-            Key = "band:s", Direction = 1, Gap = Artist.ReaderShape.BandStackRowGap, Shrink = 0f,
-            Enter = ClassicTierMotion.SwapFade, Exit = ClassicTierMotion.SwapFade, Transition = ClassicArtistTiers.ArmFadeMotion,
-            Height = Artist.ReaderShape.BandStackedH, MinWidth = 0f, OnBoundsChanged = host.OnBandBounds,
-            Padding = new Edges4(Artist.ReaderShape.BandStackPadX, Artist.ReaderShape.BandStackPadTop, Artist.ReaderShape.BandStackPadX, Artist.ReaderShape.BandPadBottom),
+            Key = "band", Direction = 1, Shrink = 0f, MinWidth = 0f, Height = Artist.ReaderShape.BandHeight(stacked), Layout = ClassicReaderGlide.SlotHeight,
             Children =
             [
                 new BoxEl
                 {
-                    Direction = 0, Gap = Artist.ReaderShape.BandStackGap, AlignItems = FlexAlign.Center, MinWidth = 0f,
-                    Height = Artist.ReaderShape.NameColumnH,
-                    Children = [Avatar(a, named, Artist.ReaderShape.AvatarEdgeStacked), NameColumn(host, a, named, band.Shape, stacked: true)],
+                    Direction = 1, Shrink = 0f, MinWidth = 0f, Height = Artist.ReaderShape.BandHeight(stacked), OnBoundsChanged = host.OnBandBounds,
+                    Enter = ClassicTierMotion.SwapFade, Transition = ClassicArtistTiers.ArmFadeMotion,   // with its artist: the slot's first render
+                    Children = !stacked ? [identity] :
+                    [
+                        identity,
+                        new BoxEl
+                        {
+                            Key = "band:verbs:under", Direction = 1, Shrink = 0f, MinWidth = 0f, Margin = new Edges4(padX, Artist.ReaderShape.BandStackRowGap, padX, 0f), Layout = swap,
+                            Children = [VerbRow(host, uri, name, folded, swap)],
+                        },
+                    ],
                 },
-                Verbs(host, uri, name, stacked: true),
             ],
         };
     }
 
     /// <summary>The band's ONE verb row (Y3): the accent Play all, the Follow toggle, then the quiet 32/r4 shuffle and ↗ icon buttons named by their tooltips,
-    /// <see cref="Artist.ReaderShape.ActionGap"/> apart. WIDE it always fits (the medium edge is derived from it). STACKED it measures its own lane and, where the whole
-    /// row would not fit (<see cref="ClassicLibraryTiers.FoldVerbs"/>), folds shuffle and ↗ into one ⋯ menu and lets Play all drop its 120 floor — so it never clips.</summary>
-    static Element Verbs(IArtistReaderHost host, string uri, string? name, bool stacked)
-        => stacked
-            ? Responsive.Of("reader:verbs", w => VerbRow(host, uri, name, folded: ClassicLibraryTiers.FoldVerbs(w)))
-            : VerbRow(host, uri, name, folded: false);
-
-    static Element VerbRow(IArtistReaderHost host, string uri, string? name, bool folded)
+    /// <see cref="Artist.ReaderShape.ActionGap"/> apart. WIDE it always fits (the medium edge is derived from it). STACKED, where the lane is too narrow for the whole row
+    /// (<see cref="ClassicLibraryTiers.FoldVerbs"/>), it is <paramref name="folded"/>: the last two are one ⋯ menu and Play all drops its 120 floor, so it never clips. Play all and Follow keep
+    /// their nodes across a fold and glide; the last two swap with the menu.</summary>
+    static Element VerbRow(IArtistReaderHost host, string uri, string? name, bool folded, LayoutTransition swap)
     {
-        var play = Controls.PlayButton(Tok.AccentDefault, host.PlayAll, Loc.Get(Strings.Library.PlayAll)) with { Shrink = 0f };
-        Element[] kids = folded
-            ?
+        // Play all's 120 floor is a strut in its slot, not its own MinWidth: that would hold the button at 120 from the first frame of an unfold, and Follow would hop after it.
+        Element play = new BoxEl
+        {
+            Key = "verbs:play", ZStack = true, Shrink = 0f, Layout = ClassicReaderGlide.Width,
+            Children =
             [
-                play with { MinWidth = 0f },
-                Follow(uri, name),
-                Controls.Named(ClassicDetailKit.MoreButton(() => FoldedMenu(host), Artist.ReaderShape.IconActionW),
-                               Loc.Get(Strings.Common.More)),
-            ]
+                new BoxEl { Width = folded ? 0f : Artist.ReaderShape.PlayButtonMinW, HitTestVisible = false },
+                Controls.PlayButton(Tok.AccentDefault, host.PlayAll, Loc.Get(Strings.Library.PlayAll)) with { MinWidth = 0f },
+            ],
+        };
+        Element[] last = folded
+            ? [Controls.Named(ClassicDetailKit.MoreButton(() => FoldedMenu(host), Artist.ReaderShape.IconActionW), Loc.Get(Strings.Common.More))]
             :
             [
-                play,
-                Follow(uri, name),
                 ClassicDetailKit.CommandCircle(Icons.Shuffle, Loc.Get(Strings.Detail.Shuffle), host.ShuffleAll),
                 ClassicDetailKit.CommandCircle(Icons.OpenInNewWindow, Loc.Get(Strings.Detail.GoToArtist), host.GoArtist),
             ];
         return new BoxEl
         {
-            Key = folded ? "verbs:folded" : "verbs:row",
-            Direction = 0, Gap = Artist.ReaderShape.ActionGap, AlignItems = FlexAlign.Center, Shrink = 0f,
-            Height = Artist.ReaderShape.ActionH, Children = kids,
+            Key = "verbs:row", Direction = 0, Gap = Artist.ReaderShape.ActionGap, AlignItems = FlexAlign.Center, Shrink = 0f, Height = Artist.ReaderShape.ActionH,
+            Children =
+            [
+                play,
+                Follow(uri, name),
+                new BoxEl
+                {
+                    Key = folded ? "verbs:more" : "verbs:last", Direction = 0, Gap = Artist.ReaderShape.ActionGap, AlignItems = FlexAlign.Center, Shrink = 0f, Layout = swap, Children = last,
+                },
+            ],
         };
     }
 
@@ -180,10 +197,21 @@ internal static partial class ClassicLibraryArtistReader
 
     static Element Avatar(Artist a, bool named, float edge) => new BoxEl
     {
-        Width = edge, Height = edge, Shrink = 0f, Corners = Radii.Circle(edge),
-        ClipToBounds = true, Shadow = Elevation.Card,
-        Children = [Controls.Artwork(named ? Controls.ArtUrl(a.ImageId) : null, edge, edge, edge / 2f, decodePx: 144)],
+        Key = "band:avatar", Width = edge, Height = edge, Shrink = 0f, Corners = Radii.FullAll, ZStack = true,
+        ClipToBounds = true, Shadow = Elevation.Card, Layout = ClassicReaderGlide.Picture,
+        Children = [Art(named ? Controls.ArtUrl(a.ImageId) : null, edge, Radii.Full, decodePx: 144)],
     };
+
+    /// <summary>The house artwork slot for an <paramref name="edge"/>-wide square that FILLS the box it stands in, so the picture, its tile and its note ride the box while it eases between two
+    /// forms' sizes (<paramref name="edge"/> is the one it lands at).</summary>
+    static Element Art(string? url, float edge, float corners, int decodePx, string? connect = null)
+    {
+        static Element Fluid(Element e) => e is BoxEl b ? b with { Width = float.NaN, Height = float.NaN } : e;
+        var art = (BoxEl)Controls.Artwork(url, edge, edge, corners, decodePx: decodePx, connect: connect);
+        var layers = new Element[art.Children.Length];
+        for (int i = 0; i < layers.Length; i++) layers[i] = Fluid(art.Children[i]);
+        return (BoxEl)Fluid(art) with { Children = layers };
+    }
 
     /// <summary>The Follow toggle in a `Shrink 0` slot: a `ComponentEl` has no layout knobs of its own (`Shrink` is a `BoxEl` field), so the one box is what keeps the toggle out of the name
     /// column's width.
@@ -192,20 +220,22 @@ internal static partial class ClassicLibraryArtistReader
     /// still grows it.</para></summary>
     static Element Follow(string uri, string? name) => new BoxEl
     {
-        Shrink = 0f, MinWidth = Artist.ReaderShape.FollowSlotW, Direction = 1, AlignItems = FlexAlign.Stretch,
+        Key = "verbs:follow", Shrink = 0f, MinWidth = Artist.ReaderShape.FollowSlotW, Direction = 1, AlignItems = FlexAlign.Stretch,
         Children = [Embed.Comp(() => new Controls.FollowToggle { Uri = uri, Name = name }) with { Key = "follow:" + uri }],
     };
 
     /// <summary>The name LINK over the "in your library" subline — the band row's only flexible child (`Grow 1 / Basis 0 / MinWidth 0` in BOTH arms; the avatar is `Shrink 0`), which is why every
     /// control beside it declares <c>Shrink = 0</c>.
     /// <para>STACKED, the name may take two 40-DIP lines, auto-fitting 32 → 28 first (<c>ArtistCompactTitle</c> carries <c>MinSize = 28</c>, and Wrap + MaxLines make it live — the artist hero's
-    /// compact tier is the precedent), ellipsis after that. The column is the stated <see cref="Artist.ReaderShape.NameColumnH"/> and centres its content, so a one-line name sits level with the
-    /// avatar and a two-line one fills the box: the band's height never depends on the name. WIDE, it is the one line it always was.</para>
+    /// compact tier is the precedent), ellipsis after that. The row it stands in is the stated <see cref="Artist.ReaderShape.NameColumnH"/> and centres the column, so a one-line name sits level with
+    /// the avatar and a two-line one fills the row: the band's height never depends on the name. WIDE, it is the one line it always was. The column hugs its lines in both, and it and the
+    /// subline move to their new places (<see cref="ClassicReaderGlide.Move"/>) when the form, or the name's second line, moves them; beside a docking panel the name takes its
+    /// lines once, for the room it lands in (<see cref="ClassicReaderGlide.NameRoom"/>).</para>
     /// <para>Either way a TRIMMED name gets a tooltip and a whole one does not (<c>Controls.TrimTip</c>). The tooltip wrapper is a COLUMN child here, cross-stretched to the column's width,
     /// because a ToolTip wrapper is <c>Shrink 0</c> and can never shrink as a ROW child (the engine's rule 11); the link inside it shrinks.</para>
     /// <para>The subline counts RELEASES (saved + liked-only, <c>shape.Library</c>) and SONGS (<c>shape.Songs</c>), both off the shape so a liked-edge landing re-renders the band with them.
     /// An artist you only have loose tracks of reads "In your library: 7 songs" rather than the old "0 albums", and one with neither says nothing at all.</para></summary>
-    static Element NameColumn(IArtistReaderHost host, Artist a, bool named, Artist.ReaderShapeKey shape, bool stacked)
+    static Element NameColumn(IArtistReaderHost host, Artist a, bool named, Artist.ReaderShapeKey shape, bool stacked, float gap)
     {
         string name = named ? a.Name : "…";
         TextEl nameText = R.Type.ArtistCompactTitle(name) with
@@ -226,16 +256,28 @@ internal static partial class ClassicLibraryArtistReader
         }.Interactive(Interaction.Subtle);
         return new BoxEl
         {
-            Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, Gap = Artist.ReaderShape.NameSubGap,
-            Height = stacked ? Artist.ReaderShape.NameColumnH : float.NaN,
-            Justify = stacked ? FlexJustify.Center : FlexJustify.Start,
+            Key = "band:names", Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, Margin = new Edges4(gap, 0f, 0f, 0f), Layout = ClassicReaderGlide.Move,
             Children =
             [
-                Controls.TrimTip(link, name, nameText),
-                R.Type.DenseMeta(named ? LibraryLine(shape) : "") with
+                Responsive.Of("reader:names", (lands, width) => ClassicReaderGlide.NameRoom(lands, width, stacked), room => new BoxEl
                 {
-                    Color = Tok.TextTertiary, MaxLines = 1, Trim = TextTrim.CharacterEllipsis,
-                },
+                    Direction = 1, MinWidth = 0f, Width = room, Gap = Artist.ReaderShape.NameSubGap,
+                    Children =
+                    [
+                        Controls.TrimTip(link, name, nameText),
+                        new BoxEl
+                        {
+                            Direction = 1, MinWidth = 0f, Layout = ClassicReaderGlide.QuickMove,
+                            Children =
+                            [
+                                R.Type.DenseMeta(named ? LibraryLine(shape) : "") with
+                                {
+                                    Color = Tok.TextTertiary, MaxLines = 1, Trim = TextTrim.CharacterEllipsis,
+                                },
+                            ],
+                        },
+                    ],
+                }),
             ],
         };
     }
@@ -303,6 +345,14 @@ internal static partial class ClassicLibraryArtistReader
 
     // ── the spine ────────────────────────────────────────────────────────────────────────────────────────────────
 
+    /// <summary>The lane's first place: the spine's width in the wide arm and none under it, easing between the two with the list beside it. The covers fade as it opens and closes over
+    /// them.</summary>
+    static Element SpineSlot(LibraryArtistReaderProps props, Holder h) => new BoxEl
+    {
+        Key = "reader:spine", Direction = 0, Width = props.Spine ? Artist.ReaderShape.SpineW : 0f, Shrink = 0f, MinHeight = 0f, ClipToBounds = true,
+        Layout = ClassicReaderGlide.SlotWidth, Children = props.Spine ? [Spine(props, h)] : [],
+    };
+
     /// <summary>The cover spine (W3), a SECOND virtualized list that follows the first: one 36-px cover per block, the ring and the ink BOUND to the current block so the scroll-spy costs two compositor
     /// writes and no render, and a click glides that block to the top.
     ///
@@ -314,7 +364,7 @@ internal static partial class ClassicLibraryArtistReader
     /// must not remount per artist — its count rides <c>ListOptions.CountSignal</c> and its dots re-render themselves.</para></summary>
     static Element Spine(LibraryArtistReaderProps props, Holder h) => new BoxEl
     {
-        Key = "reader:spine",
+        Key = "reader:covers", Enter = ClassicTierMotion.SwapEnter(h.Drawn), Exit = ClassicTierMotion.SwapFade, Transition = ClassicArtistTiers.ArmFadeMotion,
         Width = Artist.ReaderShape.SpineW, Shrink = 0f, Direction = 1, MinHeight = 0f, ClipToBounds = true,
         Padding = new Edges4(Spacing.M, Spacing.M, 0f, Spacing.M),
         Children =
@@ -427,15 +477,26 @@ internal static partial class ClassicLibraryArtistReader
 
     sealed class ReaderItem(IArtistReaderHost host, RowScope scope) : Component
     {
+        Signal<bool>? _folded;
+        Action? _fold;
+
         public override Element Render()
         {
-            float trailPad = UseContext(s_trailPad);
+            var trail = UseContextSignal(s_trailPad);
+            float trailPad = trail.Value;
+            bool drawn = ClassicTierMotion.Rendered(Context);
             int i = scope.Index.Value;
             Element body;
             if (i == 0)
             {
                 var band = host.ReadBand();
-                body = Band(host, in band);
+                // The stacked verbs' lane, off the reader's own form width like every other form of it. Taken over once a frame is done (an effect, never this render): the frame a panel's slide starts on
+                // lays the page out where it lands first, and a row that unfolded for that width and back swapped its buttons twice.
+                bool Folds() => ClassicLibraryTiers.FoldVerbs(host.FormWidth() - 2f * Artist.ReaderShape.BandStackPadX - (trail.Value is var pad && pad > 0f ? pad : 0f));
+                _folded ??= new Signal<bool>(Folds());
+                _fold ??= () => _folded.SetIfChanged(Folds());
+                UseEffect(_fold);
+                body = Band(host, in band, _folded.Value, swaps: drawn);
             }
             else
             {

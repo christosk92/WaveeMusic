@@ -64,8 +64,8 @@ public static partial class Stage
         Exit: TrackSwapFade,
         ExitDynamics: TransitionDynamics.Tween(TrackSwapOutMs, Easing.EaseIn));
 
-    /// <summary><paramref name="body"/> as the part of track <paramref name="track"/> (any stable per-track key: the stage's
-    /// <c>TrackKey</c>, a url): a change cross-fades the old part out and the new one in, the new one drifting in from the skip's side. The
+    /// <summary><paramref name="body"/> as the part of track <paramref name="track"/> (any stable per-track key:
+    /// <see cref="SwapKey"/>, a url): a change cross-fades the old part out and the new one in, the new one drifting in from the skip's side. The
     /// box is a ZStack sized by its child; <paramref name="fill"/> stretches it (and the part) over its slot instead.</summary>
     public static Element TrackSwap(string track, Element body, bool fill = false)
         => Embed.Comp(new TrackSwapProps(track, body, fill), static () => new TrackSwapView());
@@ -75,35 +75,23 @@ public static partial class Stage
     public static Element CoverSwap(string url, float size, float corners, int decodePx, string? morphKey = null)
         => Embed.Comp(new CoverSwapProps(url, size, corners, decodePx, morphKey), static () => new CoverSwapView());
 
-    /// <summary>The swap key of the playing track: its row slot (stable across a metadata refresh of the same track), "" for none.</summary>
-    public static string SwapKey(Track track) => track.IsValid ? track.Slot.ToString(System.Globalization.CultureInfo.InvariantCulture) : "";
+    /// <summary>The swap key of what is stated: its kind and its row (stable across a metadata refresh of the same one), "" for none.</summary>
+    public static string SwapKey(EntityRef shown) => shown.IsNone ? "" : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{(int)shown.Kind}:{shown.Slot}");
 
-    /// <summary><paramref name="meta"/> held to the track playing NOW (the render that builds a swap part): once another track plays, the
-    /// line keeps answering this track's facts. A part's own components re-render on the track key before the part is swapped out, so
-    /// without the hold the leaving title faded out over the NEXT song's artists.</summary>
-    public static Func<int, Theming.Contracts.StageMetaFacts> HoldMeta(StageCtx stage, Func<int, Theming.Contracts.StageMetaFacts> meta)
+    /// <summary><paramref name="artists"/> held to the song stated NOW (the render that builds a swap part): once another is, the line keeps answering this one's
+    /// artists. A part's own components re-render on the change before the part is swapped out, so without the hold the leaving title faded out over the NEXT
+    /// song's artists.</summary>
+    public static Func<Theming.Contracts.StageArtistsFacts> HoldArtists(StageCtx stage, Func<Theming.Contracts.StageArtistsFacts> artists)
     {
-        long slot = stage.TrackKey.Peek() >> 32;
-        Theming.Contracts.StageMetaFacts held = default;
+        var shown = stage.Shown.Peek();
+        Theming.Contracts.StageArtistsFacts held = default;
         bool has = false;
-        return heroArtist =>
-        {
-            if ((stage.TrackKey.Value >> 32) != slot && has) return held;   // the part's track left: it is fading out with its own line
-            held = meta(heroArtist);
-            has = true;
-            return held;
-        };
-    }
-
-    /// <summary>The chips held to the track playing now, as <see cref="HoldMeta"/> holds the artists line.</summary>
-    public static Func<IReadOnlyList<Theming.Contracts.StageChipFact>> HoldChips(StageCtx stage, Func<IReadOnlyList<Theming.Contracts.StageChipFact>> chips)
-    {
-        long slot = stage.TrackKey.Peek() >> 32;
-        IReadOnlyList<Theming.Contracts.StageChipFact>? held = null;
         return () =>
         {
-            if ((stage.TrackKey.Value >> 32) != slot && held is not null) return held;
-            return held = chips();
+            if (stage.Shown.Value != shown && has) return held;   // the part's song left: it is fading out with its own line
+            held = artists();
+            has = true;
+            return held;
         };
     }
 

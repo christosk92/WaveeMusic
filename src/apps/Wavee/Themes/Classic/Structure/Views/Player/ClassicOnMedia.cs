@@ -1,16 +1,14 @@
 // ── Themes/Classic/Structure/Views/Player/ClassicOnMedia.cs — Classic's `Player.OnMediaTransport` (themes plan 6.1, T6b) ────────
 //
 // From `Shell/OnMedia.UI.cs` (`OverlayChrome`): the shared on-media surface player (the docked picture, the floating mini player, the
-// pop-out, the fullscreen layer: engine chrome is off). It speaks the stage bar's language (`ClassicStageVideoBar`, the owner 2026-11-11:
-// "mini players controls ... not like the fullscreen player controls"): the stage's foot scrim, the seek rail across the foot of the
-// picture, and under it one row on the stage's dark pills, every control a 40 target in the on-media ink:
+// pop-out, the fullscreen layer: engine chrome is off): a shade at the foot of the picture, the seek rail across it, and under it one row on
+// dark pills, every control a 40 target in the on-media ink:
 //
 //   [ play · previous · next · mute ] [ 2:18 / 3:50 ] ..................................... [ volume ^ · … ]
 //
-// The pills, the glyph buttons, the scrim and the time pill are the stage bar's own builders; the numbers are `ClassicOnMediaLayout`'s over
-// `ClassicStageVideoBarGeometry`'s. The row folds as the picture narrows (`ClassicOnMediaLayout.Fold`): the time to the elapsed time, then
+// The parts are `ClassicOnMediaBar`'s, the numbers `ClassicOnMediaLayout`'s. The row folds as the picture narrows (`Fold`): the time to the elapsed time, then
 // the volume pair (mute, the slider's chevron) into "…", then previous and next into "…". Play and "…" never fold; a folded control is an
-// icon button in the primary strip of "…" (the menu kit's context menu, as the stage bar's "…"), in the bar's order, over the same rows at
+// icon button in the primary strip of "…" (the menu kit's context menu), in the bar's order, over the same rows at
 // every width (the volume's opens the same slider card, at "…"). The time folded to the elapsed time reserves only its own digits, centred.
 //
 // WHY THIS IS NOT HOVER-REVEALED. The first cut used the card idiom (`Opacity = 0, HoverOpacity = 1`), which is right
@@ -34,8 +32,7 @@ using FluentGpu.Theming;
 using Wavee.Theming;
 using Wavee.Theming.Contracts;
 
-using Bar = Wavee.Themes.Classic.ClassicStageVideoBar;
-using G = Wavee.Themes.Classic.ClassicStageVideoBarGeometry;
+using Bar = Wavee.Themes.Classic.ClassicOnMediaBar;
 using M = Wavee.Themes.Classic.ClassicOnMediaLayout;
 
 namespace Wavee.Themes.Classic;
@@ -81,7 +78,7 @@ internal sealed class ClassicOverlayChrome : Component
 
         bool volumeShown = fold < M.FoldVolume, skipShown = fold < M.FoldSkip;
 
-        // "…": the menu kit's context menu (the stage bar's "…" opens the same way). The controls the row folded away stand in its primary
+        // "…": the menu kit's context menu. The controls the row folded away stand in its primary
         // strip, one icon button each in the bar's order; the rows under it are the surface's own (OnMedia.MoreMenu), the same at every width.
         ContextMenuModel? MoreModel()
         {
@@ -136,7 +133,7 @@ internal sealed class ClassicOverlayChrome : Component
         var ink = R.OnMedia.Ink;
         var left = new List<Element>(4)
         {
-            Bar.Glyph(facts.Playing ? Icons.Pause : Icons.Play, props.TogglePlay, facts.CanPlay, G.PlayGlyph) with { Key = "onmedia:bar:play" },
+            Bar.Glyph(facts.Playing ? Icons.Pause : Icons.Play, props.TogglePlay, facts.CanPlay, M.PlayGlyph) with { Key = "onmedia:bar:play" },
         };
         if (skipShown)
         {
@@ -164,12 +161,12 @@ internal sealed class ClassicOverlayChrome : Component
             [
                 new BoxEl
                 {
-                    // the stage bar's band: the scrim's fade rises over the picture above the seek row and the pill row WITHOUT taking layout room
+                    // the shade's fade rises over the picture above the seek row and the pill row WITHOUT taking layout room
                     // (the negative top margin): the surface sizes to its content, so a bar taller than the shortest picture (the docked cap's
                     // 120 floor) would stretch the presenter past the cap that clips it
-                    Key = "onmedia:bar", Height = G.BarH + G.ScrimFade, Margin = new Edges4(0f, -G.ScrimFade, 0f, 0f), Shrink = 0f, Direction = 1, Justify = FlexJustify.End,
-                    Padding = new Edges4(M.Inset, 0f, M.Inset, G.FootInset), HitTestPassThrough = true,
-                    Gradient = Bar.ScrimGradient(Wavee.Theming.Roles.StageInk.Arm(Tok.Theme)),
+                    Key = "onmedia:bar", Height = M.BarH + M.ScrimFade, Margin = new Edges4(0f, -M.ScrimFade, 0f, 0f), Shrink = 0f, Direction = 1, Justify = FlexJustify.End,
+                    Padding = new Edges4(M.Inset, 0f, M.Inset, M.Inset), HitTestPassThrough = true,
+                    Gradient = Bar.Shade(),
                     // TERMINAL; FadeChrome above seeds the eased approach to it.
                     Opacity = show ? 1f : 0f,
                     // Concealed, a click belongs to the picture (play/pause), not to an invisible bar.
@@ -179,7 +176,7 @@ internal sealed class ClassicOverlayChrome : Component
                     [
                         new BoxEl
                         {
-                            Key = "onmedia:bar:seek", Height = G.SeekH, Shrink = 0f, Direction = 0, AlignItems = FlexAlign.Center, HitTestPassThrough = true,
+                            Key = "onmedia:bar:seek", Height = M.SeekH, Shrink = 0f, Direction = 0, AlignItems = FlexAlign.Center, HitTestPassThrough = true,
                             Children =
                             [
                                 new BoxEl
@@ -191,13 +188,13 @@ internal sealed class ClassicOverlayChrome : Component
                         },
                         new BoxEl
                         {
-                            Key = "onmedia:bar:row", Height = G.PillH, Shrink = 0f, Direction = 0, AlignItems = FlexAlign.Center, HitTestPassThrough = true,
+                            Key = "onmedia:bar:row", Height = M.PillH, Shrink = 0f, Direction = 0, AlignItems = FlexAlign.Center, HitTestPassThrough = true,
                             Children =
                             [
-                                Bar.Pill(left.ToArray(), overControls) with { Key = "onmedia:bar:transport", Layout = ClassicStageTheatre.Move },
-                                Bar.Pill([Bar.TimeBox(times)], overControls) with { Key = "onmedia:bar:time", Margin = new Edges4(G.PillGap, 0f, 0f, 0f), Layout = ClassicStageTheatre.Move },
-                                new BoxEl { Key = "onmedia:bar:spacer", Grow = 1f, Shrink = 1f, MinWidth = G.PillGap, HitTestVisible = false },
-                                Bar.Pill(right.ToArray(), overControls) with { Key = "onmedia:bar:actions", Layout = ClassicStageTheatre.Move },
+                                Bar.Pill(left.ToArray(), overControls) with { Key = "onmedia:bar:transport", Layout = Bar.Move },
+                                Bar.Pill([Bar.TimeBox(times)], overControls) with { Key = "onmedia:bar:time", Margin = new Edges4(M.PillGap, 0f, 0f, 0f), Layout = Bar.Move },
+                                new BoxEl { Key = "onmedia:bar:spacer", Grow = 1f, Shrink = 1f, MinWidth = M.PillGap, HitTestVisible = false },
+                                Bar.Pill(right.ToArray(), overControls) with { Key = "onmedia:bar:actions", Layout = Bar.Move },
                             ],
                         },
                     ],
@@ -206,6 +203,6 @@ internal sealed class ClassicOverlayChrome : Component
         };
     }
 
-    /// <summary><paramref name="control"/> keyed as its slot in the row and folding with it (the stage bar's swap).</summary>
+    /// <summary><paramref name="control"/> keyed as its slot in the row and folding with it.</summary>
     static Element Slot(string slot, Element control) => Bar.Folds(control with { Key = "onmedia:bar:slot:" + slot });
 }

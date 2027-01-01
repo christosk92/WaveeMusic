@@ -98,6 +98,8 @@ public readonly partial struct Artist
         ArtistPopularLayout.Tier? _tier;
         bool _tierClassic;
         bool _ready, _failed;
+        /// <summary>The rows the gate waits for (<see cref="ArtistReadiness.ChartRowsAwaited"/>) and the artist they were decided for.</summary>
+        int _awaited, _awaitedFor = -1;
         /// <summary>The tier's widest chart and its rows per column, written by render (the derived shimmer reads them outside it).</summary>
         int _maxColumns = ArtistSections.ChartMaxColumns, _rows = ArtistSections.ChartMaxRows;
         /// <summary>The tier's chart row geometry (contract 1.31), whether the rows spread over the columns in reading order, and the rows and columns the
@@ -200,7 +202,14 @@ public readonly partial struct Artist
 
             // THE GATE, read through the store's total state (tracked: the artist row, the popular relation and the charted
             // rows wake this render when its verdict can move). Not asked yet waits; Absent/Failed is the chart's Retry.
-            var gate = ArtistReadiness.Explain(Owner);
+            // The rows it opens with are decided once per artist: a window crossing that shows more of them while the later ones are still
+            // coming draws those as they land, instead of putting the skeleton back over a chart that was up.
+            if (_awaitedFor != Owner.Slot)
+            {
+                _awaitedFor = Owner.Slot;
+                _awaited = ArtistReadiness.ChartRowsAwaited(chartTiers, in tierFacts);
+            }
+            var gate = ArtistReadiness.Explain(Owner, _awaited);
             _ready = gate.Verdict == ArtistReadiness.ChartVerdict.Ready;
             _failed = gate.Verdict == ArtistReadiness.ChartVerdict.Failed;
             NoteGate(scope, gate);

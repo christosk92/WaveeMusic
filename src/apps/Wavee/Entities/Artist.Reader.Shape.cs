@@ -67,9 +67,10 @@
 // saved ~170 DIP, which was not enough — so both rows STACK instead, each on one reader-width edge with a 24-DIP exit
 // hysteresis (the structure's reader ladder since TC6):
 //   · NARROW (< 640): the block cover drops 120 → 88 and the album head stacks — the title on a line of its own over
-//     the meta and the three circles. NOT a mount input (audit FU2): a flip re-arms every block in place, its extent corrected in `Settle`.
+//     the meta and the three circles. NOT a mount input (audit FU2): a flip re-arms every block in place; one outside the window gets its
+//     extent corrected in `Settle`, one in it measures itself.
 //   · MEDIUM (< the wide band's lane, 748): the cover spine is gone and the band stacks — avatar + a two-line name over the SAME verbs
-//     the wide arm has. NOT a mount input: the band is item 0, a persistent-prefix row, corrected in place in `Settle`.
+//     the wide arm has. NOT a mount input: the band is item 0, a persistent-prefix row, which measures itself on every pass.
 // The edges are DERIVED, not chosen (a test pins the medium one's sum): the inline head keeps `TitleFloorW` at the narrow
 // edge, the wide band leaves the name `NameMinW` at the medium one. The wide band shares the lane with the 56-DIP spine
 // (one signal drives both), so that edge is `WideBandFixedW + SpineW + NameMinW` = 748 (772 before Y3's one verb row) — the plan's "484 + 232 = 716 ≤
@@ -169,6 +170,10 @@ public readonly partial struct Artist
         /// <summary>The stacked head: the title row, the gap, the commands row and a bottom pad — exactly two track rows.</summary>
         public const float HeadStackedH = HeadTitleRowH + HeadStackGap + HeadCircle + HeadStackPadBottom;   // 72 = 2 × RowH
         public static float HeadHeight(bool narrow) => narrow ? HeadStackedH : HeadH;
+        /// <summary>Inline, the title row and the circles stand centred in the head: their distance from its top.</summary>
+        public const float HeadTitleInsetY = (HeadH - HeadTitleRowH) / 2f, HeadCircleInsetY = (HeadH - HeadCircle) / 2f;   // 7, 6
+        /// <summary>The three circles and the gaps before each (and before the meta line): what the title leaves free beside its meta line.</summary>
+        public const float HeadCirclesW = 3f * HeadCircle + 4f * HeadGap;                                  // 136
         /// <summary>The inline title SLOT never goes under this (its flex <c>MinWidth</c>); the meta shrinks first.</summary>
         public const float TitleFloorW = 120f;
 

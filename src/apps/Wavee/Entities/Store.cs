@@ -253,8 +253,13 @@ public enum StoreColumnFlags : byte
     Authority = 2,
 }
 
-/// <summary>One persisted column of one kind.</summary>
-public readonly record struct StoreColumn(string Name, StoreType Type, StoreColumnFlags Flags = StoreColumnFlags.None);
+/// <summary>One persisted column of one kind.
+/// <para><paramref name="Guard"/> names the authority column that RANKS this one (<c>identity_auth</c> for a title or a length):
+/// an answer below the stored rank then only FILLS the column while it is empty, the disk's half of <see cref="Table.Takes"/>.
+/// Without it the merge is "the latest answer that said something wins", which is right for a count that only gets fresher
+/// (plays, saves) and wrong for a fact a full answer settled: a Home card's cover and length used to replace the real ones
+/// under the full answer's own rank, which kept climbing (<c>max()</c>) while the value fell.</para></summary>
+public readonly record struct StoreColumn(string Name, StoreType Type, StoreColumnFlags Flags = StoreColumnFlags.None, string? Guard = null);
 
 /// <summary>How ONE kind's columns become a row, and back. The whole per-kind surface of the store, and the only
 /// thing a kind owner writes to make their kind survive a restart.
@@ -314,6 +319,11 @@ public sealed partial class RowWriter
     public int ColumnCount => Cols.Length;
 
     public void Int(int i, long value) => Cols[i].Value = value;
+
+    /// <summary>Bind a number only when the answer STATED it, else NULL: "said nothing", which the merge keeps the stored value
+    /// through. Text says that by being empty (<see cref="Text"/>); a number cannot, because 0 is a value — and a 0 nobody
+    /// stated, bound for every row of the group, is how a card erased a song's length on disk.</summary>
+    public void Int(int i, long value, bool stated) => Cols[i].Value = stated ? (object)value : DBNull.Value;
 
     /// <summary>Bind text from the staging arena. UTF-8 → UTF-16 here because <c>Microsoft.Data.Sqlite</c> binds
     /// <see cref="string"/>; it is one string per non-empty cell on a background thread and it is the store's only
@@ -429,9 +439,12 @@ public sealed partial class RowReader
     /// text key has to meet.</para></summary>
     public TextRef Uri => Utf8(0);
 
+    /// <summary>The groups this read restores (<see cref="Store.Read"/>).</summary>
+    internal uint Restore = uint.MaxValue;
+
     /// <summary>The field-group bits this row carried when it was written — the whole point of persisting: a cold
     /// start knows what it knows without asking a provider.</summary>
-    public uint Known => R.IsDBNull(1) ? 0u : (uint)R.GetInt64(1);
+    public uint Known => R.IsDBNull(1) ? 0u : (uint)R.GetInt64(1) & Restore;
 
     /// <summary>App seconds (P7), converted back from the unix seconds on disk. NEGATIVE for a row written by an
     /// earlier launch, which is correct: it is older than this process's epoch.</summary>
@@ -1014,9 +1027,10 @@ public static partial class Store
         try
         {
             // ONE-TIME, per file (Store.Repair.cs): rows the 2026-09-25 staging-arena aliasing persisted with another
-            // row's text are deleted, so the provider answers them again. A failure leaves the file unmarked and the
-            // next open tries again; it never costs the session its cache.
-            try { RepairCorruptText(write); }
+            // row's text are deleted, and the facts a mention wrote over a full answer (until 2026-12-30) are forgotten,
+            // so the provider answers both again. A failure leaves the file unmarked and the next open tries again; it
+            // never costs the session its cache.
+            try { RepairCorruptText(write); RepairUnstatedFacts(write); }
             catch (SqliteException ex) { Log.Warn("store", "store.repair failed — tried again at the next open", ex); }
             report.Pages = Scalar(write, "PRAGMA page_count;");
             return new Db(path, write, OpenReader(path), s_generation);
@@ -1891,16 +1905,21 @@ public static partial class Store
     /// (<c>--fake</c>, every unit test, and the app's whole first second before the store opens) allocated an
     /// 80-byte display class to be told there is no database — a "no-op that returns false" that was not one.
     /// <c>FetchTests</c> measures both halves: this door costs 0 B closed, and 144 B — that display class plus the
-    /// one delegate — per CALL when it is open, never a byte per row.</para></summary>
-    public static bool Read(Scope scope, Table table, ReadOnlySpan<int> slots, uint wanted, FetchPriority priority)
+    /// one delegate — per CALL when it is open, never a byte per row.</para>
+    ///
+    /// <para><paramref name="wanted"/> is what the provider is asked for of the rows the disk could not fill
+    /// (<c>Fetch.Continue</c>), <paramref name="restore"/> what the read restores: all a row kept, or only some of it, where
+    /// somebody has answered about the row and memory's copy of the rest is newer.</para></summary>
+    public static bool Read(Scope scope, Table table, ReadOnlySpan<int> slots, uint wanted, FetchPriority priority,
+                            uint restore = uint.MaxValue)
     {
         if (!s_open || slots.IsEmpty) return false;
         if (s_shapes[(byte)table.Kind] is not { } sql) return false;   // nobody taught the store this kind's columns
-        return ReadJob(scope, table, sql, slots, wanted, priority);
+        return ReadJob(scope, table, sql, slots, wanted, priority, restore);
     }
 
     static bool ReadJob(Scope scope, Table table, ShapeSql sql, ReadOnlySpan<int> slots, uint wanted,
-                        FetchPriority priority)
+                        FetchPriority priority, uint restore)
     {
         // Snapshot on the UI thread: a span cannot cross a thread and a live column must not be read off one (C1).
         // Three pooled arrays and NO string per row — the gid keys are formatted on the store thread (file header).
@@ -1910,7 +1929,7 @@ public static partial class Store
         string?[] text = ArrayPool<string?>.Shared.Rent(n);
         SnapshotKeys(table, slots, slotCopy, ids, text);
         uint epoch = scope.Epoch;
-        if (!Enqueue(() => ReadCore(scope, table, sql, slotCopy, ids, text, n, epoch, wanted, priority)))
+        if (!Enqueue(() => ReadCore(scope, table, sql, slotCopy, ids, text, n, epoch, wanted, priority, restore)))
         {
             ArrayPool<int>.Shared.Return(slotCopy);
             ArrayPool<EntityId>.Shared.Return(ids);
@@ -1921,7 +1940,7 @@ public static partial class Store
     }
 
     static void ReadCore(Scope scope, Table table, ShapeSql sql, int[] slots, EntityId[] ids, string?[] text, int n,
-                         uint epoch, uint wanted, FetchPriority priority)
+                         uint epoch, uint wanted, FetchPriority priority, uint restore)
     {
         Db? db = s_db;
         Staging staging = Staging.Rent();
@@ -1932,7 +1951,7 @@ public static partial class Store
         {
             if (db is not null)
             {
-                var reader = new RowReader { S = staging };
+                var reader = new RowReader { S = staging, Restore = restore };
                 for (int from = 0; from < n; from += ReadChunk)
                 {
                     int take = Math.Min(ReadChunk, n - from);
@@ -1953,6 +1972,7 @@ public static partial class Store
                 // The row's own relations (credits, chips) are one batched read per relation, AFTER the rows, so the
                 // staging the commit gets is the same rows + runs a wire answer would have staged (Store.RowEdges.cs).
                 if (reader.HasPendingRuns) ReadRuns(db, sql.Shape, reader, staging);
+                rows += ReadRefs(db, sql.Shape, staging);
                 // A hit is a USE: the LRU clock the sweep ranks by moves forward for the rows a page just read off the
                 // disk (Store.RowEdges.cs's TouchRead — until 2026-12-16 only a provider's answer ever moved it).
                 if (reader.HasStaleTouches) TouchRead(db, sql.Shape.Table, reader);
@@ -1984,6 +2004,7 @@ public static partial class Store
                     int slot = slots[i];
                     if (table.FetchedAt[slot] == 0) table.FetchedAt[slot] = now;
                 }
+                PruneAnsweredRefs(scope, table.Kind, staging);
                 Entities.Commit(staging);
             }
             finally
@@ -2107,10 +2128,15 @@ public static partial class Store
                 // coalesced: sqlite's multi-argument max() is NULL when ANY argument is NULL, so a group written for
                 // the first time into a row an earlier answer inserted (its authority column still NULL) used to keep
                 // a NULL authority forever — and a per-group Load restored that group at None.
+                // A GUARDED column asks its rank first (`Table.Takes`): at or above the stored one the new value wins,
+                // below it the new value only fills an empty column. Every right-hand side reads the row as it was before
+                // this statement, so the rank compared here is the stored one even though the same statement raises it.
                 string name = cols[i].Name;
                 sb.Append(name).Append('=');
                 sb.Append((cols[i].Flags & StoreColumnFlags.Authority) != 0
                     ? $"max(coalesce({name},0),coalesce(excluded.{name},0))"
+                    : cols[i].Guard is { } rank
+                    ? $"CASE WHEN coalesce(excluded.{rank},0)>=coalesce({rank},0) THEN coalesce(excluded.{name},{name}) ELSE coalesce({name},excluded.{name}) END"
                     : $"coalesce(excluded.{name},{name})");
                 sb.Append(',');
             }

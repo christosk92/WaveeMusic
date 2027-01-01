@@ -155,6 +155,10 @@ public sealed record VideoPipProps
     /// chrome over it. Appended (contract 1.95).</summary>
     public bool Staged { get; init; }
 
+    /// <summary>The corner of the staged picture (DIP): a frame beside a panel has the full-screen player's picture corner, a picture that has the screen none.
+    /// 0 everywhere else.</summary>
+    public float StagedCorner { get; init; }
+
     /// <summary>Put it on the box (its <c>OnRealized</c>): the core reads the presenter's painted rect where the picture glides between its home
     /// (the docked card, the mini player) and the full-screen stage. Appended (contract 1.96).</summary>
     public Action<NodeHandle>? Realized { get; init; }

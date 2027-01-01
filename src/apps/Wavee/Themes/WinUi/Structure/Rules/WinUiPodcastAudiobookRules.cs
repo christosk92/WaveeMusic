@@ -15,8 +15,9 @@ namespace Wavee.Themes.WinUi;
 internal static class WinUiPodcastAudiobookRules
 {
     // ── keys ──
-    public const string PageKey = "ab-page:", ScrollKey = "ab-scroll:", HeroKey = "ab-hero", BarKey = "ab-bar", BodyKey = "ab-body",
+    public const string PageKey = "ab-page:", ScrollKey = "ab-scroll:", HeroKey = "ab-hero", BodyKey = "ab-body",
         LineKey = "ab-line", ContentsKey = "ab-contents", AboutKey = "ab-about", MoreKey = "ab-more", PremiumKey = "ab-premium",
+        SampleRowKey = "ab-sample-row", FactsKey = "ab-facts", FactKey = "ab-fact:", RatingKey = "ab-rating",
         RowKey = "ab-row:", SegKey = "ab-seg:", PrimaryKey = "ab-primary", SampleKey = "ab-sample", SpeedKey = "ab-speed", SleepKey = "ab-sleep",
         LibraryKey = "ab-library", KindKey = "ab-kind", CmdsKey = "ab-cmds", UpKey = "ab-up", ColumnsKey = "ab-columns", ChaptersKey = "ab-chapters";
 
@@ -28,10 +29,20 @@ internal static class WinUiPodcastAudiobookRules
     /// <summary>The cross-fade's timing.</summary>
     public static MotionTokenDef HeroSwapMotion => MotionTok.ControlFast;
 
-    /// <summary>A block of the page (the Premium line, the columns, a card, the cards' column): it moves and resizes with a crossing, laid out at once and
-    /// revealed, so nothing under it jumps.</summary>
-    public static readonly LayoutTransition Block = new(TransitionChannels.Position | TransitionChannels.Size,
-        TransitionDynamics.Tween(WinUiDiscoveryMotion.ReflowMs, Easing.SmoothOut), SizeMode.Reveal);
+    /// <summary>A block of the page (the Premium line, the columns, a card, the cards' column): it moves and resizes with a crossing, and when more of the
+    /// book lands, laid out at once and revealed, so nothing under it jumps. A spring, not a tween: the book lands in several answers, and a tween that
+    /// one of them re-aims just before it ends does the rest of its way in one frame.</summary>
+    public static readonly LayoutTransition Block = Design.Reveal.Shift;
+
+    /// <summary>A group whose parts move by themselves (the facts): it only goes to its new place. An edge of its own would cut off the last of them.</summary>
+    public static readonly LayoutTransition Moves = Block with { Channels = TransitionChannels.Position };
+
+    /// <summary>A fact, the rating or the free sample that joins the page later (they come in answers of their own): what stands around it makes room as
+    /// <see cref="Block"/> moves, and it fades in once there is room, so no words lie on others.</summary>
+    public static readonly LayoutTransition Late = Design.Reveal.Join;
+
+    /// <summary>The sample beside the play button once it stands there: as <see cref="Late"/>, but a row that is built anew (a width step) shows it at once.</summary>
+    public static readonly LayoutTransition Stood = Late with { Enter = default };
 
     // ── the hero ──
     public const float CoverRadius = 4f, HeroColGap = 24f, HeroColGapCompact = 16f, HeroRowGap = 12f, HeroRowGapCompact = 16f;
@@ -53,6 +64,8 @@ internal static class WinUiPodcastAudiobookRules
     public const float LinePadX = 16f, LinePadTop = 12f, LinePadBottom = 14f, LineGap = 10f;
     public const float SegBand = 20f, SegHeight = 8f, SegGap = 3f, SegMin = 6f, SegRadius = 4f, ThumbOuter = 18f, ThumbInner = 10f;
     public const float SegTrackAlpha = 0.14f;
+    /// <summary>The band, and its one line for a book with too many chapters for segments (<c>CommonBookBand</c>).</summary>
+    public const string BandKey = LineKey + ":band", WholeKey = LineKey + ":whole";
 
     // ── the contents page (.contents, .cl) ──
     public const float ContentsPadX = 16f, ContentsPadTop = 6f, ContentsPadBottom = 16f, ContentsHeadPad = 8f, ContentsHeadBottom = 10f;

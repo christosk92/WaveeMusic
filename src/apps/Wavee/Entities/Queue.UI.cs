@@ -1,5 +1,5 @@
 // ── Entities/Queue.UI.cs ───────────────────────────────────────────────────────────────────────────────────────────
-// the queue's two core hosts (the rail panel's and the stage column's), the shared lane, the play verbs and the queue's menu verbs
+// the queue's two core hosts (the rail panel's and the players'), the shared lane, the play verbs and the queue's menu verbs
 //
 // Role: UI (core hosts; the pictures are the structure's `Queue.Panel` and `Queue.StagePane`, themes plan T7d)
 // Owner: Q
@@ -8,21 +8,21 @@
 // Spec: ch 21 §9.5
 //
 // ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-// THE QUEUE IS A RAIL ARM AND A STAGE PANE, NEVER A DESTINATION (plan §4, no route key). `Queue.InstallUi()` fills the rail's
+// THE QUEUE IS A RAIL ARM AND A PLAYER'S PANEL, NEVER A DESTINATION (plan §4, no route key). `Queue.InstallUi()` fills the rail's
 // seam — `Rail.QueueBody` (the whole panel) — plus the `ActionServices` Play / PlayNext / AddToQueue verbs, `Shell.OnPlayContext`,
-// and the queue's `AppActions`; the stage's pane region mounts `Queue.StagePane()` itself. A context
+// and the queue's `AppActions`; the full screen's panel and the mini player's drawer mount `Queue.StagePane()` themselves. A context
 // LOAD is never built here: Play and `OnPlayContext` hand the uri to the playback host's one path
 // (`Playback.PlayContext`); this file only edits the rows that path wrote, and posts `Input.QueueChanged` after an edit.
 //
 //   RailPanelHost  reads → QueueProps · slots · lane  →  `Queue.Panel`      (pills · "Playing from" · now-playing card · lane · vacancy)
-//   StagePaneHost  reads → QueueProps · slots · lane  →  `Queue.StagePane`  (title + Autoplay switch · scroller · lane | "Nothing up next")
+//   StagePaneHost  reads → QueueProps · slots · lane  →  `Queue.StagePane`  (headings · scroller · lane · what is left | "Nothing up next")
 //
 // WHAT STAYS HERE is what decides and holds state: the reads and their subscriptions, the section split (`Shell.QueueModel`), the page
 // counters, the realized slots, the reorder lane (`Reorderable`: the drag, the keyboard reorder, the foreign-drop rule, `QueueMovePlan`),
-// the row's drag payload and context menu, and the verbs (`Shell.QueueVerbs`). WHAT MOVED to Classic (`Themes\Classic\Structure\Views\Queue`):
-// every element — the rows (the surface row, the hairline row, the stage's glass rows and Next row), the headers, the pills, the
-// now-playing card, "Show more", the empty states. A QUEUE ROW IS NOT `Track.Row` (ch 21 §9.3 #4): a builder over (row, QueueEdge) — heart,
-// ✕, a drag payload that no playlist may copy, the autoplay dim, a section-named menu.
+// the row's drag payload and context menu, and the verbs (`Shell.QueueVerbs`). The pictures are the structure's `Queue.Panel` (the rows, the headers,
+// the pills, the now-playing card, "Show more", the empty states) and the one list both players share (`Themes\Common\CommonStageQueue.cs`). A QUEUE ROW
+// IS NOT `Track.Row` (ch 21 §9.3 #4): a builder over (row, QueueEdge) — heart, ✕, a drag payload that no playlist may copy, the autoplay dim, a
+// section-named menu.
 //
 // EVERY SLOT IS A PLAIN KEYED CHILD (ch 21 §0 #6): no virtualization, rows Enter/Exit/Slide, visual pagination at 100
 // rows per page. ONE `Reorderable` spans the lane, headers included; `QueueMovePlan` decides a drop and a cross-section
@@ -123,8 +123,8 @@ public static partial class Queue
 
     /// <summary>A row's music video (<see cref="QueueRowVideo"/>), off the display row: whether it has one (the flag bits <see cref="EnsureRows"/>
     /// already asks for with <see cref="TrackFields.Video"/>) and its still by the album page's rule (<c>Album.SelectVideos</c>: the video's own
-    /// still, else the video counterpart's art, else the song's). Three column reads and the cached url resolve; asked only by the stage's
-    /// Video mode (the shelf and the Theatre list), never by an ordinary queue row.</summary>
+    /// still, else the video counterpart's art, else the song's). Three column reads and the cached url resolve; asked only by the full
+    /// screen's Up next, never by an ordinary queue row.</summary>
     static QueueRowVideo VideoOf(EntityRef r)
     {
         if (r.Kind != EntityKind.Track || new Track(r.Slot) is not { IsValid: true } t || t.Unplayable()) return default;
@@ -279,6 +279,8 @@ public static partial class Queue
         protected ContextWire Wire;
         /// <summary>This render's queue: the split, the counts, the listed rows.</summary>
         protected QueueProps Model = null!;
+        /// <summary>The window this list is in: the mini player's drags are its own.</summary>
+        InputHooks? Hooks;
 
         QueueSlot[] _slots = new QueueSlot[64];
         int _slotCount;
@@ -334,9 +336,10 @@ public static partial class Queue
         }
 
         /// <summary>Every hook and signal a queue surface reads, in one fixed order, and this render's queue. The rail also tracks
-        /// shuffle and repeat (its pills) and names the context ("Playing from"); the stage's column draws neither.</summary>
+        /// shuffle and repeat (its pills); the full screen's panel does not draw them.</summary>
         protected void Prologue(bool rail)
         {
+            Hooks = UseContext(InputHooks.Current);
             var overlay = UseContext(Overlay.Service);
             MenuHost = Controls.IsNullOverlay(overlay) ? null : overlay;
             // The version restarts per scope, so the key carries the scope epoch too: a rebind re-asks for the rows.
@@ -365,18 +368,18 @@ public static partial class Queue
             bool shuffle = rail ? Playback.Shuffle.Value : Playback.Shuffle.Peek();
             RepeatMode repeat = rail ? Playback.Repeat.Value : Playback.Repeat.Peek();
             string? contextName = UseComputed(s_contextName).Value;
-            QueuePlayingFrom? playingFrom = rail ? Shell.QueueModel.PlayingFromOf(contextName, ContextTarget(ContextId, in Wire)) : null;
+            QueuePlayingFrom? playingFrom = Shell.QueueModel.PlayingFromOf(contextName, ContextTarget(ContextId, in Wire));
             Model = Shell.QueueModel.Project(Queue.Rows, static i => Queue.RefAt(i), viewer ? -1 : cursor, viewer,
                                              Autoplay, shuffle, repeat, Current, playingFrom);
-            if (!rail && ReadsHistory) Model = Model with { History = ReadHistory() };
+            if (ReadsHistory) Model = Model with { History = ReadHistory() };
             // The surfaces' own shuffle and repeat toggles wear the bar's locks (the DJ forbids them); an AI DJ continuation groups by segment.
             Model = Model with { ShuffleLock = PlayerVerbs.ShuffleLock(), RepeatLock = PlayerVerbs.RepeatLock() };
             if (!viewer && Playback.DjNow.Value.Active)
                 Model = Shell.QueueModel.WithSegments(Model, Playback.Dj.NextJumpTarget(Queue.Rows, cursor));
         }
 
-        /// <summary>The surface lists "played before this" (the stage's Up next column); the rail and the shelf do not.</summary>
-        protected virtual bool ReadsHistory => true;
+        /// <summary>The surface lists what was "played before this": the players' Up next, in a theme that shows it.</summary>
+        protected virtual bool ReadsHistory => false;
 
         static readonly Func<ulong> s_rowsDigest = RowsDigest;
         static readonly Func<int> s_cursor = static () =>
@@ -447,7 +450,7 @@ public static partial class Queue
                 h = Fold(h, ((ulong)(uint)d.TitleId.Value << 32) | (uint)d.ArtistLineId.Value);
                 h = Fold(h, ((ulong)(uint)d.ImageId.Value << 32) | (uint)d.DurationMs);
                 h = Fold(h, d.FlagBits);   // explicit, video, availability
-                // the video's still (VideoOf: the stage's Video mode draws it), the counterpart's art its fallback
+                // the video's still (VideoOf: the full screen's Up next panel draws it), the counterpart's art its fallback
                 var vc = d.VideoCounterpart;
                 h = Fold(h, ((ulong)(uint)d.VideoImageId.Value << 32) | (vc.IsValid ? (uint)vc.ImageId.Value : 0u));
                 // The album and the artists by what a row SHOWS of them (the album's title and cover, each artist's name and identity, who is
@@ -505,7 +508,7 @@ public static partial class Queue
         protected void ConfigureReorder()
         {
             if (Reorder.IsLifted && !Reorder.IsKeyboardLifted
-                && !(FluentGpu.Hooks.InputHooks.Current.Default.GetDragState?.Invoke() ?? default).Active)
+                && !(Hooks?.GetDragState?.Invoke() ?? default).Active)
                 Reorder.Core.Cancel();
             Reorder.Scene = Context.Scene;
             Reorder.RequestRender = Context.RequestRerender;
@@ -613,17 +616,25 @@ public static partial class Queue
         Children = [Embed.Comp(static () => new RailPanelHost())],
     };
 
-    /// <summary>The Up next column as the stage's pane region mounts it (the <c>Queue.StagePane</c> view inside the stage's pane frame), or, with
-    /// <paramref name="aside"/>, as the Huge 4K stage docks it beside the lyrics in its own frame (C-Stage-Huge4K), or, with <paramref name="video"/>
-    /// too, as the Theatre panel beside the music video (its rows lead with the video's thumbnail).</summary>
-    public static Element StagePane(bool aside = false, bool video = false)
-        => video ? Embed.Comp(static () => new StagePaneHost(aside: true, video: true))
-         : aside ? Embed.Comp(static () => new StagePaneHost(aside: true)) : Embed.Comp(static () => new StagePaneHost());
+    /// <summary>The full-screen player's Up next panel: the <c>Queue.StagePane</c> view on this render's queue.</summary>
+    public static Element StagePane() => Embed.Comp(static () => new StagePaneHost());
 
-    /// <summary>The Up next shelf over the music video (the stage's Video mode, Cinema): the <c>Queue.StageShelf</c> view on this render's queue.</summary>
-    public static Element StageShelf() => Embed.Comp(static () => new StageShelfHost());
+    /// <summary>The Up next panel's settings (the front's menu over the panel): what the panel's own rows and Settings write, recorded as written from
+    /// the full screen's Up next.</summary>
+    internal static readonly StageQueueSettings StageSettings = StageSettingsFor(new Shell.QueueVerbs(new Shell.QueuePages(unified: true), SettingsSurfaces.StageUpNext));
 
-    /// <summary>The end card over the music video (the stage's Video mode, Playback.EndHold.cs): the <c>Stage.EndCard</c> view on this render's queue.</summary>
+    static StageQueueSettings StageSettingsFor(Shell.QueueVerbs verbs) => new()
+    {
+        Autoplay = static () => { _ = Platform.SettingsChanged.Value; return Shell.QueueModel.AutoplayEnabled(); },
+        SetAutoplay = verbs.SetAutoplay,
+        Crossfade = static () => { _ = Platform.SettingsChanged.Value; return Shell.QueueVerbs.CrossfadeEnabled(); },
+        SetCrossfade = verbs.SetCrossfade,
+        CrossfadeLength = static () => { _ = Platform.SettingsChanged.Value; return Shell.QueueVerbs.CrossfadeLength(); },
+        CrossfadeNote = static () => Playback.Mix.CrossfadeNote(),
+        OpenCrossfadeLength = Shell.QueueVerbs.OpenCrossfadeLength,
+    };
+
+    /// <summary>The end card over the music video in full screen (Playback.EndHold.cs): the <c>Stage.EndCard</c> view on this render's queue.</summary>
     public static Element StageEndCard() => Embed.Comp(static () => new StageEndCardHost());
 
     /// <summary>The rail panel's host: this render's queue, the three sections' page counters, the lane, and the facts the panel
@@ -726,21 +737,19 @@ public static partial class Queue
         }
     }
 
-    // ══ 4. THE STAGE QUEUE PANE'S HOST (ch 21 W12) ════════════════════════════════════════════════════════════════════
+    // ══ 4. THE FULL SCREEN'S UP NEXT PANEL AND END CARD ════════════════════════════════════════════════════════════════════
 
-    /// <summary>The stage column's host: this render's queue, ONE page counter for the continuous list (<see cref="Shell.QueuePages"/>
-    /// unified) and the lane. The title, the Autoplay switch, the rows and every metric (they scale by <c>Stage.Layout.QueueScale</c>) are
-    /// the structure's <c>Queue.StagePane</c>.</summary>
+    /// <summary>The Up next panel's host: this render's queue, ONE page counter for the continuous list (<see cref="Shell.QueuePages"/> unified) and the
+    /// lane. The rows and every metric (they scale by the stage's unit) are the structure's <c>Queue.StagePane</c>.</summary>
     sealed class StagePaneHost : QueueSurface
     {
-        readonly bool _aside, _video;
+        public StagePaneHost() : base(new Shell.QueuePages(unified: true), SettingsSurfaces.StageUpNext) { }
 
-        public StagePaneHost(bool aside = false, bool video = false) : base(new Shell.QueuePages(unified: true), SettingsSurfaces.StageUpNext) { _aside = aside; _video = video; }
+        protected override bool ReadsHistory => StageStyle.Active.PlayedBefore;
 
         public override Element Render()
         {
             Prologue(rail: false);
-            var crossfade = UseComputed(s_crossfade).Value;   // the "between songs" pair's second switch and its length, as the rail reads them
             var mix = UseComputed(s_mix).Value;
             UseEffect(() => Pages.Reset(), DepKey.From(ContextId.GetHashCode()));
             int pages = Pages.Of(QueueSection.Queue).Value;
@@ -750,44 +759,34 @@ public static partial class Queue
             ConfigureReorder();
             return ViewSlots.View(ViewKeys.QueueStagePane, new QueueStagePaneProps
             {
-                Queue = Model,
-                Lane = this,
-                Verbs = Verbs,
-                Aside = _aside,
-                Video = _video,
-                Player = PlayerVerbs.Default,
-                Crossfade = crossfade.On,
-                CrossfadeLength = crossfade.Length,
-                OpenCrossfadeLength = Shell.QueueVerbs.OpenCrossfadeLength,
-                MixLine = mix.Line,
-                CrossfadeNote = mix.Note,
+                Queue = Model, Lane = this, Verbs = Verbs, Left = LeftOf(Model), MixLine = mix.Line,
             });
         }
-    }
 
-    /// <summary>The Up next shelf's host (the stage's Video mode, Cinema): this render's queue and the row facts; no pages, no lane (the shelf shows
-    /// the first few rows and never reorders). The cards, how many the width holds, and the first card's ring are the structure's
-    /// <c>Queue.StageShelf</c>.</summary>
-    sealed class StageShelfHost : QueueSurface
-    {
-        public StageShelfHost() : base(new Shell.QueuePages(unified: true)) { }
-
-        protected override bool ReadsHistory => false;
-
-        public override Element Render()
+        /// <summary>The songs the queue and next up still hold, and how long they are; a row without a length answers no length for the whole.</summary>
+        static QueueLeft LeftOf(QueueProps queue)
         {
-            Prologue(rail: false);
-            return ViewSlots.View(ViewKeys.QueueStageShelf, new QueueStageShelfProps { Queue = Model, Lane = this, Verbs = Verbs });
+            int songs = queue.Counts.Queue + queue.Counts.NextUp;
+            long ms = 0;
+            for (int i = 0; i < songs; i++)
+            {
+                var (section, position) = i < queue.Counts.Queue ? (QueueSection.Queue, i) : (QueueSection.NextUp, i - queue.Counts.Queue);
+                long length = !queue.TryRow(section, position, out var row) ? 0L
+                    : row.Ref.Kind == EntityKind.Track ? new Track(row.Ref.Slot).ForDisplay.DurationMs
+                    : row.Ref.Kind == EntityKind.Episode ? new Episode(row.Ref.Slot).DurationMs : 0L;
+                if (length <= 0L) return new QueueLeft(songs, 0L);
+                ms += length;
+            }
+            return new QueueLeft(songs, ms);
         }
     }
 
-    /// <summary>The end card's host (Video mode, a music video's end in full screen): this render's queue (its first row is what the advance plays)
+    /// <summary>The end card's host (a music video's end in full screen): this render's queue (its first row is what the advance plays)
     /// and the row facts, and the name of what the deck plays from. The countdown and the card's verbs are the stage's context's.</summary>
     sealed class StageEndCardHost : QueueSurface
     {
         public StageEndCardHost() : base(new Shell.QueuePages(unified: true)) { }
 
-        protected override bool ReadsHistory => false;
 
         public override Element Render()
         {

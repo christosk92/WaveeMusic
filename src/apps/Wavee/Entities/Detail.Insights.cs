@@ -130,15 +130,12 @@ public static partial class Detail
     // second set of controls, it is the SAME controls after the hero has scrolled away. Insights joins that cluster on
     // exactly those terms, which is why the hero button STAYS:
     //
-    //   · the two are never both legible. The band's opacity ramps 0 → 1 over the LAST 44 DIP of the collapse
-    //     (VerticalLayout.CompactRevealStart) while the expanded hero fades 1 → 0 over the last 96 (ExpandedFadeStart);
-    //     at rest the band is fully transparent, and once stuck the hero is gone. What overlaps is a crossfade, which
-    //     is the handoff, not two buttons competing for the same glance;
-    //   · INPUT is exclusive by construction and follows the pin, not the paint: the band takes hits only once its
-    //     chrome is stuck (the chrome sticky's engaged edge → `TableHost._compactInteractive` → the band's HitTestVisible)
-    //     and the hero's
-    //     presentation stops taking them at the same edge (both gates read the same `compactCanHit` in
-    //     ClassicDetailHero.cs): at every scroll position EXACTLY ONE of the two is reachable. Dropping the hero one would therefore leave the whole pre-stuck range — the top of the page,
+    //   · the two are never both legible. The band's word comes in over the LAST 44 DIP of the collapse
+    //     (CommonShyHeaderRules.BarBand); the hero's button has left by a third of it (ListGone). Without a travel
+    //     (reduced motion) the whole band comes in over those 44 while the hero fades out over the last 96: a crossfade,
+    //     which is the handoff, not two buttons competing for the same glance;
+    //   · INPUT is exclusive by construction and follows what can be seen: the hero's button takes clicks until it has
+    //     gone, the band's word from where it comes in (`ShyStage`), so no scroll position offers both. Dropping the hero one would therefore leave the whole pre-stuck range — the top of the page,
     //     where a reader most naturally reaches for the facts — with no way to open the sheet at all.
     //
     // Position in the cluster: Find · Filter · Insights · Play. The three verbs that shape WHAT YOU SEE sit together

@@ -157,6 +157,7 @@ public static partial class Entities
                 int ep = SlotOf(s.Episodes, EpisodeUri(LongBook, i));
                 s_bookLengths[i] = s.Episodes.DurationMs[ep];
                 s.Episodes.DurationMs[ep] = 0;
+                s.Episodes.Known[ep] &= ~(uint)EpisodeFields.Duration;   // still to come: known without a length says that Spotify has none
                 s.Episodes.Version[ep]++;
             }
             s.Episodes.MarkDirty();
@@ -202,6 +203,7 @@ public static partial class Entities
                 if (s_bookLengths is { } held && s.Episodes.DurationMs[ep] == 0)
                 {
                     s.Episodes.DurationMs[ep] = held[i];
+                    s.Episodes.Known[ep] |= (uint)EpisodeFields.Duration;
                     s.Episodes.Version[ep]++;
                 }
                 total += s.Episodes.DurationMs[ep];
@@ -238,13 +240,14 @@ public static partial class Entities
 
     /// <summary>Take the header of the album, playlist, show or episode <paramref name="uri"/> away (its title and every known field, the one the
     /// page's HeaderPending reads among them). <paramref name="keepCard"/> keeps what a card's thin row stages (the title and the cover, as a
-    /// Home or search card leaves them on live data), so the page opens on the head a card click gives it. False for another kind or an unknown uri.</summary>
-    public static bool StageHead(string uri, bool artistOverview = false, bool keepCard = false)
+    /// Home or search card leaves them on live data), so the page opens on the head a card click gives it. <paramref name="rows"/> (an album) takes
+    /// its songs away too: nothing knows how long it is until one of the two lands. False for another kind or an unknown uri.</summary>
+    public static bool StageHead(string uri, bool artistOverview = false, bool keepCard = false, bool rows = false)
     {
         RestoreHead();
         var kind = EntityUri.KindOf(uri.AsSpan());
         int slot = ResolveSeedSlot(kind, uri);
-        if (slot == Table.None) return false;
+        if (slot == Table.None || (rows && kind != EntityKind.Album)) return false;
         if (kind == EntityKind.Artist) return artistOverview ? StageArtistOverview(slot) : StageChartLate(slot);
         Scope s = Current;
         (Table Table, Column<StringId> Title)? head = kind switch
@@ -269,8 +272,32 @@ public static partial class Entities
         h.Table.Known[slot] &= card;
         h.Table.Version[slot]++;
         h.Table.MarkDirty();   // a publication carries only the tables marked
+        if (rows) StageAlbumRows(slot);
         s.PublishAll();
         return true;
+    }
+
+    // ── an album's songs, landing apart from its header (`state kind=head uri=<album> rows=true`, `head-land part=rows`, `head-land part=head`) ──
+    // Live they are two asks: the songs land first, the header with the track count and the release facts some 30-60 ms later (the owner's log, 2026-12-30).
+
+    /// <summary>The songs <see cref="StageAlbumRows"/> took away: the album, its members and their numbers.</summary>
+    static (int Album, int[] Tracks, AlbumTrackEdge[] Numbers)? s_albumRows;
+
+    /// <summary>The album forgets its songs (Unknown, nothing resident), as before its first answer.</summary>
+    static void StageAlbumRows(int album)
+    {
+        var edge = Current.Edges.AlbumTracks;
+        s_albumRows = (album, edge.Targets(album).ToArray(), edge.Payload(album).ToArray());
+        edge.Replace(album, ReadOnlySpan<int>.Empty, ReadOnlySpan<AlbumTrackEdge>.Empty, EdgeState.Unknown, 0);
+    }
+
+    /// <summary>The songs <see cref="StageAlbumRows"/> took away, back in one answer; nothing when none are staged.</summary>
+    public static void RestoreAlbumRows()
+    {
+        if (s_albumRows is not { } r) return;
+        s_albumRows = null;
+        Current.Edges.AlbumTracks.ReplaceRun(r.Album, r.Tracks, r.Numbers);
+        Current.PublishAll();
     }
 
     // ── an artist page's chart rows still in flight after everything else is known (`state kind=head uri=<artist>`, then `head-land`) ──
@@ -427,12 +454,14 @@ public static partial class Entities
         while (t.Outstanding[slot] > 0) t.Unseat(slot);
     }
 
-    /// <summary>The header <see cref="StageHead"/> took away, back in place (the landing); nothing when none is staged.</summary>
-    public static void RestoreHead()
+    /// <summary>The header <see cref="StageHead"/> took away, back in place (the landing); nothing when none is staged. <paramref name="rows"/> false leaves an
+    /// album's songs in flight.</summary>
+    public static void RestoreHead(bool rows = true)
     {
         RestoreChartLate();
         RestoreArtistCards();
         RestoreArtistOverview();
+        if (rows) RestoreAlbumRows();
         if (s_head is not { } h) return;
         s_head = null;
         h.Title[h.Slot] = h.Value;

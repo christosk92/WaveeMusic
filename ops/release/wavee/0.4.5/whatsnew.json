@@ -1,0 +1,71 @@
+{
+  "schema": 1,
+  "product": "wavee",
+  "version": "0.4.5",
+  "packageVersion": "",
+  "name": "Drift",
+  "tagline": "Smoother pages, a new full-screen player, a mini player in four shapes, and podcasts that remember where you were.",
+  "date": "",
+  "channel": "stable",
+  "lang": "en",
+  "minOs": "10.0.19041.0",
+  "arch": [
+    "x64",
+    "arm64"
+  ],
+  "links": {
+    "release": "",
+    "changelog": "",
+    "compare": ""
+  },
+  "highlights": [
+    {
+      "id": "smooth-pages",
+      "title": "Smoother pages",
+      "body": "In WinUI and Classic, the top of an album, playlist or artist folds into a slim bar as you scroll. Pages jump less while they load.",
+      "kind": "improved",
+      "issues": [],
+      "media": {
+        "kind": "motion",
+        "src": "media/smooth-pages.webp",
+        "poster": "media/smooth-pages.jpg",
+        "alt": "An album in the WinUI theme: scrolling folds its cover, title and buttons into a slim bar and back, then the cover glides to the album grid and into the page again",
+        "width": 1440,
+        "height": 810
+      }
+    },
+    {
+      "id": "full-screen",
+      "title": "A new full-screen player",
+      "body": "Lyrics, Up next and the artist open beside the cover. Open it with the last button in the player bar.",
+      "kind": "rebuilt",
+      "issues": [],
+      "media": {
+        "kind": "image",
+        "src": "media/full-screen.jpg",
+        "srcLight": "media/full-screen-light.jpg",
+        "alt": "The full-screen player: the cover on the left, the lyrics on the right and the play buttons below",
+        "width": 1200,
+        "height": 675
+      }
+    },
+    {
+      "id": "mini-player",
+      "title": "A mini player in four shapes",
+      "body": "A thin strip, a wide card, a square or a tall card. Drag its edge, or pick a shape behind the dots.",
+      "kind": "rebuilt",
+      "issues": [],
+      "media": {
+        "kind": "image",
+        "src": "media/mini-player.jpg",
+        "srcLight": "media/mini-player-light.jpg",
+        "alt": "The four shapes of the mini player side by side: strip, wide, square and tall",
+        "width": 1200,
+        "height": 675
+      }
+    }
+  ],
+  "sections": [],
+  "notices": [],
+  "media": []
+}

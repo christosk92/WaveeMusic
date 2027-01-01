@@ -1,8 +1,7 @@
 // ── Themes/Classic/Structure/Rules/ClassicLyricsRules.cs — the numbers of Classic's lyrics surface (themes plan 6.1, T7b) ───────
 //
-// What `Shell/Lyrics.UI.cs` held as literals beside the picture, moved verbatim with it: the stage's reading column, the centred state
-// line, the "no sync during video" note, the resync pill and its ring, the breathing dots' entrance, the
-// accent pill on the stage's active row and the secondary line's weight. The surface metrics (row type and rhythm, gutters, the
+// What `Shell/Lyrics.UI.cs` held as literals beside the picture, moved verbatim with it: the centred state line, the "no sync during video" note,
+// the resync pill and its ring, the breathing dots' entrance and the secondary line's weight. The surface metrics (row type and rhythm, gutters, the
 // loading bars, the focal band, the halo sigmas, the scale ladder) are `Lyrics.Surface`'s and the ladders, ramps and clocks are the
 // core's: the frame driver and the follow are budgeted from them, so the views read them by name.
 
@@ -11,20 +10,6 @@ namespace Wavee.Themes.Classic;
 /// <summary>The constants of Classic's lyrics surface and lines.</summary>
 internal static class ClassicLyricsRules
 {
-    // ── the stage's reading column ─────────────────────────────────────────────────────────────────────────────────
-
-    /// <summary>The immersive stage's reading column: capped at 1000 (the prototype's <c>.ln { max-width: 1000px }</c>) times the
-    /// stage's type scale, left-anchored, its gutter spelled as TRAILING padding (the leading air is the stage's pane region gap).</summary>
-    public const float StageColumnMaxW = 1000f, StageColumnGutter = 24f;
-
-    /// <summary>The reading column in the PICTURE's place (Video mode's audio face, the board "Audio player as a colour field"): the other lines keep
-    /// this row opacity (no distance ladder: the song reads as a picture on its colour field, the active line in full ink and the others at their
-    /// own secondary ink, the word-synced unsung ink or the secondary rung).</summary>
-    public const float PictureRowOpacity = 1f;
-
-    /// <summary>…and a row already sung, whose glyphs are the full ink: at this opacity it reads as the other lines do (the board's 62 %).</summary>
-    public const float PicturePastOpacity = 0.62f;
-
     // ── the state line ─────────────────────────────────────────────────────────────────────────────────────────────
 
     /// <summary>A centred one-line state ("No lyrics available", "Nothing playing").</summary>
@@ -64,9 +49,6 @@ internal static class ClassicLyricsRules
     public const float DotRadiusFraction = 0.5f;
 
     // ── the rows ───────────────────────────────────────────────────────────────────────────────────────────────────
-
-    /// <summary>The ListView-style accent pill on the stage's active row, in the gutter.</summary>
-    public const float PillWidth = 3f, PillHeight = 28f, PillRadius = 3f;
 
     /// <summary>The translation / romanization under a music lyric.</summary>
     public const ushort SecondaryWeight = 600;

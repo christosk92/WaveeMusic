@@ -1229,7 +1229,7 @@ public static partial class Spotify
             if (s.Edges.Pending(mark) > 0)
             {
                 if (node.Uri.IsEmpty) s.Edges.Pop(mark);
-                else CloseArtists(s, in node, mark);
+                else node.ArtistsClosed |= CloseArtists(s, in node, mark);
             }
             var uri = Stage(s, in node, Authority.Thin);
             if (uri.IsEmpty) return;

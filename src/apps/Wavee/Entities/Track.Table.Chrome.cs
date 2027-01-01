@@ -558,27 +558,22 @@ public readonly partial struct Track
         /// toggle stays reachable after the hero has collapsed (Detail.Insights.cs §7 carries the whole argument, and
         /// why the hero keeps its own). It sits between the view verbs and the terminal primary.</para></summary>
         Element BandActions(Detail.InsightsToggle? insights)
+            => BandWords([.. BandVerbWords(insights), Controls.TextAction(Loc.Get(Strings.Detail.Play), _playAll, primary: true) with { Key = "band:play" }]);
+
+        /// <summary>The same cluster without its Play, for a hero whose own Play goes into the band (<see cref="Detail.HeroParts.BandVerbs"/>).</summary>
+        Element BandVerbs(Detail.InsightsToggle? insights) => BandWords(BandVerbWords(insights));
+
+        Element[] BandVerbWords(Detail.InsightsToggle? insights)
         {
-            Element[] kids = insights is null
-                ?
-                [
-                    Controls.TextAction(Loc.Get(Strings.Detail.Filter.Find), _toggleFind) with { Key = "band:find", OnRealized = _captureSearchButton },
-                    Embed.Comp(() => new TableFilterButton(this, textMode: true)) with { Key = "band:filter" },
-                    Controls.TextAction(Loc.Get(Strings.Detail.Play), _playAll, primary: true) with { Key = "band:play" },
-                ]
-                :
-                [
-                    Controls.TextAction(Loc.Get(Strings.Detail.Filter.Find), _toggleFind) with { Key = "band:find", OnRealized = _captureSearchButton },
-                    Embed.Comp(() => new TableFilterButton(this, textMode: true)) with { Key = "band:filter" },
-                    Detail.InsightsBandAction(insights),
-                    Controls.TextAction(Loc.Get(Strings.Detail.Play), _playAll, primary: true) with { Key = "band:play" },
-                ];
-            return new BoxEl
-            {
-                Direction = 0, Gap = Detail.BandLayout.ActionGap, Shrink = 0f, AlignItems = FlexAlign.Center,
-                Children = kids,
-            };
+            Element find = Controls.TextAction(Loc.Get(Strings.Detail.Filter.Find), _toggleFind) with { Key = "band:find", OnRealized = _captureSearchButton };
+            Element filter = Embed.Comp(() => new TableFilterButton(this, textMode: true)) with { Key = "band:filter" };
+            return insights is null ? [find, filter] : [find, filter, Detail.InsightsBandAction(insights)];
         }
+
+        static Element BandWords(Element[] words) => new BoxEl
+        {
+            Direction = 0, Gap = Detail.BandLayout.ActionGap, Shrink = 0f, AlignItems = FlexAlign.Center, Children = words,
+        };
 
         void CaptureSearchButton(NodeHandle node)
         {

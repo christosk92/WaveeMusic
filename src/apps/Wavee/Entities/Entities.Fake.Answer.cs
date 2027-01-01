@@ -28,8 +28,9 @@ public static partial class Entities
     /// <summary>How the scripted transport settles the held head ask (file header).</summary>
     public enum ScriptedAnswer : byte { Hold, Fill, Omit, Unfilled, Fail, Cancel }
 
-    /// <summary>What a `head-land` lands of an artist's staged head (file header): all of it, the overview alone, or the release cards alone.</summary>
-    public enum HeadPart : byte { All, Overview, Cards }
+    /// <summary>What a `head-land` lands of a staged head: all of it; an artist's overview alone, or its release cards alone (file header); an album's header
+    /// alone, or its songs alone (`rows=true`, Entities.Fake.Cold.cs).</summary>
+    public enum HeadPart : byte { All, Overview, Cards, Head, Rows }
 
     /// <summary>The word `part=` takes, or null for another one.</summary>
     public static HeadPart? HeadPartOf(string word) => word switch
@@ -37,6 +38,8 @@ public static partial class Entities
         "" or "all" => HeadPart.All,
         "overview" => HeadPart.Overview,
         "cards" => HeadPart.Cards,
+        "head" => HeadPart.Head,
+        "rows" => HeadPart.Rows,
         _ => null,
     };
 
@@ -107,10 +110,15 @@ public static partial class Entities
             RestoreArtistCards();   // the release rows' own answers: no held ask of the head's takes part
             return 0;
         }
+        if (part == HeadPart.Rows)
+        {
+            RestoreAlbumRows();   // the songs' own answer, as well
+            return 0;
+        }
         if (s_scripted is not { } s)
         {
             if (part == HeadPart.Overview) RestoreArtistOverview();
-            else RestoreHead();
+            else RestoreHead(rows: part != HeadPart.Head);
             return 0;
         }
         s.Mode = mode;
@@ -118,7 +126,7 @@ public static partial class Entities
         if (mode == ScriptedAnswer.Fill)
         {
             if (part == HeadPart.Overview) RestoreArtistOverview();
-            else RestoreHead();
+            else RestoreHead(rows: part != HeadPart.Head);
         }
         int settled = 0;
         for (int i = s.Held.Count - 1; i >= 0; i--)

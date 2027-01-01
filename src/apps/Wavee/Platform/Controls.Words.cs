@@ -220,13 +220,14 @@ public static partial class Controls
         /// <para><paramref name="restInk"/> is an inactive word's opacity, read live (null: <see cref="RestInkNow"/>, the kind's): a theme whose ground needs a
         /// heavier rest for the words' contrast states its own.</para>
         /// <para>A count badge is the primary text ink while its word rests (it rests with the word at the rest opacity, where the secondary ink read
-        /// 2.8-3.5 : 1 at 11 DIP, audit B8; its size tells it apart), and the secondary ink at full opacity while its word is selected.</para></summary>
+        /// 2.8-3.5 : 1 at 11 DIP, audit B8; its size tells it apart), and the secondary ink at full opacity while its word is selected.</para>
+        /// <para><paramref name="shift"/>: how a word makes room when a count lands beside one before it (null: it stands in its new place at once).</para></summary>
         public static Element Rail(IReadOnlyList<Word> words, Signal<int> selected, Func<ColorF>? tone = null,
                                    bool big = false, AutomationRole role = AutomationRole.Button,
                                    Action<int>? onReselect = null, Action<int>? onSelect = null, bool fill = false,
-                                   bool fit = false, Prop<string>? more = null, Func<float>? restInk = null)
+                                   bool fit = false, Prop<string>? more = null, Func<float>? restInk = null, LayoutTransition? shift = null)
             => Embed.Comp(() => new RailHost(words, selected, tone ?? s_accent, big, role, onReselect, onSelect, fill && !fit,
-                                             fit, more ?? Loc.Bind(Strings.Library.Rail.More), restInk ?? s_restInk));
+                                             fit, more ?? Loc.Bind(Strings.Library.Rail.More), restInk ?? s_restInk) { Shift = shift });
 
         static readonly Func<float> s_restInk = static () => RestInkNow;
 
@@ -261,10 +262,11 @@ public static partial class Controls
             readonly float[]? _nat;
             readonly Signal<int>? _fitShown;
             float _avail;
-            NodeHandle _moreAnchor;
+            NodeHandle _slot, _moreAnchor;
             OverlayHandle? _menu;
             IOverlayService? _overlay;
             readonly Func<float> _rest;
+            public LayoutTransition? Shift { get; init; }
 
             public RailHost(IReadOnlyList<Word> words, Signal<int> selected, Func<ColorF> tone, bool big,
                             AutomationRole role, Action<int>? onReselect, Action<int>? onSelect, bool fill,
@@ -358,7 +360,7 @@ public static partial class Controls
                 {
                     Direction = 1, Gap = UnderlineGap, Shrink = 0f, Padding = new Edges4(0f, TopPad, 0f, 0f),
                     Role = _role, Focusable = true, Cursor = CursorId.Hand, OnClick = () => Tap(code),
-                    Opacity = Prop.Of(() => isOn() ? 1f : rest()), HoverOpacity = HoverInk, Transition = s_inkFade,
+                    Opacity = Prop.Of(() => isOn() ? 1f : rest()), HoverOpacity = HoverInk, Transition = s_inkFade, Layout = Shift,
                     Visible = visible,
                     OnBoundsChanged = r =>
                     {
@@ -376,7 +378,7 @@ public static partial class Controls
                             Height = UnderlineThickness, AlignSelf = FlexAlign.Stretch, Corners = CornerRadius4.All(1f),
                             Fill = Prop.Of(() => isOn() ? tone() : ColorF.Transparent),
                             TransformOriginX = 0f,          // the slide's scale pivots on the bar's LEFT edge
-                            OnRealized = h => _bars[i] = h,
+                            Layout = Shift, OnRealized = h => _bars[i] = h,
                         },
                     ],
                 };
@@ -417,12 +419,17 @@ public static partial class Controls
 
             // ── fit ──
 
-            /// <summary>The fit rail's slot: the space the toolbar gives it (it grows and shrinks, never past its words), clipping nothing but holding the row.</summary>
+            /// <summary>The fit rail's slot: the space the toolbar gives it (it grows and shrinks, never past its words), clipping nothing but holding the row. The fit is chosen for the
+            /// width the slot LANDS at (<see cref="SceneStore.StructureWidth"/>): in a column that glides to its next width the words fold or unfold once, not on the way.</summary>
             Element FitSlot(Element row) => new BoxEl
             {
                 Direction = 0, AlignItems = FlexAlign.Center, Grow = 1f, Shrink = 1f, Basis = 0f, MinWidth = 0f,
-                Height = _big ? BigHeight : Height, ClipToBounds = true,
-                OnBoundsChanged = r => { if (MathF.Abs(r.W - _avail) > 0.5f) { _avail = r.W; Refit(); } },
+                Height = _big ? BigHeight : Height, ClipToBounds = true, OnRealized = h => _slot = h,
+                OnBoundsChanged = r =>
+                {
+                    float w = Context.Scene is { } scene ? scene.StructureWidth(_slot, r.W) : r.W;
+                    if (MathF.Abs(w - _avail) > 0.5f) { _avail = w; Refit(); }
+                },
                 Children = [row],
             };
 

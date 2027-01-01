@@ -10,7 +10,8 @@
 // the user's only while they set it (`ThemeState.IsCustomized`: stored and not the key's default). Until then the navigator rests at the structure's width
 // for the content tier (Classic Huge: 560, the artists' reader list 400, C-Library-Huge / C-LibraryList-Huge), and a crossing re-rests it; the first drag
 // makes the width the user's, and no tier moves it again. Contract 1.22 adds the Small rest (Classic 240, C-Library-Small / C-LibraryList-Small) and the
-// grid's cell floor there (Classic 96: the Small board's two 96 cells in a 240 navigator; the core's 116 floor would fit one).
+// grid's cell floor there (Classic 96: the Small board's two 96 cells in a 240 navigator; the core's 116 floor would fit one). A structure that rests at more than
+// one width says how the navigator goes from one to the next (`NavWidthMotion`).
 
 using FluentGpu.Foundation;
 using Wavee.Theming.Contracts;
@@ -70,6 +71,15 @@ public sealed record LibraryTierPolicy
     /// Classic's) leaves the two mode words and their swap as they were. Contract addition after 1.34.</summary>
     public bool PodcastsEpisodesFirst { get; init; }
 
+    /// <summary>The structure marks a followed podcast with a new episode in the podcasts list (<c>LibraryMarks.HasNew</c>). The host then asks, while that list is on screen, for what
+    /// the mark is made of: when each podcast's newest episode came out (one request for all of them, again after an hour away) and the facts of the episodes played lately (once, kept on
+    /// disk). False (the default, Classic's): no marks, and nothing is asked. Contract addition (0.4.5).</summary>
+    public bool NewEpisodeMarks { get; init; }
+
+    /// <summary>The structure says how far each book is in the audiobooks list (<c>LibraryMarks.BookOf</c>). The host then asks for the chapters of the books somebody started (once, kept on
+    /// disk). False (the default, Classic's): no marks, and nothing is asked. Contract addition (0.4.5).</summary>
+    public bool BookProgressMarks { get; init; }
+
     /// <summary>The structure draws the PLAYLISTS library as the board does: the rootlist grouped (made by you, made for you, followed) beside the picked playlist's pane (cover, verbs, songs).
     /// False (the default, Classic's) keeps the flat list page. Contract addition after 1.34.</summary>
     public bool PlaylistsMasterDetail { get; init; }
@@ -85,6 +95,11 @@ public sealed record LibraryTierPolicy
 
     /// <summary>The artists' navigator at a Small (or narrower, split) content tier (NaN: the key's own default; contract 1.22).</summary>
     public float SmallReaderNavWidth { get; init; } = float.NaN;
+
+    /// <summary>How the navigator goes from one resting width to the next: a WIDTH glide through real layout (<see cref="SizeMode.Reflow"/>), so the seam and the pane beside it ride along.
+    /// The crossing a user sees most is a docked panel's, so it carries that panel's slide: the pane between the two then moves both its edges in step. Null (the default): the structure
+    /// rests at one width. The host hands it to the view (<see cref="LibraryPageProps.LeftWMotion"/>). Contract addition (0.4.5).</summary>
+    public LayoutTransition? NavWidthMotion { get; init; }
 
     /// <summary>The full grid's cell minimum at size S in a Small content tier (the split page's narrow navigator): the navigator's card ladder starts here
     /// instead of the core's 116 (NaN: the core's ladder; contract 1.22). The S/M/L steps are the core's. A Compact page is one column wide and keeps the core's.</summary>

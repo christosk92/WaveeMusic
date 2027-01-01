@@ -72,7 +72,7 @@ internal static class ZuneStageVideoPip
             Height = page ? Prop.Of(() => viewport.Value.Width * VR.PageAspect) : props.Height,
             Transform = page ? (Prop<Affine2D>)Affine2D.Translation(0f, barH) : props.Transform,
             Fill = ColorF.Transparent,
-            Corners = floating ? R.Shape.All(ShapeRole.Overlay) : default,
+            Corners = floating ? R.Shape.All(ShapeRole.Overlay) : CornerRadius4.All(props.StagedCorner),
             Shadow = floating ? Elevation.Flyout : default,
             OnPointerExit = static () => { },
             Children = kids.ToArray(),

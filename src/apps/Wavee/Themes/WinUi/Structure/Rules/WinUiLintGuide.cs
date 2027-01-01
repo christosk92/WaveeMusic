@@ -71,7 +71,7 @@ public sealed class WinUiLintGuide : IThemeLintGuide
             "a grid card's selection ring is the card's plate: it hangs the card's padding left of the column its cover stands on, as a row's plate hangs (W-Library)",
             Rule: "align.inset"),
         new(LintIntent.Allow, HeaderRuleKey,
-            "a list's column header draws its rule across the row plates under it, so where the plates hang left of the column (the library's Your Episodes, as a ListView row's) the rule hangs with them",
+            "a list's column header draws its rule across the row plates under it, so where the plates hang left of the column (a playlist's at phone width, as a ListView row's) the rule hangs with them",
             Rule: "align.inset"),
     ];
 

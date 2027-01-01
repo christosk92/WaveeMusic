@@ -2,13 +2,16 @@
 //
 // From `Entities\Album.UI.cs` §4 (the library pane statics, library rework §5.5, wave L1) and the `s_paneSwap` of `Album.Pane`: the pane's header and its loading twin, its command
 // row, and the selection swap. Every one is a VALUE over its arguments — no hooks, no signals, nothing read but what it is handed — so a selection change re-skins the pane in place
-// and it never remounts. Accent-NEUTRAL: nothing here reads a palette (ch 15 §0.8). The numbers are `Rules\ClassicLibraryPaneRules.cs`.
+// and it never remounts. (One exception: `Fitted`, which draws the title to the line it stands in, reads that line's size.) Accent-NEUTRAL: nothing here reads a palette (ch 15 §0.8).
+// The numbers are `Rules\ClassicLibraryPaneRules.cs`.
 
 using FluentGpu.Animation;
 using FluentGpu.Controls;
 using FluentGpu.Dsl;
 using FluentGpu.Foundation;
+using FluentGpu.Hooks;
 using FluentGpu.Localization;
+using FluentGpu.Signals;
 using FluentGpu.Theming;
 using Wavee.Theming;
 using Wavee.Theming.Contracts;
@@ -43,7 +46,8 @@ internal static class ClassicLibraryPaneKit
     /// + 20 attribution + 16 meta + three 3-DIP gaps = 97. A second 36-DIP title line would put the column at 133 and push the whole tracklist down, so the title ellipsizes on its one line.
     /// The <c>MinHeight 0</c> / <c>ClipToBounds</c> on the column and on the block are the BACKSTOP for a locale whose metrics overrun the budget anyway: it clips, it never reflows.</para>
     /// <para><paramref name="layout"/> is the library tier's record: its cover, stated height and gap (C-Library-Huge: a 160 cover in a 200 band, 24 from the words;
-    /// 128 / 156 / 18 at Standard; C-Library-Small: a 96 cover in a 120 band, 146 stated, 16 from the words). A tier crossing eases the band's height (and the cover's edge) instead of snapping the rows under it.</para></summary>
+    /// 128 / 156 / 18 at Standard; C-Library-Small: a 96 cover in a 120 band, 146 stated, 16 from the words). A tier crossing glides from one to the other, every size of it
+    /// (<see cref="ClassicLibraryPaneRules.HeaderHeightGlide"/>), and the rows under it ride along.</para></summary>
     /// <para><paramref name="connect"/>: the cover's flight key (<c>Design.MorphKeys.ForUri</c>), for a structure that flies it (WinUI shows this pane); inert under Classic.</para>
     /// <para><paramref name="open"/> null: the subject has no page (an artist of "On this PC"), so the block is no target at all (#240).</para>
     public static Element PaneHeader(string? cover, string eyebrow, string title, Action? open, Element attribution, string meta, ClassicLibraryLayout layout,
@@ -54,44 +58,70 @@ internal static class ClassicLibraryPaneKit
     }
 
     static BoxEl PaneHeaderBlock(string? cover, string eyebrow, string title, Action? open, Element attribution, string meta, ClassicLibraryLayout layout,
-                                 string? connect) => new BoxEl
+                                 string? connect)
     {
+        // The picture is a layer with no size of its own: it fills the box on every frame of its glide, and its corners and shadow are the box's.
+        var picture = Controls.Artwork(cover, float.NaN, float.NaN, Radii.Card, decodePx: ClassicLibraryPaneRules.CoverDecodePx, connect: connect);
+        var art = new BoxEl
+        {
+            ZStack = true, Corners = Radii.CardAll, ClipToBounds = true, Shadow = Elevation.Card,
+            Children = cover is null or "" && Controls.NoArtMark(layout.PaneCover, layout.PaneCover) is { } note
+                ? [picture, Fit(new BoxEl { Direction = 1, Grow = 1f, Basis = 0f, MinHeight = 0f }, note)]
+                : [picture],
+        };
+        var words = new BoxEl
+        {
+            Direction = 1, Grow = 1f, Basis = 0f, Gap = ClassicLibraryPaneRules.PaneHeaderGap, MinWidth = 0f, MinHeight = 0f, ClipToBounds = true,
+            Children =
+            [
+                R.Type.Eyebrow(eyebrow) with { Color = Tok.TextTertiary },
+                TitleLine(TitleOf(title, layout) with
+                {
+                    Color = Tok.TextPrimary, HoverColor = open is null ? Tok.TextPrimary : Tok.AccentTextPrimary,
+                    BrushTransitionMs = Design.Motion.Faster, MaxLines = 1, Wrap = TextWrap.NoWrap, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f,
+                }),
+                attribution,
+                // The pane's own meta rung (12.5/16 tertiary): a typography alias here made the meta 13/18 secondary and put the header's text arithmetic 2 DIP out.
+                new TextEl(meta)
+                {
+                    Size = ClassicLibraryPaneRules.PaneHeaderMetaSize, LineHeight = ClassicLibraryPaneRules.PaneHeaderMetaLine, Color = Tok.TextTertiary,
+                    MaxLines = 1, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f,
+                },
+            ],
+        };
         // ONE target: cover + eyebrow + title + attribution + meta open the album. A title-only hyperlink left the cover inert in the library pane.
-        Direction = 0, Gap = layout.PaneHeaderGap, AlignItems = FlexAlign.End, Shrink = 0f,
-        Height = layout.PaneHeaderHeight, ClipToBounds = true, Animate = Design.Reveal.Resize,
-        Padding = new Edges4(layout.PaneInsetLeft, ClassicTiers.PaneInset, layout.PaneTrail, layout.PaneHeaderPadBottom),
-        Corners = Radii.CardAll, Cursor = open is null ? default : CursorId.Hand, Focusable = open is not null,
-        Role = open is null ? default : AutomationRole.Button, OnClick = open,
+        return HeaderBand(layout, art, words) with
+        {
+            Corners = Radii.CardAll, Cursor = open is null ? default : CursorId.Hand, Focusable = open is not null,
+            Role = open is null ? default : AutomationRole.Button, OnClick = open,
+        };
+    }
+
+    /// <summary>The header's band, the real one's and its loading twin's: the cover and the words behind the tier's inset, their feet on one line over the tier's air. Every size a tier changes
+    /// has a box of its own here, and they all glide on one clock; a padding or a gap would land in one frame.</summary>
+    static BoxEl HeaderBand(ClassicLibraryLayout layout, BoxEl cover, BoxEl words) => new()
+    {
+        Direction = 1, Shrink = 0f, Height = layout.PaneHeaderHeight, ClipToBounds = true, Layout = ClassicLibraryPaneRules.HeaderHeightGlide,
         Children =
         [
             new BoxEl
             {
-                Width = layout.PaneCover, Height = layout.PaneCover, Shrink = 0f, Corners = Radii.CardAll, ClipToBounds = true, Shadow = Elevation.Card,
-                Animate = Design.Reveal.Resize,
-                Children = [Controls.Artwork(cover, layout.PaneCover, layout.PaneCover, Radii.Card, decodePx: ClassicLibraryPaneRules.CoverDecodePx, connect: connect)],
-            },
-            new BoxEl
-            {
-                Direction = 1, Grow = 1f, Basis = 0f, Gap = ClassicLibraryPaneRules.PaneHeaderGap, MinWidth = 0f, MinHeight = 0f, ClipToBounds = true,
+                Direction = 0, AlignItems = FlexAlign.End, Shrink = 0f, Height = layout.PaneHeaderHeight - layout.PaneHeaderPadBottom,
+                Layout = ClassicLibraryPaneRules.HeaderHeightGlide,
+                Padding = new Edges4(0f, ClassicTiers.PaneInset, layout.PaneTrail, 0f),
                 Children =
                 [
-                    R.Type.Eyebrow(eyebrow) with { Color = Tok.TextTertiary },
-                    TitleOf(title, layout) with
-                    {
-                        Color = Tok.TextPrimary, HoverColor = open is null ? Tok.TextPrimary : Tok.AccentTextPrimary,
-                        BrushTransitionMs = Design.Motion.Faster, MaxLines = 1, Wrap = TextWrap.NoWrap, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f,
-                    },
-                    attribution,
-                    // The pane's own meta rung (12.5/16 tertiary): a typography alias here made the meta 13/18 secondary and put the header's text arithmetic 2 DIP out.
-                    new TextEl(meta)
-                    {
-                        Size = ClassicLibraryPaneRules.PaneHeaderMetaSize, LineHeight = ClassicLibraryPaneRules.PaneHeaderMetaLine, Color = Tok.TextTertiary,
-                        MaxLines = 1, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f,
-                    },
+                    Air(layout.PaneInsetLeft),
+                    cover with { Width = layout.PaneCover, Height = layout.PaneCover, Shrink = 0f, Layout = ClassicLibraryPaneRules.HeaderCoverGlide },
+                    Air(layout.PaneHeaderGap),
+                    words,
                 ],
             },
         ],
     };
+
+    /// <summary>Air beside a piece of the pane that differs per tier: a box, so it glides with the rest.</summary>
+    static BoxEl Air(float width) => new() { Width = width, Shrink = 0f, HitTestVisible = false, Layout = ClassicLibraryPaneRules.HeaderWidthGlide };
 
     /// <summary>The pane title: the page-hero rung, or the record's own size and line where it states them (C-Library-Small: 24 / 30).</summary>
     static TextEl TitleOf(string title, ClassicLibraryLayout layout)
@@ -100,31 +130,72 @@ internal static class ClassicLibraryPaneKit
         return float.IsFinite(layout.PaneTitleSize) && float.IsFinite(layout.PaneTitleLine) ? hero with { Size = layout.PaneTitleSize, LineHeight = layout.PaneTitleLine } : hero;
     }
 
+    /// <summary>The title in its line. A tier changes its type size, which nothing can ease, so the LINE glides to its new height and the one run is drawn to fit it, from the left
+    /// (<see cref="Fitted"/>): the words grow or shrink with the cover beside them and always fill the line, where two runs cross-fading would show double.</summary>
+    static Element TitleLine(TextEl title) => Fit(
+        new BoxEl { Direction = 1, MinWidth = 0f, Layout = ClassicLibraryPaneRules.HeaderHeightGlide },
+        new BoxEl { Direction = 1, MinWidth = 0f, Children = [title] });
+
+    static Element Fit(BoxEl box, BoxEl piece) => Embed.Comp(new FitProps(box, piece), static () => new Fitted());
+
+    /// <summary>A box, and the piece in it that has a size of its own (type, a glyph).</summary>
+    sealed record FitProps(BoxEl Box, BoxEl Piece);
+
+    /// <summary>Draws the piece at its box's height: laid out at its own size and scaled, from the box's top left corner, by what the box has of it, which at rest is all. Its width is the box's
+    /// before that scale, so words too long for the box end in their ellipsis at its edge on the way too. It reads the sizes from the layout of the frame it draws
+    /// (<see cref="Component.FollowsLayout"/>), so the piece keeps with the box however that gets to its height: gliding, turned back half way, or at once.</summary>
+    sealed class Fitted : Component
+    {
+        readonly Signal<Size2> _box = new(default);
+        readonly Signal<float> _piece = new(0f);
+        readonly Action<RectF> _onBox, _onPiece;
+
+        public Fitted()
+        {
+            _onBox = r => _box.SetIfChanged(new Size2(r.W, r.H));
+            _onPiece = r => _piece.SetIfChanged(r.H);
+        }
+
+        protected override bool FollowsLayout => true;
+
+        public override Element Render()
+        {
+            var p = UseProps<FitProps>();
+            var box = _box.Value;
+            float own = _piece.Value, scale = own > 0f && box.Height > 0f ? box.Height / own : 1f;
+            return p.Box with
+            {
+                OnBoundsChanged = _onBox,
+                Children =
+                [
+                    p.Piece with
+                    {
+                        Width = scale == 1f ? p.Piece.Width : box.Width / scale, Shrink = 0f, OnBoundsChanged = _onPiece,
+                        ScaleX = scale, ScaleY = scale, TransformOriginX = 0f, TransformOriginY = 0f,
+                    },
+                ],
+            };
+        }
+    }
+
     /// <summary><see cref="PaneHeader"/>'s loading twin, rung for rung: the cover square and four stand-in
     /// bars — eyebrow, title, attribution, meta — each centred in its real line's slot at the real 3-DIP gap (tuned Classic X2: the three bars at an 8 gap stood 33 DIP below the
     /// words and the meta had none), in the SAME stated <see cref="ClassicLibraryPaneRules.PaneHeaderHeight"/>, padding, gap and bottom alignment, so the crossfade into the real
     /// header is a dissolve and never a reflow. The header's STATED height, not this tree's content height, is the point: the two must occupy the same band. Inert — no click, no role, no
     /// focus (a header that cannot say what it opens offers nothing).</summary>
-    public static BoxEl HeaderSkeleton(ClassicLibraryLayout layout) => new()
-    {
-        Direction = 0, Gap = layout.PaneHeaderGap, AlignItems = FlexAlign.End, Height = layout.PaneHeaderHeight, ClipToBounds = true, Animate = Design.Reveal.Resize,
-        Padding = new Edges4(layout.PaneInsetLeft, ClassicTiers.PaneInset, layout.PaneTrail, layout.PaneHeaderPadBottom),
-        Children =
-        [
-            new BoxEl { Width = layout.PaneCover, Height = layout.PaneCover, Shrink = 0f, Corners = Radii.CardAll, Fill = Tok.FillSubtleSecondary },
-            new BoxEl
-            {
-                Direction = 1, Gap = ClassicLibraryPaneRules.PaneHeaderGap, Grow = 1f, Basis = 0f, MinWidth = 0f,
-                Children =
-                [
-                    SkeletonLine(ClassicLibraryPaneRules.SkeletonEyebrowLine, ClassicLibraryPaneRules.SkeletonEyebrowW, ClassicLibraryPaneRules.SkeletonSmallBarH),
-                    SkeletonLine(ClassicLibraryPaneRules.SkeletonTitleLine, ClassicLibraryPaneRules.SkeletonTitleW, ClassicLibraryPaneRules.SkeletonTitleBarH),
-                    SkeletonLine(ClassicLibraryPaneRules.SkeletonAttributionLine, ClassicLibraryPaneRules.SkeletonAttributionW, ClassicLibraryPaneRules.SkeletonSmallBarH),
-                    SkeletonLine(ClassicLibraryPaneRules.PaneHeaderMetaLine, ClassicLibraryPaneRules.SkeletonMetaW, ClassicLibraryPaneRules.SkeletonSmallBarH),
-                ],
-            },
-        ],
-    };
+    public static BoxEl HeaderSkeleton(ClassicLibraryLayout layout) => HeaderBand(layout,
+        new BoxEl { Corners = Radii.CardAll, Fill = Tok.FillSubtleSecondary },
+        new BoxEl
+        {
+            Direction = 1, Gap = ClassicLibraryPaneRules.PaneHeaderGap, Grow = 1f, Basis = 0f, MinWidth = 0f,
+            Children =
+            [
+                SkeletonLine(ClassicLibraryPaneRules.SkeletonEyebrowLine, ClassicLibraryPaneRules.SkeletonEyebrowW, ClassicLibraryPaneRules.SkeletonSmallBarH),
+                SkeletonLine(ClassicLibraryPaneRules.SkeletonTitleLine, ClassicLibraryPaneRules.SkeletonTitleW, ClassicLibraryPaneRules.SkeletonTitleBarH),
+                SkeletonLine(ClassicLibraryPaneRules.SkeletonAttributionLine, ClassicLibraryPaneRules.SkeletonAttributionW, ClassicLibraryPaneRules.SkeletonSmallBarH),
+                SkeletonLine(ClassicLibraryPaneRules.PaneHeaderMetaLine, ClassicLibraryPaneRules.SkeletonMetaW, ClassicLibraryPaneRules.SkeletonSmallBarH),
+            ],
+        });
 
     /// <summary>One header line's slot with its bar centred in it.</summary>
     static BoxEl SkeletonLine(float line, float width, float bar) => new()
@@ -149,15 +220,15 @@ internal static class ClassicLibraryPaneKit
             Color = Tok.AccentTextPrimary, HoverColor = Tok.AccentTextSecondary,
             MaxLines = 1, Trim = TextTrim.CharacterEllipsis, Shrink = 1f, MinWidth = 0f,
         };
-        return new BoxEl
+        var row = new BoxEl
         {
-            Direction = 0, AlignItems = FlexAlign.Center, Gap = ClassicLibraryPaneRules.CommandsGap, Shrink = 0f,
-            Padding = new Edges4(float.IsNaN(insetLeft) ? ClassicTiers.PaneInset : insetLeft, Spacing.M, insetRight, Spacing.S),
+            Direction = 0, AlignItems = FlexAlign.Center, Gap = ClassicLibraryPaneRules.CommandsGap, Grow = 1f, Basis = 0f, MinWidth = 0f,
+            Padding = new Edges4(0f, Spacing.M, insetRight, Spacing.S),
             Children =
             [
                 box > 0f ? Controls.PlayButton(Tok.AccentDefault, play) with { MinHeight = box } : Controls.PlayButton(Tok.AccentDefault, play),
-                ClassicDetailKit.CommandCircle(Icons.Shuffle, Loc.Get(Strings.Detail.Shuffle), shuffle, box),
-                save, more,
+                Verb(ClassicDetailKit.CommandCircle(Icons.Shuffle, Loc.Get(Strings.Detail.Shuffle), shuffle, box)),
+                Verb(save), Verb(more),
                 new BoxEl { Grow = 1f },
                 open is null ? new BoxEl() : new BoxEl
                 {
@@ -173,5 +244,14 @@ internal static class ClassicLibraryPaneKit
                 },
             ],
         };
+        // The inset stands beside the row, not in its padding: it glides with the header's. So does the row's height, where the verbs grow to Compact's targets.
+        return new BoxEl
+        {
+            Direction = 0, Shrink = 0f, Layout = ClassicLibraryPaneRules.HeaderHeightGlide,
+            Children = [Air(float.IsNaN(insetLeft) ? ClassicTiers.PaneInset : insetLeft), row],
+        };
     }
+
+    /// <summary>A round verb of the command row: its target's size glides too, and what stands after it rides along.</summary>
+    static Element Verb(Element verb) => verb with { Layout = ClassicLibraryPaneRules.HeaderCoverGlide };
 }

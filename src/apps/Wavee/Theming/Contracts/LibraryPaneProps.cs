@@ -132,6 +132,28 @@ public sealed record LibrarySavedEpisodesProps
     /// <inheritdoc cref="PlayEpisode"/>
     public Action<string, string>? OpenEpisode { get; init; }
 
+    /// <summary>Play (or toggle) the episode with this uri, then on through the others in the order given: every uri the list shows, top to bottom. Null with no
+    /// <see cref="Feed"/>, as every member under it. Contract addition (0.4.5), as they are.</summary>
+    public Action<string, IReadOnlyList<string>>? PlayFrom { get; init; }
+
+    /// <summary>Open the page of the show with this uri and title.</summary>
+    public Action<string, string>? OpenShow { get; init; }
+
+    /// <summary>An episode's menu by its uri, built at open: the episode page's own, with the way to its show.</summary>
+    public Func<string, ContextMenuModel?>? EpisodeMenu { get; init; }
+
+    /// <summary>What a row drags as, by its episode's uri (null: nothing).</summary>
+    public Func<string, object?>? EpisodeDrag { get; init; }
+
+    /// <summary>Ask again for one episode that did not come (<see cref="LibraryEpisodeRow.Load"/> Failed); for the whole list.</summary>
+    public Action<string>? RetryEpisode { get; init; }
+
+    /// <inheritdoc cref="RetryEpisode"/>
+    public Action? Retry { get; init; }
+
+    /// <summary>The order the listener left the list in, for this session: oldest first, or newest first (false).</summary>
+    public Func<Signal<bool>>? OldestFirst { get; init; }
+
     /// <inheritdoc />
     public bool Equals(LibrarySavedEpisodesProps? other) => ReferenceEquals(this, other);
 
@@ -140,8 +162,27 @@ public sealed record LibrarySavedEpisodesProps
 }
 
 /// <summary>The listen-later episodes, newest published first, and their total length.</summary>
-public sealed record LibraryEpisodesFeed(IReadOnlyList<LibraryEpisodeRow> Rows, long TotalMs);
+public sealed record LibraryEpisodesFeed(IReadOnlyList<LibraryEpisodeRow> Rows, long TotalMs)
+{
+    /// <summary>Whether the list itself is known: Pending until its episodes are, Failed when they did not come (the rows are empty in both). A Ready list with
+    /// no rows is an empty one. Contract addition (0.4.5).</summary>
+    public PodcastLoad Load { get; init; } = PodcastLoad.Ready;
+}
 
 /// <summary>One saved episode: its uri, title, show, cover url ("" for none), the length and left-to-go words (empty when unknown), where it stands (<see cref="Status"/>: 0 unplayed, 1 in
 /// progress, 2 played), whether it is the playing one, and the date bucket of its release (<see cref="Bucket"/>: 0 today, 1 this week, 2 earlier).</summary>
-public readonly record struct LibraryEpisodeRow(string Uri, string Title, string Show, string Cover, string Length, string Left, byte Status, byte Bucket, bool Playing);
+public readonly record struct LibraryEpisodeRow(string Uri, string Title, string Show, string Cover, string Length, string Left, byte Status, byte Bucket, bool Playing)
+{
+    /// <summary>The same episode as its show's own list writes it (the title without its number, the date, "New", why it cannot be played), so the two say the
+    /// same words. Null until its name has come. Contract addition (0.4.5), as the members under it.</summary>
+    public PodcastEpisodeVm? Episode { get; init; }
+
+    /// <summary>Whether the episode's name has come, is on its way, or did not come.</summary>
+    public PodcastLoad Load { get; init; }
+
+    /// <summary>The show's uri (<see cref="LibrarySavedEpisodesProps.OpenShow"/>); empty while it is unknown.</summary>
+    public string ShowUri { get; init; } = "";
+
+    /// <summary>When it was last listened to (unix seconds; 0: unknown).</summary>
+    public int PlayedAt { get; init; }
+}

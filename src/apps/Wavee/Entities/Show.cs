@@ -70,6 +70,11 @@ public enum ShowFields : uint
     Genres = 1 << 21,
     /// <summary>Everything the audiobook page asks beyond the show page.</summary>
     Book = Credits | Authors | Price | Access | Preview | Sales | Genres,
+
+    /// <summary><c>PUBLISHING_METADATA_TRAIT</c> (kind 183) of a podcast: when its newest episode came out. Asked by a library
+    /// list that marks the shows with a new episode (<c>LibraryMarks</c>), for every followed show at once, and asked again
+    /// there as it ages; not persisted, so a mark never rests on yesterday's date.</summary>
+    Latest = 1 << 22,
 }
 
 /// <summary>Show booleans as bits (P3). TWO groups write the one column, each only its own mask, so a <c>ShowV4</c>
@@ -159,8 +164,10 @@ public sealed class ShowTable : Table
         PriceFinal, PriceList, Signifier, PreviewUrl, SampleUri, BuyLabel, Genres;
     /// <summary>Credits: the book's total length (ms) and its release (unix seconds; 0 = unstated).</summary>
     public Column<int> BookDurationMs, ReleasedAt;
+    /// <summary>Latest: when the show's newest episode came out (unix seconds; 0 = unstated).</summary>
+    public Column<int> LatestAt;
     public Column<byte> LanguageAuthority, CreditsAuthority, AuthorsAuthority, PriceAuthority, AccessAuthority,
-        PreviewAuthority, SalesAuthority, GenresAuthority;
+        PreviewAuthority, SalesAuthority, GenresAuthority, LatestAuthority;
 
     public override EntityKind Kind => EntityKind.Show;
 
@@ -193,11 +200,11 @@ public sealed class ShowTable : Table
         Edition.EnsureCapacity(capacity); AuthorLinks.EnsureCapacity(capacity); PriceFinal.EnsureCapacity(capacity);
         PriceList.EnsureCapacity(capacity); Signifier.EnsureCapacity(capacity); PreviewUrl.EnsureCapacity(capacity);
         SampleUri.EnsureCapacity(capacity); BuyLabel.EnsureCapacity(capacity); Genres.EnsureCapacity(capacity);
-        BookDurationMs.EnsureCapacity(capacity); ReleasedAt.EnsureCapacity(capacity);
+        BookDurationMs.EnsureCapacity(capacity); ReleasedAt.EnsureCapacity(capacity); LatestAt.EnsureCapacity(capacity);
         LanguageAuthority.EnsureCapacity(capacity); CreditsAuthority.EnsureCapacity(capacity);
         AuthorsAuthority.EnsureCapacity(capacity); PriceAuthority.EnsureCapacity(capacity);
         AccessAuthority.EnsureCapacity(capacity); PreviewAuthority.EnsureCapacity(capacity);
-        SalesAuthority.EnsureCapacity(capacity); GenresAuthority.EnsureCapacity(capacity);
+        SalesAuthority.EnsureCapacity(capacity); GenresAuthority.EnsureCapacity(capacity); LatestAuthority.EnsureCapacity(capacity);
     }
 
     /// <summary>Give back every string a show row owns (defect 1; the REF-COUNTING block on <see cref="Table"/>). One
@@ -301,6 +308,8 @@ public readonly partial struct Show(int slot) : IEquatable<Show>
     public string Genres => Entities.Strings.Resolve(T.Genres[Slot]);
     public int BookDurationMs => T.BookDurationMs[Slot];
     public int ReleasedAt => T.ReleasedAt[Slot];
+    /// <inheritdoc cref="ShowTable.LatestAt"/>
+    public int LatestAt => T.LatestAt[Slot];
 
     /// <summary>How many episodes the membership baseline has, resident or not — the "N episodes" line and the
     /// shimmer count while the list is partial.</summary>
@@ -342,7 +351,7 @@ public struct StagedShow : IStagedRow
     /// <summary>The pages' groups (<see cref="ShowTable.Language"/> … <see cref="ShowTable.Genres"/>).</summary>
     public TextRef Language, BookTitle, BookSubtitle, BookPublisher, BookAuthors, Narrators, Edition, AuthorLinks,
         PriceFinal, PriceList, Signifier, PreviewUrl, SampleUri, BuyLabel, Genres;
-    public int BookDurationMs, ReleasedAt;
+    public int BookDurationMs, ReleasedAt, LatestAt;
     /// <summary>Classification bits the wire stated OUTSIDE any <c>ShowV4</c> field group — today only
     /// <see cref="ShowFlags.Audiobook"/> / <see cref="ShowFlags.NoAutoplay"/> from the show's OWN list-header
     /// attributes (<c>Spotify.Decode.Show.cs</c>'s <c>ShowHeaderAttributes</c>). The commit ORs this straight onto
@@ -563,6 +572,11 @@ public static partial class Entities
         {
             t.SetText(ref t.Genres, slot, s.Intern(row.Genres));
             t.Applied(slot, (uint)ShowFields.Genres, auth, ref t.GenresAuthority);
+        }
+        if ((known & (uint)ShowFields.Latest) != 0 && t.Accepts(slot, (uint)ShowFields.Latest, auth, in t.LatestAuthority))
+        {
+            t.LatestAt[slot] = row.LatestAt;
+            t.Applied(slot, (uint)ShowFields.Latest, auth, ref t.LatestAuthority);
         }
     }
 }

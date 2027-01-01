@@ -109,7 +109,7 @@ public readonly partial struct Track
         public static TableSource ForPlaylist(Playlist p) => new PlaylistTableSource(p);
         public static TableSource ForLiked(User me) => new LikedTableSource(me);
 
-        /// <summary>Re-ask the membership after a failed fetch (the Failed panel's Retry).</summary>
+        /// <summary>Re-ask the membership after a failed fetch (the Failed panel's Retry), and whatever else Spotify refused on its page.</summary>
         internal virtual void Retry() { }
         /// <summary>The playlist whose membership this is — the move/remove host. Default elsewhere.</summary>
         internal virtual Playlist HostPlaylist => default;
@@ -160,7 +160,7 @@ public readonly partial struct Track
             _ = Edge.Changed.Value;
             _ = Entities.Current.Albums.Changed.Value;   // the top-track star is derived on the album row
         }
-        internal override void Retry() => Entities.RefreshEdge(FetchEdge.AlbumTracks, _album.Slot);
+        internal override void Retry() { Entities.RefreshEdge(FetchEdge.AlbumTracks, _album.Slot); Fetch.Resume(_album.Id); }
         public override bool Equals(object? obj) => obj is AlbumTableSource o && o._album.Slot == _album.Slot;
         public override int GetHashCode() => HashCode.Combine(1, _album.Slot);
     }
@@ -269,7 +269,7 @@ public readonly partial struct Track
             _ = Edge.Changed.Value;
             _ = Entities.Current.Playlists.Changed.Value;
         }
-        internal override void Retry() => Entities.RefreshEdge(FetchEdge.PlaylistTracks, _playlist.Slot);
+        internal override void Retry() { Entities.RefreshEdge(FetchEdge.PlaylistTracks, _playlist.Slot); Fetch.Resume(_playlist.Id); }
         internal override Playlist HostPlaylist => _playlist;
         public override bool Equals(object? obj) => obj is PlaylistTableSource o && o._playlist.Slot == _playlist.Slot;
         public override int GetHashCode() => HashCode.Combine(2, _playlist.Slot);
@@ -326,7 +326,7 @@ public readonly partial struct Track
             _ = Entities.ScopeEpoch.Value;
             _ = Edge.Changed.Value;
         }
-        internal override void Retry() => Entities.RefreshEdge(FetchEdge.Liked, _me.Slot);
+        internal override void Retry() { Entities.RefreshEdge(FetchEdge.Liked, _me.Slot); Fetch.Resume(_me.Id); }
         public override bool Equals(object? obj) => obj is LikedTableSource o && o._me.Slot == _me.Slot;
         public override int GetHashCode() => HashCode.Combine(3, _me.Slot);
     }
@@ -460,6 +460,9 @@ public readonly partial struct Track
         /// <summary>The page's head has not answered yet: the frame's own flag (tracked; stable per frame host). While it holds, the list bar shimmers
         /// with the page in its own place and size, and the head's landing turns it live (owner 2026-10-25). Null: a bar that is never pending.</summary>
         public Func<bool>? HeadPending { get; init; }
+        /// <summary>The body under the rows (<see cref="Trailing"/>) still waits for the facts that open its first part: the frame's own flag (tracked; stable per frame
+        /// host). It comes with them, whole (<c>TableHost.TrailWaits</c>). Null: a body that waits for its rows alone.</summary>
+        public Func<bool>? BelowPending { get; init; }
 
         public bool Equals(TableArgs? other)
             => other is not null && (ReferenceEquals(this, other)
@@ -470,7 +473,7 @@ public readonly partial struct Track
                    && ReferenceEquals(Insights, other.Insights) && ReferenceEquals(ListCount, other.ListCount)
                    && WidthSeed == other.WidthSeed && string.Equals(ScrollKey, other.ScrollKey, StringComparison.Ordinal)
                    && Form == other.Form && ReferenceEquals(Columns, other.Columns) && ReferenceEquals(MenuBridge, other.MenuBridge)
-                   && ReferenceEquals(HeadPending, other.HeadPending)));
+                   && ReferenceEquals(HeadPending, other.HeadPending) && ReferenceEquals(BelowPending, other.BelowPending)));
 
         public override int GetHashCode()
             => HashCode.Combine(Source, Profile, Vertical is null, ShowToolbar, Embedded, WidthSeed, ScrollKey, Form);
@@ -566,12 +569,16 @@ public readonly partial struct Track
         /// <summary>A lead / trail spacer of the list column: its width BOUND to <see cref="InsetsNow"/> (a crossing re-binds it, nothing re-renders) and
         /// eased with the structure's column motion, so the rows move in step with the hero's identity column. It is its own shimmer (a self-override): the
         /// deriver never reads a bound Prop and made it a 0-wide box, so the loading band's chrome and rows ran under the rail at the columns form and
-        /// jumped 240 (Classic) / 288 (Zune) to its side when the page landed (audit B7 r2).</summary>
-        BoxEl InsetSpacer(bool lead)
+        /// jumped 240 (Classic) / 288 (Zune) to its side when the page landed (audit B7 r2).
+        /// <para><paramref name="widthOnly"/>: a structure's motion may ease the height too (Classic's), and a spacer as tall as its block then holds the block open
+        /// while it does: an album's list would not step from its skeleton to its rows (<see cref="TrailWaits"/>).</para></summary>
+        BoxEl InsetSpacer(bool lead, bool widthOnly)
         {
+            LayoutTransition? motion = _heroStyle?.InsetMotion;
+            if (widthOnly && motion is { } both) motion = both with { Axes = SizeAxes.Width };
             var spacer = new BoxEl
             {
-                Width = Prop.Of(lead ? _leadInset : _trailInset), Shrink = 0f, HitTestVisible = false, Animate = _heroStyle?.InsetMotion,
+                Width = Prop.Of(lead ? _leadInset : _trailInset), Shrink = 0f, HitTestVisible = false, Animate = motion,
             };
             return spacer with { SkeletonOverride = spacer };
         }
@@ -580,11 +587,15 @@ public readonly partial struct Track
         /// inset that comes or goes moves the item instead of re-parenting it). The box yields the pointer where its own children take none
         /// (`HitTestPassThrough`): in the columns form the hero's identity column hangs over the lead, and a wheel there scrolls that column's own scroller,
         /// never the list behind it.</summary>
-        internal Element InsetList(Element e, string? key = null) => new BoxEl
+        internal Element InsetList(Element e, string? key = null, bool widthOnly = false) => new BoxEl
         {
             Key = key, Direction = 0, MinWidth = 0f, HitTestPassThrough = true,
             // The list column hosts the slot root's keyboard-focus ring (the slot root spans the whole viewport, its lead under the hero's identity column).
-            Children = [InsetSpacer(true), new BoxEl { Direction = 1, Grow = 1f, Shrink = 1f, Basis = 0f, MinWidth = 0f, FocusRingHost = true, Children = [e] }, InsetSpacer(false)],
+            Children =
+            [
+                InsetSpacer(true, widthOnly), new BoxEl { Direction = 1, Grow = 1f, Shrink = 1f, Basis = 0f, MinWidth = 0f, FocusRingHost = true, Children = [e] },
+                InsetSpacer(false, widthOnly),
+            ],
         };
         Detail.Config Cfg => ConfigOf(_latest);
 
@@ -733,6 +744,21 @@ public readonly partial struct Track
         static readonly LayoutTransition s_listResize = new(TransitionChannels.Size, TransitionDynamics.Tween(280f, Easing.SmoothOut),
             Size: SizeMode.Reflow, Anchor: SizeAnchor.Leading, Axes: SizeAxes.Height);
 
+        // A list that loads before anything knows how long it is (an album nobody has opened yet, or one asked again after it failed) stands a screenful of skeleton
+        // rows, so what follows it has no place yet: it waits for the rows. It used to lie under the tall skeleton and ride the list's height up through the page (the
+        // owner's recording, 2026-12-30: "About this album" slid 680 DIP to its place under a one-song single). It waits for its own first part too
+        // (TableArgs.BelowPending): the songs answer some 30-60 ms before the album's facts, and "About this album" opening then pushed the rest 239 DIP down.
+        /// <summary>The waits begun, and the last one that ended: what it waited for has been on screen for a frame.</summary>
+        int _trailWait;
+        readonly Signal<int> _trailCame = new(0);
+        /// <summary>What follows the list has stood in this context: from then on only a list that loads again takes it away.</summary>
+        bool _trailStood;
+        Memo<bool>? _belowPending;
+
+        /// <summary>Does what follows the list wait? Until it comes the list steps from its skeleton to its rows at once (nothing stands under it); from then on its height
+        /// eases again (<see cref="s_listResize"/>), as a row-height change asks.</summary>
+        bool TrailWaits => _trailCame.Value != _trailWait;
+
         /// <summary>The row skin's own transition (<see cref="s_rowResize"/>), none under reduced motion.</summary>
         internal LayoutTransition? RowResize => Design.Reduced ? null : s_rowResize;
 
@@ -773,6 +799,15 @@ public readonly partial struct Track
         static readonly Signal<bool> s_neverSelecting = new(false);
         Memo<bool>? _hotSettled;
         Memo<bool>? _rowsPending;
+        /// <summary>WHAT THIS TABLE HAS SHOWN of its list: what the returning connection asks for again fills in place, it never puts a skeleton back over what the
+        /// user is looking at. A song drawn with something missing stays drawn (<see cref="_drawnBare"/>, by song: a change of the list rebinds the slots). Where the
+        /// structure reveals rows together (<see cref="RowsTogether"/>: there a request in flight for a hot row's credits holds the whole list), a list that has opened
+        /// with nothing more coming for its first page stays open too (<see cref="_listShown"/>). All of it belongs to one list in one scope
+        /// (<see cref="KeepShownOf"/>).</summary>
+        bool _listShown;
+        readonly HashSet<EntityId> _drawnBare = new();
+        Track.TableSource? _shownOf;
+        uint _shownScope;
         BoundItemsSource<Track>? _rowItems;
         /// <summary>B2 (plan §3.2): the parallel episode-row projection over the SAME view/index space as
         /// <see cref="_rowItems"/> — invalid (<c>default</c>) at every index that isn't an episode row.</summary>
@@ -919,7 +954,8 @@ public readonly partial struct Track
         /// given and nothing is out for it (<see cref="TableRules.RowUnsettled"/>)? Re-evaluated on the membership and on every
         /// track publication (a row landing; a settle, a failure or an answer that did not name a row, whose mark moves publish
         /// the table too). Equality-gated, so the host re-renders on the flip
-        /// only. Twelve rows at most, never per frame.</summary>
+        /// only. Twelve rows at most, never per frame. Where rows reveal together, a list that has been shown stays settled
+        /// (<see cref="_listShown"/>); one nobody has answered yet starts over.</summary>
         bool ComputeHotSettled()
         {
             var src = _args.Value!.Source;
@@ -927,13 +963,52 @@ public readonly partial struct Track
             _ = Entities.Current.Tracks.Changed.Value;   // a row landing, and a settle or failure (a mark move publishes the table)
             int hot = TableRules.HotRows(src.Count);
             bool credits = RowsTogether();
+            KeepShownOf(src, src.State != EdgeState.Unknown);
+            if (credits && _listShown) return true;
+            bool final = credits && hot > 0;
             for (int i = 0; i < hot; i++)
             {
                 var t = src.At(i);
-                bool paints = TableRules.RowPaints(t.Knows(TrackFields.Face), t.Knows(TrackFields.Artists), t.InFlight, credits);
-                if (t.IsValid && TableRules.RowUnsettled(paints, t.InFlight, t.Answered)) return false;
+                if (t.IsValid && TableRules.RowUnsettled(Paints(t, credits), t.InFlight, t.Answered)) return false;
+                final = final && (!t.IsValid || RowFinal(t, credits));
             }
+            _listShown = final && !TableRules.RowsPending(src.State, src.Count, src.Total);
             return true;
+        }
+
+        /// <summary>What the table has shown (<see cref="_listShown"/>, <see cref="_drawnBare"/>) is <paramref name="src"/>'s, in this scope; for any other list,
+        /// or this one unanswered again (<paramref name="answered"/> false), it is forgotten, so that list opens the way every list does.</summary>
+        void KeepShownOf(TableSource src, bool answered)
+        {
+            uint scope = Entities.ScopeEpoch.Peek();
+            if (answered && scope == _shownScope && src.Equals(_shownOf)) return;
+            _shownOf = src;
+            _shownScope = scope;
+            _listShown = false;
+            _drawnBare.Clear();
+        }
+
+        /// <summary>What a row's placeholder waits for: its face, and its credits too where rows reveal together (<paramref name="credits"/>).</summary>
+        static TrackFields Held(bool credits) => credits ? TrackFields.Face | TrackFields.Artists : TrackFields.Face;
+
+        /// <summary>Is nothing more coming for what this row's placeholder waits for (<see cref="TableRules.RowFinal"/>)?</summary>
+        static bool RowFinal(Track t, bool credits) => TableRules.RowFinal(Entities.Current.Tracks.StateOf(t.Slot, (uint)Held(credits)));
+
+        /// <summary>Does this song paint (<see cref="TableRules.RowPaints"/>)? Its face is ready (<c>Track.FaceReady</c>), or this list has drawn it without the rest
+        /// (<see cref="_drawnBare"/>) and it can still name its song.</summary>
+        bool Paints(Track t, bool credits) => TableRules.RowPaints(t.FaceReady, t.Knows(TrackFields.Artists), t.InFlight, credits,
+            drawn: t.Knows(TrackFields.Title) && _drawnBare.Contains(t.Id));
+
+        /// <summary>Does a mounted row draw its song? Asked for a row that is on screen (where rows reveal together, once the table's gate is open): one drawn with
+        /// something missing and nothing coming for it is remembered, and stays drawn while the rest is asked again (<see cref="_drawnBare"/>). A row this list has
+        /// not drawn yet waits as every row does.</summary>
+        internal bool RowDraws(Track t)
+        {
+            KeepShownOf(_latest.Source, answered: true);
+            bool credits = RowsTogether();
+            bool draws = TableRules.RowHasData(t.IsValid, Paints(t, credits));
+            if (draws && !t.Knows(Held(credits)) && RowFinal(t, credits)) _drawnBare.Add(t.Id);
+            return draws;
         }
 
         Shape ComputeShape()
@@ -1415,6 +1490,7 @@ public readonly partial struct Track
             _shape = UseComputed(ComputeShape);
             _hotSettled = UseComputed(ComputeHotSettled);
             _rowsPending = UseComputed(ComputeRowsPending);
+            _belowPending = UseComputed(ComputeBelowPending);
             _rowItems = UseMemo(() => BoundItems.Project(_snapshot!,
                 snap => ViewOf(in snap).Length,
                 (snap, display) =>
@@ -1470,7 +1546,17 @@ public readonly partial struct Track
                 _resetEpoch++;
                 _rampDecided = false;
                 _sawUnknown = false;
+                _trailWait = _trailCame.Peek();
+                _trailStood = false;
             }
+            bool rowsPending = RowsPending(), belowPending = trailing && _belowPending.Value;
+            if (trailing && _trailCame.Peek() == _trailWait)
+            {
+                if ((rowsPending && _latest.Source.ExpectedRows <= 0) || (belowPending && !_trailStood)) _trailWait++;
+                else _trailStood = true;
+            }
+            UseEffect(() => { if (!rowsPending && !belowPending) _trailCame.Value = _trailWait; },
+                      DepKey.From((rowsPending ? 1 : 0) | (belowPending ? 2 : 0), _trailWait));
             // "This context shimmered": the edge was unanswered, or it answered before its first page knew its face (the
             // hot-row half of TableRules.RowsPending). Either way the release is a cold reveal and the ramp must run.
             if (snap.State == EdgeState.Unknown || !_hotSettled!.Value) _sawUnknown = true;
@@ -1596,8 +1682,8 @@ public readonly partial struct Track
             {
                 Key = listKey, Grow = trailing ? 0f : 1f, Shrink = 1f, MinHeight = 0f, Direction = 1, Children = [region],
                 // An album's rows stand in the outer scroller: across a row-height change the list's height eases through real layout (the rows glide
-                // inside it), so the trailing band under it rides it frame by frame (audit B9).
-                Layout = trailing && !Design.Reduced ? s_listResize : null,
+                // inside it), so the trailing band under it rides it frame by frame (audit B9). Not while the band waits.
+                Layout = trailing && !Design.Reduced && !TrailWaits ? s_listResize : null,
                 ScrollScope = vertical && !trailing ? TableScope : null,
             };
 
@@ -1608,7 +1694,7 @@ public readonly partial struct Track
                     ZStack = true, Grow = 1f, Shrink = 1f, MinHeight = 0f, Direction = 1,
                     Children = [listKeyed, overlay(_listScroll, vertical ? stickyInset : 0f)],
                 };
-            Element body = trailing ? TrailingBody(listKeyed, vertical, stickyInset, in shape, chips, lens) : listKeyed;
+            Element body = trailing ? TrailingBody(listKeyed, visible, vertical, stickyInset, in shape, chips, lens) : listKeyed;
             var column = new BoxEl
             {
                 Direction = 1, Grow = 1f, Shrink = 1f, MinHeight = 0f,
@@ -1633,6 +1719,7 @@ public readonly partial struct Track
         }
 
         bool RowsPending() => _rowsPending!.Value;
+        bool ComputeBelowPending() => _args.Value!.BelowPending?.Invoke() ?? false;
 
         // The hero row templates and their skeleton gates share the same answer. Publish the boolean edge
         // so an unchanged refresh of the playlist or membership does not rebuild every visible row.
@@ -1970,13 +2057,23 @@ public readonly partial struct Track
                 });
         }
 
+        /// <summary>The room the skeleton's spare rows stood in, once the list knows its length. What follows the list keeps it while it waits, so the page keeps its own
+        /// length: one scrolled while it loads stays where it is.</summary>
+        float SpareRoom(int visible, in Shape shape)
+        {
+            int band = Design.RevealRamp.FirstBand(_lastH, shape.Pitch);
+            int expected = _latest.Source.ExpectedRows;
+            int rows = !RowsPending() ? visible : expected > 0 ? expected : band;
+            return Math.Max(0, band - rows) * shape.Pitch;
+        }
+
         /// <summary>Album/single (HasTrailing): one outer scroller. In the hero arm the hero is the first child and pins
         /// across the whole content column (<see cref="TrailScope"/>); the chrome's sticky scope is
         /// <see cref="TableBlockScope"/> — <c>tableBlock</c> holds the chrome and the rows as ONE box whose height ends
         /// with the last row, so the chrome releases there instead of pinning over the trailing shelves. The trailing
         /// shelves sit AFTER it, in their own block, clipped at the same compact-band line so nothing shows through it
         /// while still riding under the band.</summary>
-        Element TrailingBody(Element listKeyed, bool vertical, float stickyInset, in Shape shape, Element? chips, Element? lens)
+        Element TrailingBody(Element listKeyed, int visible, bool vertical, float stickyInset, in Shape shape, Element? chips, Element? lens)
         {
             var spec = _latest.Vertical;
             var kids = new List<Element>(4);
@@ -1990,6 +2087,15 @@ public readonly partial struct Track
                 if (spec.Slots.ReleasePanel?.Invoke(true) is { } release) kids.Add(release);
                 if (spec.Slots.Trailing?.Invoke() is { } trail) kids.Add(trail);
             }
+            // While it waits it stands hidden, only to ask for its data. It mounts afresh when it comes, at the place it keeps: shown in place, its own parts would ease
+            // out of the empty rect they had while hidden.
+            Element below = TrailWaits
+                ? new BoxEl
+                {
+                    Key = "trail:waiting", Direction = 1, MinHeight = SpareRoom(visible, in shape),
+                    Children = [new BoxEl { Direction = 1, Children = kids.ToArray(), Visible = false }],
+                }
+                : new BoxEl { Key = "trail:below", Direction = 1, Children = kids.ToArray(), Layout = _trailWait > 0 ? Design.RevealRamp.Below : null };
 
             Element[] children;
             if (vertical && spec is not null)
@@ -2014,9 +2120,8 @@ public readonly partial struct Track
                         Chrome(in shape, chips, lens).Sticky(line, TableBlockScope, engaged: _compactInteractive),
                         listBlock,
                     ],
-                });
-                Element trailBlock = InsetList(new BoxEl { Direction = 1, Children = kids.ToArray() })
-                    .StickyClip(line);
+                }, widthOnly: TrailWaits);
+                Element trailBlock = InsetList(below, widthOnly: TrailWaits).StickyClip(line);
                 // A structure with its own band (WinUI's 48 bar, which paints no plate) also clips the block at the band's line: the chrome that the block's end pushes up must
                 // not paint over the bar it passes under. The shell's transparent 56 band leaves it as it was.
                 if (ShellPolicy.Tracked.DetailTiers.For(TiersNow()).BandHeight > 0f) tableBlock = tableBlock.StickyClip(line);
@@ -2030,7 +2135,7 @@ public readonly partial struct Track
                     EdgeFade = vertical
                         ? new EdgeFadeSpec(EdgeMask.Top, Detail.VerticalLayout.StickyFadeBand) { WhileStuck = true }
                         : null,
-                    Children = [listKeyed, .. kids],
+                    Children = [listKeyed, below],
                 };
                 children = [vertical ? content.StickyClip(stickyInset) : content];
             }
@@ -2141,7 +2246,8 @@ public readonly partial struct Track
                 Form: _latest.Form,
                 Columns: _latest.Columns,
                 ViewportHeight: Cfg.HasTrailing ? _trailScroll.ViewportSignal : _listScroll.ViewportSignal,
-                NoListBar: P.EmptyBodyIsPage && EmptyLeadHides);
+                NoListBar: P.EmptyBodyIsPage && EmptyLeadHides,
+                BandVerbs: BandVerbs(insights));
         }
 
         // ── THE RULE, STATED ONCE ───────────────────────────────────────────────────────────────────────────────────
@@ -2330,10 +2436,13 @@ public readonly partial struct Track
             int expected = _latest.Source.ExpectedRows;
             int band = Design.RevealRamp.FirstBand(_lastH, shape.Pitch);
             var rows = new Element[expected > 0 ? Math.Min(expected, band) : band];
+            bool waits = Cfg.HasTrailing && TrailWaits;
             for (int i = 0; i < rows.Length; i++)
             {
                 rows[i] = ShimmerGrid(in shape, i);
-                if (inset != default) rows[i] = new BoxEl { Direction = 1, Margin = inset, Children = [rows[i]] };
+                // The length can land ahead of the songs: the rows it turns out not to need fade out where they stand, each in a box that carries the fade.
+                if (inset != default || waits)
+                    rows[i] = new BoxEl { Direction = 1, Margin = inset, Children = [rows[i]], Layout = waits ? Design.RevealRamp.SpareExit : null };
             }
             if (groups) rows[0] = new BoxEl { Direction = 1, Children = [GroupHeader(s_pendingGroupHead, in shape), rows[0]] };
             return new BoxEl { Key = "rows:skeleton", Direction = 1, Children = rows };
@@ -3300,7 +3409,7 @@ public readonly partial struct Track
 
         /// <summary>A breakpoint cross narrated as ONE deal: realized rows rise 6 DIP and fade in top-down behind a capped
         /// stagger. Never the first tier a list measures, never within 200 ms of the last cross (the rapid-reversal gate —
-        /// the one sanctioned TickCount64 read, a gesture-rate debounce), never under reduced motion.</summary>
+        /// the one sanctioned TickCount64 read, a gesture-rate debounce), never while a resize is in hand, never in a library pane, never under reduced motion.</summary>
         /// <summary>The rows across a row-height change (audit B9: a crossing to or from WinUI's Compact two-line rows): every realized row keeps its node and
         /// glides from where it stood to where the new height puts it (a FLIP seed per row, the same channel a reorder uses), while its own height eases
         /// (<see cref="RowResize"/>). The hero list re-anchors its scroll on its first visible row, so the residual counts from there; an album's rows sit in
@@ -3335,7 +3444,14 @@ public readonly partial struct Track
             bool rearranged = VerticalArm && now - _formChangedAtMs < ReDealFormGraceMs;
             _lastDealtAtMs = now;
             if (_dealtThisFrame) return;
-            if (previous < 0 || reversal || rearranged || Design.Reduced || rowH <= 0f)
+            // A resize in hand (a seam or the window's edge) moves the page with the pointer, and so does the close a seam drag ends in: the columns change in place. A deal starts every row at
+            // nothing, so the whole list blinked out under the drag at each tier it crossed.
+            bool inHand = FluentGpu.Dsl.Motion.LayoutTransitionsSuppressed || Shell.Ui.RailDragMovesPage;
+            // A library pane's rows (embedded, one scroller with the band under them) stand too: what takes them past a tier is the queue sliding in beside the page, and the whole list blinked
+            // out in the middle of its glide. There is little to tell. An album's rows keep their lanes down to the narrowest tiers; an artist's on this PC lose one, Album, whose words go to
+            // the line under the title.
+            bool pane = _latest is { Embedded: true, Trailing: not null };
+            if (previous < 0 || reversal || rearranged || inHand || pane || Design.Reduced || rowH <= 0f)
             {
                 _flip.Clear(); _fade.Clear();   // never let a stale deal replay on an unrelated displacement bump
                 return;
@@ -3375,6 +3491,7 @@ public readonly partial struct Track
         IReadSignal<Track>? _trackItem;
         IReadSignal<Episode.RowItem>? _episodeItem;
         Element? _seam;
+        float _seamUnder;   // the height of the row the transition lane last stood under
 
         public override Element Render()
         {
@@ -3436,9 +3553,12 @@ public readonly partial struct Track
                 var shost = _host;
                 var sscope = _scope;
                 int sstart = _start;
-                // Mix off: the lane fades out as the rows close over it (ReRow's FLIP); its arrival is drawn by the lane itself (MixSeamProps.Reveal).
-                seam = _seam ??= Embed.Comp(() => new MixSeamLane(() => sscope.Index.Value - sstart, shost.OriginalAt, shost.MixPlaylistSlot, shost.SeamGeometry,
-                    shost.SeamRevealDelay)) with { Key = "mix:seam:host", Layout = MixSeams.LaneExit };
+                // Mix off: the lane fades out as the rows close over it (ReRow's FLIP); its arrival is drawn by the lane itself (MixSeamProps.Reveal). Across a row-height
+                // change it keeps to its row, and only then has it a motion for its place: a drawer that opens or closes over it takes it along on the drawer's own.
+                _seam ??= Embed.Comp(() => new MixSeamLane(() => sscope.Index.Value - sstart, shost.OriginalAt, shost.MixPlaylistSlot, shost.SeamGeometry,
+                    shost.SeamRevealDelay)) with { Key = "mix:seam:host" };
+                seam = _seam.Value with { Layout = shape.RowH == _seamUnder ? MixSeams.LaneExit : MixSeams.LaneShift };
+                _seamUnder = shape.RowH;
             }
             var kids = new List<Element>(4);
             if (head is not null) kids.Add(head.Value);
@@ -3511,9 +3631,9 @@ public readonly partial struct Track
             // valid while its row has no data. The table's reveal gate holds the whole region until the first page knows its
             // face (TableRules.RowsPending), so this branch is for the rows PAST that band — a later batch's rows, a row
             // scrolled to before its page arrived: they keep the placeholder of the same extent until their own data lands
-            // (a real mount/unmount, rare). The rule is TableRules.RowHasData over TrackFields.Face, NOT the whole Identity
-            // group: a disk-restored row withholds Artists until the credits edge re-lands, and a warm open must not shimmer
-            // for a credit line that fills in place.
+            // (a real mount/unmount, rare). The rule is TableRules.RowHasData over Track.FaceReady, NOT the whole Identity
+            // group: a disk-restored row whose credits the disk could not name withholds Artists until its re-ask lands, and
+            // a warm open must not shimmer for a credit line that fills in place.
             // THE ROW'S OWN GATE, where the structure reveals the hero arm's rows together (ListPolicy.RowsRevealTogether; elsewhere the shipped per-row
             // placeholder above stays). The owner's recording: rows 1 and 4 alone, a hole where 2-3 belong, then single rows popping in. A row with no data, or
             // any row of the hero arm while the table's reveal gate is still closed (TableRules.RowsPending: the hero arm mounts its rows the moment the
@@ -3526,20 +3646,29 @@ public readonly partial struct Track
             // one block, owner video 2026-11-15): its content owns the entrance and the row's skeleton dissolves under it. A row whose own data lands
             // later (scrolled to before its page) keeps the plain cross-dissolve.
             var gated = TableHost.RowsTogether() && host.RowGateClosed() ? host.GatedEntrance(display) : null;
+            // The entrance and the reveal fade belong to a box of the table's own, never to the structure's grid root: that root binds the row's
+            // dim (Track.Dimmed: withheld, or not playable offline), and a fade on it lands at 1 over the bind (the engine's entrance rests a bound
+            // opacity at identity), so a row that turned real from its skeleton offline read "Needs a connection" undimmed. One shape for both
+            // cases, so the gate opening never morphs the gated box into the grid root (its live fade then carried onto the dimmed node).
+            var content = new BoxEl { Direction = 1, Grow = 1f, Shrink = 1f, MinWidth = 0f, Animate = gated, Children = [grid] };
             Element body = !TableHost.RowsTogether()
-                ? Flow.Show(() => { var t = row.Presentation.Value.Track; return TableRules.RowHasData(t.IsValid, t.Knows(TrackFields.Face)); }, grid,
+                ? Flow.Show(() =>
+                    {
+                        var t = row.Presentation.Value.Track;
+                        _ = Entities.Current.Tracks.Changed.Value;   // an ask that failed, or was answered without the rest, ends the wait too
+                        return host.RowDraws(t);
+                    }, grid,
                     _host.PlaceholderRow(in set, shape.Tracks, shape.RowH, RowMetrics.PadXFor(set.Tier)))
                 : new SkelRegionEl(
                 Pending: () =>
                 {
                     var t = row.Presentation.Value.Track;
                     _ = Entities.Current.Tracks.Changed.Value;   // an answer that names no field still ends the wait: its settle publishes the table
-                    bool paints = TableRules.RowPaints(t.Knows(TrackFields.Face), t.Knows(TrackFields.Artists), t.InFlight, withCredits: true);
-                    return !TableRules.RowHasData(t.IsValid, paints) || host.RowGateClosed();
+                    return host.RowGateClosed() || !host.RowDraws(t);
                 },
                 Failed: static () => false,
-                Content: gated is null ? () => grid : () => new BoxEl { Direction = 1, Grow = 1f, Shrink = 1f, MinWidth = 0f, Animate = gated, Children = [grid] },
-                // A box root: the derived skeleton takes its exit (the cross-dissolve) only on a BoxEl root, and the row grid is a GridEl, so
+                Content: () => content,
+                // A box root: the derived skeleton takes its exit (the cross-dissolve) only on a BoxEl root, and the row grid may be a GridEl, so
                 // the row's bones used to vanish on the frame its content landed.
                 ShimmerSource: () => new BoxEl { Direction = 1, Grow = 1f, Shrink = 1f, MinWidth = 0f, Children = [host.ShimmerRow(in geometry)] },
                 OnFailed: null, Reveal: gated is null ? SkelReveal.FadeOnly : SkelReveal.None, Style: Design.Skeleton, Group: null, SmoothResize: false);

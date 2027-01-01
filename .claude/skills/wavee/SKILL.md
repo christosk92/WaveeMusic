@@ -111,7 +111,7 @@ Read [wiring-discipline.md](wiring-discipline.md) before any seam/composition-ro
   Pictures: `Themes/Classic/Structure/Views/{Overlays,Dialogs}`; numbers: `Rules/Classic{Overlay,Notification,Dialog}Rules.cs`; keys:
   `Theming/Contracts/ViewKeys.Overlays.cs` (props in `OverlayProps.cs`, `NotificationsProps.cs`, `DialogProps.cs`). Confirm, prompt (rename) and
   "reset everything" are engine ContentDialog configurations with no picture of the app's own: they have no key.
-- **Full-screen Now Playing + visualizers** — the stage, the eight faces, the demand tiers and fallback ladder, the
+- **Full-screen Now Playing + visualizers** — the pictures and their panels, the nineteen visualizers, the demand tiers and fallback ladder, the
   `stage.*` / `viz.*` log events and the Diagnostics card. Guide: `docs/guide/fullscreen-visualizers.md`.
 - [probes.md](probes.md) — the windowless CLI probe arms (`--log-sessions` and the others `Probe.TryRunCliArm`
   dispatches), how to build/run one against the live profile, and the credential-store caveat. Read before running

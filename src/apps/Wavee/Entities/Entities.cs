@@ -131,7 +131,8 @@ public enum EntityProvider : byte
 public enum Authority : byte
 {
     None = 0,
-    /// <summary><c>Entities.SeedFake</c> — synthetic, below every wire answer (ch 31).</summary>
+    /// <summary><c>Entities.SeedFake</c> — synthetic, below every wire answer (ch 31) — and Home's own mentions of a song (its
+    /// preview tiles and recents): a name and a cover, there to fill a row nobody has answered about.</summary>
     Seed = 1,
     /// <summary>A wire answer that carries only part of a group: a search hit, a playlist item, a cluster row.</summary>
     Thin = 2,
@@ -143,7 +144,9 @@ public enum Authority : byte
 
 /// <summary>How badly a batch is wanted. Declared here rather than nested in <c>Fetch</c> because it is part of the
 /// <see cref="Entities.Ensure"/> signature every page calls — <c>Fetch.cs</c> must NOT declare a second one.</summary>
-public enum FetchPriority : byte { Prefetch, Visible, Playback }
+/// <remarks><see cref="Idle"/>: nothing on the page waits for it, so it must not hold up what does. Asked on a turn
+/// (<see cref="Fetch.WhenQuiet"/>), and its answer does not count as the page's work.</remarks>
+public enum FetchPriority : sbyte { Idle = -1, Prefetch, Visible, Playback }
 
 // ── 2. identity: the packed id, base62, and the uri as a view over it ────────────────────────────────────────────────
 //
@@ -1035,7 +1038,9 @@ public abstract class Table : Publishable
     /// <summary>Row-level authority: who wrote the row's IDENTITY (D16). Per-GROUP authority columns live in the kind's
     /// own table (<c>IdentityAuthority</c>, <c>ExtrasAuthority</c>, …) and are gated with <c>Accepts</c>.</summary>
     public Column<byte> Authority;
-    /// <summary>Seconds since the app epoch when a provider last answered for this row (freshness / TTL, P7).</summary>
+    /// <summary>Seconds since the app epoch when a provider last answered for this row (freshness / TTL, P7), or the disk was
+    /// read for it. 0 = nobody has, and that is what sends the planner to the disk first (<c>Fetch.Plan</c>): so a track
+    /// only MENTIONED on Home (<see cref="Wavee.Authority.Seed"/>) keeps its 0 (<c>CommitTracks</c>).</summary>
     public Column<int> FetchedAt;
     /// <summary>Seconds since the app epoch when a page last read this row (LRU for the store's trim scan, P7).</summary>
     public Column<int> Touched;
@@ -1058,8 +1063,8 @@ public abstract class Table : Publishable
     /// wall-clock fact says those values belong to an ENDED edition — a daylist past its rollover, a chart past its
     /// week. It is never a hole: <c>Known</c> stays set and a page never sees a skeleton. It only changes what the
     /// planner counts as settled (<see cref="Settled"/>): a stale group is re-asked like a missing one, and the
-    /// authority gate treats it as unfilled so any wire answer may replace it. Set by <c>Entities.Invalidate</c>,
-    /// cleared by <see cref="Applied"/>, zeroed with the row. Never persisted: a restart re-derives it from the clock.
+    /// authority gate treats it as unfilled so any wire answer may replace it. Set by <c>Entities.Invalidate</c> and
+    /// <see cref="Lend"/>, cleared by <see cref="Applied"/>, zeroed with the row. Never persisted: a restart re-derives it from the clock.
     /// 4 B/row (FootprintGateTests: +40,004 B at 10k rows).</summary>
     public Column<uint> Stale;
     /// <summary>THE GROUPS WHOSE LAST ASK TERMINALLY FAILED (the per-row twin of <c>EdgeTable.IsFailed</c>). Before it,
@@ -1486,6 +1491,15 @@ public abstract class Table : Publishable
     public bool Accepts(int slot, uint group, Authority incoming, in Column<byte> groupAuthority)
         => Accepts(incoming, (Wavee.Authority)groupAuthority.Span[slot], Settled(slot), group);
 
+    /// <summary>The same rule BIT BY BIT, for a group whose bits are separate facts under one authority column (an Identity
+    /// group: a title, a length, a cover): which of the <paramref name="claimed"/> bits this answer may write. One at least as
+    /// authoritative as the group writes them all; a weaker one writes only the bits nobody has settled.
+    /// <para><see cref="Accepts(int, uint, Authority, in Column{byte})"/> answers for the group as a whole, so ONE missing bit let
+    /// a weaker answer rewrite all of it: a card's 0 length and its lack of a rating landed over a full answer's because the
+    /// row happened to miss its credits. Filling a hole is never a downgrade; writing beside the hole is.</para></summary>
+    public uint Takes(int slot, uint claimed, Authority incoming, in Column<byte> groupAuthority)
+        => incoming >= (Wavee.Authority)groupAuthority.Span[slot] ? claimed : claimed & ~Settled(slot);
+
     /// <summary>Record that a group WAS written: mark its bits known, raise the group's authority, stamp freshness,
     /// bump the row's version and mark the table dirty. It never touches the in-flight stamp: a write is not the end of a
     /// request (an edge answer or a second batch writes rows it did not ask for), the request's own settle is
@@ -1503,6 +1517,15 @@ public abstract class Table : Publishable
         Version[slot]++;
         FetchedAt[slot] = Entities.Now;
         MarkDirty();
+    }
+
+    /// <summary>The row holds <paramref name="group"/>'s value while no answer vouches for it: it shows like a known fact and is
+    /// asked for like a missing one (<see cref="Stale"/>). For a cover on disk whose claim <c>Store.RepairUnstatedFacts</c> took
+    /// away: the right picture in a small size, while the sharp one is asked for.</summary>
+    public void Lend(int slot, uint group)
+    {
+        Known[slot] |= group;
+        Stale[slot] |= group;
     }
 
     /// <summary>A request now names this row — a planner bucket seat (carried onto the batch that sends it) or the disk
@@ -2376,6 +2399,7 @@ public static partial class Entities
         uint publication = ++Publication;
         for (int i = 0; i < s_dirty.Count; i++) s_dirty[i].PublishNow(publication);
         s_dirty.Clear();
+        Fetch.Stir();                 // whoever reads this may ask for more: who waits for a quiet app looks again after that
         return publication;
     }
 

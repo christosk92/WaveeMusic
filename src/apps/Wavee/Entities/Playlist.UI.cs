@@ -144,13 +144,11 @@ public readonly partial struct Playlist
     /// <summary>The hero's flight tag when its cover is GENERATED (a mosaic of member covers, a member's cover standing in, the placeholder): the
     /// whole cover is the connected navigation flight's dest (<see cref="Design.MorphKeys.Whole"/>). Null when the cover is the playlist's own
     /// picture, whose image carries the tag (<see cref="HeadFace"/>).</summary>
-    static string? GeneratedConnect(Playlist p)
-    {
-        if (!p.IsValid) return null;
-        var face = CoverFace(p, 0f, 0);
-        bool own = face.Single is { Length: > 0 } single && string.Equals(single, Controls.ArtUrl(p.ImageId), StringComparison.Ordinal);
-        return own ? null : Design.MorphKeys.Whole(Design.MorphKeys.ForUri(p.Uri.Text));
-    }
+    static string? GeneratedConnect(Playlist p) => p.IsValid && GeneratesCover(p) ? Design.MorphKeys.Whole(Design.MorphKeys.ForUri(p.Uri.Text)) : null;
+
+    /// <summary>Is the cover of <paramref name="p"/> a generated one (a mosaic of member covers, a member's cover standing in, the placeholder), not the playlist's own picture?</summary>
+    static bool GeneratesCover(Playlist p)
+        => !(CoverFace(p, 0f, 0).Single is { Length: > 0 } single && string.Equals(single, Controls.ArtUrl(p.ImageId), StringComparison.Ordinal));
 
     /// <summary>The playlist's own cover (the `Playlist.CoverArt` view) — a provider <c>spotify:mosaic:</c> token (a profile card's cover-less public
     /// playlist) paints as the server-composed 2×2 — else a 2×2 mosaic of member album covers (≥ 4), else the first,
@@ -279,6 +277,10 @@ public readonly partial struct Playlist
 
     sealed record EditorProps(int Slot, float Size, float LineHeight, bool Description);
 
+    /// <summary>How many of a page head's editors are open (its title's, its description's). A head that moves with the scroll provides it around them, and stands still
+    /// while one is; null: nobody asks.</summary>
+    public static readonly Context<Signal<int>?> OpenEditors = new(null);
+
     [CoreHost]
     sealed class InlineEditor : Component
     {
@@ -289,6 +291,8 @@ public readonly partial struct Playlist
         int _slot;
         bool _description;
         readonly Action _begin, _save, _cancel, _clearSaved, _takeIntent;
+        readonly Func<Action?> _leaves;
+        Signal<int>? _open;
         readonly Action<string> _commit;
         readonly Func<RowStamp> _stamp;
         readonly Func<Signal<string>> _draftCell;
@@ -299,10 +303,11 @@ public readonly partial struct Playlist
             _stamp = Stamp;
             _begin = Begin;
             _save = () => Commit(_draft.Peek());
-            _cancel = () => _editing.Value = false;
+            _cancel = () => Edit(false);
             _commit = Commit;
             _clearSaved = () => { if (_status.Peek() == 2) _status.Value = 0; };
             _takeIntent = () => { if (!_description && PlaylistCreateIntent.Take(new Playlist(_slot).Uri.Text)) Begin(); };
+            _leaves = () => _cancel;
             _draftCell = () => _draft;
             _accent = () => AccentOf(new Playlist(_slot));
         }
@@ -329,6 +334,8 @@ public readonly partial struct Playlist
             int status = _status.Value;
             string text = _description ? Entities.Strings.Resolve(p.DescriptionId) : TitleOf(p);
 
+            _open = UseContext(OpenEditors);
+            UseEffect(_leaves, DepKey.Empty);
             UseEffect(_takeIntent, DepKey.From(props.Slot));          // item 37: a create that navigated opens IN edit mode
             UseTimeout(_clearSaved, SavedHoldMs, DepKey.From(status)); // the "Saved" chip leaves ≈1.8 s later (frame clock)
 
@@ -343,7 +350,15 @@ public readonly partial struct Playlist
             if (!p.EditableMetadata) return;
             _startedWith = _description ? Entities.Strings.Resolve(p.DescriptionId) : TitleOf(p);
             _draft.Value = _startedWith;
-            _editing.Value = true;
+            Edit(true);
+        }
+
+        /// <summary>Opens or closes the field, and tells the head it stands in before that lays it out.</summary>
+        void Edit(bool on)
+        {
+            if (_editing.Peek() == on) return;
+            _editing.Value = on;
+            if (_open is { } open) open.Value = open.Peek() + (on ? 1 : -1);
         }
 
         /// <summary>Enter / blur / Save. An empty (title) or unchanged trimmed value is discarded; the write carries the
@@ -351,7 +366,7 @@ public readonly partial struct Playlist
         void Commit(string value)
         {
             if (!_editing.Peek()) return;
-            _editing.Value = false;
+            Edit(false);
             string next = (value ?? "").Trim();
             if (string.Equals(next, _startedWith.Trim(), StringComparison.Ordinal) || (!_description && next.Length == 0)) return;
             var status = _status;

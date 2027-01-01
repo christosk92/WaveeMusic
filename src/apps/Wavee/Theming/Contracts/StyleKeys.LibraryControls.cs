@@ -8,6 +8,7 @@
 //
 // The core keeps every signal (they are the persisted library prefs); a template reads and writes them and builds nothing else.
 
+using FluentGpu.Controls;
 using FluentGpu.Dsl;
 using FluentGpu.Foundation;
 using FluentGpu.Signals;
@@ -51,9 +52,28 @@ public sealed record LibraryControlsStyle(
 /// <param name="PaneTrail">The panes' right inset: their last ink and control plates end this far in from the card's right edge, on the head's own trail.</param>
 public sealed record LibraryNavMetrics(Element LeadAir, float ItemLead, float RowArtLead, float PaneTrail)
 {
+    /// <summary>How wide <c>LeadAir</c> rests: what it takes from the room the navigator column has beside the pane. Contract addition (0.4.5).</summary>
+    public float LeadW { get; init; }
+
+    /// <summary>How the navigator column goes to the next width the page has room for (an open panel narrows the page): on the clock of <c>LeadAir</c>, which steps with the same
+    /// change, or the one swells while the other still moves. Null: <see cref="LibraryPageProps.LeftWMotion"/>. Contract addition (0.4.5).</summary>
+    public LayoutTransition? WidthMotion { get; init; }
+
     /// <summary>Where the structure's episode row (<see cref="StyleKeys.EpisodeRow"/>) stands its art in from its plate: Your Episodes' table hangs its row plates this far
     /// left of G, so their art stands on G as a list row's does. 0: <see cref="RowArtLead"/>. Contract 1.112.</summary>
     public float EpisodeArtLead { get; init; }
+
+    /// <summary>How far Your Episodes ends in from the card's right edge, where the structure draws its own list there: 0, and its rows inset themselves, so its
+    /// scrollbar stands on the card's edge as the panes' do. Null: <see cref="PaneTrail"/>, which the track table ends on. Contract addition (0.4.5).</summary>
+    public float? EpisodeTrail { get; init; }
+
+    /// <summary>What marks a podcast with a new episode in the shows list, drawn for the row it is given: an element of ONE size, marked or not, in a column of its own at the row's end
+    /// (null: the rows have none). Comes with <see cref="LibraryTierPolicy.NewEpisodeMarks"/>. Contract addition (0.4.5).</summary>
+    public Func<BoundItemScope<LibraryNavItem>, Element>? NewMark { get; init; }
+
+    /// <summary>What says how far a book is in the audiobooks list, drawn for the row it is given: at the end of the author's line, which gives way to it (a compact row's one line is its
+    /// title), no taller than that line (null: the rows have none). Comes with <see cref="LibraryTierPolicy.BookProgressMarks"/>. Contract addition (0.4.5).</summary>
+    public Func<BoundItemScope<LibraryNavItem>, Element>? BookMark { get; init; }
 
     /// <summary>The bound list row's chrome pads its content this far in from the plate (the engine's WinUI ListViewItem: Padding 16,0,12,0), so a row's art
     /// stands <see cref="RowArtLead"/> in when its content sits <c>RowArtLead - ChromeContentPad</c> from the chrome's content edge.</summary>

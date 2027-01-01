@@ -430,7 +430,7 @@ internal sealed class WinUiPanelFrame : Component
     bool _motionSeeded;
     bool _shownOpen;
     PanelMode? _shownBody;
-    float _closedAt;
+    float _closedAt, _sheetWay = 1f;
     PanelPlacement _seededPlacement;
     Action<RectF>? _onBounds;
     Action<KeyEventArgs>? _onKey;
@@ -504,6 +504,7 @@ internal sealed class WinUiPanelFrame : Component
                     && _seededPlacement != PanelPlacement.Sheet;
                 _motionSeeded = true;
                 _seededPlacement = placement;
+                _sheetWay = offCanvas;
                 anim.Animate(Context.HostNode, sheet ? AnimChannel.TranslateX : AnimChannel.TranslateY, 0f, 0f, 1f, Easing.Linear);
                 anim.Animate(Context.HostNode, channel, target, target, 1f, Easing.Linear);
                 if (crossfade) anim.Animate(Context.HostNode, AnimChannel.Opacity, 0f, 1f, F.CrossfadeMs, Easing.Linear);
@@ -517,6 +518,9 @@ internal sealed class WinUiPanelFrame : Component
                 : Context.Scene is { } scene
                 ? (sheet ? scene.Paint(Context.HostNode).LocalTransform.Dy : scene.Paint(Context.HostNode).LocalTransform.Dx)
                 : (open ? offCanvas : 0f);
+            // A sheet's way out is the window's height, and it keeps its share of the way when that changes: a closed one stands at the new foot at once. Gliding there, it
+            // stood over the play bar of a window that had become taller until it had caught up.
+            if (sheet) (from, _sheetWay) = (from * offCanvas / _sheetWay, offCanvas);
             // Opening from rest: from the edge at the width it opens at (a pane a drag closed at 270 reopens at 360 from 360 out, not 270).
             if (open && !sheet && _closedAt > 0f && MathF.Abs(from - _closedAt) < 0.5f && target == 0f && Context.Scene is { } s2)
                 from = MathF.Max(from, s2.AbsoluteRect(Context.HostNode).W);

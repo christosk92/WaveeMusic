@@ -31,8 +31,8 @@ public sealed partial class WinUiStructure
 ```
 
 The registrars are `RegisterFrame` (W2a), `RegisterNav` (W2b), `RegisterLists` (W3), `RegisterPlayer` (W4a), `RegisterStage` (W4b),
-`RegisterStageMore` (W4c), `RegisterDiscovery` (W5), `RegisterDetail` (W6a: album, artist, discography), `RegisterEntities` (W6b: playlist,
-Liked, show, episode, concerts), `RegisterCollection` (W7), `RegisterOverlays` (W8a) and `RegisterScreens` (W8b). `WinUiStructure.RegisterOwn`
+`RegisterDiscovery` (W5), `RegisterDetail` (W6a: album, artist, discography), `RegisterEntities` (W6b: playlist, Liked, show, episode,
+concerts), `RegisterCollection` (W7), `RegisterOverlays` (W8a) and `RegisterScreens` (W8b). `WinUiStructure.RegisterOwn`
 runs them all, then `CommonBlocks.Register` (W8b may hand it WinUI's own module page through the `ModulePage` partial). Template ids start with `winui.`.
 
 **The stand-in (until W9).** `WinUiTheme.Create()` gives the structure Classic's registration as a stand-in: `Register` registers WinUI's
@@ -62,9 +62,9 @@ ExpandedModeThresholdWidth, plus Huge), each committing at the line on widening 
 Standard 1008-1919, Huge from 1920; narrowing commits below 617 / 984 / 1896). **No Huge 4K edge** (P6 D3): 3840 is Huge with more
 columns, and `WinUiTiers.Frame(Huge4K)` is Huge's record. Height: Short below 720, held 24. ShortFloor 170 (330 less the 40 + 48 title
 rows and the 72 bar). A family adds its own ladders and rungs (its in-page content breakpoints: 560, 860, 900, 1100 ...) in
-`Rules\Tiers.<Family>.cs` through the partial hooks `Ladders<Family>` / `Rungs<Family>` (Frame, Nav, Lists, Player, Stage, Discovery,
-Detail, Entities, Collection, Overlays, Screens); they run inside `WinUiTiers.Policy`'s initializer, so keep their numbers in their own
-class.
+`Rules\Tiers.<Family>.cs` through the partial hooks `Ladders<Family>` / `Rungs<Family>` (Frame, Nav, Lists, Player, Discovery, Detail,
+Entities, Collection, Overlays, Screens; the Stage pair has no user: the full screen and the mini player read no tier); they run inside
+`WinUiTiers.Policy`'s initializer, so keep their numbers in their own class.
 
 | window tier | content inset (x / top) | title bar, tabs on (off) | play bar | nav pane (Automatic) |
 |---|---|---|---|---|
@@ -81,8 +81,9 @@ Zune's, so the tier harness reads the stand-in frame and WinUI's; `winui.page.ti
 Small forces the rail and Compact the overlay; Expanded: Small forces nothing; Compact: the rail at Small, while holding it at Standard
 and Huge needs W2b, because a band that forces nothing follows the user's collapse); the list policy's artwork from `artworkInRows`. Every
 other policy starts at the core default and passes through its family's partial hook in `Rules\WinUiPolicies.<Family>.cs`: `NavPolicy`
-(W2b), `FramePolicy` (W2a), `PanelPolicyFor` and `PlayerPolicy` (W4a), `StagePolicyFor` (W4b, W4c), `ListsPolicy` (W3), `DetailPolicyFor`
-(W6a, W6b), `ArtistPolicy` (W6a), `CollectionPolicy` (W7), `ArtworkPolicy` (W1, W9), `OverlaysPolicy` (W8a).
+(W2b), `FramePolicy` (W2a), `PanelPolicyFor` and `PlayerPolicy` (W4a), `ListsPolicy` (W3), `DetailPolicyFor` (W6a, W6b), `ArtistPolicy`
+(W6a), `CollectionPolicy` (W7), `ArtworkPolicy` (W1, W9), `OverlaysPolicy` (W8a). The stage policy is a constant of `WinUiPolicies`: the
+default plan, with a music video as the full screen's picture (`VideoStage`).
 
 **Owner answers the hooks implement.** Q2: no page cap at Huge or 4K (grids and tables fill; only reading text caps at 760, SettingsCards
 at 1000 / 1200). Q4: the nav pane stays docked beside a docked side pane at Standard (280 + 340 + 480 fits from 1100); the board's rail
@@ -200,9 +201,28 @@ composition (`ThemeHost.Apply(new OptionChange(WinUiTheme.Id, ...))`); Classic's
 order, Filter, Select as flat Body 14 words with r4 hover plates; the selection mode is the card (white 5 %, r8), the accent tint at Compact; the page bar's
 lead is empty (the hero owns Play and Shuffle: W6a); the unavailable-songs bar is the InfoBar card.
 
-**Lyrics.** `LyricsLinesStyle.StageDepthBlur = true` (the stage's far lines blur); the wipe and the romanization line are the core's.
+**Lyrics.** The lines are the side pane's (`WinUiLyricsLines`, `WinUiPaneLyrics`): the sung line a quarter of the way down
+(`LyricsLinesStyle.Rail`, `WinUiPaneLyricsRules.Form`), every other one faded by its distance and blurred at the user's strength; the wipe
+and the second line are the core's. The two players' rows are shared (`CommonPlayerLyrics`; the players' section below).
 
 **Core seams added (contract 1.52, additive).** `DetailTableTier.HeartTrailing`, `KeepDuration`, `VersionsLane` and `DurationWidth` (the 72 / 80 time lane); `Track.ColumnSet.DurationKept` and `DurationWidth`.
+
+## The two players
+
+The full screen and the mini player are one design for every theme, drawn in `Themes\Common` (`theming.md`, "The full-screen and the mini
+player"). WinUI registers both and states its look in `Rules\WinUiPlayerRules.cs`; it has no view of its own for either.
+
+- **The full screen** (`WinUiStructure.Stage.cs`: `CommonStage.Register(views, "winui.stage", WinUiPlayerRules.Stage, CommonPlayerLyricsRules.Fluent)`)
+  wears the look Classic wears too (`CommonPlayerLook.Fluent`) in WinUI's corners: a picture 8, a control 4, a list row's plate 5, a
+  settings sheet 8.
+- **The progress line** is WinUI's slider, drawn by `CommonPlayerRail.Draw` from a `PlayerRailLook`: a 4 track and the ring thumb, 20 with a
+  10 accent dot (14 and 7 between the mini player's times) in the control's solid fill. The volume and the settings' sliders take the same.
+- **The mini player** (`WinUiStructure.Player.cs`: `CommonMini.Register(views, "winui.player.mini", WinUiPlayerRules.Mini)`): a picture's
+  corner 4, a ground at 82 % over the window's Acrylic, slot 1 of the stored "Colour from the cover" (on by default).
+- **The play bar** ends in the two players' buttons, `winui-bar-mini` then `winui-bar-expand`, from the Full level; below it both are rows
+  of the "..." menu.
+
+Of the video surfaces `Video.Pip` is WinUI's own (`Views\Video\WinUiVideoPip.cs`); the others come from the stand-in.
 
 ## W8b: the screens
 

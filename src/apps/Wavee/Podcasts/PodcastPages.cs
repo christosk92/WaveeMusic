@@ -6,11 +6,12 @@
 //
 // Each host is a `[CoreHost]` in its own file: `PodcastPages.Show.cs`, `PodcastPages.Episode.cs`, `PodcastPages.Audiobook.cs`.
 //
-// THE LIBRARY'S COLUMN (`LibraryPane`). A book picked in the library is the page its route opens (owner, 2026-11-18: one screen per subject). A podcast
-// picked there is a plain list of its episodes and nothing more (owner, 2026-11-29: "its great for the detail page but here just a simple list"):
-// `LibraryEpisodesScreen` (`PodcastPages.LibraryList.cs`); the show's own page stays its route's, reached from the show row's menu (Open). Either is
-// drawn in the tiers of the COLUMN (`PaneHost`): the content tier and the content-line rungs resolved from the column's own width through the active
-// policy, the window's and the height's tiers kept.
+// THE LIBRARY'S COLUMN (`LibraryPane`). A podcast picked in the library is a plain list of its episodes (owner, 2026-11-29: "its great for the detail page
+// but here just a simple list"): `LibraryEpisodesScreen` (`PodcastPages.LibraryList.cs`). A book picked there is `AudiobookScreen`, as on its route, under the
+// column's own key (`ViewKeys.LibraryBookChapters`): Classic and Zune draw the book's page (owner, 2026-11-18: one screen per subject), WinUI its chapters
+// under a small head, as it draws a podcast (owner, 2026-12-30). The subject's own page stays its route's, reached by "Open show" / "Open book" where the
+// structure heads the column and by the list row's menu (Open). Either is drawn in the tiers of the COLUMN (`PaneHost`): the content tier and the
+// content-line rungs resolved from the column's own width through the active policy, the window's and the height's tiers kept.
 
 using FluentGpu.Dsl;
 using FluentGpu.Foundation;
@@ -31,7 +32,7 @@ public static partial class PodcastPages
         return Embed.Comp(new RouteProps(route.Subject, routeKey, false), static () => new RouteHost()) with { Key = "show-page:" + routeKey };
     }
 
-    /// <summary>The library's detail column for the show or book <paramref name="show"/>: a podcast's plain episode list, or the book's own page, in the
+    /// <summary>The library's detail column for the show or book <paramref name="show"/>: a podcast's plain episode list, or the book, in the
     /// column's tiers. NO key: the host stays mounted across a selection change (it keeps the column's measured width, so the next list mounts in its
     /// tier at once); what it holds is keyed per subject, as a route's page is.</summary>
     public static Element LibraryPane(Show show)
@@ -46,6 +47,18 @@ public static partial class PodcastPages
     {
         string routeKey = Shell.NameOf(route);
         return Embed.Comp(new RouteProps(route.Subject, routeKey, true), static () => new RouteHost()) with { Key = "episode-page:" + routeKey };
+    }
+
+    /// <summary>Asks again for a show or book that did not come: all its page asks as it opens (<see cref="Open(Show, bool)"/>), what failed included.</summary>
+    /// <param name="trailer">See <see cref="Ask"/>.</param>
+    internal static void Retry(EntityUri subject, bool trailer = false)
+    {
+        if (!subject.IsValid || Entities.Show(subject) is not { IsValid: true } show) return;
+        Entities.Refresh(Entities.Current.Shows, [show.Slot], (uint)PageGroups);
+        if (show.IsAudiobook) Entities.Refresh(Entities.Current.Shows, [show.Slot], (uint)ShowFields.Book);
+        Entities.RefreshEdge(FetchEdge.ShowEpisodes, show.Slot);
+        Fetch.Resume(show.Id);   // and its episodes, if Spotify refused them
+        Open(show, trailer);
     }
 
     /// <param name="List">The library's column: a podcast is its plain episode list (<see cref="LibraryEpisodesScreen"/>), not its page.</param>
@@ -101,16 +114,26 @@ public static partial class PodcastPages
     /// <summary>The props every page host reads: the subject and the route key.</summary>
     internal sealed record HostProps(EntityUri Subject, string RouteKey);
 
-    /// <summary>Picks the page: for a show, whether it is an audiobook; in the library's column a podcast is its plain list.</summary>
+    /// <summary>Picks the page: for a show, whether it is an audiobook; in the library's column a podcast is its plain list. When the connection comes
+    /// back it asks for what the page on screen lacks.</summary>
     sealed class RouteHost : Component
     {
+        GroupState _headNoted = GroupState.Unasked;
+        IReadSignal<bool>? _onScreen;
+        bool _online = true;
+        Action? _reconnected, _ask;
+
         public override Element Render()
         {
             var p = UseProps<RouteProps>();
             var host = new HostProps(p.Subject, p.RouteKey);
             if (p.Episode) return Embed.Comp(host, static () => new PodcastEpisodeScreen()) with { Key = "podcast-episode" };
             _ = Entities.ScopeEpoch.Value;
+            _ask ??= () => Ask(Entities.Show(p.Subject), trailer: !p.List);
+            _onScreen = UseIsActive();
+            UseEffect(_reconnected ??= Reconnected);
             var show = Entities.Show(p.Subject);
+            NoteHead(p.RouteKey, show.IsValid ? HeadStateOf(show) : GroupState.Unasked);
             // A single-child slot ignores its child's key: the keyed page sits in a plain column so that a show turning out to be a book swaps hosts.
             Element page = show.IsValid && show.IsAudiobook
                 ? Embed.Comp(host, static () => new AudiobookScreen()) with { Key = "podcast-audiobook" }
@@ -119,12 +142,30 @@ public static partial class PodcastPages
                     : Embed.Comp(host, static () => new PodcastShowScreen()) with { Key = "podcast-show" };
             return new BoxEl { Direction = 1, Grow = 1f, Children = [page] };
         }
+
+        /// <summary>The session is Online again. The planner repeats what was refused or never sent, not what ran out of its tries, so the show or book on
+        /// screen asks for that itself (an episode's page has its own); a kept one does as it comes back. Auto-tracked on the session alone.</summary>
+        void Reconnected()
+        {
+            bool online = Spotify.Status.Value == Spotify.SessionPhase.Online, back = online && !_online;
+            _online = online;
+            if (back && _onScreen!.Peek()) Reactive.Untrack(_ask!);
+        }
+
+        /// <summary>`page.failed`, once each time the show or book stops coming (a Retry that asks again clears the note).</summary>
+        void NoteHead(string route, GroupState head)
+        {
+            GroupState stopped = PageReadiness.Stopped(head) ? head : GroupState.Unasked;
+            if (stopped == _headNoted) return;
+            _headNoted = stopped;
+            if (stopped != GroupState.Unasked) PageReadiness.NoteFailed(route, "show.head", stopped);
+        }
     }
 
     /// <summary>The measured-width step of the library's column: a resize re-resolves the column's tiers once per step, never per pixel.</summary>
     const float PaneWidthQuantum = 8f;
 
-    /// <summary>The library's detail column around a podcast's list or a book's page. It measures the column, resolves the tiers a column that wide is
+    /// <summary>The library's detail column around a podcast's list or a book. It measures the column, resolves the tiers a column that wide is
     /// drawn in and provides them in place of the window's (<see cref="ThemeFactsContext.Signal"/>); a page's row-2 publications are dropped (the
     /// library is the route, <see cref="PageChromeSink.None"/>). What it holds mounts once the column has a width: it is never drawn a frame in the
     /// window's tiers first. Like <see cref="RouteHost"/> it builds no look: two bare boxes that hold the column's place.</summary>
@@ -172,7 +213,7 @@ public static partial class PodcastPages
             };
         }
 
-        /// <summary>The shown book's own page (the stable verb the embedded page's head and its "View details" link call).</summary>
+        /// <summary>The shown show's or book's own page (the stable verb the column's head and its link call).</summary>
         void OpenFull()
         {
             if (_subject.IsValid) Shell.GoTo(Shell.For(_subject));

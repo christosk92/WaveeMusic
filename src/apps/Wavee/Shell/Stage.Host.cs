@@ -1,12 +1,9 @@
 // ── Shell/Stage.Host.cs ────────────────────────────────────────────────────────────────────────────────────────────
-// Stage.Diagnostics — the structured log events (stage.enter/exit, viz.lease, viz.analysis, viz.pick) and the snapshot
+// Stage.Diagnostics — the structured log events (stage.enter/exit/picture/panel, viz.lease, viz.analysis, viz.pick) and the snapshot
 // the Diagnostics page's "Fullscreen & visualizer" card reads
 //
 // Role: SHELL
 // Owner: K
-// Wave: 7
-// Budget: 120 lines
-// Spec: docs/plans/wavee/fullscreen-flagship-implementation.md §4.10b, §4.14
 
 using FluentGpu.Signals;
 
@@ -20,11 +17,11 @@ public static partial class Stage
         public const string Category = "stage";
         public static readonly Signal<int> Version = new(0);
         public static bool IsOpen { get; private set; }
-        public static Mode LastMode { get; private set; }
+        public static PictureKind LastPicture { get; private set; }
+        public static PaneKind LastPane { get; private set; }
         public static Visualizer.Tier LastTier { get; private set; }
         public static Visualizer.Source LastSource { get; private set; }
         public static Visualizer.Kind LastKind { get; private set; }
-        public static VizLayout LastLayout { get; private set; }
         public static long EnteredAtMs { get; private set; }
 
         static void Bump() => Version.Value = Version.Peek() + 1;
@@ -33,7 +30,7 @@ public static partial class Stage
         {
             IsOpen = true; EnteredAtMs = FrameTime.NowMs;
             Log.Event(WaveeLogLevel.Info, Category, "stage.enter", "fullscreen stage opened via " + cause,
-                fields: [WaveeLogField.Of("cause", cause), WaveeLogField.Of("mode", LastMode.ToString()), WaveeLogField.Of("kind", LastKind.ToString())]);
+                fields: [WaveeLogField.Of("cause", cause), WaveeLogField.Of("picture", LastPicture.ToString()), WaveeLogField.Of("kind", LastKind.ToString())]);
             Bump();
         }
 
@@ -42,24 +39,25 @@ public static partial class Stage
             IsOpen = false;
             long dwellMs = EnteredAtMs == 0 ? 0 : FrameTime.NowMs - EnteredAtMs;
             Log.Event(WaveeLogLevel.Info, Category, "stage.exit", "fullscreen stage closed via " + cause, elapsedMs: dwellMs,
-                fields: [WaveeLogField.Of("cause", cause), WaveeLogField.Of("mode", LastMode.ToString())]);
+                fields: [WaveeLogField.Of("cause", cause), WaveeLogField.Of("picture", LastPicture.ToString())]);
             Bump();
         }
 
-        public static void NoteMode(Mode mode)
+        /// <summary>The DRAWN picture changed (a pick, a word, a song without a video, a Canvas or a photo).</summary>
+        public static void NotePicture(PictureKind picture)
         {
-            if (LastMode == mode) return;
-            LastMode = mode;
-            Log.Event(WaveeLogLevel.Debug, Category, "stage.mode", "stage mode " + mode, fields: [WaveeLogField.Of("mode", mode.ToString())]);
+            if (LastPicture == picture) return;
+            LastPicture = picture;
+            Log.Event(WaveeLogLevel.Debug, Category, "stage.picture", "stage picture " + picture, fields: [WaveeLogField.Of("picture", picture.ToString())]);
             Bump();
         }
 
-        /// <summary>The EFFECTIVE layout changed (a pick, a [ / ] step, an artist without a header, Compact): gated like the mode.</summary>
-        public static void NoteLayout(VizLayout layout)
+        /// <summary>The DRAWN panel changed (a word, the list of pictures, a song without lyrics).</summary>
+        public static void NotePane(PaneKind pane)
         {
-            if (LastLayout == layout) return;
-            LastLayout = layout;
-            Log.Event(WaveeLogLevel.Debug, Category, "stage.layout", "stage layout " + layout, fields: [WaveeLogField.Of("layout", layout.ToString())]);
+            if (LastPane == pane) return;
+            LastPane = pane;
+            Log.Event(WaveeLogLevel.Debug, Category, "stage.panel", "stage panel " + pane, fields: [WaveeLogField.Of("panel", pane.ToString())]);
             Bump();
         }
 

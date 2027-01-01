@@ -67,6 +67,9 @@ public readonly partial struct Album
         /// and a 13th tile is past the horizontal scroller's reach anyway.</summary>
         const int AlsoByCap = 12;
 
+        /// <summary>What the pane asks of every listed track, and what its Retry asks again.</summary>
+        const TrackFields RowGroups = TrackFields.Row | TrackFields.Audio | TrackFields.Tags | TrackFields.Video;
+
         int _slot, _shimRows, _keySlot = int.MinValue;
         uint _keyEpoch;
         float _rowH = Track.RowMetrics.RowHeight;
@@ -109,6 +112,7 @@ public readonly partial struct Album
                 // page was refreshed (`album.pane.state state=1 edge=2 untitled=1`, 2026-09-18). This effect is keyed on
                 // the slot, so it is the one place guaranteed to run once per selection.
                 DemandRowsNow();
+                Fetch.Resume(a.Id);   // picked, or its Retry: what Spotify refused of the album is asked for once more
             };
             _demandRows = () =>
             {
@@ -125,9 +129,16 @@ public readonly partial struct Album
             _open = () => { var a = new Album(_slot); if (a.IsValid) Shell.GoTo(Shell.For(a.Uri, a.Title)); };
             _retry = () =>
             {
-                // The edge first (a failed list is what the strip is about), then the epoch: the row demand re-runs on
-                // it and the planner clears Table.Failed as each group is re-asked, so the verdict re-derives itself.
-                if (Entities.Current.Edges.AlbumTracks.IsFailed(_slot)) Entities.RefreshEdge(FetchEdge.AlbumTracks, _slot);
+                // What the strip is about, a failed list, a failed row batch or a credit without a name: each asked again
+                // through Refresh, which clears its failure, so the verdict re-derives itself (never Ensure: the planner
+                // leaves what Spotify refused, or what is out of reach, alone). Then the epoch: both demands re-run for the
+                // rest, with what was refused of it (the album's own facts).
+                var scope = Entities.Current;
+                var a = new Album(_slot);
+                if (scope.Edges.AlbumTracks.IsFailed(_slot)) Entities.RefreshEdge(FetchEdge.AlbumTracks, _slot);
+                var slots = a.TrackSlots;
+                if (slots.Length > 0) Entities.Refresh(scope.Tracks, slots, (uint)RowGroups);
+                DemandCredits(scope, slots, retry: true);
                 _retryEpoch.Value = _retryEpoch.Peek() + 1;
             };
             _menu = () => { var a = new Album(_slot); return a.IsValid ? HeroMenu(a, _overlay) : null; };   // the page's hero menu, lifted (§5.0)
@@ -147,7 +158,7 @@ public readonly partial struct Album
             if (!a.IsValid) return;
             var slots = a.TrackSlots;
             if (slots.Length > 0)
-                Entities.Ensure(MemoryMarshal.Cast<int, Track>(slots), TrackFields.Row | TrackFields.Audio | TrackFields.Tags | TrackFields.Video);
+                Entities.Ensure(MemoryMarshal.Cast<int, Track>(slots), RowGroups);
             // PAGE A PARTIAL LIST — the full page's own rule (Album.Page.cs:362). `_demand` only asks an UNKNOWN edge (an
             // ask that failed must not re-arm itself), so without this a release whose first page answered stayed Partial
             // forever. `_demandRows` reads the edge's Changed, so each landed page asks for the next one from the count it
@@ -362,7 +373,7 @@ public readonly partial struct Album
         /// Nobody else demands them, so before this a track's credit line held ids and no names for the life of the pane.
         /// Deduped in place against the reused buffer: an album's rows share a handful of artists, and a duplicate is a
         /// wasted plan entry. One call, not one per row — the planner batches what it is handed (P4).</summary>
-        void DemandCredits(Scope scope, ReadOnlySpan<int> tracks)
+        void DemandCredits(Scope scope, ReadOnlySpan<int> tracks, bool retry = false)
         {
             int n = 0;
             for (int i = 0; i < tracks.Length; i++)
@@ -378,7 +389,9 @@ public readonly partial struct Album
                     _credits[n++] = slot;
                 }
             }
-            if (n > 0) Entities.Ensure(scope.Artists, _credits.AsSpan(0, n), (uint)ArtistFields.Identity);
+            if (n == 0) return;
+            if (retry) Entities.Refresh(scope.Artists, _credits.AsSpan(0, n), (uint)ArtistFields.Identity);
+            else Entities.Ensure(scope.Artists, _credits.AsSpan(0, n), (uint)ArtistFields.Identity);
         }
 
         /// <summary>The pane's verdict, in the log, ON TRANSITION — every input the rule took, so "skeleton forever" is a

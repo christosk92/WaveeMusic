@@ -259,6 +259,7 @@ public static partial class Spotify
                 IdentityTraitKind => (uint)ShowFields.Authors,
                 DirectSalesKind => (uint)ShowFields.Sales,
                 AudiobookGenreKind => (uint)ShowFields.Genres,
+                (int)Ext.Publishing => (uint)ShowFields.Latest,
                 _ => 0u,
             },
             EntityKind.Episode => kind == EntityCappingKind ? (uint)EpisodeFields.Capping : 0u,

@@ -2,8 +2,8 @@
 //
 // T10c1 publishes the library page (`Pages.Library`: the albums / artists / podcasts / audiobooks master-detail) and its three panes: the album pane
 // (`Library.AlbumPane`), the artists' reader (`Library.ArtistReader`) and the Your Episodes page (`Library.SavedEpisodes`). A picked podcast is a plain
-// list of its episodes (`Library.ShowEpisodes`, owner 2026-11-29: "here just a simple list"); a picked audiobook is the route's own page
-// (`PodcastPages.LibraryPane`: `Pages.Audiobook`, `ViewKeys.PodcastPages.cs`).
+// list of its episodes (`Library.ShowEpisodes`, owner 2026-11-29: "here just a simple list"), a picked audiobook its chapters or the book's whole page
+// (`Library.BookChapters`); `PodcastPages.LibraryPane` mounts both.
 //
 // What stays core: the library data (the relations, the rows, the demand), the navigator's shape memo (filter, sort, the letter groups, the a-z gate, the
 // mount identity), the selection and its persistence (`LibraryViewPrefs`), the search matcher and its selection commit, the collapse state, the readiness of
@@ -28,13 +28,21 @@ public static partial class ViewKeys
     /// Props: <see cref="LibraryArtistReaderProps"/>.</summary>
     public static readonly ViewKey<LibraryArtistReaderProps> LibraryArtistReader = new("Library.ArtistReader");
 
-    /// <summary>Your Episodes: the listen-later list. The states above the table (loading, empty, failed) and the table's seed. Mounted by `SavedEpisodesReader`.
+    /// <summary>Your Episodes: the listen-later list. The states above the table (loading, empty, failed) and the table's seed (Classic); or a list of the structure's own over the
+    /// same episodes as plain rows (Zune's feed, WinUI's groups). Mounted by `SavedEpisodesReader`.
     /// Props: <see cref="LibrarySavedEpisodesProps"/>.</summary>
     public static readonly ViewKey<LibrarySavedEpisodesProps> LibrarySavedEpisodes = new("Library.SavedEpisodes");
 
-    /// <summary>The podcasts library's detail column for a picked show: its episodes as a plain virtualised list, newest first, one compact row each (the
-    /// play state on hover and on the playing row, the title, one quiet meta line, a thin bar while in progress, the "…" on hover). Nothing else: the
-    /// show's own page keeps the hero, the actions, About, the filters and the month groups (owner, 2026-11-29). Mounted by <c>LibraryEpisodesScreen</c>.
+    /// <summary>The podcasts library's detail column for a picked show: its episodes as one virtualised list of compact rows (owner, 2026-11-29: a simple
+    /// list; the show's own page keeps the hero, About, the filters and the month groups). Classic and Zune draw the rows alone; WinUI heads them with
+    /// the show (cover, name, how much is left), its Resume and "Open show" (owner, 2026-12-30). Mounted by <c>LibraryEpisodesScreen</c>.
     /// Props: <see cref="LibraryShowEpisodesProps"/>.</summary>
     public static readonly ViewKey<LibraryShowEpisodesProps> LibraryShowEpisodes = new("Library.ShowEpisodes");
+
+    /// <summary>The audiobooks library's detail column for a picked book, over the same props as the book's own page (<see cref="AudiobookPage"/>). Classic
+    /// and Zune draw that page in the column; WinUI heads the chapters with the book, its Continue and "Open book", and leaves the rest to the page (owner,
+    /// 2026-12-30: the podcast's column and the book's are one). What the column does not draw is on <see cref="AudiobookPageProps.ColumnMenu"/>. Mounted by
+    /// <c>AudiobookScreen</c> where <see cref="PodcastPagePlace.Embedded"/> says so.
+    /// Props: <see cref="AudiobookPageProps"/>.</summary>
+    public static readonly ViewKey<AudiobookPageProps> LibraryBookChapters = new("Library.BookChapters");
 }

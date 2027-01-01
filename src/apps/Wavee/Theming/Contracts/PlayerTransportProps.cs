@@ -1,7 +1,7 @@
 // ── Theming/Contracts/PlayerTransportProps.cs — the transport pieces the bar, the stage and the on-media strip share (leftovers P3) ──
 //
 // THE SEEK RAIL, THE TIME LABELS AND THEIR POPUPS. Three surfaces place the same rail and the same two labels (the player bar,
-// `Player.Bar`; the fullscreen stage's transport card, `Stage.Transport`; the on-media strip, `Player.OnMediaTransport`), each over
+// `Player.Bar`; the full screen's and the mini player's controls; the on-media strip, `Player.OnMediaTransport`), each over
 // its own core host (`Shell.SeekBar` / `Shell.TimeText`, `[CoreHost]`, `Shell\Shell.PlayerBar.UI.cs`), which the surface's props
 // carry as a builder because the per-surface arguments (the chrome feed, the stage's scrub edge, the strip's reveal) are core objects.
 // The hosts keep everything that decides: the scrub controller (the gesture, the pixel dwell, the seek-generation hold, the keyboard

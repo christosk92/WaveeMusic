@@ -4,12 +4,10 @@
 // only.
 //
 //   Page(...)          the page scaffold: ONE scroller (keyed per route) whose content is the cover-tone wash (232, fading out before the list) under the
-//                      page column, and the 48 collapsed header bar OVER the scroller, shown once the page's BarSentinel (placed after the hero) pins
-//                      under it: it fades and drops 8 in over 167 ms on reserved space (it never moves the layout).
-//   BarSentinel(on)    a zero-height marker: put it right after the hero; `on` turns true when the hero has scrolled under the bar.
-//   Bar(...)           the bar itself (WinUI's pinned detail bar, WinUiDetailHero.Bar): a 32 cover, the title (Body Strong) over a caption, the primary
-//                      button at the end, on the card layer with a hairline at its foot. While it shows, the page's content cuts itself at its lower edge
-//                      (a StickyClip engaged with the bar), so nothing scrolls visibly under it and no opaque band is needed.
+//                      page's Column.
+//   Column(...)        the page's column: its pinned head first (`CommonShyHead`: the hero, whose cover, title and button travel into WinUI's 48 bar), then
+//                      the rest between the gutters, cut at the bar's lower edge, so nothing scrolls visibly under it and no opaque band is needed.
+//   BarContent(...)    what a podcast page puts in that bar: its picture, the title over what it is at, its one button.
 //   PinnedBand(...)    a row that pins (a toolbar): it paints NOTHING of its own; `stuck` is Sticky's engaged edge. What scrolls under it must cut
 //                      itself at the band's lower edge (`.StickyClip(line)` on that content), as WinUI's Home facet row and artist pivot do.
 //   PinnedLine(...)    the hairline a pinned row shows at its foot while `stuck` (the row places it, so it can end where its column ends).
@@ -28,6 +26,7 @@
 // No numbers here: `WinUiPodcastKitRules` (Rules/WinUiPodcastRules.cs). No Entities / Playback: every verb comes in as a delegate.
 
 using System.Collections.Immutable;
+using FluentGpu.Animation;
 using FluentGpu.Controls;
 using FluentGpu.Dsl;
 using FluentGpu.Foundation;
@@ -38,6 +37,7 @@ using FluentGpu.Scroll.Runtime;
 using FluentGpu.Signals;
 using FluentGpu.Theming;
 using Wavee.Theming.Contracts;
+using Wavee.Themes.Common;
 using static FluentGpu.Dsl.Ui;
 using K = Wavee.Themes.WinUi.WinUiPodcastKitRules;
 
@@ -63,86 +63,43 @@ internal static class WinUiPodcastKit
 {
     // ══ 1. THE PAGE SCAFFOLD ════════════════════════════════════════════════════════════════════════════════════════════════
 
-    /// <summary>The page: the scroller (key <c>podcast-scroll:</c> + <paramref name="routeKey"/>) over the wash and <paramref name="content"/> (a column
-    /// that already carries the gutters), and <paramref name="bar"/> over it while <paramref name="barOn"/> holds. <paramref name="scroll"/> is the page's
-    /// handle (the caller keeps it, e.g. to jump to a year); <paramref name="viewport"/> receives the scroller's node (for <c>scene.BringIntoView</c>).</summary>
-    public static Element Page(string routeKey, uint tone, IReadSignal<bool> barOn, Element content, Element bar, ScrollHandle? scroll = null,
-        Action<NodeHandle>? viewport = null)
+    /// <summary>The page: the scroller (key <c>podcast-scroll:</c> + <paramref name="routeKey"/>) over the wash and <paramref name="content"/> (its
+    /// <see cref="Column"/>). <paramref name="scroll"/> is the page's handle (the caller keeps it, e.g. to jump to a year); <paramref name="viewport"/>
+    /// receives the scroller's node (for <c>scene.BringIntoView</c>).</summary>
+    public static Element Page(string routeKey, uint tone, Element content, ScrollHandle? scroll = null, Action<NodeHandle>? viewport = null)
     {
-        var wash = K.Wash(tone);
-        Element body = Embed.Comp(new ClipProps(barOn, wash, content), static () => new ClipHost());
-        Element scroller = ScrollView(new BoxEl { Direction = 1, MinWidth = 0f, Children = [body] }) with
+        Element scroller = ScrollView(new BoxEl { Key = "podcast-body", ZStack = true, Direction = 1, MinWidth = 0f, Children = [Wash(tone) with { AlignSelf = FlexAlign.Start }, content] }) with
         {
             Key = "podcast-scroll:" + routeKey, Grow = 1f, ScrollKey = "podcast-scroll:" + routeKey, Handle = scroll,
             EdgeCues = ScrollEdgeCues.None, OnRealized = viewport,
         };
-        Element barLayer = new BoxEl
-        {
-            Direction = 1, Height = K.BarH, AlignSelf = FlexAlign.Start, HitTestPassThrough = true,
-            Children = [Flow.Show(() => barOn.Value, new BoxEl { Key = "podcast-bar", Direction = 1, Enter = K.BarFade, Exit = K.BarFade, Children = [bar] })],
-        };
-        return new BoxEl { Key = "podcast-page:" + routeKey, ZStack = true, Direction = 1, Grow = 1f, MinWidth = 0f, Children = [scroller, barLayer] };
+        return new BoxEl { Key = "podcast-page:" + routeKey, Direction = 1, Grow = 1f, MinWidth = 0f, Children = [scroller] };
     }
 
-    /// <summary>The page body under the bar: the wash and the content, cut at the bar's lower edge only while the bar shows (an engaged StickyClip from the
-    /// first frame would cut the hero's top at rest).</summary>
-    sealed record ClipProps(IReadSignal<bool> BarOn, GradientSpec? Wash, Element Content);
+    /// <summary>The cover's tone behind the top of the page.</summary>
+    public static BoxEl Wash(uint tone) => new() { Key = "podcast-wash", Height = K.WashH, Gradient = K.Wash(tone), HitTestVisible = false };
 
-    sealed class ClipHost : Component
+    /// <summary>The page's column: <paramref name="head"/> (pinned; it carries its own gutters), then <paramref name="rest"/> between the gutters over
+    /// <paramref name="foot"/>, cut at the pinned bar's lower edge. A crossing that steps the head's height glides the rest (<paramref name="ride"/>).</summary>
+    public static Element Column(Element head, float inset, float foot, LayoutTransition ride, params Element[] rest) => new BoxEl
     {
-        public override Element Render()
-        {
-            var p = UseProps<ClipProps>();
-            bool on = p.BarOn.Value;
-            var body = new BoxEl
+        Direction = 1, MinWidth = 0f,
+        Children =
+        [
+            head,
+            new BoxEl
             {
-                Key = "podcast-body", ZStack = true, Direction = 1, MinWidth = 0f,
-                Children =
-                [
-                    new BoxEl { Key = "podcast-wash", Height = K.WashH, AlignSelf = FlexAlign.Start, Gradient = p.Wash, HitTestVisible = false },
-                    p.Content,
-                ],
-            };
-            return new BoxEl { Direction = 1, MinWidth = 0f, Children = [on ? body.StickyClip(K.BarH) : body] };
-        }
-    }
+                Key = "podcast-rest", Direction = 1, MinWidth = 0f, Layout = ride,
+                Children = [new BoxEl { Direction = 1, MinWidth = 0f, Padding = new Edges4(inset, 0f, inset, foot), Children = rest }.StickyClip(K.BarH)],
+            },
+        ],
+    };
 
-    /// <summary>The bar's trigger: a zero-height box pinned under the bar; <paramref name="on"/> is true while it is held there (the hero has gone).</summary>
-    public static Element BarSentinel(Signal<bool> on)
-        => new BoxEl { Key = "podcast-bar-sentinel", Height = 0f, HitTestVisible = false }.Sticky(K.BarH, engaged: on);
-
-    /// <summary>The collapsed header bar: the cover, <paramref name="title"/> over <paramref name="caption"/>, then <paramref name="primary"/>.</summary>
-    public static Element Bar(string? artUrl, string title, string caption, Element primary, float inset, bool captionShown = true)
-    {
-        var words = new List<Element>(2)
-        {
-            BodyStrong(title) with { MaxLines = 1, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f },
-        };
-        if (captionShown && caption.Length > 0)
-            words.Add(Caption(caption) with { MaxLines = 1, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f });
-        return new BoxEl
-        {
-            ZStack = true, Height = K.BarH, HitTestVisible = true, Fill = Prop.Of(static () => Tok.FillCardDefault),
-            Children =
-            [
-                new BoxEl
-                {
-                    Direction = 0, Height = K.BarH, Padding = new Edges4(inset, 0f, inset, 0f), Gap = K.BarGap, AlignItems = FlexAlign.Center,
-                    Children =
-                    [
-                        Controls.Artwork(artUrl, K.BarCover, K.BarCover, K.BarCoverRadius, decodePx: K.BarCoverDecode),
-                        new BoxEl { Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, Justify = FlexJustify.Center, Children = words.ToArray() },
-                        new BoxEl { Shrink = 0f, Children = [primary] },
-                    ],
-                },
-                new BoxEl
-                {
-                    Height = K.BarH, Direction = 1, Justify = FlexJustify.End, HitTestVisible = false,
-                    Children = [new BoxEl { Height = 1f, Fill = Prop.Of(static () => Tok.StrokeDividerDefault) }],
-                },
-            ],
-        };
-    }
+    /// <summary>What a podcast page puts in WinUI's pinned bar (<see cref="WinUiShyBar"/>): its picture (at the bar's cover size), <paramref name="title"/> over
+    /// <paramref name="caption"/> (empty: the title alone), and <paramref name="play"/> where the head's own does not come.</summary>
+    public static WinUiShyBar.Content BarContent(in ShyBar bar, string? artUrl, string title, string caption, Func<Element> play) => new(
+        title, caption.Length > 0 ? caption : null,
+        Controls.Artwork(artUrl, bar.CoverWidth, bar.Cover, K.BarCoverRadius, decodePx: (int)(bar.CoverWidth * K.BarCoverDecode)), K.BarCoverRadius, play) { OwnPlay = play };
 
     /// <summary>A band that pins <paramref name="top"/> below the viewport's edge (a toolbar), <paramref name="height"/> tall. It paints nothing of its own;
     /// <paramref name="stuck"/> is Sticky's engaged edge (its content shows <see cref="PinnedLine"/> from it). <paramref name="scope"/>: the ancestor it
@@ -159,23 +116,10 @@ internal static class WinUiPodcastKit
             Fill = Tok.StrokeDividerDefault, Opacity = Prop.Of(() => stuck.Value ? 1f : 0f),
         }.Skeletonized(false);
 
-    /// <summary>A page whose scroller is a virtualised list (<paramref name="list"/>, an ItemsView carrying its own scroll handle), with
-    /// <paramref name="layers"/> over it (an overlay pane) and the 48 bar over everything while <paramref name="barOn"/> holds.</summary>
-    public static Element ListPage(string routeKey, Element list, Element bar, IReadSignal<bool> barOn, params Element[] layers)
-    {
-        Element barLayer = new BoxEl
-        {
-            Direction = 1, Height = K.BarH, AlignSelf = FlexAlign.Start, HitTestPassThrough = true,
-            // The bar coming and going relayouts this layer alone (a boundary: the page owns its size), never the page around the list.
-            IsolateLayout = true,
-            Children = [Flow.Show(() => barOn.Value, new BoxEl { Key = "podcast-bar", Direction = 1, Enter = K.BarFade, Exit = K.BarFade, Children = [bar] })],
-        };
-        var kids = new Element[layers.Length + 2];
-        kids[0] = list;
-        layers.CopyTo(kids, 1);
-        kids[^1] = barLayer;
-        return new BoxEl { Key = "podcast-page:" + routeKey, ZStack = true, Direction = 1, Grow = 1f, MinWidth = 0f, Children = kids };
-    }
+    /// <summary>A page whose scroller is a virtualised list (<paramref name="list"/>, an ItemsView carrying its own scroll handle and the page's head), with
+    /// <paramref name="layers"/> over it (an overlay pane).</summary>
+    public static Element ListPage(string routeKey, Element list, params Element[] layers)
+        => new BoxEl { Key = "podcast-page:" + routeKey, ZStack = true, Direction = 1, Grow = 1f, MinWidth = 0f, Children = [list, .. layers] };
 
     /// <summary>A description: HTML (paragraphs, lists, bold, links routed in-app or opened through the link policy) or plain text, through the house
     /// renderer, never a tag or an entity on screen. <paramref name="maxLines"/> 0 = all.</summary>
@@ -192,17 +136,33 @@ internal static class WinUiPodcastKit
     // ══ 2. THE SMART SPLITBUTTON ════════════════════════════════════════════════════════════════════════════════════════════
 
     /// <summary>The smart action: <paramref name="label"/> (Pause while <paramref name="pausing"/>) on the main half, the menu on the chevron. Without
-    /// <paramref name="accent"/> it is a standard button (caught up). <paramref name="fill"/>: the main half takes the row's width (Compact).</summary>
+    /// <paramref name="accent"/> it is a standard button (caught up). <paramref name="fill"/>: the main half takes the row's width (Compact).
+    /// <paramref name="shifts"/>: the label can change after the page is up. The button eases to the width of the new one, and in a button as wide as the page the
+    /// glyph glides to its place beside it.</summary>
     public static Element SmartSplit(string key, string label, bool accent, bool pausing, Action play, ImmutableArray<PodcastMenuItem> menu, float height,
-        bool fill = false)
-        => Embed.Comp(new SplitProps(label, accent, pausing, play, menu, height, fill), static () => new SplitHost()) with { Key = key };
+        bool fill = false, bool shifts = false)
+        => Embed.Comp(new SplitProps(label, accent, pausing, play, menu, height, fill, shifts), static () => new SplitHost()) with { Key = key };
 
-    sealed record SplitProps(string Label, bool Accent, bool Pausing, Action Play, ImmutableArray<PodcastMenuItem> Menu, float Height, bool Fill)
+    /// <summary>How much of a <paramref name="height"/>-tall smart split is its menu half, with the divider before it (the pinned bar's own Play does without).</summary>
+    public static float SplitTail(float height) => height + K.SplitGap;
+
+    sealed record SplitProps(string Label, bool Accent, bool Pausing, Action Play, ImmutableArray<PodcastMenuItem> Menu, float Height, bool Fill, bool Shifts)
     {
         public bool Equals(SplitProps? o) => o is not null && Label == o.Label && Accent == o.Accent && Pausing == o.Pausing && Height == o.Height
-            && Fill == o.Fill && Menu.Length == o.Menu.Length && (Menu.IsDefaultOrEmpty || Menu[0].Label == o.Menu[0].Label);
+            && Fill == o.Fill && Shifts == o.Shifts && Menu.Length == o.Menu.Length && (Menu.IsDefaultOrEmpty || Menu[0].Label == o.Menu[0].Label);
         public override int GetHashCode() => HashCode.Combine(Label, Accent, Pausing, Height, Fill, Menu.Length);
     }
+
+    /// <summary>A button as wide as its words, which can change after the page is up ("Play newest", then "Resume"): it eases to the width of the new ones, and what
+    /// stands beside it rides along. The words stand at its start meanwhile, not in the middle of what is left, and a longer one is uncovered by its edge.</summary>
+    public static BoxEl Eased(BoxEl button) => button with
+    {
+        Layout = WinUiDiscoveryMotion.AnswerWidth, Justify = FlexJustify.Start,
+        Children = [new BoxEl { Direction = 0, Gap = button.Gap, AlignItems = FlexAlign.Center, Shrink = 0f, Children = button.Children }],
+    };
+
+    /// <summary><see cref="Design.Reveal.Shift"/> for words: their place, never their size.</summary>
+    static readonly LayoutTransition s_glides = Design.Reveal.Shift with { Channels = TransitionChannels.Position };
 
     sealed class SplitHost : Component, IPropsHost
     {
@@ -243,6 +203,12 @@ internal static class WinUiPodcastKit
                 Key = "smart:play", Height = h, MinWidth = 0f, Shrink = p.Fill ? 1f : 0f, Grow = p.Fill ? 1f : 0f,
                 Corners = new CornerRadius4(r, 0f, 0f, r),
             };
+            // One tree in both forms: a crossing between them re-parents nothing.
+            if (p.Shifts)
+                main = !p.Fill ? Eased(main) : main with
+                {
+                    Children = [new BoxEl { Direction = 0, Gap = main.Gap, AlignItems = FlexAlign.Center, Shrink = 1f, MinWidth = 0f, Layout = s_glides, Children = main.Children }],
+                };
             BoxEl chevron = Button.Create("", _toggle, appearance) with
             {
                 Key = "smart:menu", Width = h, Height = h, MinWidth = 0f, Shrink = 0f, Padding = default, Gap = 0f,
@@ -252,7 +218,7 @@ internal static class WinUiPodcastKit
             _ = open;
             return new BoxEl
             {
-                Direction = 0, Height = h, Gap = 1f, AlignItems = FlexAlign.Center, Shrink = p.Fill ? 1f : 0f, Grow = p.Fill ? 1f : 0f,
+                Direction = 0, Height = h, Gap = K.SplitGap, AlignItems = FlexAlign.Center, Shrink = p.Fill ? 1f : 0f, Grow = p.Fill ? 1f : 0f,
                 MinWidth = 0f, OnRealized = _capture,
                 Children = [main, ToolTip.Wrap(chevron, Loc.Get(Strings.Podcast.Pages.OtherWays))],
             };
@@ -290,24 +256,25 @@ internal static class WinUiPodcastKit
     /// actions always shown.</summary>
     /// <remarks><paramref name="wide"/>: the date and the length stand at the row's end and the description under its title (else the stacked
     /// form). <paramref name="lead"/>: the list's lead row (the newest episode, not started): a card with a headline. <paramref name="numbered"/>:
-    /// the show numbers its episodes, so the row keeps the numeral lane.</remarks>
+    /// the show numbers its episodes, so the row keeps the numeral lane. <paramref name="lands"/> (asked as the row draws): the episode's words come to a row that
+    /// already stands: where they need more room than it kept, it grows to it and its buttons glide along.</remarks>
     public static Element EpisodeRow(PodcastEpisodeVm vm, PodcastRowMode mode, bool description, bool compact, PodcastRowVerbs verbs,
         bool wide = false, bool lead = false, bool numbered = false)
-        => Embed.Comp(new RowProps(vm, null, mode, description, compact, verbs, wide, lead, numbered), static () => new RowHost()) with { Key = "ep:" + vm.Id };
+        => Embed.Comp(new RowProps(vm, null, mode, description, compact, verbs, wide, lead, numbered, null), static () => new RowHost()) with { Key = "ep:" + vm.Id };
 
     /// <summary>The row of a recycled list slot: it reads its episode from <paramref name="vm"/>, so a slot that binds to another episode writes the
     /// row's words through its binds and re-renders only when the row's SHAPE changes (its state, its parts, its selection): a fast scroll
     /// realising many rows a frame neither re-renders nor allocates a row per slot.</summary>
     public static Element EpisodeRow(IReadSignal<PodcastEpisodeVm?> vm, PodcastRowMode mode, bool description, bool compact, PodcastRowVerbs verbs,
-        bool wide = false, bool lead = false, bool numbered = false)
-        => Embed.Comp(new RowProps(null, vm, mode, description, compact, verbs, wide, lead, numbered), static () => new RowHost());
+        bool wide = false, bool lead = false, bool numbered = false, Func<bool>? lands = null)
+        => Embed.Comp(new RowProps(null, vm, mode, description, compact, verbs, wide, lead, numbered, lands), static () => new RowHost());
 
     sealed record RowProps(PodcastEpisodeVm? Vm, IReadSignal<PodcastEpisodeVm?>? Source, PodcastRowMode Mode, bool Description, bool Compact,
-        PodcastRowVerbs Verbs, bool Wide, bool Lead, bool Numbered)
+        PodcastRowVerbs Verbs, bool Wide, bool Lead, bool Numbered, Func<bool>? Lands)
     {
         public bool Equals(RowProps? o) => o is not null && Equals(Vm, o.Vm) && ReferenceEquals(Source, o.Source) && Mode == o.Mode
             && Description == o.Description && Compact == o.Compact && ReferenceEquals(Verbs, o.Verbs) && Wide == o.Wide && Lead == o.Lead
-            && Numbered == o.Numbered;
+            && Numbered == o.Numbered && ReferenceEquals(Lands, o.Lands);
         public override int GetHashCode() => HashCode.Combine(Vm?.Id, Mode, Description, Compact, Wide, Lead, Numbered);
     }
 
@@ -317,6 +284,8 @@ internal static class WinUiPodcastKit
     readonly record struct RowShape(PodcastRowState State, float Progress, bool Saved, bool Video, bool Date, bool Length, bool Left, bool Desc,
         bool Selected, bool Playing, bool Lead)
     {
+        /// <summary>The episode's words are here.</summary>
+        public bool Written { get; init; }
         /// <summary>The episode cannot be played (its play button is off) / it carries the lock tag (its words are bound).</summary>
         public bool Blocked { get; init; }
         public bool Locked { get; init; }
@@ -340,6 +309,8 @@ internal static class WinUiPodcastKit
         readonly Signal<PodcastEpisodeVm?> _own = new(null);
         RowProps _p = null!;
         string? _shownId;
+        /// <summary>It was its month's card when it was drawn last (null: it was not drawn).</summary>
+        bool? _led;
         readonly Func<RowShape> _shapeOf;
         readonly Func<string> _title, _date, _length, _desc, _numeral, _numeralSigned, _lock;
         readonly Func<ContextMenuModel?> _menu;
@@ -402,7 +373,7 @@ internal static class WinUiPodcastKit
                 p.Mode == PodcastRowMode.Select && v.Selected.Value == id, v.Playing.Value == id, lead)
             {
                 Blocked = !vm.Playable, Locked = vm.Lock.Length > 0, Explicit = vm.Explicit, Bonus = vm.Bonus, Trailer = vm.Trailer, Transcript = vm.HasTranscript,
-                Art = lead ? vm.StillUrl ?? vm.ArtUrl : null, ArtWide = lead && vm.StillUrl is not null,
+                Art = lead ? vm.StillUrl ?? vm.ArtUrl : null, ArtWide = lead && vm.StillUrl is not null, Written = vm.Title.Length > 0,
             };
         }
 
@@ -433,6 +404,11 @@ internal static class WinUiPodcastKit
             // line of description, a row in progress carries its bar, a played row is one quiet line. A narrow list keeps the stacked form.
             bool lead = s.Lead, rest = !played && !progress;
             bool wide = p.Wide && !p.Compact;
+            bool lands = p.Lands?.Invoke() ?? false;
+            LayoutTransition? shift = lands ? Design.Reveal.Shift : null;
+            // A row with words that turns into its month's card stays itself (any other is swapped for it): they make room for the picture, which fades in beside them.
+            LayoutTransition? turn = lead && _led == false ? shift : null;
+            _led = lead;
 
             float pb = lead ? K.LeadPlay : p.Compact ? K.PlayButtonCompact : K.PlayButton;
             float act = p.Compact ? K.RowActionCompact : K.RowAction;
@@ -465,15 +441,17 @@ internal static class WinUiPodcastKit
             Element? underMeta = null;
             if (lead)
             {
-                Element meta = RowMeta(s, _date, _length, _lock, numeral: p.Numbered && p.Compact ? _numeralSigned : null);
-                if (p.Compact) underMeta = meta; else text.Add(meta);
-                text.Add(title);
-                if (progress) text.Add(RowBar(s.Progress));
+                BoxEl meta = RowMeta(s, _date, _length, _lock, numeral: p.Numbered && p.Compact ? _numeralSigned : null);
+                // Its line is there before its words: a show whose episodes are numbered says so with the first of them, and the card would grow by the line, and then for the words.
+                if (p.Compact) underMeta = meta with { Shrink = 0f, MinHeight = s.Written ? 0f : Caption("").LineHeight };
+                else text.Add(turn is null ? meta : CommonRowsLanding.Joins(meta));
+                text.Add(CommonRowsLanding.Glides("row:title", title, turn));
+                if (progress) text.Add(CommonRowsLanding.Glides("row:bar", RowBar(s.Progress), turn));
                 else if (leadBlurb is not null && !p.Compact) text.Add(leadBlurb);
             }
             else if (!wide)
             {
-                text.Add(title);
+                text.Add(CommonRowsLanding.Glides("row:title", title, null));
                 // A played row is one quiet line; one that carries a tag (the lock, the "E") says it under its title, after its date alone
                 // (the whole line and the tags do not fit a phone's column: the words gave way to a letter).
                 if (!played || s.Tagged) text.Add(RowMeta(s, _date, _length, _lock));
@@ -481,8 +459,8 @@ internal static class WinUiPodcastKit
             else
             {
                 // A wide row has no meta line (its date and length stand at its end): its tags stand after its title.
-                text.Add(s.Tagged ? TitleWithTags(title, s, _lock) : title);
-                if (progress) text.Add(RowBar(s.Progress));
+                text.Add(CommonRowsLanding.Glides("row:title", s.Tagged ? TitleWithTags(title, s, _lock) : title, null));
+                if (progress) text.Add(CommonRowsLanding.Glides("row:bar", RowBar(s.Progress), null));
                 else if (s.Desc)
                     text.Add(Body("") with { Text = Prop.Of(_desc), MaxLines = 1, Wrap = TextWrap.NoWrap, Trim = TextTrim.CharacterEllipsis, Color = Tok.TextSecondary, MinWidth = 0f });
             }
@@ -503,29 +481,47 @@ internal static class WinUiPodcastKit
                 float coverW = s.ArtWide && !p.Compact ? cover * K.LeadStillAspect : cover;
                 cells.Add(new BoxEl
                 {
-                    Key = "row:cover", Width = coverW, Height = cover, Shrink = 0f, AlignSelf = FlexAlign.Start,
+                    // A still is wider than the square that waited for it: it opens to its width, and the play button goes along with its edge.
+                    Key = "row:cover", Width = coverW, Height = cover, Shrink = 0f, AlignSelf = FlexAlign.Start, Layout = turn is null ? shift : Design.Reveal.Join, ClipToBounds = lands,
                     Children = [Controls.Artwork(s.Art, coverW, cover, K.LeadCoverRadius, decodePx: K.LeadCoverDecode)],
                 });
             }
-            cells.Add(PlayButton(s, pb, hover, _play, strong: lead && rest));
+            cells.Add(PlayButton(s, pb, hover, _play, strong: lead && rest) with { Key = "row:play-tip", Layout = shift });
             if (p.Numbered && !(lead && p.Compact))
-                cells.Add((lead ? R.Type.NumeralLarge("") : R.Type.Numeral("")) with
+            {
+                float lane = lead ? K.NumeralLeadW : K.NumeralW;
+                cells.Add(new BoxEl
                 {
-                    Key = "row:numeral", Text = Prop.Of(_numeral), Width = lead ? K.NumeralLeadW : K.NumeralW, Shrink = 0f, TextAlign = TextAlign.End,
-                    Color = Tok.TextTertiary, MaxLines = 1, Wrap = TextWrap.NoWrap,
+                    Key = "row:numeral", Direction = 0, Width = lane, Shrink = 0f, Layout = turn,
+                    Children = [(lead ? R.Type.NumeralLarge("") : R.Type.Numeral("")) with
+                    {
+                        Text = Prop.Of(_numeral), Width = lane, Shrink = 0f, TextAlign = TextAlign.End, Color = Tok.TextTertiary, MaxLines = 1, Wrap = TextWrap.NoWrap,
+                    }],
                 });
-            cells.Add(new BoxEl { Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, Gap = lead ? K.LeadGap : 0f, Children = text.ToArray() });
+            }
+            // Not shown while it holds nothing: the words that land are new to the page, they did not move there from where the empty lines stood.
+            bool blank = !s.Written && rest && !s.Date && !s.Length;
+            cells.Add(new BoxEl
+            {
+                Key = "row:text", Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, Gap = lead ? K.LeadGap : 0f, Layout = turn, Opacity = blank ? 0f : 1f, Children = text.ToArray(),
+            });
             // The date and the length at the row's end (the lead and a narrow list write them as their meta line).
             if (wide && !lead) cells.Add(RowMeta(s, _date, _length, _lock, end: true));
-            cells.Add(new BoxEl { Direction = 0, Shrink = 0f, AlignItems = FlexAlign.Center, Children = [save, more] });
-            Element line = new BoxEl { Direction = 0, AlignItems = FlexAlign.Center, Gap = K.RowColGap, MinWidth = 0f, Children = cells.ToArray() };
+            cells.Add(new BoxEl { Key = "row:acts", Direction = 0, Shrink = 0f, AlignItems = FlexAlign.Center, Layout = shift, Children = [save, more] });
+            Element line = new BoxEl
+            {
+                Direction = 0, AlignItems = FlexAlign.Center, Gap = K.RowColGap, MinWidth = 0f, Layout = turn, Children = cells.ToArray(),
+                // The words are on their way: the row is as tall as with its line of description, which nearly every episode has.
+                MinHeight = wide && !lead && rest && p.Description && !s.Written ? WinUiPodcastShowRules.RowHeightDescribed - 2f * K.RowPadY : 0f,
+            };
 
             // Keyed `ep` (one family, never the episode: a recycled slot keeps its row): the row is the instance its verbs act on (the lint's subject,
             // the inspector's drag and click target).
             Element row = new BoxEl
             {
                 Key = "ep", Direction = 1, MinWidth = 0f, Focusable = true, Role = AutomationRole.Button,
-                Corners = lead ? CornerRadius4.All(K.CardRadius) : Radii.ControlAll,
+                // On the curve of the slot it stands in: its lower edge and the row under it go together.
+                Layout = lands ? WinUiDiscoveryMotion.HeightReflow : null, Corners = lead ? CornerRadius4.All(K.CardRadius) : Radii.ControlAll,
                 Padding = lead ? Edges4.All(K.LeadPad)
                     : p.Compact ? Edges4.All(K.RowPadCompact)
                     : played ? new Edges4(K.RowPadX, K.RowPadPlayed, K.RowPadX, K.RowPadPlayed)
@@ -593,11 +589,6 @@ internal static class WinUiPodcastKit
         ],
     };
 
-    /// <summary>"View details": the link an embedded page (the library's column) ends its command row on, to the subject's own page. The house
-    /// HyperlinkButton (rest, hover, pressed, focus).</summary>
-    public static Element ViewDetails(Action open)
-        => HyperlinkButton.Create(Loc.Get(Strings.Library.ViewDetails), open, size: ControlSize.Small) with { Key = "cmd:view-details", Shrink = 0f };
-
     /// <summary>The row's line and what runs under it (the Compact card's meta line and description), the absent ones left out.</summary>
     static Element[] Lines(Element line, Element? a, Element? b)
         => a is null ? (b is null ? [line] : [line, b]) : b is null ? [line, a] : [line, a, b];
@@ -657,7 +648,7 @@ internal static class WinUiPodcastKit
     /// its width and carries no tag (they stand after the title). A played row says its date alone, there and under its title (the check and the
     /// quiet title say the rest), then its tags.</summary>
     /// <remarks><paramref name="numeral"/>: the episode's number leads the line ("#97") where the row has no numeral lane.</remarks>
-    static Element RowMeta(RowShape s, Func<string> date, Func<string> length, Func<string> lockTag, bool end = false, Func<string>? numeral = null)
+    static BoxEl RowMeta(RowShape s, Func<string> date, Func<string> length, Func<string> lockTag, bool end = false, Func<string>? numeral = null)
     {
         var kids = new List<Element>(5);
         bool quiet = s.State == PodcastRowState.Played && (end || s.Tagged);
@@ -789,7 +780,7 @@ internal static class WinUiPodcastKit
     public static Element SectionHeader(string title, string? caption = null, string? link = null, Action? onLink = null, bool strong = false)
     {
         var kids = new List<Element>(3) { strong ? BodyStrong(title) : Subtitle(title) };
-        if (caption is { Length: > 0 }) kids.Add(Caption(caption) with { Color = Tok.TextTertiary, Shrink = 1f, MinWidth = 0f, MaxLines = 1 });
+        if (caption is { Length: > 0 }) kids.Add(Caption(caption) with { Color = Tok.TextTertiary, Shrink = 1f, MinWidth = 0f, MaxLines = 1, Trim = TextTrim.CharacterEllipsis });
         kids.Add(new BoxEl { Grow = 1f });
         if (link is { Length: > 0 } && onLink is not null) kids.Add(HyperlinkButton.Create(link, onLink));
         return new BoxEl { Direction = 0, Gap = K.SectionGap, AlignItems = FlexAlign.Center, MinWidth = 0f, Children = kids.ToArray() };

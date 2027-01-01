@@ -49,11 +49,10 @@ internal static partial class ClassicSettings
         Min = -500f, Max = 500f, Step = 10f, TickFrequency = 250f, IsThumbToolTipEnabled = true,
         ThumbToolTipValueConverter = static v => ((int)MathF.Round(v)).ToString(System.Globalization.CultureInfo.InvariantCulture) + " ms",
     };
-    /// <summary>The Artist layout's photo dimming: the options popover's own range and step.</summary>
+    /// <summary>How much the artist's photo is darkened under the words.</summary>
     static readonly Slider.SliderOptions s_heroDimOptions = new()
     {
-        Min = ClassicStageOptionsGeometry.DimMin, Max = ClassicStageOptionsGeometry.DimMax, Step = ClassicStageOptionsGeometry.DimStep,
-        TickFrequency = (ClassicStageOptionsGeometry.DimMax - ClassicStageOptionsGeometry.DimMin) / 4f, IsThumbToolTipEnabled = true,
+        Min = 0f, Max = 100f, Step = 5f, TickFrequency = 25f, IsThumbToolTipEnabled = true,
         ThumbToolTipValueConverter = static v => ((int)MathF.Round(v)).ToString(System.Globalization.CultureInfo.InvariantCulture) + "%",
     };
     /// <summary>The podcast and audiobook speed: the player bar's speed panel's own range and steps.</summary>

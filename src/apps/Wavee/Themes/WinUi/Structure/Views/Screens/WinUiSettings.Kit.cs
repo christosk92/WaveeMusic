@@ -416,7 +416,7 @@ internal static partial class WinUiSettings
 
     static readonly HashSet<string> s_unmappedGlyphs = new(StringComparer.Ordinal);
 
-    /// <summary>A registry glyph NAME → its <see cref="Icons"/> constant. An unmapped name logs <c>settings.glyph.unmapped</c> once and paints the gear.</summary>
+    /// <summary>A registry glyph NAME → its <see cref="Icons"/> (or <see cref="SegoeGlyphs"/>) mark. An unmapped name logs <c>settings.glyph.unmapped</c> once and paints the gear.</summary>
     static string Glyph(string? name) => name switch
     {
         null => Icons.Settings,
@@ -434,7 +434,7 @@ internal static partial class WinUiSettings
         "Attention" => Icons.Attention, "Download" => Icons.Download, "ChromeClose" => Icons.ChromeClose,
         "ChromeMinimize" => Icons.ChromeMinimize, "RevealPassword" => Icons.RevealPassword, "Contact" => Icons.Contact,
         "Info" => Icons.Info, "StatusWarning" => Icons.StatusWarning, "Camera" => Icons.Camera, "Forward" => Icons.Forward,
-        "Shield" => Icons.Shield, "Warning" => Icons.Warning, "Repair" => Icons.Repair, "Bell" => Icons.Bell, "Pause" => Icons.Pause, "Moon" => Icons.Moon,
+        "Shield" => Icons.Shield, "Warning" => Icons.Warning, "Repair" => Icons.Repair, "Bell" => Icons.Bell, "Pause" => Icons.Pause, "Moon" => Icons.Moon, "Comment" => SegoeGlyphs.Comment,
         _ => UnmappedGlyph(name),
     };
 

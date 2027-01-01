@@ -84,7 +84,8 @@ public static partial class Shell
         // G-027: the shell's own three ActionServices verbs. Play/PlayNext/AddToQueue/StartRadio are the queue owner's;
         // IsSaved/SetSaved are User.cs's; every entity file's AppActions.Register call fills the context-menu table —
         // none of those seams live in this file, so they are left null here rather than guessed at.
-        Actions.Services.Go = static route => GoTo(route);
+        // a menu of the full screen ("Go to album") leaves it: the page is behind it
+        Actions.Services.Go = static route => { if (Ui.ImmersiveLyrics.Peek()) StageVerbs.NavigateClosingStage(null, route); else GoTo(route); };
         Actions.Services.CurrentRoute = static () => Current.Peek();
         Actions.Services.CurrentDestination = static () =>
         {
@@ -199,9 +200,13 @@ public static partial class Shell
 
     // The indicator is the drag GUIDE (F243): the rail seam writes Ui.RailDragWidth, so nothing else moves until release;
     // BuildRailSeamParts shows the 2-DIP thumb only while a drag is in flight (never on hover).
+    // A drag past the minimum closes the panel and is over: it never opens it again (ReExpand). The kit's own re-open width (210) is above
+    // WinUI's closing width (its minimum less the push, 236), so between the two every pointer move closed or re-opened the panel, and
+    // a re-open left the drag's suppressed transitions on, so the page trailed the pointer under the pane.
     static Splitter.SplitterOptions RailSeamOptionsFor(Theming.PanelPolicy panel) => new()
     {
         Min = panel.MinWidth, Max = panel.MaxWidth, Polarity = SplitterPolarity.Leading, ShowIndicator = true, InvertCollapsed = true,
+        ReExpand = float.PositiveInfinity,
     };
 
     /// <summary>The window width, and the zoom, the chrome row was last resolved at (the frame's allocation effect): a resolve at the same
@@ -269,7 +274,6 @@ public static partial class Shell
         readonly Signal<float> _sidebarFade = new(1f);
         readonly Signal<float> _railFade = new(1f);
         readonly Signal<bool> _sidebarDragging = new(false);
-        readonly Signal<bool> _railDragging = new(false);
         /// <summary>A module watch page's stage would host what is playing — split from the resize-rate effect so the
         /// playable-uri reads run at navigation/track rate, not per resize pixel.</summary>
         readonly Signal<bool> _pageStageHosts = new(false);
@@ -308,7 +312,7 @@ public static partial class Shell
             var post = UsePost();
             var overlay = UseContext(Overlay.Service);
             _seamParts ??= BuildSeamParts(overlay);
-            _railSeamParts ??= BuildRailSeamParts(_railDragging);
+            _railSeamParts ??= BuildRailSeamParts(Ui.RailDragging);
             // The structure's policies, read tracked: a theme switch or a policy-moving option re-renders the frame with the new seams.
             var policies = ShellPolicy.Tracked;
             // The engine's toast lane floats above the docked player bar: the overlay lane docks it per band (`OverlayFit.Toasts`, TC9).
@@ -409,7 +413,7 @@ public static partial class Shell
             // frame that binds the live width slides it out at that width; the preview comes back to the committed width when it opens.
             UseSignalEffect(() =>
             {
-                if (_railDragging.Value || !Ui.RailOpen.Value) return;
+                if (Ui.RailDragging.Value || !Ui.RailOpen.Value) return;
                 float committed = Ui.RailWidth.Peek();
                 if (Ui.RailDragWidth.Peek() != committed) Ui.RailDragWidth.Value = committed;
             });
@@ -417,7 +421,9 @@ public static partial class Shell
             // with no motion) come back for the close, so the page and the panel ease out as a button's close does, not in one frame.
             UseSignalEffect(() =>
             {
-                if (!Ui.RailOpen.Value && _railDragging.Peek()) FgMotion.SetLayoutTransitionsSuppressed(MotionSuppressionSource.AppResize, false);
+                if (Ui.RailOpen.Value || !Ui.RailDragging.Peek()) return;
+                Ui.RailDragClosedAtMs = Environment.TickCount64;
+                FgMotion.SetLayoutTransitionsSuppressed(MotionSuppressionSource.AppResize, false);
             });
             // Session chrome, not a preference: reopening restores the rail exactly as it was.
             UseSignalEffect(static () => Session.CaptureShell(Ui.RailOpen.Value, (int)MixEditSession.Persisted(Ui.Mode.Value), Ui.QueueBeside.Value));
@@ -671,7 +677,7 @@ public static partial class Shell
                 fade: _sidebarFade, dragging: _sidebarDragging, parts: _seamParts),
             Panel = RailWiring.Panel,
             RailSeam = () => Splitter.Create(Ui.RailDragWidth, PanelHost.CommitWidth, RailSeamOptionsFor(policies.Panel), collapsed: Ui.RailOpen,
-                fade: _railFade, dragging: _railDragging, parts: _railSeamParts),
+                fade: _railFade, dragging: Ui.RailDragging, parts: _railSeamParts),
             NarrowDrawer = static () => Embed.Comp(static () => new NarrowDrawer()),
             StageRoot = Stage.RootProps,
             VideoPipLayer = static () => Video.PipLayer(),
@@ -680,7 +686,7 @@ public static partial class Shell
             FileDropCue = DropAnywhere.Props,
             CommandPalette = s_paletteProps,
             CoverScrim = s_coverScrimProps,
-            DragChip = s_dragChipProps,
+            DragChip = DragChip,
             Fps = s_fpsProps,
         };
     }
@@ -886,7 +892,7 @@ public static partial class Shell
     static readonly CoverScrimProps s_coverScrimProps = new() { Dim = static () => Setup.Covering.Value == Setup.Cover.Dim };
 
     /// <summary>What the dragged payload is called and shows: the app's chip resolver (<c>Drag.Preview</c>).</summary>
-    static readonly DragChipProps s_dragChipProps = new() { Preview = static state => Drag.Preview(state) };
+    internal static readonly DragChipProps DragChip = new() { Preview = static state => Drag.Preview(state) };
 
     /// <summary>The FPS HUD's rule: developer mode AND the overlay toggle, never in presentation mode.</summary>
     static readonly FpsProps s_fpsProps = new() { Shown = static () => Diagnostics.FpsOverlayOn(), DriveCursor = static () => Diagnostics.DriveCursorLayer() };

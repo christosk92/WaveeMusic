@@ -1117,6 +1117,11 @@ public static partial class Shell
     public static bool IsLibraryFamily(RouteKind kind)
         => kind is RouteKind.LibraryAlbums or RouteKind.LibraryArtists or RouteKind.LibraryPodcasts or RouteKind.LibraryAudiobooks;
 
+    /// <summary>A page of the account's own lists (the library's kinds, the playlists list, Liked Songs, Recents): its route has no subject,
+    /// the lists are relations of <see cref="User.Me"/>.</summary>
+    public static bool IsAccountPage(RouteKind kind)
+        => IsLibraryFamily(kind) || kind is RouteKind.LibraryPlaylists or RouteKind.Liked or RouteKind.Recents;
+
     /// <summary>The route is a library kind AND the active structure hosts the kinds as one family
     /// (<see cref="Theming.ShellCapabilities.LibraryFamily"/>): one slot, one head, the body switching under it.</summary>
     public static bool InLibraryFamily(in Route r) => IsLibraryFamily(r.Kind) && ShellCaps.Now.LibraryFamily;
@@ -1233,6 +1238,16 @@ public static partial class Shell
         /// reflows nothing (and the PlayReady stream is resized once, on release) while the seam and its guide follow the
         /// pointer. Equal to <see cref="RailWidth"/> at rest; <c>FrameRules.RailDragCommit</c> is the one commit rule.</summary>
         public static readonly FloatSignal RailDragWidth = new(RailDefaultW);
+
+        /// <summary>The pointer holds the panel's seam (the splitter's <c>dragging</c>).</summary>
+        public static readonly Signal<bool> RailDragging = new(false);
+
+        /// <summary>When a drag last closed the panel (<c>Environment.TickCount64</c>): the page eases wider for <see cref="RailDragCloseMs"/> after.</summary>
+        internal static long RailDragClosedAtMs = long.MinValue / 2;
+        const long RailDragCloseMs = 1000;   // the ease is a quarter of a second; a slow machine takes longer to play it
+
+        /// <summary>The page's width is the seam drag's doing: the drag is in hand, or the close it made is still easing. Untracked.</summary>
+        public static bool RailDragMovesPage => RailDragging.Peek() || Environment.TickCount64 - RailDragClosedAtMs < RailDragCloseMs;
 
         /// <summary>Docked music-video cap height in DIP. Floor is 16:9 of <see cref="RailWidth"/>; the handle under the card
         /// (<c>Rail.DockedVideoHandle</c>) only grows it from there, up to <see cref="DockedCapCeiling"/>.</summary>
@@ -1408,7 +1423,7 @@ public static partial class Shell
         float ButtonBox, float ButtonGlyph, float PrimaryBox, float PrimaryGlyph,
         float LeftW, float ArtSize, float RowGap, float RowPad, float ClusterGap, float LeftGap, float SeekGap,
         float RightGap, float TopEdgeWidth, float RightWMax,
-        bool ShowTitleBlock = true, bool ShowVideoSplit = false, bool ShowViewSplit = false)
+        bool ShowTitleBlock = true, bool ShowVideoSplit = false, bool ShowNowPlaying = false)
     {
         static bool Has(Theming.PlayerBarSlots set, Theming.PlayerBarSlots slot) => (set & slot) != 0;
 
@@ -1423,8 +1438,8 @@ public static partial class Shell
         /// <summary>The video split button's disclosure chevron: narrow, full button height.</summary>
         public const float SplitChevronW = 20f;
 
-        /// <summary>The room the view split's slot keeps ahead of its button: the rule that sets the player's views apart from the panel
-        /// toggles before them, and the air on both sides of it.</summary>
+        /// <summary>The room the now-playing button's slot keeps ahead of it: the rule that sets the player's views (the panel on now playing, the mini
+        /// player, full screen) apart from the panel toggles before them, and the air on both sides of it.</summary>
         public const float ViewLeadW = 11f;
 
         /// <summary>The indeterminate seek sweep's nominal track width. Used to be a hard 2400 literal — correct for
@@ -1479,7 +1494,7 @@ public static partial class Shell
                 TopEdgeWidth: MathF.Max(TopEdgeWidthFloor, width),
                 RightWMax: 0f,
                 ShowVideoSplit: Has(slots, Theming.PlayerBarSlots.VideoSplit),
-                ShowViewSplit: Has(slots, Theming.PlayerBarSlots.ViewSplit));
+                ShowNowPlaying: Has(slots, Theming.PlayerBarSlots.NowPlaying));
             // The right cluster's width at this tier (PlayerBarRules.RightWidth: the level's slots, the video split's whatever the track);
             // the 300-DIP seek-bar floor and any arithmetic over the cluster use this.
             return layout with { RightWMax = PlayerBarRules.RightWidth(in layout) };

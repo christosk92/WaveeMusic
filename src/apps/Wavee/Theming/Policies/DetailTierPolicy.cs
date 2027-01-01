@@ -143,8 +143,11 @@ public sealed record DetailTableTier(bool CompactRows, bool AlbumColumn, bool Pl
 /// <param name="AsideInHero">The HERO arm docks the aside too (a right column beside the hero and the list, WinUI Huge: W-Album-Huge's 420 About / Artists / More by), where the
 /// two-column arm does under <see cref="AsideDocked"/>; the page's aside body then leaves the band under the rows. Appended (contract 1.53, P6 W6a).</param>
 /// <param name="FansInBand">While the aside is docked the album's "Fans also like" stays in the band UNDER THE LIST (W-Album-Huge) instead of moving into the aside with the rest. Appended (contract 1.53).</param>
+/// <param name="ReleaseInRail">While the aside is docked the album's release facts stay in the identity column (Z-Album) instead of opening the aside with the rest, so
+/// the aside does not wait for them. Appended.</param>
 public sealed record DetailTierLayout(DetailTableTier Table, bool InsightsDocked, float RailRest, float HeroActionExtra,
-    bool AsideDocked = false, bool InsightsRestOpen = false, float PageInsetX = 0f, float BandHeight = 0f, bool AsideInHero = false, bool FansInBand = false)
+    bool AsideDocked = false, bool InsightsRestOpen = false, float PageInsetX = 0f, float BandHeight = 0f, bool AsideInHero = false, bool FansInBand = false,
+    bool ReleaseInRail = false)
 {
     /// <summary>The band height of this layout: its own, else the shell's 56.</summary>
     public float BandOf => BandHeight > 0f ? BandHeight : Detail.VerticalLayout.CompactIdentityHeight;

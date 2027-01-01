@@ -27,6 +27,7 @@ using FluentGpu.Localization;
 using FluentGpu.Theming;
 using Wavee.Theming;
 using Wavee.Theming.Contracts;
+using Wavee.Themes.Common;
 using PageRules = Wavee.Album.PageRules;
 
 namespace Wavee.Themes.Classic;
@@ -74,7 +75,7 @@ internal static class ClassicAlbumTrailing
             kids.Add(ClassicDetailFrame.AsideMeasured("aside:fans", g.ContentWidthFor(DetailKind.Album, body: true), w => AsideFans(fans, g, w)));
         }
         if (p.MoreBy is { } moreBy) kids.Add(moreBy);
-        return new BoxEl { Direction = 1, Gap = g.AlbumGap, MinWidth = 0f, AlignSelf = FlexAlign.Stretch, Children = kids.ToArray() };
+        return CommonAlbumAside.Column(p.Arrival, new BoxEl { Direction = 1, Gap = g.AlbumGap, MinWidth = 0f, AlignSelf = FlexAlign.Stretch, Children = kids.ToArray() });
     }
 
     /// <summary>Fans also like in the aside: the 14/20 section title over rows of four circular cards (C-Album-Huge 96 circles 12 apart in rows, 8 across;

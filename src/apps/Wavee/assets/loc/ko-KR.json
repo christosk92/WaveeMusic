@@ -54,6 +54,7 @@
     "notesOff": "메모 꺼짐",
     "play": "재생",
     "moreWaysToPlay": "다른 재생 방법",
+    "backToTop": "맨 위로",
     "startRadio": "라디오 시작",
     "likedSongs": "좋아요 표시한 곡",
     "filter": {
@@ -454,6 +455,8 @@
     "selectAlbum": "Pick an album",
     "selectArtist": "Pick an artist",
     "openAlbum": "Open album",
+    "continueListening": "이어 듣기",
+    "newEpisode": "새 에피소드",
     "playAll": "Play all",
     "playAlbum": "Play {name}",
     "alsoBy": "Also by {name} in your library",
@@ -1200,40 +1203,63 @@
     }
   },
   "stage": {
-    "brand": "지금 재생 중 · 전체 화면",
     "mode": {
       "lyrics": "가사",
       "visualizer": "비주얼라이저",
       "queue": "다음 재생",
       "artist": "아티스트",
-      "video": "동영상",
-      "overview": "개요"
+      "video": "동영상"
     },
     "exit": "전체 화면 종료",
-    "theatreMode": "극장 모드",
-    "fillScreen": "화면 채우기",
-    "audioTag": "오디오",
+    "exitTip": "전체 화면 종료 (Esc)",
+    "miniTip": "미니 플레이어 (M)",
+    "pictures": {
+      "title": "그림",
+      "allTip": "모든 그림 (G)",
+      "artistPhoto": "아티스트 사진",
+      "spectrum": "음악 스펙트럼",
+      "noneHere": "이 곡에는 없어서 커버로 대신합니다",
+      "finish": "마감",
+      "videoOptions": "동영상 옵션"
+    },
+    "panel": {
+      "title": "그림 옆",
+      "none": "없음",
+      "settings": "이 패널의 설정",
+      "textSize": "글자 크기",
+      "small": "작게",
+      "medium": "보통",
+      "large": "크게",
+      "translation": "번역",
+      "translationNone": "번역 (이 곡에는 없음)",
+      "romanization": "로마자 표기",
+      "timing": "타이밍",
+      "timingValue": "{seconds}초",
+      "timingEarlier": "앞당기기",
+      "timingLater": "늦추기",
+      "noLyrics": "이 곡에는 가사가 없습니다",
+      "left": "{songs}, {length}",
+      "thenAutoplay": "그다음에는 비슷한 곡을 자동 재생",
+      "thenStops": "그다음에는 멈춥니다",
+      "playedBefore": "이전에 재생한 곡",
+      "showMore": "더 보기 ({count})"
+    },
+    "controls": {
+      "more": "더 보기",
+      "keep": "컨트롤을 계속 표시"
+    },
     "endCard": {
       "upNextIn": "{seconds}초 후 다음 곡",
       "from": "{context}에서",
       "playNow": "지금 재생",
-      "cancel": "취소",
-      "then": "그다음"
+      "cancel": "취소"
     },
-    "gallery": "비주얼라이저 갤러리 및 설정",
-    "galleryTitle": "비주얼라이저",
-    "closePanel": "패널 닫기",
-    "settingsHeader": "설정",
     "sensitivity": "감도",
     "lyricsOverlay": "비주얼라이저 위에 가사 표시",
     "calmMotion": "차분한 동작",
     "moments": "음악에 맞춰 변화",
     "syncOffset": "동기화 오프셋",
     "upNext": "다음 재생",
-    "upNextHide": "다음 재생 숨기기",
-    "upNextShow": "다음 재생 표시",
-    "nextTrack": "다음",
-    "nextFrom": "{context}의 다음 곡",
     "playingFrom": "{kind}에서 재생 중",
     "kind": {
       "album": "앨범",
@@ -1244,41 +1270,11 @@
     },
     "syncedLyrics": "싱크 가사",
     "bpm": "{bpm} BPM",
-    "monthlyListeners": "월간 청취자 {count}명",
     "goToArtist": "아티스트로 이동",
-    "credits": "크레딧 · {title}",
     "options": {
-      "title": "전체 화면",
-      "button": "전체 화면 옵션",
-      "tabsLabel": "전체 화면 옵션",
-      "tabViz": "비주얼라이저",
-      "tabLayout": "레이아웃",
-      "nowShowing": "현재 표시 중",
-      "groupAll": "전체",
-      "groupsLabel": "비주얼라이저 그룹",
-      "gridLabel": "비주얼라이저",
-      "footer": "모든 비주얼라이저는 모든 레이아웃에서 작동합니다",
-      "openGallery": "갤러리 열기",
-      "layoutHelp": "비주얼라이저 위에 커버와 가사가 놓이는 위치입니다.",
-      "layoutLabel": "레이아웃",
-      "spectrumUnder": "커버 아래 스펙트럼",
-      "heroLyrics": "사진 위에 가사 표시",
       "heroMotion": "느린 이동 및 확대",
       "heroMotionReduced": "Windows에서 동작을 줄이면 꺼짐",
-      "heroDim": "사진 어둡게",
-      "heroNote": "Spotify의 아티스트 헤더 이미지를 사용합니다. 헤더 이미지가 없는 아티스트는 큰 커버 레이아웃으로 표시됩니다."
-    },
-    "layout": {
-      "card": "비주얼라이저 우선",
-      "large": "큰 커버",
-      "centered": "가운데 커버",
-      "artist": "아티스트 사진"
-    },
-    "layoutSub": {
-      "card": "비주얼라이저가 화면을 채우고, 작은 카드에 재생 중인 곡이 표시됩니다.",
-      "large": "가사 옆에 큰 커버, 그 뒤에 비주얼라이저가 있습니다.",
-      "centered": "가운데에 커버, 그 주위에 비주얼라이저가 있습니다.",
-      "artist": "비주얼라이저 대신 아티스트 사진을 표시하며, 원하면 가사도 함께 표시합니다."
+      "heroDim": "사진 어둡게"
     },
     "spectrum": {
       "bars": "막대",
@@ -1286,11 +1282,9 @@
       "line": "선",
       "off": "끄기"
     },
-    "nowPlayingEyebrow": "지금 재생 중",
-    "withArtists": "{artists} 참여",
     "tip": {
       "title": "비주얼라이저를 선택하세요",
-      "body": "앨범 아트 색조를 입힌 열아홉 가지 스타일입니다. 오른쪽에서 하나를 고르거나 [ 및 ] 키로 차례로 넘겨 보세요. 위쪽의 슬라이더 버튼에서 큰 앨범 아트, 가운데 정렬, 아티스트 이미지 레이아웃도 고를 수 있습니다. Wavee는 3초 후 컨트롤을 숨기며, 마우스를 움직이면 다시 나타납니다.",
+      "body": "모두 앨범 커버의 색을 입힌 열아홉 가지 스타일입니다. [ 및 ] 키로 차례로 넘기거나 G 키로 모든 그림을 여세요. 음악이 재생되면 3초 후 컨트롤이 사라지며, 마우스를 움직이면 다시 나타납니다.",
       "gotIt": "확인"
     },
     "viz": {
@@ -1356,17 +1350,6 @@
       "magneto": "음악에 밀리고 당겨지는 전하를 띤 빛 입자.",
       "flow": "G-Force를 본떠 느린 흐름으로 휘어지는 빛의 파동."
     },
-    "vizGroup": {
-      "lyrics": "가사",
-      "fluent": "Fluent",
-      "classics": "클래식",
-      "zune": "Zune",
-      "itunes": "iTunes"
-    },
-    "vizEnergy": {
-      "calm": "차분함",
-      "lively": "활기참"
-    },
     "source": {
       "precomputed": "Spotify 데이터",
       "tempo": "템포 그리드",
@@ -1386,8 +1369,10 @@
       "calmSub": "더 차분한 비주얼라이저: 움직임 축소, 부드러운 비트, 플래시 없음",
       "moments": "음악에 맞춰 변화",
       "momentsSub": "8마디마다 첫 박에서 비주얼라이저가 앨범 아트의 다음 색으로 바뀝니다",
-      "layout": "레이아웃",
-      "layoutSub": "전체 화면 비주얼라이저 보기의 구성 방식"
+      "pictureSub": "전체 화면 플레이어가 그림으로 보여 줄 항목",
+      "panelSub": "그림 옆에 가사, 다음 곡 또는 아티스트를 표시",
+      "lyricsSizeSub": "전체 화면 플레이어의 가사",
+      "keepControlsSub": "끄면 음악이 재생되는 동안 3초 후에 사라집니다"
     },
     "verse": {
       "noLyrics": "이 트랙에는 가사가 없습니다",
@@ -1396,23 +1381,20 @@
       "next": "다음"
     },
     "artist": {
-      "about": "소개",
       "thisSong": "이 곡",
       "popular": "인기",
       "topCities": "주요 청취 지역",
       "fansAlsoLike": "팬들이 좋아하는 다른 아티스트",
       "readMore": "더 보기",
       "showLess": "간단히 보기",
-      "follow": "팔로우",
-      "following": "팔로잉",
       "worldRank": "세계 {rank}위",
       "listenersShort": "월간 청취자 {count}명",
       "roles": "{roles}"
     },
     "diag": {
       "title": "전체 화면 및 비주얼라이저",
-      "mode": "모드",
-      "layout": "레이아웃",
+      "picture": "그림",
+      "panel": "패널",
       "fft": "게시당 FFT",
       "leases": "리스 단계",
       "delay": "출력 지연",

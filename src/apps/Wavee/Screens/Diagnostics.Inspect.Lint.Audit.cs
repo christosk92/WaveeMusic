@@ -70,19 +70,19 @@ public static partial class Diagnostics
         /// <summary>The smallest plate (DIP) a stage layer counts: a cover, a card, an art plate; not a seek line or a dot.</summary>
         public const float StagePlateMin = 48f;
 
-        /// <summary>The top-level stage layer a node sits in: its outermost ancestor keyed <c>stage:</c> (stage:face, stage:npc, stage:caption,
-        /// stage:chrome ...); -1 off the stage.</summary>
+        /// <summary>The stage layer a node sits in: its outermost ancestor keyed <c>stage:</c> (stage:square, stage:title, stage:panel, stage:caption,
+        /// stage:dock ...) inside the full screen's two roots (stage:back, stage:front); -1 off the stage.</summary>
         static int StageLayerOf(Snapshot s, Node n)
         {
             int found = -1;
             for (int i = n.Index; i >= 0; i = s.Nodes[i].Parent)
-                if (s.Nodes[i].Key is { } key && key.StartsWith("stage:", StringComparison.Ordinal)) found = i;
+                if (s.Nodes[i].Key is { } key && key.StartsWith("stage:", StringComparison.Ordinal) && key is not ("stage:back" or "stage:front")) found = i;
             return found;
         }
 
         /// <summary>stage.overlap (visual.md 2): the now-playing stage's layers collide. Two plates of different layers (an opaque fill or an image,
-        /// <see cref="StagePlateMin"/> or more, under 60 % of the window: not a backdrop) overlap and neither holds the other (Zune's card over the
-        /// centre art plate), or a line of text in one layer straddles another layer's plate edge (the caption half on the art, half off). The
+        /// <see cref="StagePlateMin"/> or more, under 60 % of the window: not a backdrop) overlap and neither holds the other (a card half
+        /// over the cover), or a line of text in one layer straddles another layer's plate edge (the caption half on the art, half off). The
         /// stage loops forever, so moving nodes are judged as they stand.</summary>
         static int StageOverlapRule(Snapshot s, List<Finding> into)
         {
@@ -576,15 +576,13 @@ public static partial class Diagnostics
         // ── playing.status ──────────────────────────────────────────────────────────────────────────────────────────
 
         /// <summary>playing.status (visual.md 2, 6): the now-playing surfaces disagree with the player. While it holds a track (playing or
-        /// paused), a run reading "Nothing playing" (the device picker's "nothing playing" while a track plays), or a source line the stage
-        /// keeps empty (`stage:transport:source`: the board's "playing from ..." is blank) while the player plays from a context it could name
-        /// (a context-less play has no source to show: audit B3bc). Needs the player's phase (a live capture).</summary>
+        /// paused), a run reading "Nothing playing" (the device picker's "nothing playing" while a track plays). Needs the player's phase (a live
+        /// capture).</summary>
         static int PlayingStatusRule(Snapshot s, List<Finding> into)
         {
             if (s.Playing is not ("playing" or "paused")) return 0;
             int looked = 0;
             var idle = new List<Node>();
-            var empty = new List<Node>();
             foreach (Node n in s.Nodes)
             {
                 if (!n.InScope || n.Covered) continue;
@@ -592,12 +590,6 @@ public static partial class Diagnostics
                 {
                     looked++;
                     if (string.Equals(t.String.Trim(), "nothing playing", StringComparison.OrdinalIgnoreCase)) idle.Add(n);
-                }
-                else if (s.PlayingFromContext && n.Key is { } key && key.StartsWith("stage:", StringComparison.Ordinal) && key.EndsWith(":source", StringComparison.Ordinal)
-                         && n.Rect.W >= 40f && n.TextCount == 0)
-                {
-                    looked++;
-                    empty.Add(n);
                 }
             }
             string what = s.PlayingTitle.Length > 0 ? Q(s.PlayingTitle) : "a track";
@@ -612,19 +604,6 @@ public static partial class Diagnostics
                     Rects = rects,
                     Nodes = Ids(idle),
                     Fix = "read the surface from the player's state (the now-playing signals), not from a default that never updates",
-                });
-            }
-            if (empty.Count > 0)
-            {
-                var (refs, rects) = Members(empty);
-                into.Add(new Finding(Rules.PlayingStatus, Severity.Warn, $"{empty[0].Ref} is empty while the player is {s.Playing} {what} (the source line says where it plays from)", refs)
-                {
-                    Pattern = empty[0].Pattern,
-                    Cause = "empty-source",
-                    Count = empty.Count,
-                    Rects = rects,
-                    Nodes = Ids(empty),
-                    Fix = "fill the line from the playing context (Playback's source) as the board draws it",
                 });
             }
             return looked;

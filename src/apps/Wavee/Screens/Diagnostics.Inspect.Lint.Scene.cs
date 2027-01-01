@@ -490,8 +490,10 @@ public static partial class Diagnostics
             return Wavee.Shell.NameOf(r) + (arg is null ? "" : " " + arg);
         }
 
-        /// <summary>The press targets under an invisible (opacity 0) <paramref name="root"/>: hit-testable, so their real hits still beat a neighbour's slop.</summary>
-        static void CollectHitBlockers(SceneStore scene, NodeHandle root, List<RectF> into)
+        /// <summary>The press targets under an invisible (opacity 0) <paramref name="root"/>: hit-testable, so their real hits still beat a neighbour's slop.
+        /// Each counts from <paramref name="hitTop"/> down, the line above which the root takes no hits (<see cref="InspectLint.Node.HitTop"/>: the hidden
+        /// heart of a row scrolled under the pinned bar is out of the pointer's reach there).</summary>
+        static void CollectHitBlockers(SceneStore scene, NodeHandle root, float hitTop, List<RectF> into)
         {
             const uint press = InteractionInfo.ClickBit | InteractionInfo.PointerBit | InteractionInfo.PressedBit | InteractionInfo.DragBit | InteractionInfo.GestureBit;
             var stack = new Stack<NodeHandle>();
@@ -503,6 +505,7 @@ public static partial class Diagnostics
                 NodeFlags flags = scene.Flags(node);
                 if ((flags & (NodeFlags.Visible | NodeFlags.HitTestVisible)) != (NodeFlags.Visible | NodeFlags.HitTestVisible) || (flags & NodeFlags.Parked) != 0) continue;
                 RectF rect = scene.PresentedAbsoluteRect(node);
+                if (hitTop > rect.Y) rect = new RectF(rect.X, hitTop, rect.W, rect.Bottom - hitTop);
                 if (rect.W > 0f && rect.H > 0f && (scene.Interaction(node).HandlerMask & press) != 0 && (flags & NodeFlags.Disabled) == 0) into.Add(rect);
                 for (var c = scene.FirstChild(node); !c.IsNull; c = scene.NextSibling(c)) stack.Push(c);
             }
@@ -531,17 +534,16 @@ public static partial class Diagnostics
         /// <c>deck:winamp@&lt;side&gt;</c>) is a scale model of the 275 x 116 Winamp 2 window: its title bars, LCD title and status letters are the
         /// skin's pixel type at a fixed fraction of the deck's side (6-7 DIP at the rail's 324), part of the device's look and never reading copy
         /// (the same title and time read at full size in the rail beside it). Enlarging them would break the skin's proportions, so the type floor
-        /// allows them there (B11, audit B8); so does a deck held still as the mini player options panel's picture tile. A key starting <c>deco:</c> is an illustration, allowed by the contrast rule; a title-bar tab's title may ellipsise (audit B8).</summary>
+        /// allows them there (B11, audit B8); so does a deck held still as a tile of the players' list of pictures. A key starting <c>deco:</c> is an illustration, allowed by the contrast rule; a title-bar tab's title may ellipsise (audit B8).</summary>
         static readonly IReadOnlyList<LintPolicy> CorePolicies =
         [
             new(LintIntent.Allow, "deck:winamp@", "the Winamp deck's pixel type is the skin's (a scale model of the 275 x 116 window), never reading copy",
                 Rule: InspectLint.Rules.TypeFloor),
-            // The mini player's options panel shows each deck face as a 52-DIP picture tile (`CommonMiniPlayer.Flyouts.cs`, key
-            // `mini.panel.deck:<face>`): the cassette's label and the reel's counter shrink with the deck, a picture of the device, never copy
-            // (the tile's name under it is the reading text, at the theme's small size).
-            new(LintIntent.Allow, "mini.panel.deck:", "a deck face drawn as the options panel's picture tile: its label type is part of the picture, never reading copy",
+            // The players' list of pictures shows each deck face as a small tile (`CommonPlayerPictures.cs`, key `deco:deck:<picture>`): the cassette's
+            // label and the reel's counter shrink with the deck, a picture of the device, never copy (the tile's name under it is the reading text).
+            new(LintIntent.Allow, "deco:deck:", "a deck face drawn as a tile of the players' list: its label type is part of the picture, never reading copy",
                 Rule: InspectLint.Rules.TypeFloor),
-            new(LintIntent.TrimOk, "mini.panel.deck:", "the options panel's deck picture ellipsises the cassette label as the full-size deck does"),
+            new(LintIntent.TrimOk, "deco:deck:", "the tile's deck picture ellipsises the cassette label as the full-size deck does"),
             // A `deco:` key marks an illustration: a glyph that stands in for art (an event's calendar where it has no photograph, the concerts
             // browse-all tile's pictogram). It carries no information the page does not say in words beside it, so it is not held to text contrast.
             new(LintIntent.Allow, "deco:", "a decorative illustration (a glyph standing in for art), never information",
@@ -594,7 +596,7 @@ public static partial class Diagnostics
                 if (paint.Opacity <= 0f)
                 {
                     // Paints nothing, but the hit test is box and clip, never paint: its targets (an auto-hidden scroll bar) still take presses.
-                    CollectHitBlockers(scene, node, blockers);
+                    CollectHitBlockers(scene, node, hitTop, blockers);
                     continue;
                 }
                 // A spring mid-flight can overshoot: a presented width below 0, an opacity above 1. The snapshot keeps what the reader accepts
@@ -795,11 +797,10 @@ public static partial class Diagnostics
                 MirrorEdges = mirror,
                 Playing = Playback.PhaseSignal.Peek().ToString().ToLowerInvariant(),
                 PlayingTitle = PlayingTitle(),
-                PlayingFromContext = PlayingFromContext(),
                 ChromeHeld = InspectSwitches.HoverChromeAtRest,
                 Reserved = Video.FloatingSurfaceReserve.Peek(),
-                StageIdleBand = Stage.Picture.IdleTransportBandPeek().Max,
-                StageIdleCard = Stage.Picture.IdleTransportBandPeek().Min,
+                StageIdleBand = Stage.Picture.IdleControlsBandPeek().Max,
+                StageIdleCard = Stage.Picture.IdleControlsBandPeek().Min,
                 ExitingText = exiting,
             };
         }
@@ -829,14 +830,6 @@ public static partial class Diagnostics
                 if (text.Length > 0 && !IsGlyph(text) && r.W > 0f && r.H > 0f) into.Add(new InspectLint.ExitingRun(key, r, text, Math.Clamp(opacity * paint.TextColor.A, 0f, 1f)));
             }
             for (var c = scene.FirstChild(node); !c.IsNull; c = scene.NextSibling(c)) CollectExiting(scene, strings, c, opacity, key, origin, into);
-        }
-
-        /// <summary>The player plays from a context the stage's source line names (the same read <c>Stage.Frame</c> makes).</summary>
-        static bool PlayingFromContext()
-        {
-            EntityId context = Playback.ContextUri.Peek();
-            Queue.ContextWire wire = Playback.ContextLabel.Peek();
-            return Queue.ContextName(context, in wire) is { Length: > 0 };
         }
 
         /// <summary>The title of what the player holds ("" when nothing).</summary>

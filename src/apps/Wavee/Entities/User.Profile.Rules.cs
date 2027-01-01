@@ -75,6 +75,7 @@ public static class ProfileAsk
     {
         int slot = user.Slot;
         Entities.Refresh(Entities.Current.Users, new ReadOnlySpan<int>(in slot), (uint)PageFields);
+        Fetch.Resume(user.Id);   // and its two lists, if Spotify refused them
     }
 
     /// <summary>A list's Retry (the two lists only; a riding shelf retries with the header).</summary>

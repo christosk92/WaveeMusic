@@ -484,11 +484,11 @@ internal static class ZuneDetailKit
 
     /// <summary>The meta line (Z-Album: "album · may 17, 2013 · 13 songs · 74 min"): the eyebrow (the kind and the year) and the page's meta in one
     /// run, the label case lowering the words. Null while neither is known. The page's meta joins the run once, whole: while a part of it is still
-    /// on its way (the duration or the owner, <c>MetaSettling</c>) it waits with the count (the line grew twice, owner video 2026-11-15).</summary>
+    /// on its way (the duration or the owner, <c>MetaSettling</c>; the kind, <c>EyebrowLoading</c>) it waits with the count (the line grew twice, owner video 2026-11-15).</summary>
     public static string? MetaText(Detail.Identity id)
     {
         bool eyebrow = id.Eyebrow.Length > 0;
-        bool loading = id.MetaLoading || id.MetaSettling;
+        bool loading = id.MetaLoading || id.MetaSettling || id.EyebrowLoading;
         bool meta = !loading && id.Meta is { Length: > 0 };
         if (eyebrow && meta) return id.Eyebrow + " · " + id.Meta;
         if (meta) return id.Meta;

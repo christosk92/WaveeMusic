@@ -85,7 +85,7 @@ public sealed class ClassicStructure : IStructureLayer
         views.Add(ViewKeys.ShellNavEdit, ClassicNavEdit.Template, "classic.shell.nav-edit");
         // T6a: the player bar (the podcast transport rides with it).
         views.Add(ViewKeys.PlayerBar, ClassicPlayerBar.Template, "classic.player.bar");
-        ClassicMiniPlayer.Register(views);   // Player.Mini (#197)
+        CommonMini.Register(views, "classic.player.mini", ClassicPlayerRules.Mini);
         // Leftovers P3: the transport pieces the bar, the stage's transport card and the on-media strip share (`Views\Player\ClassicTransport.cs`).
         views.Add(ViewKeys.SeekRail, ClassicTransport.SeekRail, "classic.player.seek-rail");
         views.Add(ViewKeys.SeekChapters, ClassicTransport.SeekChapters, "classic.player.seek-chapters");
@@ -119,42 +119,16 @@ public sealed class ClassicStructure : IStructureLayer
         views.Add(ViewKeys.PanelLyricsHeader, ClassicLyricsHeader.Template, "classic.panel.lyrics-header");
         views.Add(ViewKeys.PanelNextUp, ClassicNextUp.Template, "classic.panel.next-up");
         views.Add(ViewKeys.LyricsPeek, ClassicLyricsPeek.Template, "classic.player.lyrics-peek");
-        // T7a1: the fullscreen stage's frame: the root (layer stack, chrome placement, hairline), the top bar, the transport card, the
-        // options popover, the visualizer gallery and the lyric caption. The layouts, hero and artist pane (T7a2) have keys (the lyrics pane
-        // is T7b's and the queue pane T7d's, below), and so do the video surfaces (T7c, after the queue's).
-        views.Add(ViewKeys.StageRoot, ClassicStageRoot.Template, "classic.stage.root");
-        views.Add(ViewKeys.StageTopBar, ClassicStageTopBar.Template, "classic.stage.top-bar");
-        views.Add(ViewKeys.StageTransport, ClassicStageTransport.Template, "classic.stage.transport");
-        views.Add(ViewKeys.StageOptions, ClassicStageOptions.Template, "classic.stage.options");
-        views.Add(ViewKeys.StageGallery, ClassicStageGallery.Template, "classic.stage.gallery");
-        views.Add(ViewKeys.StageCaption, ClassicStageCaption.Template, "classic.stage.caption");
-        views.Add(ViewKeys.StageBackdrop, ClassicStageBackdrop.Template, "classic.stage.backdrop");
-        views.Add(ViewKeys.StageHero, ClassicStageHero.Template, "classic.stage.hero");
-        views.Add(ViewKeys.StageArtistName, ClassicStageArtistName.Template, "classic.stage.artist-name");
-        views.Add(ViewKeys.StageFace, ClassicStageFace.Template, "classic.stage.face");
-        views.Add(ViewKeys.StageFaceScrim, ClassicStageFaceScrim.Template, "classic.stage.face-scrim");
-        views.Add(ViewKeys.StageSpectrum, ClassicStageSpectrum.Template, "classic.stage.spectrum");
-        views.Add(ViewKeys.StageNowPlayingCard, ClassicStageNowPlayingCard.Template, "classic.stage.now-playing-card");
-        views.Add(ViewKeys.StageIdentity, ClassicStageIdentity.Template, "classic.stage.identity");
-        views.Add(ViewKeys.StageArtistPane, ClassicStageArtistPane.Template, "classic.stage.artist-pane");
-        // P3: the stage's pane region (its rect, move, clip and the frame each pane enters in); the KeepAlive and which pane is shown stay core (`Stage.PaneHost`).
-        views.Add(ViewKeys.StagePane, ClassicStagePane.Template, "classic.stage.pane");
-        // Video mode (Cinema, contract 1.95): the stage's chrome over the picture, mounted by the core above the video hole.
-        views.Add(ViewKeys.StagePictureChrome, ClassicStagePictureChrome.Template, "classic.stage.picture-chrome");
-        // T7b: the lyrics reading surface (the layer stack, the overlays, the stage's reading column) and its lines style (the state line, the
+        CommonStage.Register(views, "classic.stage", ClassicPlayerRules.Stage, CommonPlayerLyricsRules.Fluent);   // the full screen: one design with WinUI (Themes/Common)
+        // T7b: the side pane's lyrics (the layer stack, the overlays) and their lines style (the state line, the
         // loading bars, the unsynced block, the synced list and its rows, the podcast peek). The document, the clock, the follow, the cascade,
         // the depth-of-field ramp and the word wipe stay core (`Lyrics.ViewCore`).
         views.Add(ViewKeys.LyricsView, ClassicLyrics.Template, "classic.lyrics.view");
         views.AddStyle(StyleKeys.LyricsLines, ClassicLyricsLines.Style);
         // T7d: the queue. The rail panel (the pills, "Playing from", the now-playing card, the sections' headers, rows and "Show more", the
-        // nothing-playing vacancy) and the stage's Up next column (the title, the Autoplay switch, the glass rows and the Next row). The model,
-        // the verbs, the page counters, the realized slots and the reorder lane (drag, drop, keyboard) stay core (`Queue.RailPanelHost`,
-        // `Queue.StagePaneHost`).
+        // nothing-playing vacancy). The model, the verbs, the page counters, the realized slots and the reorder lane (drag, drop, keyboard) stay
+        // core (`Queue.RailPanelHost`).
         views.Add(ViewKeys.QueuePanel, ClassicQueue.PanelTemplate, "classic.queue.panel");
-        views.Add(ViewKeys.QueueStagePane, ClassicQueue.StagePaneTemplate, "classic.queue.stage-pane");
-        // Video mode's Up next shelf over the picture (Cinema): the next tracks' 16:9 cards (contract 1.97).
-        views.Add(ViewKeys.QueueStageShelf, ClassicStageShelf.Template, "classic.queue.stage-shelf");
-        views.Add(ViewKeys.StageEndCard, ClassicStageEndCard.Template, "classic.stage.end-card");
         // T7c: the video surfaces' pictures: the docked card (and the watch page's stage frame), the in-window overlay and its chrome, the pop-out's
         // content, the fullscreen exit chrome, the poster with the join notice and the placement flyout. The media pipeline stays core.
         views.Add(ViewKeys.VideoDocked, ClassicVideoDocked.Template, "classic.video.docked");
@@ -265,6 +239,7 @@ public sealed class ClassicStructure : IStructureLayer
         views.Add(ViewKeys.PodcastShowPage, ClassicPodcastShow.Template, "classic.podcast.show");
         views.Add(ViewKeys.PodcastEpisodePage, ClassicPodcastEpisode.Template, "classic.podcast.episode");
         views.Add(ViewKeys.AudiobookPage, ClassicPodcastAudiobook.Template, "classic.podcast.audiobook");
+        views.Add(ViewKeys.LibraryBookChapters, ClassicPodcastAudiobook.Template, "classic.library.book-chapters");   // the library's column draws the page
         ClassicProfile.Register(views);
         ClassicProfileList.Register(views);
         // T9b: the album and playlist sub-contracts of the detail frame. The notice strip and the vertical arm's trailing body (the frame's two leaves only an album or a

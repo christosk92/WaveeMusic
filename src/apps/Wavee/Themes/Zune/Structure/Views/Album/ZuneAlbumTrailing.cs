@@ -31,6 +31,7 @@ using FluentGpu.Theming;
 using Wavee.Theming;
 using Wavee.Theming.Contracts;
 using Wavee.Theming.Roles;
+using Wavee.Themes.Common;
 using K = Wavee.Themes.Zune.ZuneDetailKit;
 using PageRules = Wavee.Album.PageRules;
 using Z = Wavee.Themes.Zune.ZuneDetailRules;
@@ -204,6 +205,8 @@ internal static class ZuneAlbumTrailing
     /// facts stay in the identity column.</summary>
     public static Element AsideTemplate(AlbumAsideProps p, in ViewContext ctx)
     {
+        // Before the view counts as rendered: what comes in after a wait comes in with the column, not as parts of a crossing (a fold would open from nothing).
+        if (p.Arrival == AsideArrival.Waiting) return CommonAlbumAside.Column(p.Arrival, new BoxEl());
         // Each section returns to the band under the rows when the aside folds (and back): the swap's family, cross-faded (see SectionsTemplate).
         var enter = ZuneMotion.SwapEnter(ZuneMotion.Rendered(ctx.Hooks));
         var lay = ZuneDetailTiers.Of(ctx.Tier());
@@ -221,11 +224,11 @@ internal static class ZuneAlbumTrailing
         if (p.Fans.Count > 0) kids.Add(AsideFans(p.Fans, w) with { Enter = enter, Exit = ZuneMotion.SwapFade });
         Element sections = new BoxEl { Direction = 1, MinWidth = 0f, AlignSelf = FlexAlign.Stretch, Children = kids.ToArray() };
         // "about" stands above them in its own fold: its gap to the next section is its own (inside the fold), so a folded block leaves no air behind.
-        return new BoxEl
+        return CommonAlbumAside.Column(p.Arrival, new BoxEl
         {
-            Key = Z.AlbumAsideKey, Direction = 1, MinWidth = 0f, AlignSelf = FlexAlign.Stretch,
+            Direction = 1, MinWidth = 0f, AlignSelf = FlexAlign.Stretch,
             Children = p.About is { } artist ? [AboutCardFold(artist, lay, enter), About(artist, lay), sections] : [sections],
-        };
+        }, Z.AlbumAsideKey);
     }
 
     /// <summary>About the artist below Huge (owner 2026-10-25: restored as it was before audit FU2's round 1): the heading over Zune's flat card, above "more

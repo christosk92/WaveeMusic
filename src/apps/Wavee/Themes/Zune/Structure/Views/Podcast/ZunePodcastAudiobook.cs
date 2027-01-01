@@ -8,12 +8,14 @@
 //                "finished" after) · continue / start / listen again (+ the sample before you start) · the speed · the sleep timer · "by … narrated by …" ·
 //                in your library / download / share / ... · the premium line (check hours left, top up) or the price and buy]
 //      the pivot's body:
-//        chapters  the book line (the whole book cut by chapter length, filled to your place) over the contents page (number, name, dot leaders, the
-//                  time the chapter starts; a 2-DIP margin line: brighter once read, the accent on the current one, which carries its time left)
+//        chapters  the book line (the whole book cut by chapter length, uncut when there are too many: `CommonBookBand`; filled to your place) over the
+//                  contents page (number, name, dot leaders, the time the chapter starts; a 2-DIP margin line: brighter once read, the accent on the
+//                  current one, which carries its time left)
 //        about     About this book (the house rich text, "read more"), the sample, the facts, the rating (or "you finished this book · how was it?")
 //        more      the house cards
 //
-// The live place binds only in the leaves that move. Loading: the same column over `AudiobookView.Placeholder`, derived flat. Numbers: `ZunePodcastRules`.
+// The live place binds only in the leaves that move. Loading: the name as far as the page already knows it, over the same column of
+// `AudiobookView.Placeholder`, derived flat. Numbers: `ZunePodcastRules`.
 
 using System.Collections.Immutable;
 using FluentGpu.Controls;
@@ -26,6 +28,7 @@ using FluentGpu.Theming;
 using Wavee.Theming;
 using Wavee.Theming.Contracts;
 using Wavee.Theming.Roles;
+using Wavee.Themes.Common;
 using static FluentGpu.Dsl.Ui;
 using K = Wavee.Themes.Zune.ZunePodcastKit;
 using Z = Wavee.Themes.Zune.ZunePodcastRules;
@@ -40,10 +43,19 @@ internal static class ZunePodcastAudiobook
 
     enum Pivot { Chapters, About, More }
 
+    /// <summary>What the loading page is derived from. No subtitle: many books have none, and only the book can say.</summary>
+    static readonly AudiobookView s_seed = AudiobookView.Placeholder with { Subtitle = "" };
+
     sealed class PageHost : Component
     {
         readonly Signal<int> _pivot = new(0);
         Action<int>? _select;
+
+        /// <summary>How many lines of the name (the title, then the subtitle) stand over the loading region: the ones the page could say when it began to
+        /// load, because a card or the library's list had. They are the same elements once the book lands, so they stay put. A line that only the
+        /// book's own answer brings comes in with the rest, inside the region: over it, it would push down the placeholder that is fading out.</summary>
+        int _standing = 2;
+        bool _loading;
 
         public override Element Render()
         {
@@ -55,29 +67,55 @@ internal static class ZunePodcastAudiobook
             float gutter = embedded ? 0f : ZuneTiers.GutterOf(in facts);
             _select ??= i => _pivot.Value = i;
             var v = p.View.Value;
+            bool loading = v.Load == PodcastLoad.Pending;
+            if (loading && !_loading) _standing = v.Title.Length == 0 ? 0 : v.Subtitle.Length == 0 ? 1 : 2;
+            _loading = loading;
+            // Nothing of the book is here to stand beside the error: it has the whole page (the library's column), where the podcast's stands.
+            if (v.Load == PodcastLoad.Failed)
+                return embedded ? Controls.Vacancy(Controls.VacancyVoice.Error, Controls.VacancyScale.Compact, onAction: p.Retry)
+                    : ZuneDetailKit.PageVacancy(Controls.Vacancy(Controls.VacancyVoice.Error, onAction: p.Retry), gutter);
             bool playing = p.Playing.Value;
-            var shown = v.Load == PodcastLoad.Pending ? AudiobookView.Placeholder : v;
             int pivot = _pivot.Value;
-            if (pivot == (int)Pivot.More && shown.Similar.IsDefaultOrEmpty) pivot = (int)Pivot.Chapters;
-            var items = ImmutableArray.CreateBuilder<K.PivotItem>(3);
-            // The count is the book's own as soon as something states it (before the chapters themselves are here).
-            int chapterCount = Math.Max(shown.ChapterCount, shown.Chapters.Length);
-            items.Add(new K.PivotItem(Loc.Get(Strings.Podcast.Pages.Chapters),
-                chapterCount > 0 ? chapterCount.ToString(System.Globalization.CultureInfo.CurrentCulture) : ""));
-            items.Add(new K.PivotItem(Loc.Get(Strings.Podcast.Pages.About), ""));
-            if (!shown.Similar.IsDefaultOrEmpty) items.Add(new K.PivotItem(Loc.Get(Strings.Podcast.Pages.MoreByTheAuthor), ""));
+            if (pivot == (int)Pivot.More && v.Similar.IsDefaultOrEmpty) pivot = (int)Pivot.Chapters;
+
+            Element[] Name(AudiobookView of) => of.Subtitle.Length == 0
+                ? [K.Title(of.Title, lay, gutter, embedded)]
+                : [K.Title(of.Title, lay, gutter, embedded), K.Sub(of.Subtitle, gutter, embedded)];
+            // What comes in with the book: the lines of the name nobody had said yet, the pivots, the hero and the pivot's body.
+            Element Rest(AudiobookView of, int lit, Element column)
+            {
+                var name = Name(of);
+                return new BoxEl
+                {
+                    Direction = 1, MinWidth = 0f,
+                    Children = [.. name[Math.Min(_standing, name.Length)..], K.Pivots("zb-pivots", PivotsOf(of), lit, _select, lay, gutter, embedded), column],
+                };
+            }
 
             Action? openFull = UseContext(PodcastPagePlace.OpenFull);   // in another page's column (the library's): the way to the book's own page
-            Element real = Column(v, p, lay, playing, pivot, openFull);
+            Element real = Rest(v, pivot, Column(v, p, lay, playing, pivot, openFull));
             var region = new SkelRegionEl(
                 Pending: () => p.View.Value.Load == PodcastLoad.Pending, Failed: static () => false,
-                Content: () => real, ShimmerSource: () => Column(AudiobookView.Placeholder, p, lay, false, (int)Pivot.Chapters),
-                OnFailed: null, Reveal: SkelReveal.Soft, Style: SkeletonStyle.Default, Group: null, SmoothResize: false);
-            var kids = new List<Element>(4) { K.Title(shown.Title, lay, gutter, embedded) };
-            if (shown.Subtitle.Length > 0) kids.Add(K.Sub(shown.Subtitle, gutter, embedded));
-            kids.Add(K.Pivots("zb-pivots", items.ToImmutable(), pivot, _select, lay, gutter, embedded));
-            kids.Add(region);
-            return K.Page(p.RouteKey, new BoxEl { Key = "zune-book-column", Direction = 1, MinWidth = 0f, Children = kids.ToArray() }, gutter);
+                Content: () => real, ShimmerSource: () => Rest(s_seed, (int)Pivot.Chapters, Column(s_seed, p, lay, false, (int)Pivot.Chapters)),
+                OnFailed: null, Reveal: SkelReveal.Soft, Style: SkeletonStyle.Default with { DeriveComponents = true }, Group: null, SmoothResize: false);
+            var said = Name(v);
+            return K.Page(p.RouteKey, new BoxEl
+            {
+                Key = "zune-book-column", Direction = 1, MinWidth = 0f, Children = [.. said[..Math.Min(_standing, said.Length)], region],
+            }, gutter);
+        }
+
+        static ImmutableArray<K.PivotItem> PivotsOf(AudiobookView v)
+        {
+            var items = ImmutableArray.CreateBuilder<K.PivotItem>(3);
+            // The count is the book's own as soon as something states it (before the chapters themselves are here), never the placeholder's. While it is on
+            // its way it keeps the room of two figures, what most books take: the chapters land a moment after the book, and "about" stays where it is.
+            int chapterCount = v.Load == PodcastLoad.Pending ? 0 : Math.Max(v.ChapterCount, v.Chapters.Length);
+            items.Add(new K.PivotItem(Loc.Get(Strings.Podcast.Pages.Chapters),
+                chapterCount > 0 ? chapterCount.ToString(System.Globalization.CultureInfo.CurrentCulture) : v.ChaptersUnsized ? "\u2007\u2007" : ""));
+            items.Add(new K.PivotItem(Loc.Get(Strings.Podcast.Pages.About), ""));
+            if (!v.Similar.IsDefaultOrEmpty) items.Add(new K.PivotItem(Loc.Get(Strings.Podcast.Pages.MoreByTheAuthor), ""));
+            return items.ToImmutable();
         }
     }
 
@@ -103,8 +141,22 @@ internal static class ZunePodcastAudiobook
         };
         var main = new List<Element>(7) { Label(v, p, lay.Target), Big(v, p), Up(v, p, lay, playing) };
         if (v.Authors.Length + v.Narrators.Length > 0) main.Add(Byline(v, p.OpenUri));
-        main.Add(Commands(v, p, lay, openFull));
-        if (Premium(v, p, lay) is { } premium) main.Add(premium);
+        // The hero's last line (the plan's, or the price) can leave when a late price answer lands. Its slot, the gap above it included, eases to the new
+        // height on the buttons' clock: where the line goes as the sample comes, the body moves once, by the difference.
+        var premium = Premium(v, p, lay);
+        main.Add(new BoxEl
+        {
+            Key = "zb-foot", Direction = 1, MinWidth = 0f,
+            Children =
+            [
+                Commands(v, p, lay, openFull),
+                new BoxEl
+                {
+                    Key = "zb-offer", Direction = 1, MinWidth = 0f, Padding = new Edges4(0f, premium is null ? 0f : Z.HeroLineGap, 0f, 0f),
+                    Layout = ZuneMotion.AnswerResize, Children = premium is null ? [] : [premium],
+                },
+            ],
+        });
         return new BoxEl
         {
             Key = "zb-hero", Direction = (byte)(lay.Stacked ? 1 : 0), Gap = lay.Stacked ? Z.HeroRowGap : Z.HeroColGap, MinWidth = 0f,
@@ -124,6 +176,13 @@ internal static class ZunePodcastAudiobook
         if (v.Genres.Length > 0) parts.Add(K.WordLinks("zb-genre", v.Genres, p.OpenGenre, target, leadDot: parts.Count > 0));
         return K.Meta("zb-label", parts);
     }
+
+    /// <summary>The words beside the big number, or under it where the row breaks. The numbers land after the words, and are seldom exactly as wide as the
+    /// place held for them: the words then slide to their new place, and what is pushed aside is revealed there.</summary>
+    static BoxEl Beside(params Element[] said) => new()
+    {
+        Key = "zb-beside", Direction = 0, MinWidth = 0f, Shrink = 1f, Margin = new Edges4(0f, 0f, 0f, Z.BigGap / 2f), Layout = ZuneMotion.GroupResize, Children = said,
+    };
 
     /// <summary>The big number: the percentage (72) with the time left and the chapter beside it and the live line under it; the length before you
     /// start; "finished" after.</summary>
@@ -152,19 +211,18 @@ internal static class ZunePodcastAudiobook
                     [
                         big with { Text = Prop.Of(() => place.Value.Percent ?? "") },
                         // The theme's words ("3 hr left · chapter 4 of 12 ·", lowered) and the chapter's name (as written) on ONE line, the name ellipsised.
-                        new BoxEl
-                        {
-                            Direction = 0, MinWidth = 0f, Shrink = 1f, Margin = new Edges4(0f, 0f, 0f, Z.BigGap / 2f),
-                            Children =
-                            [
-                                words with
+                        // While the time left is on its way its place stands empty, without the dot, and the chapter where it will stay.
+                        Beside(
+                            words with
+                            {
+                                Text = Prop.Of(() =>
                                 {
-                                    Text = Prop.Of(() => place.Value.Left is { Length: > 0 } left ? left + K.Dot + chapterN : chapterN),
-                                    Wrap = TextWrap.NoWrap, MaxLines = 1, Shrink = 0f,
-                                },
-                                words with { Text = chapterName, Case = TextCase.AsWritten, Wrap = TextWrap.NoWrap, MaxLines = 1, Trim = TextTrim.CharacterEllipsis, Shrink = 1f },
-                            ],
-                        },
+                                    string left = place.Value.Left;
+                                    return (string.IsNullOrWhiteSpace(left) ? left : left + K.Dot) + chapterN;
+                                }),
+                                Wrap = TextWrap.NoWrap, MaxLines = 1, Shrink = 0f,
+                            },
+                            words with { Text = chapterName, Case = TextCase.AsWritten, Wrap = TextWrap.NoWrap, MaxLines = 1, Trim = TextTrim.CharacterEllipsis, Shrink = 1f }),
                     ],
                 });
                 kids.Add(new BoxEl { Direction = 0, MaxWidth = Z.BookBarMax, MinWidth = 0f, Children = [K.Line(() => place.Value.Fraction) with { Grow = 1f }] });
@@ -177,16 +235,19 @@ internal static class ZunePodcastAudiobook
                 });
                 break;
             default:
+                // The number of chapters joins the length once it is known. A blank held for it could take a second line, which the listener's place gives back
+                // when it lands: what stands under the number would go up and then down again.
+                TextEl length = big with { Text = v.UpTitle };
                 kids.Add(new BoxEl
                 {
                     Key = "zb-big", Direction = 0, Gap = Z.BigGap, AlignItems = FlexAlign.End, Wrap = true, MinWidth = 0f,
-                    Children = [big with { Text = v.UpTitle }, words with { Text = K.Glue(v.UpSub), Margin = new Edges4(0f, 0f, 0f, Z.BigGap / 2f) }],
+                    Children = string.IsNullOrWhiteSpace(v.UpSub) ? [length] : [length, Beside(words with { Text = K.Glue(v.UpSub) })],
                 });
                 break;
         }
         // The block changes form when the listener's place lands after the page (the length, then the percentage over the book's bar): its height
         // eases and what stands under it rides the re-solve, instead of stepping down.
-        return new BoxEl { Key = "zb-where", Direction = 1, Gap = Z.UpSubGap, MinWidth = 0f, Layout = ZuneMotion.HeightResize, Children = kids.ToArray() };
+        return new BoxEl { Key = "zb-where", Direction = 1, Gap = Z.UpSubGap, MinWidth = 0f, Layout = ZuneMotion.AnswerResize, Children = kids.ToArray() };
     }
 
     static Element Up(AudiobookView v, AudiobookPageProps p, ZunePodcastLayout lay, bool playing)
@@ -194,10 +255,13 @@ internal static class ZunePodcastAudiobook
         float h = lay.Target;
         string glyph = playing ? ZunePlayerLayout.PauseSolid : v.State == AudiobookState.Finished ? Icons.Refresh : ZunePlayerLayout.PlaySolid;
         string word = playing ? Loc.Get(Strings.Podcast.Pages.Pause) : v.PrimaryLabel;
-        var primary = K.Button("zb-primary", word, glyph, p.Play, h, v.PrimaryAccent, fill: lay.PrimaryFills);
+        // The primary's word follows the listener's place, and the sample stands beside it only until the book is started: both can land after the page.
+        // Each button glides to its new box and shoves its neighbours along; where they take a second line, the block's height eases as the place's does,
+        // unclipped: a button on its way between the lines would lose its edge.
+        var primary = K.Button("zb-primary", word, glyph, p.Play, h, v.PrimaryAccent, fill: lay.PrimaryFills) with { Layout = Design.Reveal.Shift };
         var first = new List<Element>(2) { primary };
         if (v.State == AudiobookState.NotStarted && v.SampleId is not null)
-            first.Add(K.Button("zb-sample", v.SampleButton, Icons.Play, p.PlaySample, h));
+            first.Add(K.Button("zb-sample", v.SampleButton, Icons.Play, p.PlaySample, h) with { Layout = Design.Reveal.Join });
         var tools = new List<Element>(2)
         {
             K.Menu("zb-speed", p.SpeedLabel, null, null, p.SpeedMenu, h, true, Loc.Get(Strings.Podcast.Pages.Speed)),
@@ -207,11 +271,11 @@ internal static class ZunePodcastAudiobook
         return new BoxEl
         {
             Key = "zb-up", Direction = (byte)(lay.Stacked ? 1 : 0), Gap = Z.CommandGap, Wrap = !lay.Stacked, AlignItems = lay.Stacked ? FlexAlign.Stretch : FlexAlign.Center,
-            MinWidth = 0f,
+            MinWidth = 0f, Layout = ZuneMotion.AnswerResize with { ReflowUnclipped = true },
             Children =
             [
                 new BoxEl { Key = "zb-up:play", Direction = 0, Gap = Z.CommandGap, MinWidth = 0f, Children = first.ToArray() },
-                new BoxEl { Key = "zb-up:tools", Direction = 0, Gap = Z.CommandGap, MinWidth = 0f, Children = tools.ToArray() },
+                new BoxEl { Key = "zb-up:tools", Direction = 0, Gap = Z.CommandGap, MinWidth = 0f, Layout = Design.Reveal.Shift, Children = tools.ToArray() },
             ],
         };
     }
@@ -312,12 +376,14 @@ internal static class ZunePodcastAudiobook
             ],
         };
         var view = p.View;
-        // Drawn to length once every length is known (the chapters land before their lengths: segments cut evenly would be re-cut under the eye).
-        // Until then the band stands empty, and the segments fade in where they belong. A region's own run can come before the page's re-render
-        // hands it new closures, so what it mounts reads the view as it is NOW.
+        // Drawn to length once no length is still to come (the chapters land before their lengths: segments cut evenly would be re-cut under the eye).
+        // Until then the band stands empty, and the segments fade in where they belong. After a refusal or a server fault it stays empty, and the page
+        // stops saying that it loads. A region's own run can come before the page's re-render hands it new closures, so what it mounts reads the view as it
+        // is NOW.
         Element segments = new SkelRegionEl(
-            Pending: () => !view.Value.LineKnown, Failed: static () => false,
-            Content: () => SegmentsOf(view.Value, p, lay), ShimmerSource: static () => new BoxEl { Height = Z.MapBand }, OnFailed: null,
+            Pending: () => !view.Value.LineKnown, Failed: () => view.Value.LineStopped,
+            Content: () => SegmentsOf(view.Value, p, lay), ShimmerSource: static () => new BoxEl { Height = Z.MapBand },
+            OnFailed: static () => new BoxEl { Height = Z.MapBand },
             Reveal: SkelReveal.FadeOnly, Style: SkeletonStyle.Default, Group: null, SmoothResize: false);
         return new BoxEl { Key = "zb-line", Direction = 1, Gap = Z.LineGap, MinWidth = 0f, Children = [head, segments] };
     }
@@ -329,7 +395,7 @@ internal static class ZunePodcastAudiobook
         var play = p.PlayChapter;
         bool finished = v.State == AudiobookState.Finished;
         bool seek = !lay.Stacked;
-        return Responsive.Of(w => Segments(w, chapters, place, play, finished, seek));
+        return CommonBookBand.Of("zb-line:band", chapters, Z.SegGap, Z.SegMin, Z.MapBand, band => Segments(band, chapters, place, play, finished, seek));
     }
 
     static TextEl LineWord(string text) => new(text)
@@ -338,21 +404,20 @@ internal static class ZunePodcastAudiobook
         Wrap = TextWrap.NoWrap, MaxLines = 1, MinWidth = 0f,
     };
 
-    static Element Segments(float width, ImmutableArray<AudiobookChapterVm> chapters, IReadSignal<AudiobookPlace> place, Action<int> play, bool finished, bool seek)
+    static Element Segments(BookBand band, ImmutableArray<AudiobookChapterVm> chapters, IReadSignal<AudiobookPlace> place, Action<int> play, bool finished, bool seek)
     {
-        int n = chapters.Length;
-        if (n == 0 || width <= 0f) return new BoxEl { Height = Z.MapBand };
-        long total = 0;
-        foreach (var c in chapters) total += Math.Max(1, c.LengthMs);
-        float avail = Math.Max(0f, width - Z.SegGap * (n - 1));
-        var widths = new float[n];
-        float sum = 0f;
-        for (int i = 0; i < n; i++) { widths[i] = Math.Max(Z.SegMin, avail * Math.Max(1, chapters[i].LengthMs) / total); sum += widths[i]; }
-        float scale = sum > avail && sum > 0f ? avail / sum : 1f;
-        var kids = new Element[n];
-        for (int i = 0; i < n; i++)
+        if (band.OneLine)
+            return CommonBookLine.Of(new BookLine
+            {
+                Key = "zb-line:whole", Band = band, Chapters = chapters, Place = place, Finished = finished, Play = seek ? play : null,
+                Room = Z.MapBand, Height = Z.SegH, Radius = 0f, Track = Prop.Of(static () => Tok.TextPrimary with { A = Z.SegTrackAlpha }),
+                Heard = finished ? Prop.Of(static () => Tok.TextTertiary) : Prop.Of(static () => Tok.AccentDefault),
+            });
+        var kids = new List<Element>(band.Drawn);
+        for (int i = 0; i < chapters.Length; i++)
         {
-            float segW = widths[i] * scale;
+            if (chapters[i].LengthMs <= 0) continue;
+            float segW = band.Widths[i];
             int index = i;
             bool done = chapters[i].Done;
             var fill = new BoxEl
@@ -369,15 +434,15 @@ internal static class ZunePodcastAudiobook
                 Key = "zb-seg:" + i, Width = segW, Height = Z.MapBand, Shrink = 0f, Direction = 1, Justify = FlexJustify.Center,
                 Children = [new BoxEl { Width = segW, Height = Z.SegH, ClipToBounds = true, Fill = Prop.Of(static () => Tok.TextPrimary with { A = Z.SegTrackAlpha }), Children = [fill] }],
             };
-            kids[i] = ToolTip.Wrap(seek
+            kids.Add(ToolTip.Wrap(seek
                 ? seg with
                 {
                     Cursor = CursorId.Hand, Role = AutomationRole.Button, Focusable = true, OnClick = () => play(index),
                     Fill = ColorF.Transparent, HoverFill = Prop.Of(static () => Tok.TextPrimary with { A = Z.RowHoverAlpha }),
                 }
-                : seg with { HitTestVisible = false }, chapters[i].Label);
+                : seg with { HitTestVisible = false }, chapters[i].Label));
         }
-        return new BoxEl { Direction = 0, Gap = Z.SegGap, Height = Z.MapBand, Children = kids };
+        return new BoxEl { Direction = 0, Gap = Z.SegGap, Height = Z.MapBand, Children = kids.ToArray() };
     }
 
     // ══ THE CONTENTS PAGE ═══════════════════════════════════════════════════════════════════════════════════════════════════

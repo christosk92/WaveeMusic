@@ -162,6 +162,8 @@ public static partial class Platform
         // The seek rail's lyric tip: while the pointer hovers or scrubs a song's rail, the tip shows the line sung at that time
         // (PlayerBarFacts.Seek.LyricRail). On by default; the switch is Settings > Appearance > Lyrics.
         public static readonly SettingKey<bool> LyricsSeekTip = new("lyrics.seekTip", true);
+        /// <summary>The songs whose lyrics were moved by hand ("uri=ms uri=ms", the last one at the end): <c>Lyrics.Shift</c> reads and writes it.</summary>
+        public static readonly SettingKey<string> LyricsTiming = new("lyrics.timing", "");
         // On-device AI lyrics (AiLyrics, plan docs/plans/wavee/ai-lyrics-sync-implementation.md §4.1). Off by default:
         // nothing downloads until the user turns the master switch on and confirms the size.
         public static readonly SettingKey<bool> AiLyricsEnabled = new("lyrics.ai.enabled", false);
@@ -230,12 +232,14 @@ public static partial class Platform
         public static readonly SettingKey<string> VideoAspectMode = new("video.aspect.mode", "fit");
         public static readonly SettingKey<double> VideoCustomAspectRatio = new("video.aspect.customRatio", 16.0 / 9.0);
         public static readonly SettingKey<bool> VideoWindowAlwaysOnTop = new("video.window.ontop", true);
-        /// <summary>The mini player window (#197): where it was (screen-px "x,y,w,h", outer rect), its face, and whether it stays on top.</summary>
+        /// <summary>The mini player window (#197): where it was (screen-px "x,y,w,h", the outer rect without its open drawer), its picture
+        /// (<c>PlayerPictures.FromStored</c>), what its drawer shows (<c>MiniDrawer</c>; -1 = never chosen), and whether it stays on top.</summary>
         public static readonly SettingKey<string> MiniPlayerRect = new("mini.window.rect", "");
         public static readonly SettingKey<int> MiniPlayerFace = new("mini.face", 0);
+        public static readonly SettingKey<int> MiniPlayerDrawer = new("mini.drawer", -1);
         public static readonly SettingKey<bool> MiniPlayerOnTop = new("mini.window.ontop", true);
-        /// <summary>The mini player's "Colour from album art" per theme slot (#197): bit <c>slot</c> set = chosen on, bit <c>slot + 8</c> set =
-        /// chosen off, neither = the theme's default (Classic on, WinUI and Zune off).</summary>
+        /// <summary>"Colour from the cover" of both players per theme slot (#197): bit <c>slot</c> set = chosen on, bit <c>slot + 8</c> set =
+        /// chosen off, neither = the theme's default (Classic and WinUI on, Zune off).</summary>
         public static readonly SettingKey<int> MiniPlayerArtColour = new("mini.artcolour", 0);
 
         // ── local playback runtime (the provisioning card; RuntimePhase below). Path, pack and catalog are read and written by the
@@ -950,18 +954,24 @@ public static class SegoeGlyphs
     /// <summary>A lightbulb (Segoe "Lightbulb"): an in-app tip (Classic's hint strip, design 7.1).</summary>
     public static readonly string Lightbulb = Of(0xE82F);
 
+    /// <summary>A speech bubble (Segoe "Comment"): the note a playlist carries for one of its rows.</summary>
+    public static readonly string Comment = Of(0xE90A);
+
     /// <summary>Lines beside a music note: the queue, wherever a queue door is drawn (the engine's <c>Icons.Queue</c> is the
     /// album disc).</summary>
     public static readonly string Queue = Of(0xE90B);
     /// <summary>A window with a pane on its right: the video docked in the panel.</summary>
     public static readonly string DockRight = Of(0xE90D);
-    /// <summary>A screen with a small filled picture in its corner: the video's mini player (picture in picture).</summary>
+    /// <summary>A window with a small filled one in its corner: a mini player, the app's (<see cref="MiniPlayer"/>) and the video's (picture in picture).</summary>
     public static readonly string PictureInPicture = Of(0xED73);
     /// <summary>A window with an arrow leaving a second one: the video in a window of its own.</summary>
     public static readonly string PopOut = Of(0xED6B);
-    /// <summary>A window folding down into its corner: the app's mini player (<c>BackToWindow</c>, the arrows pointing inward,
-    /// is Windows' "leave full screen").</summary>
-    public static readonly string MiniPlayer = Of(0xEE47);
+    /// <summary>The app's mini player. No arrows: those mean full screen (outward) and its way out (<c>BackToWindow</c>, inward).</summary>
+    public static readonly string MiniPlayer = PictureInPicture;
+
+    /// <summary>The solid transport marks (Segoe "PlaySolid", "PauseBold", "PreviousSolid", "NextSolid"): what the full-screen and the mini player show,
+    /// where they are the first thing to find; the player bar's are the outlined ones.</summary>
+    public static readonly string PlaySolid = Of(0xF5B0), PauseSolid = Of(0xF8AE), PreviousSolid = Of(0xF8AC), NextSolid = Of(0xF8AD);
     /// <summary>A screen framed by four corner marks: the VIDEO's full screen. The regular full-screen glyph, the diagonal arrows
     /// (<c>Icons.FullScreen</c>), is the APP's (the stage: the title bar's button, the player bar's rows), so the two never share
     /// a glyph (the owner, 2026-11-10).</summary>

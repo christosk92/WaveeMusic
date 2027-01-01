@@ -434,7 +434,7 @@ public static class ZuneListRules
     /// panel's page), and the identity column rests at the board's 240 (the core's list seed reads it; Zune draws no grip).</summary>
     public static DetailTierLayout Standard { get; } = DetailTierLayout.Standard with
     {
-        AsideDocked = true, RailRest = ZuneDetailRules.Standard.RailW,
+        AsideDocked = true, ReleaseInRail = true, RailRest = ZuneDetailRules.Standard.RailW,
         // Z-Album: ONE page "more", the ring's (audit B8 r2).
         Table = DetailTableTier.Standard with { HoverActions = true, OneLineTrim = AlbumRowTrim, DurationWidth = HoverTimeLane, PageMenu = DetailPageMenu.Hero },
     };

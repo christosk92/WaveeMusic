@@ -3,14 +3,15 @@
 // What the detail views (`Views\Detail\WinUiDetail*.cs`, `WinUiAlbum*.cs`) read instead of writing a literal (WVTH003 allows literals only in `Rules\**`).
 // Boards: W-Album and its -Compact / -Small / -Huge / -Huge4K twins, W-SkeletonAlbum (-Compact / -Huge), W-Shell-Short. The tier records are `Tiers.Detail.cs`.
 //
-//   THE HERO (tall). The cover from the tier's edge (168; 232 at Huge; 160 centred at Compact) up to the words' height (WinUiHeroBalance: up to 280, 320 at
-//   Huge, and 40 % of the row; owner 2026-11-29), r8 with the card shadow; the words bottom-aligned beside it
-//   (Compact: stacked and centred under it): the eyebrow (Caption 12/16 in Text 2; 14/20 at Huge), the title (Title Large 40/52, Title 28/36 at Compact), the
-//   billed artists as links in the accent beside their avatars (24 with a 2 ring, 28 at Huge, -8 overlap) and the meta, then the action row 12 under (14 at
-//   Huge): the accent Play SplitButton, Shuffle and Save as bordered words (glyphs alone at Compact), Share and the "..." plain, in ONE row that folds Share,
-//   then the words, then Tune into the "..." as it narrows (WinUiHeroBalance). Targets 32; 40 at Compact.
-//   THE SHORT HERO (a window under 720 tall): the 104 cover, the title 28/36, no eyebrow; with the list bar under it the hero is 168 tall, so the sticky bar
-//   takes over after 120 of scroll.
+//   THE HERO (tall). The cover from the tier's edge (168; 232 at Huge) up to the words' height (WinUiHeroBalance: up to 280, 320 at
+//   Huge, and 40 % of the row; owner 2026-11-29), r8 with the card shadow; the words bottom-aligned beside it: the eyebrow (Caption 12/16 in Text 2; 14/20 at
+//   Huge), the title (Title Large 40/52), the billed artists as links in the accent beside their avatars (24 with a 2 ring, 28 at Huge, -8 overlap) and the
+//   meta, then the action row 12 under (14 at Huge): the accent Play SplitButton, Shuffle and Save as bordered words (glyphs alone at Compact), Share and the
+//   "..." plain, in ONE row that folds Share, then the words, then Tune into the "..." as it narrows (WinUiHeroBalance). Targets 32; 40 at Compact.
+//   THE COMPACT HERO, in a window of any height: the cover bleeds (WinUiCoverBleed; owner 2026-12-31) and the words stand on it from the gutter: the title 28/36,
+//   a list's description, ONE line of facts (what the eyebrow says elsewhere stands in it), the actions.
+//   THE SHORT HERO (a window under 720 tall, from Small up): the 104 cover, the title 28/36, no eyebrow; with the list bar under it the hero is 168 tall, so the
+//   sticky bar takes over after 120 of scroll.
 //   THE STICKY BAR: 48 tall (the band the table's chrome pins under and the rows clip at), a 2c2c2c layer with a hairline under it, a 32 cover, the title
 //   Body Strong 14/20 over the byline Caption 12/16, and Play as an accent button, on the tier's inset.
 //
@@ -35,13 +36,20 @@ public static class WinUiDetailRules
     /// <inheritdoc cref="ArmFade"/>
     public static MotionTokenDef ArmFadeMotion => MotionTok.ControlFast;
 
-    /// <summary>A hero piece only one form draws (audit B9: the billed avatars the stacked hero drops, the eyebrow and the description the short form drops):
+    /// <summary>A hero piece only one form draws (audit B9: the cover beside the words and the one that bleeds, the billed avatars, the eyebrow and the description the short form drops):
     /// it enters and leaves on its opacity alone while the rest of the hero re-arranges.</summary>
     public static readonly EnterExit FormSwap = SwapFamilies.Declare("WinUi.Detail.FormSwap", new(Opacity: 0f, Active: true));
 
     /// <summary>A swap piece's Enter: <see cref="FormSwap"/> once its view has rendered before (a crossing mounts the other place's piece, which fades in), none
     /// on the view's first render (the page's own entrance owns that).</summary>
     public static EnterExit? SwapEnter(bool rendered) => rendered ? FormSwap : null;
+
+    /// <summary>The covers of two heads, the one beside the words and the one under them, take turns on the form swap: the one that goes is out of the words' way before they pass
+    /// it, and the one that comes waits until they have.</summary>
+    public static EnterExit? CoverEnter(bool rendered) => rendered ? FormSwap with { DelayMs = MotionTok.ControlFaster.DurationMs } : null;
+
+    /// <inheritdoc cref="CoverEnter"/>
+    public static TransitionDynamics CoverLeaves => MotionTok.ControlFaster.ToDynamics();
 
     /// <summary>Has this view rendered before (false on its first render, true after)? Call it once per template, unconditionally, before any branch.</summary>
     public static bool Rendered(FluentGpu.Hooks.RenderContext hooks)
@@ -122,28 +130,26 @@ public static class WinUiDetailRules
 
     // ── the hero forms ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
-    /// <summary>Compact (W-Album-Compact): a 160 cover centred, 12 under it, the words centred 2 apart, Title 28/36, the actions 12 under, 12 to the list.</summary>
-    public static WinUiHeroForm CompactHero { get; } = new(Stacked: true, Cover: 160f, Gap: 12f, Eyebrow: true, EyebrowSize: 12f, EyebrowLine: 16f,
-        TitleSize: 28f, TitleLine: 36f, InfoGap: 2f, Avatar: 0f, ActionTop: 12f, ListGap: 12f, TopInset: 16f, ListAvatar: 24f);
+    /// <summary>Compact, in a tall window as in a short one (owner 2026-12-31): the cover bleeds behind the words (<see cref="WinUiCoverBleed"/>, which also says where they
+    /// start), the words 2 apart from the gutter, Title 28/36, a list's 24 portrait in the facts (its initials would fall under the type floor at 20), the actions 10 under, 8 to the list.</summary>
+    public static WinUiHeroForm CompactHero { get; } = new(Bleeds: true, Cover: 0f, Gap: 0f, Eyebrow: false, EyebrowSize: 12f, EyebrowLine: 16f,
+        TitleSize: 28f, TitleLine: 36f, InfoGap: 2f, Avatar: 0f, ActionTop: 10f, ListGap: 8f, TopInset: 0f, ListAvatar: 24f, ChipHeight: 18f);
 
     /// <summary>Small (W-Album-Small): the horizontal hero, a 168 cover, 24 gap, 20 over it.</summary>
-    public static WinUiHeroForm SmallHero { get; } = new(Stacked: false, Cover: 168f, Gap: 24f, Eyebrow: true, EyebrowSize: 12f, EyebrowLine: 16f,
+    public static WinUiHeroForm SmallHero { get; } = new(Bleeds: false, Cover: 168f, Gap: 24f, Eyebrow: true, EyebrowSize: 12f, EyebrowLine: 16f,
         TitleSize: 40f, TitleLine: 52f, InfoGap: 4f, Avatar: 24f, ActionTop: 12f, ListGap: 12f, TopInset: 20f, CoverMax: 280f);
 
     /// <summary>Standard (W-Album): the same, 24 over it and 20 to the list bar.</summary>
     public static WinUiHeroForm StandardHero { get; } = SmallHero with { ListGap = 20f, TopInset = 24f };
 
     /// <summary>Huge (W-Album-Huge): a 232 cover, 32 gap, the eyebrow 14/20, the words 6 apart, 28 avatars, the actions 14 under, 24 to the list, 32 over it.</summary>
-    public static WinUiHeroForm HugeHero { get; } = new(Stacked: false, Cover: 232f, Gap: 32f, Eyebrow: true, EyebrowSize: 14f, EyebrowLine: 20f,
+    public static WinUiHeroForm HugeHero { get; } = new(Bleeds: false, Cover: 232f, Gap: 32f, Eyebrow: true, EyebrowSize: 14f, EyebrowLine: 20f,
         TitleSize: 40f, TitleLine: 52f, InfoGap: 6f, Avatar: 28f, ActionTop: 14f, ListGap: 24f, TopInset: 32f, CoverMax: 320f);
 
-    /// <summary>The short hero (W-Tiers "Small (height 600): short hero, cover 128, Title 28"; a window under 720 tall in every tier): the 128 cover, Title 28/36, no eyebrow,
+    /// <summary>The short hero (W-Tiers "Small (height 600): short hero, cover 128, Title 28"; a window under 720 tall from Small up): the 128 cover, Title 28/36, no eyebrow,
     /// the air over it 8 and 8 to the list bar.</summary>
-    public static WinUiHeroForm ShortHero { get; } = new(Stacked: false, Cover: 128f, Gap: 16f, Eyebrow: false, EyebrowSize: 12f, EyebrowLine: 16f,
+    public static WinUiHeroForm ShortHero { get; } = new(Bleeds: false, Cover: 128f, Gap: 16f, Eyebrow: false, EyebrowSize: 12f, EyebrowLine: 16f,
         TitleSize: 28f, TitleLine: 36f, InfoGap: 2f, Avatar: 0f, ActionTop: 8f, ListGap: 8f, TopInset: 8f, Description: false);
-
-    /// <summary>The short hero at Compact (W-Tiers: "cover 128 left, Title 28"): the same, 12 between the cover and the words.</summary>
-    public static WinUiHeroForm ShortHeroCompact { get; } = ShortHero with { Gap = 12f };
 
     /// <summary>The Small band's short hero (800 x 600: W-Playlist-Small, W-PlaylistFollowed-Small, W-LikedSongs-Small, W-Album-Small, W-Show-Small, W-Episode-Small all
     /// draw it): the 128 cover 20 from the words, the eyebrow (its chip 18), Title 28/36, a list's 20 portrait (an album's line is text alone), the actions 10 under.
@@ -162,11 +168,41 @@ public static class WinUiDetailRules
     /// <summary>At most this many portraits stand in the pile (the board draws two); what leads the meta after the names.</summary>
     public const int AvatarMax = 3;
 
+    /// <summary>What the names keep of a facts line that is too long for its column: they give way first, down to this, and only then the facts after them.</summary>
+    public const float NamesFloor = 64f;
+
     /// <summary>What joins the names to the meta ("Edward Maya, Vika Jigulina · 15 songs · 57 min").</summary>
     public const string MetaLead = " · ";
 
-    /// <summary>The eyebrow's "Saved" chip (W-Playlist): 8 after the words, 0 6 padding, the 10 check 4 from its word, r4.</summary>
-    public const float ChipAfterEyebrow = 8f, ChipPad = 6f, ChipGap = 4f, ChipCheck = 10f, ChipRadius = 4f;
+    /// <summary>The "Saved" chip after the eyebrow (W-Playlist) or, at Compact, after the facts: 8 after the words, 0 6 padding, the 10 check 4 from its word, r4.</summary>
+    public const float ChipAfterWords = 8f, ChipPad = 6f, ChipGap = 4f, ChipCheck = 10f, ChipRadius = 4f;
+
+    /// <summary>The daylist strip's clock (the compact flip cells): the colon between two pairs of digits, its box and its run.</summary>
+    public const float ClockColonW = 6f, ClockColonSize = 14f;
+
+    /// <inheritdoc cref="ClockColonW"/>
+    public const int ClockColonWeight = 300;
+
+    /// <inheritdoc cref="ClockColonW"/>
+    public const string ClockFont = "Segoe UI Variable Display";
+
+    /// <summary>The air between a button on a cover ("Cover style" on Liked Songs, "Change cover" on one that bleeds) and the cover's edges.</summary>
+    public const float CoverButtonAir = 10f;
+
+    /// <summary>A playlist's picture is drawn a little richer than its file, the same on a list you may edit and on one you follow.</summary>
+    public const float ListCoverSaturation = 1.18f;
+
+    /// <summary>The veil over a whole cover you may change: under the pointer, darker while a picture is held over it, and what is written on it.</summary>
+    public static readonly ColorF CoverVeil = ColorF.FromRgba(0, 0, 0, 133), CoverVeilOver = ColorF.FromRgba(0, 0, 0, 173), OnCoverVeil = ColorF.FromRgba(255, 255, 255);
+
+    /// <summary>The veil's camera, the gap under it, its word (two lines at the most) and the ring while a picture is saved.</summary>
+    public const float VeilGlyph = 32f, VeilGap = 6f, VeilWordSize = 12f, VeilWordMaxW = 120f, VeilRing = 20f;
+
+    /// <inheritdoc cref="VeilGlyph"/>
+    public const int VeilWordWeight = 600;
+
+    /// <summary>What the chip takes of its line beside its word.</summary>
+    public const float ChipChrome = ChipAfterWords + 2f * ChipPad + ChipCheck + ChipGap;
 
     /// <summary>The description line under the title (W-Playlist, W-PlaylistFollowed: 14/20).</summary>
     public const float DescriptionSize = 14f, DescriptionLine = 20f;
@@ -190,7 +226,7 @@ public static class WinUiDetailRules
     /// and the pills 20 tall.</summary>
     public const float FilterPillPadX = 14f, FilterMarkSize = 16f, FilterDividerHeight = 20f;
 
-    /// <summary>The attribution line (14/20) and the meta line it carries (12/16 stacked, in Text 3).</summary>
+    /// <summary>The attribution line (14/20), and the small print of the hero's line (the "Saved" chip: 12/16).</summary>
     public const float AttributionSize = 14f, AttributionLine = 20f, MetaSize = 12f, MetaLine = 16f;
 
     /// <summary>The attribution row's FIXED box: the ringed portrait where the form draws portraits (24 + 2 x 2 = 28; 32 at Huge), else the 20 line. The row is reserved
@@ -201,7 +237,8 @@ public static class WinUiDetailRules
     /// <summary>Segoe Fluent Icons' SOLID transport pair (the boards draw the filled triangle and the bars).</summary>
     public const string PlaySolid = "", PauseSolid = "";
 
-    public const float PlayPad = 14f, PlayPadCompact = 20f, PlayGlyph = 16f, PlayGap = 8f, SplitChevronGlyph = 12f, SplitDividerInk = 0.2f;
+    public const float PlayPad = 14f, PlayPadCompact = 20f, PlayGlyph = 16f, PlayGap = 8f, SplitChevronGlyph = 12f, SplitDividerInk = 0.2f,
+        SplitDivider = 1f;
 
     /// <summary>The action row's gap (8), and a bordered action's padding (0 12), glyph (16) and gap to its word (8).</summary>
     public const float ActionGap = 8f, ActionPad = 12f, ActionGlyph = 16f, ActionWordGap = 8f;
@@ -220,14 +257,14 @@ public static class WinUiDetailRules
     public const float FoldSlack = 8f;
 
     /// <summary>The action row's chrome around its probed words: a standard button's (0 11 padding), its glyph and the gap to the word, the Save toggle's
-    /// (padding, the 14 heart and its 4), Tune's (<see cref="WinUiTuneRules.HeroPadX"/> both sides, its glyph and gap).</summary>
+    /// (padding, the 14 heart and its 4).</summary>
     public const float ButtonChrome = 22f, GlyphChrome = 24f, ToggleChrome = 40f;
 
     /// <summary>The Play split's chrome around its word: the label half's padding, glyph and gap, the divider and the square chevron half.</summary>
-    public static float PlayChrome(float target) => 2f * (target > Target ? PlayPadCompact : PlayPad) + PlayGlyph + PlayGap + 1f + target;
+    public static float PlayChrome(float target) => 2f * (target > Target ? PlayPadCompact : PlayPad) + PlayGlyph + PlayGap + SplitDivider + target;
 
     /// <summary>Tune's chrome around its word.</summary>
-    public static float TuneChrome => 2f * WinUiTuneRules.HeroPadX + WinUiTuneRules.TileGlyph + WinUiTuneRules.HeroGap;
+    public const float TuneChrome = 2f * ActionPad + ActionGlyph + ActionWordGap;
 
     // ── the sticky bar ───────────────────────────────────────────────────────────────────────────────────────────────────────
 

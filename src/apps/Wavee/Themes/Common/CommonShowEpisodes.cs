@@ -124,7 +124,7 @@ internal static class CommonShowEpisodes
             _range ??= OnRange;
             _content ??= Content;
             _shimmer ??= Shimmer;
-            _onFailed ??= static () => Controls.Vacancy(Controls.VacancyVoice.Error, Controls.VacancyScale.Compact);
+            _onFailed ??= () => Controls.Vacancy(Controls.VacancyVoice.Error, Controls.VacancyScale.Compact, onAction: _p.Retry);
             var pad = _look.ListPad;
             return new BoxEl
             {

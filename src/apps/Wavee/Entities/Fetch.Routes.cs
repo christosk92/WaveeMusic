@@ -333,6 +333,9 @@ public static class FetchRoutes
         FetchRoute.Metadata(Spotify.Decode.PreviewPlaybackKind, (uint)ShowFields.Preview),
         FetchRoute.Metadata(Spotify.Decode.DirectSalesKind, (uint)ShowFields.Sales),
         FetchRoute.Metadata(Spotify.Decode.AudiobookGenreKind, (uint)ShowFields.Genres),
+        // When a podcast's newest episode came out: the library lists that mark the shows with a new episode ask it for every
+        // followed show in one POST (LibraryMarks); no page asks it, and it is outside All.
+        FetchRoute.Metadata((int)Spotify.Decode.Ext.Publishing, (uint)ShowFields.Latest),
     ];
 
     static readonly FetchRoute[] s_user =

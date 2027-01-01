@@ -115,6 +115,11 @@ public interface IArtistReaderHost
     /// <summary>The narrow arm, read inside the rail's bound text so a drag across the edge re-fires one text bind.</summary>
     bool NarrowNow();
 
+    /// <summary>The width the reader's forms are chosen for, read tracked: its own, or the one it lands at where a docked panel's slide leaves it less; before the first measure, the room
+    /// its page gives it. For a fold a view decides itself; it takes that over in an effect, once a frame is done: the frame a slide starts on is laid out where it lands first.
+    /// Contract addition (0.4.5).</summary>
+    float FormWidth();
+
     /// <summary>The spine's highlighted block (the scroll spy writes it).</summary>
     Signal<int> Current { get; }
 

@@ -158,7 +158,18 @@ public readonly partial struct Playlist
     /// <see cref="PageRules.MetaArmFor"/>).</param>
     public readonly record struct PageStamp(uint Epoch, int Slot, uint Row, EdgeState Membership, uint MembersEdge, ulong Members,
                                             int OwnerSlot, uint Owner, EdgeState Recommendations, uint Tuning, bool EditsLive, bool Facts,
-                                            bool Holding, int TrackCount, bool CountKnown, int Saves, bool SavesKnown, bool Settling = false);
+                                            bool Holding, int TrackCount, bool CountKnown, int Saves, bool SavesKnown, MetaParts Parts = MetaParts.Whole);
+
+    /// <summary>Is there more to come for the meta line: a song's duration, or the owner whose name stands on it (<c>PlaylistPage.PartsOf</c>)?</summary>
+    public enum MetaParts : byte
+    {
+        /// <summary>No: every part is there, or its request ended without it (Absent, Failed: without internet every request ends at once).</summary>
+        Whole,
+        /// <summary>A part is missing that nobody has asked for yet (the page's own ask is about to go out), or the list itself is still landing.</summary>
+        Open,
+        /// <summary>A request for a missing part is out.</summary>
+        Coming,
+    }
 
     /// <summary>What the hero's meta line ("N songs · 2 hr 59 min") shows. THREE answers, never a fourth.</summary>
     public enum MetaArm : byte
@@ -276,6 +287,8 @@ public readonly partial struct Playlist
         EntityUri _subject;
         Playlist _playlist;
         string? _visibleCover;
+        /// <summary>The meta line's words while the line stands on this page (<see cref="IdentityOf"/>); null until it has been shown whole.</summary>
+        string? _metaStands;
         IOverlayService? _overlay;
         /// <summary>The open's revalidation holds the list (<see cref="PageStamp.Holding"/>), and with it the parts of the head that turn over with
         /// the list (<see cref="HeldCover"/>, <see cref="IdentityOf"/>).</summary>
@@ -416,6 +429,7 @@ public readonly partial struct Playlist
                 _source = null;
                 _identity = null;
                 _visibleCover = null;
+                _metaStands = null;
                 _ownerAsked = Table.None;
             }
             _routeKey = p.RouteKey;
@@ -551,7 +565,7 @@ public readonly partial struct Playlist
             if (identity is null || stamp != _identityFor)
             {
                 _identityFor = stamp;
-                identity = IdentityOf(pl, editableMeta, stamp.Holding);
+                identity = IdentityOf(pl, editableMeta, stamp.Holding, stamp.Parts);
                 _identity = identity;
             }
             // The cover slot reads it when the frame invokes it (the identity moves with it, so the hero re-renders).
@@ -663,24 +677,32 @@ public readonly partial struct Playlist
                                  RowFold.Rows(scope.Tracks, pl.TrackSlots), owner.Slot, RowFold.Version(scope.Users, owner.Slot),
                                  e.PlaylistRecs.State(slot), e.PlaylistTuning.Version(slot), editsLive, facts, holding,
                                  pl.TrackCount, pl.Knows(PlaylistFields.TrackCount), pl.Saves, pl.Knows(PlaylistFields.Saves),
-                                 MetaSettlingOf(pl));
+                                 PartsOf(pl));
         }
 
-        /// <summary>Is a later part of the meta line still on its way? A row whose duration is unknown while its fields are in flight
-        /// (the line gains "· 98 hr 18 min" when they land), or the owner whose name is unknown while their profile is (the line gains
-        /// "QmusicNL" and the avatar). Nothing in flight (offline, an answer that named nothing) settles at once. One pass over the
-        /// membership per publication, the same order as the fold beside it; allocates nothing.</summary>
-        static bool MetaSettlingOf(Playlist pl)
+        /// <summary>Is a later part of the meta line still on its way (<see cref="MetaParts"/>)? A row whose duration is unknown (the line gains
+        /// "· 98 hr 18 min" when it lands), or the owner whose name is unknown (the line gains "QmusicNL" and the avatar): coming while their fields
+        /// are in flight, whole once nothing is and nothing will be (offline, an answer that named nothing). One pass over the membership per
+        /// publication, the same order as the fold beside it; allocates nothing.</summary>
+        static MetaParts PartsOf(Playlist pl)
         {
+            var scope = Entities.Current;
+            bool open = pl.MembershipState != EdgeState.Complete && !scope.Edges.PlaylistTracks.IsFailed(pl.Slot);
             var owner = pl.Owner;
-            if (owner.IsValid && NameOf(owner).Length == 0 && Entities.Current.Users.Inflight[owner.Slot] != 0) return true;
+            if (owner.IsValid && NameOf(owner).Length == 0)
+            {
+                if (scope.Users.Inflight[owner.Slot] != 0) return MetaParts.Coming;
+                open |= scope.Users.StateOf(owner.Slot, (uint)UserFields.Identity) == GroupState.Unasked;
+            }
             var slots = pl.TrackSlots;
             for (int i = 0; i < slots.Length; i++)
             {
                 var t = new Track(slots[i]);
-                if (!t.Knows(TrackFields.Duration) && t.InFlight) return true;
+                if (t.Knows(TrackFields.Duration)) continue;
+                if (t.InFlight) return MetaParts.Coming;
+                open |= scope.Tracks.StateOf(t.Slot, (uint)TrackFields.Duration) == GroupState.Unasked;
             }
-            return false;
+            return open ? MetaParts.Open : MetaParts.Whole;
         }
 
         /// <summary>The identity snapshot every arm renders (ch 06 §7's table, read off the columns and the membership).
@@ -694,7 +716,7 @@ public readonly partial struct Playlist
         /// with the list (the cover, a followed list's description, the meta line) hold on their skeletons with the rows and land with them; the
         /// title, the owner and the verbs, which identify the list, paint at once. The hold is bounded by its budget
         /// (<see cref="ListFreshness.BlockingBudgetMs"/>): past it the held copy paints, and a later answer that moves it crossfades.</para></summary>
-        Detail.Identity IdentityOf(Playlist pl, bool editableMeta, bool holding)
+        Detail.Identity IdentityOf(Playlist pl, bool editableMeta, bool holding, MetaParts parts)
         {
             bool headHeld = holding;
             var slots = pl.TrackSlots;
@@ -736,6 +758,20 @@ public readonly partial struct Playlist
             // #48 Mix: a mixed playlist says so on the meta line, with how many of its transitions are edited (Entities/Mix.Menu.cs).
             if (meta is not null && MixMenu.MetaSuffix(pl) is { } mixed) meta += " · " + mixed;
 
+            // The header has not answered: the rail and the hero shimmer as a whole until it does.
+            // A header that will never land must STOP shimmering, exactly as the meta line does
+            // (`PageRules.MetaArmFor`'s Absent arm). Pending and Failed are two different states and a
+            // two-state gate cannot say "nothing is coming" - which is how a header whose Identity fetch was
+            // sealed shimmered forever.
+            bool headerPending = !pl.Knows(PlaylistFields.Identity) && !Entities.Current.Playlists.IsFailed(pl.Slot, (uint)PlaylistFields.Identity);
+
+            // THE LINE THAT STANDS STAYS. The wait for a missing part (MetaSettling) is a first opening's: it lets the line appear once, whole. Without
+            // internet nothing is on its way, so the line stands with what is saved; when the connection comes back the missing part is asked for
+            // again, and the line went away until the answer. Shown whole once, it keeps its words until the next ones are whole and takes them in
+            // place. A line the page takes away itself (another list, another market, a list held or not read yet) starts over.
+            if (arm != MetaArm.Text || headerPending) _metaStands = null;
+            else if (parts == MetaParts.Whole) _metaStands = meta;
+
             // While the head waits with the list, no cover is latched: the held copy's art is never shown, so it can never be swapped out.
             string? incoming = Controls.ArtUrl(pl.ImageId);
             if (!headHeld) _visibleCover = Detail.CoverLatch.PreferVisible(incoming, _visibleCover);
@@ -747,21 +783,17 @@ public readonly partial struct Playlist
             {
                 Subject = pl.Uri,
                 Kind = DetailKind.Playlist,
-                // The header has not answered: the rail and the hero shimmer as a whole until it does.
-                // A header that will never land must STOP shimmering, exactly as the meta line does
-                // (`PageRules.MetaArmFor`'s Absent arm). Pending and Failed are two different states and a
-                // two-state gate cannot say "nothing is coming" - which is how a header whose Identity fetch was
-                // sealed shimmered forever.
-                HeaderPending = !pl.Knows(PlaylistFields.Identity)
-                                && !Entities.Current.Playlists.IsFailed(pl.Slot, (uint)PlaylistFields.Identity),
+                HeaderPending = headerPending,
                 Title = title,
                 CoverUrl = headHeld ? null : _visibleCover,
+                CoverGenerated = GeneratesCover(pl),
                 CardAccent = pl.Accent,
                 Eyebrow = Detail.Text.Eyebrow(DetailKind.Playlist, BadgeStyle.OwnerRow, AlbumKind.Album, 0, pl.IsCollaborative, pl.IsPublic,
                                           pl.Knows(PlaylistFields.Visibility)),
-                Meta = meta,
+                Meta = _metaStands ?? meta,
                 MetaLoading = metaLoading,
-                MetaSettling = MetaSettlingOf(pl),
+                MetaSettling = parts == MetaParts.Coming && _metaStands is null,
+                MetaStands = _metaStands is not null,
                 OwnerName = NameOf(owner),
                 OwnerImageUrl = Controls.ArtUrl(owner.ImageId),
                 Owner = owner.IsValid ? owner.Uri : default,

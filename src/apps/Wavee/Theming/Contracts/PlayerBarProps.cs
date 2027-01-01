@@ -72,7 +72,7 @@ public sealed record PlayerBarMetrics
     public float VolumeSliderW { get; init; }
     /// <summary>The video split button's disclosure chevron width.</summary>
     public float SplitChevronW { get; init; }
-    /// <summary>The room the view split's slot keeps ahead of its button, for the rule that sets it apart (<see cref="RightSlot.View"/>).</summary>
+    /// <summary>The room the now-playing button's slot keeps ahead of it, for the rule that sets the player's views apart (<see cref="RightSlot.NowPlaying"/>).</summary>
     public float ViewLeadW { get; init; }
     /// <summary>The episode speed button's width (it is part of the podcast transport's width budget).</summary>
     public float EpisodeSpeedButtonW { get; init; }
@@ -192,10 +192,8 @@ public sealed record PlayerBarView
     public bool LyricsOpen { get; init; }
     /// <summary>The panel is open on the queue.</summary>
     public bool QueueOpen { get; init; }
-    /// <summary>The panel is open on now playing (the view split's main half is latched).</summary>
+    /// <summary>The panel is open on now playing.</summary>
     public bool NowPlayingOpen { get; init; }
-    /// <summary>The rows behind the view split's chevron, in menu order (built with <see cref="PlayerBarProps.OverflowRow"/>).</summary>
-    public OverflowCommand[] ViewMenu { get; init; } = [];
 }
 
 /// <summary>AI DJ on the now-playing surfaces (the player bar, the stage transport, the mini player; plan-dj §2.8), while a DJ session plays on
@@ -315,6 +313,6 @@ public sealed record PlayerBarProps
     public Action? OpenNowPlaying { get; init; }
     /// <summary>Open the mini player (#197): the right cluster's <see cref="RightSlot.Mini"/> button. Null: the button is disabled.</summary>
     public Action? OpenMiniPlayer { get; init; }
-    /// <summary>The view split's main half (<see cref="RightSlot.View"/>): open the panel on now playing, or close it when it is. Null: disabled.</summary>
+    /// <summary>The right cluster's <see cref="RightSlot.NowPlaying"/> button: open the panel on now playing, or close it when it is. Null: disabled.</summary>
     public Action? ToggleNowPlaying { get; init; }
 }

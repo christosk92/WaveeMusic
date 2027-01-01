@@ -58,23 +58,26 @@ public static partial class Shell
     // `Playback/PlayerVerbs.cs` (`PlayerVerbs.Default`, `PlayerVerbs.TransportFacts`): one play button's worth of behaviour
     // in the app, called by the bar, the stage, the on-media transport, the palette and the queue pills.
 
-    /// <summary>The transport's seek rail's core host as a reusable surface (it mounts <see cref="ViewKeys.SeekRail"/>) — the immersive
-    /// stage's transport card mounts the same
-    /// one (ch 21). <paramref name="feed"/> is the on-media transport's <c>PlayerChromeFeed</c> (null for the player-bar
+    /// <summary>The transport's seek rail's core host as a reusable surface (it mounts <see cref="ViewKeys.SeekRail"/>). <paramref name="feed"/> is the on-media transport's <c>PlayerChromeFeed</c> (null for the player-bar
     /// instance, which has no idle machine to report to): a scrub is chrome activity, so the rail that drives it must be
-    /// able to say so. A <c>PlayerChromeFeed</c> is inert without a <c>MediaPlayerElement</c> owner, so the fullscreen
-    /// stage (which has none) reports a scrub through <paramref name="onScrubbing"/> instead (<c>true</c> on press,
-    /// <c>false</c> on commit or cancel) — its own idle machine's <c>SetScrubbing</c>. Both are STRUCTURAL: fixed at mount.
+    /// able to say so. It is STRUCTURAL: fixed at mount.
     /// <paramref name="reveal"/> (also structural) is the on-media transport's chrome-visible signal: while it reads
     /// <c>false</c> the strip is only faded out, not unmounted, so the rail parks its pixel stepper and its report
     /// effect instead of moving a transform nobody can see (each tick is a recorded and presented main-window frame);
-    /// the reveal re-syncs the fraction before the fade-in. Null = always live (the bar, the stage).</summary>
-    public static Element SeekBar(PlayerChromeFeed? feed = null, Action<bool>? onScrubbing = null, IReadSignal<bool>? reveal = null)
-        => Embed.Comp(() => onScrubbing is null ? new BarSeekRail(feed, onScrubbing, reveal) : new StageSeekRail(feed, onScrubbing, reveal));
+    /// the reveal re-syncs the fraction before the fade-in. Null = always live (the bar).</summary>
+    public static Element SeekBar(PlayerChromeFeed? feed = null, IReadSignal<bool>? reveal = null)
+        => Embed.Comp(() => new BarSeekRail(feed, reveal: reveal));
 
-    /// <summary>The full-screen stage's seek rail (the one host that reports a scrub through <c>onScrubbing</c>): the same rail under its own type
-    /// name, so the render census tells the stage's rail from the bar's and the strips' (the census names a component by its type).</summary>
-    sealed class StageSeekRail(PlayerChromeFeed? feed, Action<bool>? onScrubbing, IReadSignal<bool>? reveal) : BarSeekRail(feed, onScrubbing, reveal);
+    /// <summary>The full-screen player's seek rail: the bar's whole host (the chapters, a video's picture under the pointer, a song's sung line) drawn by
+    /// the player's own <paramref name="draw"/>. A <c>PlayerChromeFeed</c> is inert without a <c>MediaPlayerElement</c> owner and the stage has none,
+    /// so it reports a scrub through <paramref name="onScrubbing"/> instead (<c>true</c> on press, <c>false</c> on commit or cancel): its own idle
+    /// machine's <c>SetScrubbing</c>, fixed at mount. Always live: the line stays on screen when the controls go.</summary>
+    public static Element StageSeekBar(Action<bool> onScrubbing, Func<SeekRailProps, Element> draw)
+        => Embed.Comp(new SeekRailDraw(draw), () => new StageSeekRail(onScrubbing));
+
+    /// <summary>The full-screen player's rail under its own type name, so the render census tells it from the bar's and the strips' (the census names
+    /// a component by its type).</summary>
+    sealed class StageSeekRail(Action<bool> onScrubbing) : BarSeekRail(onScrubbing: onScrubbing, drawn: true);
 
     /// <summary>A progress hairline (TC2): the same rail host, drawn as a line with no thumb and no hit test (a Home tile's progress).</summary>
     public static Element ProgressLine() => Embed.Comp(static () => new BarSeekRail(hairline: true, reveal: PageShown));
@@ -134,6 +137,11 @@ public static partial class Shell
     public static Element TimeText(bool remaining, ColorF? ink = null, IReadSignal<bool>? reveal = null, bool alone = false,
                                    TimeDoor door = TimeDoor.None, bool includeMix = true)
         => Embed.Comp(() => new BarTimeText(remaining, ink, reveal, alone, door, includeMix));
+
+    /// <summary>The same label drawn by its caller instead of the theme's <see cref="ViewKeys.TimeLabel"/> (the full-screen player sets it in the
+    /// stage's own type and ink). <paramref name="draw"/> is fixed for the label's life; <paramref name="includeMix"/>: the remaining time may say what a mixed playlist goes into.</summary>
+    internal static Element StageTimeText(bool remaining, IReadSignal<bool> reveal, Func<TimeLabelProps, Element> draw, bool includeMix = true)
+        => Embed.Comp(() => new BarTimeText(remaining, null, reveal, includeMix: includeMix, draw: draw));
 
     /// <summary>Which remaining-time label takes the Settings "Also in: Player bar" door: the bar's, else (none mounted) the now-playing panel's.</summary>
     public enum TimeDoor : byte { None, Bar, Panel }
@@ -281,6 +289,45 @@ public static partial class Shell
             Tracks: [t], ArtUrl: Controls.ArtUrl(t.ImageId));
     }
 
+    // ── the same face on the full screen and the mini player ──────────────────────────────────
+
+    /// <summary>The song or episode every player states; still the last one while the next one's name is not known (<see cref="BarFaceNow"/>).</summary>
+    internal static EntityRef FaceRow() => BarFaceNow().Ref;
+
+    /// <summary>Its name, or the word for why there is none.</summary>
+    internal static string FaceTitle() => BarTitleText();
+
+    /// <summary>Its cover ("" = none): a radio's song has the song's.</summary>
+    internal static string FaceArt() => BarArtUrl(BarFaceNow().Ref) ?? "";
+
+    /// <summary>Who is under its name: a song's artists, an episode's show.</summary>
+    internal static PlayerCredits FaceCredits() => BarCredits();
+
+    /// <summary>The page behind that line: the first artist's, the show's.</summary>
+    internal static Route FaceCreditRoute()
+    {
+        var r = BarFaceNow().Ref;
+        if (r.Kind == EntityKind.Episode)
+            return new Episode(r.Slot) is { IsValid: true, Show: { IsValid: true } show } ? For(show.Uri, show.Title) : Route.None;
+        return r.Kind == EntityKind.Track && new Track(r.Slot) is { IsValid: true } t ? LinkFor(t, LinkSlot.Artist) : Route.None;
+    }
+
+    /// <summary>What a player's heart says: there is something to save (a song, an episode, a radio's song that is in the catalogue; not what the DJ says), it is
+    /// saved, and it is an episode (a plus and a tick).</summary>
+    internal static (bool Can, bool Saved, bool Episode) FaceSaving()
+    {
+        var r = BarFaceNow().Ref;
+        if (r.Kind == EntityKind.Episode)
+        {
+            var e = new Episode(r.Slot);
+            return (e.IsValid && Spotify.Podcasts.SavedReady && !Spotify.Podcasts.SavedBusy, Spotify.Podcasts.IsSaved(e), true);
+        }
+        string? uri = NowPlayingFace.UriOf(r);
+        if (Modules.IsRadioPlayable(uri)) uri = Modules.RadioSongFor(uri)?.MatchedTrack is { IsValid: true } matched ? matched.Uri.Text : null;
+        if (uri is not { Length: > 0 } || Playback.Dj.IsNarrationRow(r) || Controls.Library is not { } library) return default;
+        return (true, library.IsSaved(uri), false);
+    }
+
     // ══ 3. THE CREDITS LINE ══════════════════════════════════════════════════════════════════════════════════════════
 
     // The line's PICTURE (the links, their separators, the "+N" chip and where its menu opens) is the structure's (`ClassicPlayerBar.Credits.cs`,
@@ -319,7 +366,7 @@ public static partial class Shell
         if (Playback.Dj.IsNarrationRow(r))
             return t.CreditLine is { Length: > 0 } dj ? new PlayerCredits { Artists = [CreditLink(dj, Route.None, "dj:" + r.Slot)] } : PlayerCredits.None;
         // A local row credits a NAME (its tag, its uri's, else "Unknown artist"): one inert entry, no artist page behind it. It has no
-        // artist edge to wait for (a spotify:local: item never knows Artists), so it is answered before the partial-list gate.
+        // artist edge to wait for, so it is answered before the partial-list gate.
         if (t.IsLocalRow && t.ArtistSlots.Length == 0)
             return new PlayerCredits { Artists = [CreditLink(t.LocalCredit, Route.None, "local:" + r.Slot)] };
         return BarTrackCredits(t);
@@ -685,10 +732,11 @@ public static partial class Shell
 
             // NOTHING TO REWIND: the rail stops pretending to be one (the view draws the live line). After every hook, so the hook
             // order never varies.
-            if (draw is not null)
+            // The mini player draws a bare rail; the full screen draws its own with everything the bar's has.
+            if (draw is not null && Surface != SeekRailSurface.Stage)
                 return draw(new SeekRailProps { Host = this, Enabled = enabled, Pending = pending, Line = mode == SeekRailMode.Line, Dvr = mode == SeekRailMode.Dvr });
             if (mode == SeekRailMode.Line)
-                return ViewSlots.View(ViewKeys.SeekRail, new SeekRailProps { Host = this, Enabled = enabled, Line = true });
+                return Rail(draw, new SeekRailProps { Host = this, Enabled = enabled, Line = true });
             if (_hairline)
                 return ViewSlots.View(ViewKeys.SeekRail, new SeekRailProps { Host = this, Enabled = enabled, Pending = pending, Hairline = true, Scrubs = _scrubs });
 
@@ -715,11 +763,14 @@ public static partial class Shell
                 : null;
             // #48 Mix: the planned overlap as the rail's brighter last stretch, a decoration in the same full-width slot (it takes no input).
             Element decoration = Embed.Comp(new MixRailProps(chapters), static () => new MixRailSegment()) with { Key = "player-rail-mix" };
-            return ViewSlots.View(ViewKeys.SeekRail, new SeekRailProps
+            return Rail(draw, new SeekRailProps
             {
                 Host = this, Enabled = enabled, Pending = pending, Dvr = mode == SeekRailMode.Dvr, HoverTip = tip, Chapters = decoration,
             });
         }
+
+        /// <summary>The rail as its caller draws it, else as the theme draws the bar's.</summary>
+        static Element Rail(Func<SeekRailProps, Element>? draw, SeekRailProps props) => draw is not null ? draw(props) : ViewSlots.View(ViewKeys.SeekRail, props);
 
         // ── what the view binds and calls (ISeekRailHost): one instance, every member built once ──
 
@@ -864,10 +915,6 @@ public static partial class Shell
     static readonly Func<string> s_goLiveLabel = static () => s_goLiveText.Get(Playback.Live.Value.BehindMs / 1000L,
         static sec => Loc.Get(Strings.Play.GoLive) + " " + Strings.Play.Behind(Playback.TimeFormat.Clock(sec * 1000L)));
 
-    /// <summary>The text one time label binds (elapsed, or remaining / duration), for a template that draws the digits in its own type: the
-    /// mini player's seek row, whose times sit flush with its column's edges.</summary>
-    internal static Func<string> TimeLabelText(bool remaining) => new BarTimeText(remaining, null).Text;
-
     /// <summary>The live slot's DECIDED edge: behind a rewindable window it offers the way back.</summary>
     static readonly Func<bool> s_offersGoLive = static () => TimeLabel.OffersGoLive(Playback.Live.Value, Playback.IsBehindLive.Value);
 
@@ -887,9 +934,12 @@ public static partial class Shell
 
         readonly bool _includeMix;
 
+        readonly Func<TimeLabelProps, Element>? _draw;   // null: the theme's own label view
+
         public BarTimeText(bool remaining, ColorF? ink, IReadSignal<bool>? reveal = null, bool alone = false,
-                           TimeDoor door = TimeDoor.None, bool includeMix = true)
+                           TimeDoor door = TimeDoor.None, bool includeMix = true, Func<TimeLabelProps, Element>? draw = null)
         {
+            _draw = draw;
             _remaining = remaining;
             _alone = alone && !remaining;
             _ink = ink;
@@ -939,9 +989,6 @@ public static partial class Shell
         }
 
         readonly Func<string> _widest;
-
-        /// <summary>The label's bind thunk (<see cref="TimeLabelText"/>).</summary>
-        internal Func<string> Text => _label;
 
         /// <summary>The widest this label can read for the playing track: the duration's clock with every digit a "0" (and the remaining slot's minus).</summary>
         string Widest()
@@ -1011,7 +1058,7 @@ public static partial class Shell
                 UseSignalEffect(_focusOnAsk);
                 UseEffect(_mounted, DepKey.Empty);
             }
-            return ViewSlots.View(ViewKeys.TimeLabel, new TimeLabelProps
+            var props = new TimeLabelProps
             {
                 Remaining = _remaining,
                 Alone = _alone,
@@ -1025,7 +1072,8 @@ public static partial class Shell
                 OffersGoLive = s_offersGoLive,
                 GoLiveText = s_goLiveLabel,
                 GoLive = static () => PlayerVerbs.Default.GoLive(),
-            });
+            };
+            return _draw is { } draw ? draw(props) : ViewSlots.View(ViewKeys.TimeLabel, props);
         }
     }
 }

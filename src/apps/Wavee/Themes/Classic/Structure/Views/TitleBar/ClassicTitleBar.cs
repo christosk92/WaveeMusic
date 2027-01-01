@@ -63,6 +63,13 @@ internal static class ClassicTitleBar
             Trailing = () => TrailingIsland(props), CaptionLeading = () => CaptionLeadingIsland(props),
             ContentVersion = props.ContentVersion,
             RowSpacing = () => ClassicChromeLayout.SpacingFor(tiers().Window),
+            // The air between the field and the identity chip. The free space all goes to the tab lane, so the drag bands beside the field are 0 wide and the
+            // chip stood against it. A margin on the island keeps the gap outside its Client region: it drags the window, as the bands did.
+            Parts = new TemplateParts
+            {
+                [TitleBar.PartTrailing] = island => props.Layout() is { Search: SearchForm.Field, ShowTrailing: true }
+                    ? island with { Margin = ClassicChromeLayout.SearchToTrailing } : island,
+            },
         };
         bar.CenterContent = _ => CenterIsland(props);
         return bar;

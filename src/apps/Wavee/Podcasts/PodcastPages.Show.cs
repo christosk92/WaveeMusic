@@ -16,7 +16,7 @@
 // cadence's next likely date.
 //
 // THE VISIT: Wavee stores no last visit yet (the data lane's `PodcastPages.Open/Leave`), so "new since your last visit" is "published after the show's
-// last play" (`ShowLedger.IsFresh`): a first visit marks nothing new.
+// last play" (`ShowLedger.HasNew`): a first visit marks nothing new.
 
 using System.Collections.Immutable;
 using System.Globalization;
@@ -75,12 +75,10 @@ public sealed class PodcastShowScreen : Component
         _rater ??= new PodcastRater(hp.Subject, m.RateFacts);
         var rateState = UseComputed(_rater.Compute);
         UseEffect(m.Demand, DepKey.From((int)epoch));
-        UseEffect(m.DemandRows);
-        UseEffect(m.DemandTrailer);
         UseEffect(m.SeedSelection);
         UseEffect(_syncLease);
         UseEffect(_cleanup, DepKey.Empty);
-        UseActivation(onActivated: m.Reopen);
+        UseActivation(onActivated: m.Demand);
         // The window tab and the history rows read the page's own title (`PageChromeChannel.PublishedTitle`), not the route's "Podcast".
         _sink = UseContext(PageChromeSink.Context);
         _publishTitle ??= PublishTitle;
@@ -125,6 +123,7 @@ public sealed class PodcastShowScreen : Component
             CoverDrag = PodcastPages.CoverDrag(hp.Subject),
             CardMenu = m.CardMenu,
             PlayCard = m.PlayCard,
+            Retry = hp.Subject.IsValid ? () => PodcastPages.Retry(hp.Subject, trailer: true) : null,
         };
         return Slots.View(ViewKeys.PodcastShowPage, _props);
     }
@@ -244,8 +243,7 @@ sealed class ShowModel
     public readonly Func<PodcastShowView> ComputeView;
     public readonly Func<string?> ComputePlaying;
     public readonly Action<PodcastFilter> SetFilter;
-    public readonly Action ToggleSort, MarkFreshPlayed, ClearFilter, LoadMore, ToggleFollow, PlayTrailer, PlaySmart, Demand, DemandRows, DemandTrailer,
-        SeedSelection, Reopen;
+    public readonly Action ToggleSort, MarkFreshPlayed, ClearFilter, LoadMore, ToggleFollow, PlayTrailer, PlaySmart, Demand, SeedSelection;
     public readonly Action? Share;
     public readonly Action<string?> Select;
     public readonly Action<PodcastPaneTab> SetPaneTab;
@@ -395,8 +393,11 @@ sealed class ShowModel
             var show = ShowOf();
             if (!show.IsValid) return null;
             var target = ActionTarget.ForShow(show.Uri, _facts.Title);
+            // The show's page has a Follow button at rest; the library's column has none, so there its menu has the row. The tick is its icon, as on that
+            // button: a checkable row would draw a second one beside it.
+            var follow = plain ? Actions.Menu.Row(ActionId.SaveContext, new ActionContext(target, Actions.Services)) : null;
             return Menus.Container(in target, show.Knows(ShowFields.Image) ? Controls.ArtUrl(show.ImageId) : null, null,
-                new ContainerExtras { OnPage = true });
+                new ContainerExtras { OnPage = true, Tail = follow is { } row ? [row with { Kind = MenuItemKind.Command, IsChecked = false }] : null });
         };
         Share = () => Episode.CopyLink(Subject.IsValid ? Actions.WebLinkOf(Subject) : "");
         // The eyebrow's kind word: the podcasts hub Wavee has (Your Library > Podcasts).
@@ -416,44 +417,21 @@ sealed class ShowModel
             var u = EntityUri.Parse(uri);
             if (u.IsValid) Playback.PlayContext(u.Id);
         };
-        Reopen = () =>
+        // Once per opening and scope, and again when a kept page comes back, like an audiobook's page: what Spotify refused or its servers failed
+        // on is asked for once more.
+        Demand = () =>
         {
             var show = ShowOf();
             if (!show.IsValid) return;
-            var edge = Entities.Current.Edges.ShowEpisodes;
-            if (edge.State(show.Slot) == EdgeState.Unknown) { Entities.EnsureEdge(FetchEdge.ShowEpisodes, show.Slot); return; }
+            Fetch.Resume(show.Id);
+            PodcastPages.Open(show, trailer: !plain);
+            Entities.Ensure(show, ShowFields.All);
+            if (Entities.Current.Edges.ShowEpisodes.State(show.Slot) == EdgeState.Unknown) return;
             string uri = show.Uri.Text;
             var verdict = ListFreshness.Decide(true, ListStamps.IsDirty(uri), ListStamps.RevalidatedAtMs(uri), ListStamps.NowMs(), false);
             if (verdict != ListFreshness.Verdict.Paint)
                 Entities.RefreshEdge(FetchEdge.ShowEpisodes, show.Slot,
                     verdict == ListFreshness.Verdict.PaintThenRevalidate ? FetchPriority.Prefetch : FetchPriority.Visible);
-        };
-        Demand = () =>
-        {
-            var show = ShowOf();
-            if (!show.IsValid) return;
-            PodcastPages.Open(show);
-            Entities.Ensure(show, ShowFields.All);
-            Reopen();
-        };
-        DemandRows = () =>
-        {
-            _ = Entities.ScopeEpoch.Value;
-            var scope = Entities.Current;
-            _ = scope.Edges.ShowEpisodes.Changed.Value;
-            if (!Subject.IsValid || !scope.Shows.TryGetSlot(Subject.Id, out int show)) return;
-            var slots = scope.Edges.ShowEpisodes.Targets(show);
-            if (slots.Length > 0) Entities.Ensure(scope.Episodes, slots, (uint)ShowListRules.RowDemand);
-        };
-        DemandTrailer = () =>
-        {
-            _ = Entities.ScopeEpoch.Value;
-            var scope = Entities.Current;
-            _ = scope.Shows.Changed.Value;
-            var show = ShowOf();
-            if (!show.IsValid || !show.Knows(ShowFields.Facts) || show.TrailerId.IsEmpty) return;
-            var trailer = new Episode(scope.Episodes.Slot(show.TrailerId));
-            if (trailer.IsValid) Entities.Ensure(trailer, EpisodeFields.Row | EpisodeFields.About);
         };
         // The selection seeds ONCE, when the page first knows its smart action: the up-next episode; none when caught up or on a serial's first visit
         // (nothing played, nothing in progress): the pane then shows About the show.
@@ -601,13 +579,7 @@ sealed class ShowModel
         for (int i = 0; i < n; i++)
         {
             var e = rows[i].Episode;
-            var state = rows[i].State switch
-            {
-                PlayState.Played => PodcastRowState.Played,
-                PlayState.InProgress => PodcastRowState.InProgress,
-                PlayState.New => PodcastRowState.New,
-                _ => rows[i].IsNew ? PodcastRowState.New : PodcastRowState.Unplayed,
-            };
+            var state = StateOf(rows[i]);
             if (state is PodcastRowState.InProgress) inProgress++;
             else if (state is not PodcastRowState.Played) unplayed++;
             if (state is PodcastRowState.Played or PodcastRowState.InProgress) anyProgress = true;
@@ -635,6 +607,7 @@ sealed class ShowModel
         string? trailerId = page.TrailerUri.Length > 0 ? page.TrailerUri : null;
         var trailer = page.Trailer;
         PodcastSmart? smart = null;
+        string nextOn = "";
         if (n > 0 && readiness is EdgeState.Partial or EdgeState.Complete)
         {
             PodcastSmartKind kind;
@@ -673,11 +646,14 @@ sealed class ShowModel
                 label = Loc.Get(Strings.Podcast.Pages.PlayLatestAgain);
                 why = "";
                 accent = false;
-                sub = NextLikely(published, cadence);
+                int next = NextLikely(published, cadence);
+                nextOn = Episode.DateLabel(next);
+                sub = next == 0 ? Loc.Get(Strings.Podcast.Pages.CaughtUpQuiet) : Joined(Sentence(Show.CadenceWord(cadence)),
+                    Strings.Podcast.Pages.CaughtUpNext(DateTimeOffset.FromUnixTimeSeconds(next).LocalDateTime.ToString("d MMM", CultureInfo.CurrentCulture)));
             }
             var menu = MenuOf(kind, at, newest, oldestUnplayed, slots, vms, serial, trailer, label);
             smart = new PodcastSmart(kind, vms[at].Id, label, why,
-                kind == PodcastSmartKind.CaughtUp ? Loc.Get(Strings.Podcast.Pages.CaughtUp) : vms[at].Title, sub, progress, accent, menu);
+                kind == PodcastSmartKind.CaughtUp ? Loc.Get(Strings.Podcast.Pages.CaughtUp) : vms[at].Title, sub, progress, accent, menu) { NextOn = nextOn };
         }
 
         return new RowsPart
@@ -750,8 +726,9 @@ sealed class ShowModel
         if (oldestCell) view.Reverse();
         var episodes = ImmutableArray.CreateBuilder<PodcastEpisodeVm>(view.Count);
         foreach (int i in view) episodes.Add(vms[i]);
-        var years = YearsOf(vms, serial);
-        var groups = GroupsOf(vms, view, shown, serial, oldestCell, !q.IsEmpty);
+        bool wait = MonthsWait(vms, view);
+        var years = YearsOf(vms, serial || wait);
+        var groups = GroupsOf(vms, view, shown, serial, oldestCell, !q.IsEmpty, wait);
         // A lead per group: the first episode of each month heads its month. A serial reads in order and a search ranks nothing, so neither has one.
         bool lead = !serial && q.IsEmpty && view.Count > 0;
 
@@ -768,8 +745,9 @@ sealed class ShowModel
         _facts = new Facts(head.Title, trailer.IsValid ? trailerId : null, smart?.EpisodeId, smart?.Kind ?? PodcastSmartKind.CaughtUp, freshSlots.ToArray(),
             anyProgress);
 
-        var load = readiness == EdgeState.Failed && n == 0 ? PodcastLoad.Failed
-            : !known || !page.Loaded || readiness == EdgeState.Unknown ? PodcastLoad.Pending
+        // The page fails when the show's own facts stopped coming, or its episodes with none of them here; it waits for both.
+        var load = PageReadiness.Stopped(page.HeadState) || (readiness == EdgeState.Failed && n == 0) ? PodcastLoad.Failed
+            : page.HeadState != GroupState.Known || readiness == EdgeState.Unknown ? PodcastLoad.Pending
             : PodcastLoad.Ready;
         // The parts a filter or a search cannot change are REUSED while their content holds: the page's projection compares them by reference, so a
         // filter switch re-renders the list alone (the hero, the bar and the pane keep their render).
@@ -790,7 +768,35 @@ sealed class ShowModel
             filter != PodcastFilter.All || !q.IsEmpty, similarCards) { ShownCount = shownCount, Items = ItemsOf(groups, hasMore, shownCount == 0 && load == PodcastLoad.Ready, lead), Ledger = ledger, Numbered = rp.Numbered };
     }
 
-    static PodcastEpisodeVm RowOf(Episode e, int i, int total, bool serial, PodcastRowState state, float pct, bool saved, string showTitle,
+    /// <summary>The rows a tall window shows of the list: what <see cref="MonthsWait"/> looks at.</summary>
+    const int FirstRows = 24;
+
+    /// <summary>The list has had its months: from then on they take in what comes as it comes.</summary>
+    bool _grouped;
+
+    /// <summary>Whether the list does without its months for now: fewer than half of its first rows say theirs. The episodes come in more than one answer (those the
+    /// listening history knows are asked for at once, the others only after the disk was read), and the first is often one row in the middle of the list: its month
+    /// would head that row alone, and be gone a moment later.</summary>
+    bool MonthsWait(PodcastEpisodeVm[] vms, List<int> view)
+    {
+        if (_grouped || view.Count == 0) return false;
+        int look = Math.Min(view.Count, FirstRows), told = 0;
+        for (int k = 0; k < look; k++)
+            if (vms[view[k]].Title.Length > 0) told++;
+        _grouped = told > 0 && told * 2 >= look;
+        return !_grouped;
+    }
+
+    /// <summary>Where the listener is in an episode, as the rows say it.</summary>
+    internal static PodcastRowState StateOf(EpisodeRow row) => row.State switch
+    {
+        PlayState.Played => PodcastRowState.Played,
+        PlayState.InProgress => PodcastRowState.InProgress,
+        PlayState.New => PodcastRowState.New,
+        _ => row.IsNew ? PodcastRowState.New : PodcastRowState.Unplayed,
+    };
+
+    internal static PodcastEpisodeVm RowOf(Episode e, int i, int total, bool serial, PodcastRowState state, float pct, bool saved, string showTitle,
         string description, string sharedLead, bool numbered)
     {
         if (!e.IsValid) return new PodcastEpisodeVm("", "", "", 0, serial, "", 0, "", "", 0f, state, false, false, false, false, 0, false, null);
@@ -875,9 +881,9 @@ sealed class ShowModel
     void PlayVideo() { _audioOnly = false; PlaySmart(); Playback.SwitchVideo(true); }
     void PlayAudio() { _audioOnly = true; PlaySmart(); Playback.SwitchVideo(false); }
 
-    static ImmutableArray<PodcastYear> YearsOf(PodcastEpisodeVm[] vms, bool serial)
+    static ImmutableArray<PodcastYear> YearsOf(PodcastEpisodeVm[] vms, bool none)
     {
-        if (serial) return [];
+        if (none) return [];
         var counts = new SortedDictionary<int, int>(Comparer<int>.Create(static (a, b) => b.CompareTo(a)));
         foreach (var vm in vms)
             if (vm.Year > 0) counts[vm.Year] = counts.TryGetValue(vm.Year, out int c) ? c + 1 : 1;
@@ -888,9 +894,10 @@ sealed class ShowModel
     }
 
     /// <summary>"New since your last visit" (episodic, newest first, no search), then a group per MONTH (a year of weekly episodes reads as twelve short
-    /// runs, not one wall; the year stands on its first month and in the jump list); a serial lists one "In order".
+    /// runs, not one wall; the year stands on its first month and in the jump list); a serial lists one "In order". A row whose date is not here stands in the
+    /// month around it: it neither opens a group nor ends one. <paramref name="wait"/>: no row says its month yet, the list is one group headed by its count.
     /// <see cref="PodcastGroup.Rows"/> index the view (the snapshot's <c>Episodes</c>).</summary>
-    static ImmutableArray<PodcastGroup> GroupsOf(PodcastEpisodeVm[] vms, List<int> view, bool[] shown, bool serial, bool oldest, bool searching)
+    static ImmutableArray<PodcastGroup> GroupsOf(PodcastEpisodeVm[] vms, List<int> view, bool[] shown, bool serial, bool oldest, bool searching, bool wait)
     {
         var groups = ImmutableArray.CreateBuilder<PodcastGroup>();
         if (view.Count == 0) return groups.ToImmutable();
@@ -905,7 +912,7 @@ sealed class ShowModel
         }
         var inFresh = new bool[view.Count];
         var freshRows = ImmutableArray.CreateBuilder<int>();
-        if (!searching && !oldest)
+        if (!searching && !oldest && !wait)
             for (int k = 0; k < view.Count; k++)
                 if (vms[view[k]].State == PodcastRowState.New) { freshRows.Add(k); inFresh[k] = true; }
         if (freshRows.Count > 0)
@@ -915,19 +922,22 @@ sealed class ShowModel
             groups.Add(new PodcastGroup("new", Loc.Get(Strings.Podcast.Pages.NewSince), visible, true, freshRows.ToImmutable())
                 { CountText = FormatCache.Int(visible) });
         }
-        int currentYear = int.MinValue, currentMonth = int.MinValue, saidYear = int.MinValue;
+        int currentYear = 0, currentMonth = 0, saidYear = int.MinValue;
         ImmutableArray<int>.Builder? rows = null;
+        bool dated = false;   // the group has a row that says its month (or that it has none)
         for (int k = 0; k < view.Count; k++)
         {
             if (inFresh[k]) continue;
             var vm = vms[view[k]];
-            if (rows is null || vm.Year != currentYear || vm.Month != currentMonth)
+            bool says = !wait && (vm.Title.Length > 0 || vm.Year > 0);
+            if (rows is null || says && dated && (vm.Year != currentYear || vm.Month != currentMonth))
             {
                 Flush(groups, rows, currentYear, currentMonth, ref saidYear, view, shown);
-                currentYear = vm.Year;
-                currentMonth = vm.Month;
+                currentYear = currentMonth = 0;
                 rows = ImmutableArray.CreateBuilder<int>();
+                dated = false;
             }
+            if (says && !dated) { currentYear = vm.Year; currentMonth = vm.Month; dated = true; }
             rows.Add(k);
         }
         Flush(groups, rows, currentYear, currentMonth, ref saidYear, view, shown);
@@ -1009,19 +1019,19 @@ sealed class ShowModel
         return b.ToImmutable();
     }
 
-    /// <summary>The caught-up line: when the next episode is likely (one cadence step after the newest, past today), or the quiet line.</summary>
-    static string NextLikely(int[] published, ShowCadence.Kind cadence)
+    /// <summary>When the next episode is likely, in unix seconds (one cadence step after the newest, past today); 0 for a show without a rhythm.</summary>
+    static int NextLikely(int[] published, ShowCadence.Kind cadence)
     {
         int days = cadence switch
         {
             ShowCadence.Kind.Daily => 1, ShowCadence.Kind.Weekly => 7, ShowCadence.Kind.Fortnightly => 14, ShowCadence.Kind.Monthly => 30, _ => 0,
         };
         int newest = published.Length > 0 ? published[0] : 0;
-        if (days == 0 || newest <= 0) return Loc.Get(Strings.Podcast.Pages.CaughtUpQuiet);
+        if (days == 0 || newest <= 0) return 0;
         var next = DateTimeOffset.FromUnixTimeSeconds(newest).AddDays(days).LocalDateTime;
         var now = DateTime.Now;
         while (next < now) next = next.AddDays(days);
-        return Joined(Sentence(Show.CadenceWord(cadence)), Strings.Podcast.Pages.CaughtUpNext(next.ToString("d MMM", CultureInfo.CurrentCulture)));
+        return (int)new DateTimeOffset(next).ToUnixTimeSeconds();
     }
 
     /// <summary>"1:02:03" / "4:05": a chapter's start.</summary>

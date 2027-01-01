@@ -18,10 +18,10 @@ namespace Wavee.Theming.Contracts;
 public static class ContractVersion
 {
     /// <summary>Breaking changes to the published keys, props records or verbs.</summary>
-    public const int Major = 2;
+    public const int Major = 3;
 
     /// <summary>Additive changes to the published keys, props records or verbs.</summary>
-    public const int Minor = 13;
+    public const int Minor = 0;
 
     /// <summary>True when a theme built against <paramref name="major"/>.<paramref name="minor"/> can run on this core.</summary>
     public static bool IsCompatible(int major, int minor) => major == Major && minor >= 0 && minor <= Minor;

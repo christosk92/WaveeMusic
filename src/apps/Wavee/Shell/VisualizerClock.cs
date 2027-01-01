@@ -22,10 +22,10 @@ namespace Wavee;
 
 public static partial class Visualizer
 {
-    /// <summary>THE CLOCK'S MODEL (themes plan C4, X13). Mounted ONCE by Stage.UI.cs's SurfaceCore (zero-size), inside its <c>Ctx.Provide(Stage.StageContext, …)</c>.
+    /// <summary>THE CLOCK'S MODEL (themes plan C4, X13). Mounted ONCE per open player (zero-size), inside its <c>Ctx.Provide(Stage.StageContext, …)</c>.
     /// Holds the lease the VISIBLE consumers need, demands the precomputed edges for the current track, owns the palette
     /// fade and the moments, and folds one <see cref="Model.Tick"/> per tick into the slab. Every preference it needs
-    /// arrives as a SIGNAL on the context (SurfaceCore's one epoch effect writes them — O8): the tick Peeks, never reads
+    /// arrives as a SIGNAL on the context (the player's one epoch effect writes them — O8): the tick Peeks, never reads
     /// the registry.</summary>
     public sealed class ClockCore
     {
@@ -52,7 +52,7 @@ public static partial class Visualizer
         // the palette: the cover's base, the live (rotated) target, the one fade, the moments schedule
         Palette _base, _live;
         Palette.Fade _fade;
-        bool _paletteSeeded, _fadeSignalsPending;
+        bool _paletteSeeded, _trackFadeStarts;
         Moments.Schedule _moments;
         // the scope: filled only while a mounted face reads it (Slab.ScopeReaders, peeked per tick), the synthesis at most
         // at the spectrum's publish rate; the Aurora ribbons only while something can show them
@@ -93,7 +93,7 @@ public static partial class Visualizer
         /// fades have landed. Set by the component's Render.</summary>
         internal bool Shown { set => _shown = value; }
 
-        /// <summary>A fade began while the clock stands down (the picture covers the stage): unsettle it, so it ticks until the fade lands.</summary>
+        /// <summary>A fade began while the clock stands down (nothing it drives is on screen): unsettle it, so it ticks until the fade lands.</summary>
         void WakeForFade() { if (!_run && _settled.Peek()) _settled.Value = false; }
 
         /// <summary>The accent TARGET moved: seed the slab on the first run; afterwards capture the fade's start colour and time (V-U17).</summary>
@@ -114,28 +114,22 @@ public static partial class Visualizer
             var ctx = _ctx!;
             if (!ctx.Slab.Accent.Peek().Equals(_accentTarget)) ctx.Slab.Accent.Value = _accentTarget;
             _fadeStartMs = 0;
-            if (_fade.Active || _fadeSignalsPending) LandPalette();
+            if (_fade.Active || _trackFadeStarts) LandPalette();
         }
 
-        /// <summary>The ONE lease: the tier the VISIBLE consumers need — the selected face in Visualizer mode raised to the
-        /// shown gallery's preview tier, the base Field's breath otherwise (V-U55) — under the stage/playing/owner/supported/
-        /// occluded/reduced gates (Visualizer.Demand.For). "Shown" is <c>StageCtx.GalleryShown</c>: open AND the layout has
-        /// room (the gallery's own mount gate minus the idle chrome, which would re-lease on every idle flip). Spectrum
-        /// implies level (the engine's AcquireSpectrum does that); Scope is the spectrum lease plus the per-tick waveform
-        /// pull, which the tick gates on a mounted reader (Demand.PullsScope).</summary>
+        /// <summary>The ONE lease: the tier the VISIBLE consumers need — the selected face, or the spectrum drawn with the cover or the photo — raised
+        /// to the tiles' tier while the list of pictures is open, under the stage/playing/owner/supported/occluded/reduced gates
+        /// (Visualizer.Demand.For). Spectrum implies level (the engine's AcquireSpectrum does that); Scope is the spectrum lease plus the per-tick
+        /// waveform pull, which the tick gates on a mounted reader (Demand.PullsScope).</summary>
         Action? Lease()
         {
             var ctx = _ctx!;
-            bool viz = ctx.Mode.Value == Stage.Mode.Visualizer, gallery = ctx.GalleryShown.Value;
-            var kind = ctx.Kind.Value;
-            // the face's needs inside Card; a layout's strip spectrum (or the level the backdrop field breathes with when it has none)
-            var needs = Stage.LayoutRules.NeedsOf(ctx.Look.Value.Eff, ctx.SpectrumPref.Value, kind);
-            var tier = Demand.For(needs, viz, gallery, Shell.Ui.ImmersiveLyrics.Value, Playback.IsPlaying.Value,
+            var needs = Stage.PictureRules.NeedsOf(ctx.PictureNow.Value, ctx.Kind.Value, ctx.SpectrumPref.Value);
+            var tier = Demand.For(needs, ctx.Pane.Value == Stage.PaneKind.Pictures, ctx.Up.Value, Playback.IsPlaying.Value,
                                   Playback.OwnerSignal.Value == Playback.Owner.Us, Playback.Audio.Supported.Value,
                                   _hooks?.WindowOccluded?.Value ?? false, Design.Reduced);
-            tier = Demand.WithArtBars(tier, ctx.ArtBars.Value);   // the Huge 4K Lyrics stage's bars under the cover (one bool: a resize never re-leases)
             ctx.Slab.LastTier = tier;
-            Stage.Diagnostics.NoteLease(tier);
+            if (!ctx.IsMini) Stage.Diagnostics.NoteLease(tier);
             if (tier == Tier.None) return null;
             IDisposable lease = tier >= Tier.Spectrum ? Playback.Audio.AcquireSpectrum() : Playback.Audio.AcquireLevels();
             return lease.Dispose;
@@ -222,27 +216,24 @@ public static partial class Visualizer
         {
             var ctx = _ctx!;
             _fade.Land();
-            _fadeSignalsPending = false;
+            _trackFadeStarts = false;
             _live = p;
             var s = ctx.Slab;
             SetSlabColour(s.A, p.A); SetSlabColour(s.B, p.B); SetSlabColour(s.C, p.C); SetSlabColour(s.Deep, p.Deep);
-            if (!s.FadeFrom.Peek().Equals(p)) s.FadeFrom.Value = p;
-            if (!s.FadeTo.Peek().Equals(p)) s.FadeTo.Value = p;
-            Set(s.FadeMix, 1f); Set(s.MomentMix, 0f);
+            Set(s.MomentMix, 0f);
             s.PaletteEpoch.Value = s.PaletteEpoch.Peek() + 1;
             ctx.Palette.SetIfChanged(p);
             ctx.PosterSlab.SetPalette(p);
         }
 
-        /// <summary>Start a fade toward <paramref name="target"/> from what is ON SCREEN now (mid-fade included). The
-        /// gradient channels' From/To are written by the next tick's batch, together with the mix reset.</summary>
+        /// <summary>Start a fade toward <paramref name="target"/> from what is ON SCREEN now (mid-fade included); the next tick draws its first step.</summary>
         void BeginFade(in Palette target, float durationMs, bool moment)
         {
             var s = _ctx!.Slab;
             var from = new Palette(_live.Accent, s.A.Peek(), s.B.Peek(), s.C.Peek(), s.Deep.Peek());
             _fade.Begin(from, target, FrameTime.NowMs, durationMs, moment);
             _live = target;
-            _fadeSignalsPending = true;
+            _trackFadeStarts = !moment;
         }
 
         /// <summary>The fade landed (or the clock stopped mid-fade): exact target colours, the mixes at rest, the epoch,
@@ -253,8 +244,8 @@ public static partial class Visualizer
             var s = ctx.Slab;
             _fade.Land();
             SetSlabColour(s.A, _live.A); SetSlabColour(s.B, _live.B); SetSlabColour(s.C, _live.C); SetSlabColour(s.Deep, _live.Deep);
-            if (_fadeSignalsPending || !s.FadeTo.Peek().Equals(_live)) { s.FadeTo.Value = _live; _fadeSignalsPending = false; }
-            Set(s.FadeMix, 1f); Set(s.MomentMix, 0f);
+            _trackFadeStarts = false;
+            Set(s.MomentMix, 0f);
             s.PaletteEpoch.Value = s.PaletteEpoch.Peek() + 1;
             ctx.Palette.SetIfChanged(_live);
             ctx.PosterSlab.SetPalette(_live);
@@ -297,13 +288,13 @@ public static partial class Visualizer
                 if (t.IsValid && t.Knows(TrackFields.Audio)) tempo = t.Tempo;
             }
             // every preference is a PEEK of a context signal (O8) — never Prefs.* on the tick
-            bool playing = Playback.IsPlaying.Peek(), calm = ctx.Calm.Peek(), viz = ctx.Mode.Peek() == Stage.Mode.Visualizer;
+            bool playing = Playback.IsPlaying.Peek(), calm = ctx.Calm.Peek();
             float sensitivity = ctx.Sensitivity.Peek();
-            // the Aurora ribbon arrays: only while an Aurora stage face or the shown gallery could put them on screen
-            bool underFace = viz && Stage.LayoutRules.ShowsFace(ctx.Look.Peek().Eff);   // a layout has no face: its backdrop field breathes as it does in Lyrics mode
-            _ribbons = underFace && (Catalog.Successor(ctx.Kind.Peek()) == Kind.Aurora || ctx.GalleryShown.Peek());
+            // the Aurora ribbon arrays: only while an Aurora stage face or its tile could put them on screen
+            _ribbons = ctx.Pane.Peek() == Stage.PaneKind.Pictures
+                       || ctx.PictureNow.Peek() == Stage.PictureKind.Visualizer && Catalog.Successor(ctx.Kind.Peek()) == Kind.Aurora;
             var input = new Input(playing, calm, sensitivity, _haveLive, info.Muted, rms, pos, dur, haveBands, haveBeats, tempo,
-                                  underFace, HaveLevel: haveLevel, Flux: info.Flux, Onset: onset, OnsetStrength: info.OnsetStrength, Ribbons: _ribbons);
+                                  HaveLevel: haveLevel, Flux: info.Flux, Onset: onset, OnsetStrength: info.OnsetStrength, Ribbons: _ribbons);
             _pending = _model.Tick(in input, _db, bands, beats, dt);
 
             // a moment: on the 8th bar's downbeat (or a face's force), rotate the live palette and fade to it
@@ -313,7 +304,7 @@ public static partial class Visualizer
             // the scope, while a mounted face reads it: the engine's window on a fresh publish, else (no tap: Connect,
             // --fake) the spectral synthesis — on a fresh publish too, else at most once per Oscilloscope.SynthesizeMs
             _scopeFresh = false;
-            if (Demand.PullsScope(slab.LastTier, viz, slab.ScopeReaders))
+            if (Demand.PullsScope(slab.LastTier, slab.ScopeReaders))
             {
                 if (_haveLive)
                 {
@@ -347,7 +338,7 @@ public static partial class Visualizer
             var s = ctx.Slab; var f = _pending; var m = _model;
             for (int i = 0; i < Visualizer.Bands.Count; i++) { Set(s.Bands[i], Q(m.Level[i], 1f / 128f)); Set(s.Peaks[i], Q(m.Peak[i], 1f / 128f)); }
             Set(s.Low, Q(f.Low, 1f / 256f)); Set(s.Mid, Q(f.Mid, 1f / 256f)); Set(s.High, Q(f.High, 1f / 256f)); Set(s.Level, Q(f.Level, 1f / 256f));
-            Set(s.Kick, Q(f.Kick, 1f / 256f)); Set(s.BeatPhase, Q(f.BeatPhase, 1f / 256f)); Set(s.BaseFieldOp, Q(f.BaseFieldOp, 1f / 256f));
+            Set(s.Kick, Q(f.Kick, 1f / 256f)); Set(s.BeatPhase, Q(f.BeatPhase, 1f / 256f));
             Set(s.BarPhase, Q(f.BarPhase, 1f / 256f)); Set(s.Progress, Q(f.Progress, 1f / 4096f));
             Set(s.Flux, Q(f.Flux, 1f / 256f)); Set(s.Onset, Q(f.Onset, 1f / 256f)); Set(s.Energy, Q(f.Energy, 1f / 256f));
             for (int r = 0; r < Beat.Ripples; r++) Set(s.Ripples[r], Q(m.RippleAge[r], 1f / 256f));
@@ -355,7 +346,7 @@ public static partial class Visualizer
             if (s.Bar.Peek() != f.Bar) s.Bar.Value = f.Bar;
             if (s.Downbeat.Peek() != f.Downbeat) s.Downbeat.Value = f.Downbeat;
             if (s.Section.Peek() != f.Section) s.Section.Value = f.Section;
-            if (s.Source.Peek() != f.Source) { s.Source.Value = f.Source; Stage.Diagnostics.NoteSource(f.Source); }
+            if (s.Source.Peek() != f.Source) { s.Source.Value = f.Source; if (_ctx is { IsMini: false }) Stage.Diagnostics.NoteSource(f.Source); }
             if (_ribbons) { Copy(m.AuroraLow, s.AuroraLow); Copy(m.AuroraMid, s.AuroraMid); Copy(m.AuroraHigh, s.AuroraHigh); }
             if (_scopeFresh)
             {
@@ -371,15 +362,13 @@ public static partial class Visualizer
                 if (!next.Equals(s.Accent.Peek())) s.Accent.Value = next;
                 if (p >= 1f) _fadeStartMs = 0;
             }
-            // the palette fade: the gradient channels' endpoints once at the start (with the mix reset), then the lerp. A
-            // TRACK fade also rests MomentMix at 0 in this batch: the tick drives it only through a moment's fade, so a
+            // the palette fade. A TRACK fade rests MomentMix at 0 at its start: the tick drives it only through a moment's fade, so a
             // track change landing mid-moment would freeze it part-way (gradients follow moments only; solid fills carry
             // the track's cross-fade and the gradient lands with the republished palette)
-            if (_fadeSignalsPending)
+            if (_trackFadeStarts)
             {
-                s.FadeFrom.Value = _fade.From; s.FadeTo.Value = _fade.To; Set(s.FadeMix, 0f);
-                if (!_fade.Moment) Set(s.MomentMix, 0f);
-                _fadeSignalsPending = false;
+                Set(s.MomentMix, 0f);
+                _trackFadeStarts = false;
             }
             if (_fade.Active)
             {
@@ -389,7 +378,6 @@ public static partial class Visualizer
                 {
                     var at = Palette.Lerp(_fade.From, _fade.To, p);
                     SetSlabColour(s.A, at.A); SetSlabColour(s.B, at.B); SetSlabColour(s.C, at.C); SetSlabColour(s.Deep, at.Deep);
-                    Set(s.FadeMix, Q(p, 1f / 256f));
                     if (_fade.Moment) Set(s.MomentMix, Q(p, 1f / 256f));
                 }
             }

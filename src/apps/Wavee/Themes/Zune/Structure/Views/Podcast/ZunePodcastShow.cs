@@ -27,6 +27,7 @@ using FluentGpu.Theming;
 using Wavee.Theming;
 using Wavee.Theming.Contracts;
 using Wavee.Theming.Roles;
+using Wavee.Themes.Common;
 using static FluentGpu.Dsl.Ui;
 using K = Wavee.Themes.Zune.ZunePodcastKit;
 using Z = Wavee.Themes.Zune.ZunePodcastRules;
@@ -110,23 +111,9 @@ internal static partial class ZunePodcastShow
             };
             _head = UseComputed(_project);
             UseListMemos();
-            var h = _head.Value;
-            bool loading = h.Load == PodcastLoad.Pending;
-            var shown = loading ? new HeadView(PodcastLoad.Pending, s_placeholder.Head, s_placeholder.Smart, [], "") : h;
-            int pivot = _pivot.Value;
-            if (pivot == (int)Pivot.More && shown.Similar.IsDefaultOrEmpty) pivot = (int)Pivot.Episodes;
-
-            var pivots = ImmutableArray.CreateBuilder<K.PivotItem>(3);
-            pivots.Add(new K.PivotItem(Loc.Get(Strings.Podcast.Pages.Episodes), shown.AllCount));
-            pivots.Add(new K.PivotItem(Loc.Get(Strings.Podcast.Pages.About), ""));
-            if (!shown.Similar.IsDefaultOrEmpty) pivots.Add(new K.PivotItem(Loc.Get(Strings.Podcast.Pages.MoreLikeThis), ""));
-
-            var pivotItems = pivots.ToImmutable();
             float lead = ZuneFrameRules.ColumnLead(facts.ContentWidth, gutter);
             _layS.SetIfChanged(lay);
             _leadS.SetIfChanged(lead);
-            _pivotItems = pivotItems;
-            _pivotNow = pivot;
             var placeholder = new HeadView(PodcastLoad.Pending, s_placeholder.Head, s_placeholder.Smart, [], "");
             return new SkelRegionEl(
                 Pending: _pending, Failed: _failed,
@@ -137,16 +124,23 @@ internal static partial class ZunePodcastShow
                     Children =
                     [
                         K.Title(placeholder.Head.Title, lay, gutter),
-                        K.Pivots("zp-pivots", pivotItems, 0, _select, lay, gutter),
+                        K.Pivots("zp-pivots", PivotsOf(placeholder), 0, _select, lay, gutter),
                         Compose(placeholder, lay, 0, live: false),
                     ],
                 }, gutter),
-                OnFailed: () => Controls.Vacancy(Controls.VacancyVoice.Error), Reveal: SkelReveal.Soft, Style: SkeletonStyle.Default with { DeriveComponents = true },
+                OnFailed: () => ZuneDetailKit.PageVacancy(Controls.Vacancy(Controls.VacancyVoice.Error, onAction: _p.Retry), gutter), Reveal: SkelReveal.Soft, Style: SkeletonStyle.Default with { DeriveComponents = true },
                 Group: null, SmoothResize: false);
         }
 
-        ImmutableArray<K.PivotItem> _pivotItems = [];
-        int _pivotNow;
+        /// <summary>The pivots <paramref name="h"/> has: the episodes and their count, about, and more like this once there is any.</summary>
+        static ImmutableArray<K.PivotItem> PivotsOf(HeadView h)
+        {
+            var pivots = ImmutableArray.CreateBuilder<K.PivotItem>(3);
+            pivots.Add(new K.PivotItem(Loc.Get(Strings.Podcast.Pages.Episodes), h.AllCount));
+            pivots.Add(new K.PivotItem(Loc.Get(Strings.Podcast.Pages.About), ""));
+            if (!h.Similar.IsDefaultOrEmpty) pivots.Add(new K.PivotItem(Loc.Get(Strings.Podcast.Pages.MoreLikeThis), ""));
+            return pivots.ToImmutable();
+        }
 
         Element Compose(HeadView h, ZunePodcastLayout lay, int pivot, bool live)
         {
@@ -176,7 +170,7 @@ internal static partial class ZunePodcastShow
             // Caught up: the up line says it (the label would say it twice).
             if (s is { Kind: not PodcastSmartKind.CaughtUp }) main.Add(K.Label(LabelOf(s)));
             main.Add(Up(s, lay, live));
-            main.Add(Meta(head, lay.Target));
+            main.Add(Meta(head, lay.Target, live));
             main.Add(Commands(head, lay));
             var words = new BoxEl { Key = "zp-hmain", Direction = 1, Gap = Z.HeroLineGap, Grow = 1f, Shrink = 1f, Basis = 0f, MinWidth = 0f, Children = main.ToArray() };
             return new BoxEl
@@ -202,7 +196,7 @@ internal static partial class ZunePodcastShow
             Element button = s.Kind == PodcastSmartKind.CaughtUp
                 ? K.Button("smart", pausing ? Loc.Get(Strings.Podcast.Pages.Pause) : s.Label, pausing ? ZunePlayerLayout.PauseSolid : Icons.Refresh, _p.PlaySmart,
                     lay.Target, fill: lay.PrimaryFills)
-                : K.Split("smart", s.Label, s.Accent, pausing, _p.PlaySmart, s.Menu, lay.Target, lay.PrimaryFills);
+                : K.Split("smart", s.Label, s.Accent, pausing, _p.PlaySmart, s.Menu, lay.Target, lay.PrimaryFills, shifts: true);
             // What it plays: "up next · Title" (20/28 light), then the line and the time left (or the date and length, the parts, the caught-up line).
             // "up next ·" is the theme's word (lowered by the label role); the episode's title is a name, as written.
             TextEl UpWord(string text) => new(text)
@@ -242,13 +236,19 @@ internal static partial class ZunePodcastShow
             };
         }
 
+        /// <summary>The hero has stood without the show's rhythm.</summary>
+        bool _rhythmLate;
+
         /// <summary>publisher · ★ rating (count) · cadence · N episodes · serial: the kind word links to its hub; each part carries its own "·".</summary>
-        Element Meta(PodcastShowHead h, float target)
+        /// <remarks>The rhythm is told by the episodes' dates, which land after the page: the parts after it make room, and it fades in there.</remarks>
+        Element Meta(PodcastShowHead h, float target, bool live)
         {
-            var parts = new List<Element>(6);
-            if (h.Publisher.Length > 0) parts.Add(K.MetaWord(h.Publisher) with { Case = TextCase.AsWritten, Trim = TextTrim.CharacterEllipsis, Shrink = 1f, MinWidth = 0f });
+            var parts = new List<Element>(9);
+            var places = new List<string>(9);
+            void Add(string place, Element part) { places.Add(place); parts.Add(part); }
+            if (h.Publisher.Length > 0) Add("publisher", K.MetaWord(h.Publisher) with { Case = TextCase.AsWritten, Trim = TextTrim.CharacterEllipsis, Shrink = 1f, MinWidth = 0f });
             if (h.Rating.Length > 0)
-                parts.Add(new BoxEl
+                Add("rating", new BoxEl
                 {
                     Direction = 0, Gap = Z.MetaGap, AlignItems = FlexAlign.Center, Shrink = 0f,
                     Children =
@@ -258,16 +258,17 @@ internal static partial class ZunePodcastShow
                         K.MetaWord(h.RatingCount) with { Color = Tok.TextTertiary },
                     ],
                 });
-            if (h.Cadence.Length > 0) parts.Add(K.MetaWord(h.Cadence));
-            if (h.Count.Length > 0) parts.Add(K.MetaWord(h.Count));
-            if (h.Serial) parts.Add(K.MetaWord(Loc.Get(Strings.Podcast.Pages.Serial)));
-            if (h.Exclusive) parts.Add(K.MetaWord(Loc.Get(Strings.Podcast.Pages.Exclusive)));
-            if (h.Explicit) parts.Add(ZuneRowCells.ExplicitMark());
+            if (h.Cadence.Length > 0) Add("cadence", K.MetaWord(h.Cadence));
+            if (h.Count.Length > 0) Add("count", K.MetaWord(h.Count));
+            if (h.Serial) Add("serial", K.MetaWord(Loc.Get(Strings.Podcast.Pages.Serial)));
+            if (h.Exclusive) Add("exclusive", K.MetaWord(Loc.Get(Strings.Podcast.Pages.Exclusive)));
+            if (h.Explicit) Add("explicit", ZuneRowCells.ExplicitMark());
             if (h.Kind.Length > 0)
-                parts.Add(_p.OpenKind is { } kind ? K.Link("zp-kind", h.Kind, kind, 0f) : K.MetaWord(h.Kind));
+                Add("kind", _p.OpenKind is { } kind ? K.Link("zp-kind", h.Kind, kind, 0f) : K.MetaWord(h.Kind));
             // The topics: each a link that searches its words (names: as written); the ones that do not fit leave the line whole.
-            if (h.Topics.Length > 0) parts.Add(K.WordLinks("zp-topic", h.Topics, _p.OpenTopic, target, leadDot: parts.Count > 0));
-            return K.Meta("zp-meta", parts);
+            if (h.Topics.Length > 0) Add("topics", K.WordLinks("zp-topic", h.Topics, _p.OpenTopic, target, leadDot: parts.Count > 0));
+            if (live) _rhythmLate |= h.Count.Length > 0 && h.Cadence.Length == 0;
+            return K.Meta("zp-meta", parts, places: places, late: _rhythmLate ? "cadence" : null);
         }
 
         Element Commands(PodcastShowHead h, ZunePodcastLayout lay)
@@ -340,7 +341,7 @@ internal static partial class ZunePodcastShow
                     ],
                 });
             }
-            if (h.Facts.Length > 0) kids.Add(K.Facts("about-facts", h.Facts));
+            if (h.Facts.Length > 0) kids.Add(CommonFactRows.Of("about-facts", h.Facts, Z.FactsRowGap, Z.FactsColGap, K.FactCells));
             return new BoxEl { Key = "zp-about", Direction = 1, Gap = Z.SectionGap, MinWidth = 0f, MaxWidth = Z.AboutMax, Children = kids.ToArray() };
         }
     }
@@ -454,6 +455,7 @@ internal static partial class ZunePodcastShow
                 words[i] = new BoxEl
                 {
                     Key = s_filterKeys[Math.Min(i, s_filterKeys.Length - 1)], Direction = 0, Gap = Z.CountGap, AlignItems = FlexAlign.Center, MinHeight = lay.Target, Shrink = 0f,
+                    Layout = Design.Reveal.Shift,   // a count that lands after the page moves the words after it
                     Role = AutomationRole.Tab, Focusable = true, AllowFocusOnInteraction = false, Cursor = on ? CursorId.Arrow : CursorId.Hand,
                     OnClick = on ? null : () => p.SetFilter(which), Children = wordKids.ToArray(),
                 };

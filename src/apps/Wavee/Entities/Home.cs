@@ -1138,10 +1138,11 @@ public readonly partial struct Home
 {
 
     /// <summary>"The live attempt for this row concluded" (ch 10 §7): no request is out for the row AND the session is
-    /// not in <c>Resolving..Minting</c> AND the row has been answered, asked, or can never be asked (the session is not
-    /// Online). The third leg is what keeps a first render BEFORE the mount effect's <see cref="EnsureFeed"/> from reading
-    /// an unasked row as a concluded empty feed. Reads <c>Spotify.Status.Value</c>, so a page render subscribes to the
-    /// phase. The feed epoch the reveal gate wants is <see cref="Version"/>.</summary>
+    /// not in <c>Resolving..Minting</c> AND the row has been answered, asked or refused (the planner has nothing left to
+    /// ask, <see cref="Fetch.NeedOf"/>), or can never be asked (the session is not Online). The third leg is what keeps a
+    /// first render BEFORE the mount effect's <see cref="EnsureFeed"/> from reading an unasked row as a concluded empty
+    /// feed. Reads <c>Spotify.Status.Value</c>, so a page render subscribes to the phase. The feed epoch the reveal gate
+    /// wants is <see cref="Version"/>.</summary>
     public bool LiveAttemptConcluded
     {
         get
@@ -1151,7 +1152,7 @@ public readonly partial struct Home
             var phase = Spotify.Status.Value;
             if (phase is >= Spotify.SessionPhase.Resolving and <= Spotify.SessionPhase.Minting) return false;
             return t.Knows(Slot, (uint)HomeFields.Sections)
-                || (t.Asked[Slot] & (uint)HomeFields.Sections) != 0
+                || Fetch.NeedOf(t, Slot, (uint)HomeFields.Sections) == 0
                 || phase != Spotify.SessionPhase.Online;
         }
     }

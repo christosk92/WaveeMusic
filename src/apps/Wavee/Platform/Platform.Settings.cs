@@ -41,7 +41,7 @@ public static partial class Platform
         public static readonly SettingKey<string> RateNudgeStars = new("app.rateNudge.stars", "");
 
         // ── the fullscreen stage (docs/plans/wavee/fullscreen-flagship-implementation.md §2.11) — all written through Prefs.Stage ──
-        /// <summary>Stage.Mode as an int (0 Lyrics · 1 Visualizer · 2 Queue · 3 Artist); unknown ⇒ Lyrics.</summary>
+        /// <summary>The five tabs before the picture and the panel (0 Lyrics · 1 Visualizer · 2 Queue · 3 Artist): read before the first choice (Prefs.Stage).</summary>
         public static readonly SettingKey<int> StageMode = new("stage.mode", 0);
         /// <summary>Visualizer.Kind as an int (append-only, 0 … <c>Visualizer.Catalog.Count</c> − 1); a first-generation
         /// face (0-7 but Aurora) migrates to its successor and anything unknown is Bloom (9) — <c>Visualizer.Catalog.Coerce</c>.</summary>
@@ -56,27 +56,37 @@ public static partial class Platform
         public static readonly SettingKey<bool> StageCalm = new("stage.calm", false);
         /// <summary>"Change with the music": every 8 bars, on the downbeat, the face's colours rotate (Visualizer.Moments).</summary>
         public static readonly SettingKey<bool> StageMoments = new("stage.moments", true);
-        /// <summary>The gallery pane is open in Visualizer mode.</summary>
-        public static readonly SettingKey<bool> StageGalleryOpen = new("stage.galleryOpen", true);
-        /// <summary>The Up next column beside the lyrics is open (its drawer tab collapses it off the stage's right edge and back).</summary>
-        public static readonly SettingKey<bool> StageUpNextOpen = new("stage.upNextOpen", true);
-        /// <summary>The stage's Video mode shows the picture in Theatre (a panel beside it) rather than Cinema (the picture fills the stage).</summary>
+        /// <summary>The Video tab showed a panel beside the picture: read before the first choice.</summary>
         public static readonly SettingKey<bool> StageTheatre = new("stage.theatre", false);
-        /// <summary>The panel Theatre shows beside the picture, as a <c>Stage.PaneKind</c> int (1 Lyrics · 2 Up next; anything else ⇒ Up next).</summary>
+        /// <summary>That panel (1 Lyrics · 2 Up next; anything else ⇒ Up next): read before the first choice.</summary>
         public static readonly SettingKey<int> StageTheatrePane = new("stage.theatrePane", 2);
         /// <summary>The "Pick your visualizer" tip has been dismissed once.</summary>
         public static readonly SettingKey<bool> StageTipSeen = new("stage.tipSeen", false);
-        /// <summary>The visualizer LAYOUT as an int (0 Card · 1 Large art · 2 Centered · 3 Artist — append only; unknown ⇒ Card,
-        /// <c>Stage.LayoutRules.Coerce</c>).</summary>
+        /// <summary>The Visualizer tab's layout (0 the face · 1 a large cover · 2 a centred cover · 3 the artist's photo): read before the first choice.</summary>
         public static readonly SettingKey<int> StageLayout = new("stage.layout", 0);
-        /// <summary>The spectrum the non-Card layouts draw as an int (0 Bars · 1 Ring · 2 Line · 3 Off — append only; unknown ⇒ Bars).</summary>
+        /// <summary>The spectrum its other layouts drew (0 Bars · 1 Ring · 2 Line · 3 Off): read before the first choice.</summary>
         public static readonly SettingKey<int> StageSpectrum = new("stage.spectrum", 0);
-        /// <summary>The Artist layout shows the lyrics pane over the image (the HeroLyrics arrangement).</summary>
+        /// <summary>Its photo layout showed the lyrics: read before the first choice.</summary>
         public static readonly SettingKey<bool> StageHeroLyrics = new("stage.heroLyrics", true);
-        /// <summary>The Artist layout's slow pan and zoom (always still while Windows reduces motion).</summary>
+        /// <summary>The artist photo's slow pan and zoom (always still while Windows reduces motion).</summary>
         public static readonly SettingKey<bool> StageHeroMotion = new("stage.heroMotion", true);
-        /// <summary>The Artist layout's image dimming 0–100 (<c>Stage.HeroRules.FootAlpha</c>); the default 75 is the board's 0.85.</summary>
+        /// <summary>The artist photo's dimming 0–100 (<c>Stage.HeroRules.FootAlpha</c>).</summary>
         public static readonly SettingKey<int> StageHeroDim = new("stage.heroDim", 75);
+        // the picture and the panel (one plan for every theme). -1 = never chosen: Prefs.Stage reads what the five tabs before them were left at,
+        // so those keys (stage.mode, stage.layout, stage.spectrum, stage.heroLyrics, stage.theatre, stage.theatrePane) stay as they were stored
+        /// <summary>The full-screen player's picture as a <c>Stage.PictureKind</c> int (0 Cover … 7 Visualizer; the music video is never stored).</summary>
+        public static readonly SettingKey<int> StagePicture = new("stage.picture", -1);
+        /// <summary>The picture the word Cover returns to (a <c>Stage.PictureKind</c> int, 0 … 6).</summary>
+        public static readonly SettingKey<int> StageCoverPicture = new("stage.coverPicture", -1);
+        /// <summary>The panel beside the picture as a <c>Stage.PaneKind</c> int (0 none · 1 Lyrics · 2 Up next · 3 Artist), and the one beside a
+        /// music video, which fills the screen until a panel is opened beside it.</summary>
+        public static readonly SettingKey<int> StagePanel = new("stage.panel", -1), StageVideoPanel = new("stage.videoPanel", -1);
+        /// <summary>The spectrum drawn with the cover or the artist's photo as a <c>Stage.SpectrumStyle</c> int (0 Bars · 1 Ring · 2 Line · 3 Off).</summary>
+        public static readonly SettingKey<int> StagePictureSpectrum = new("stage.pictureSpectrum", -1);
+        /// <summary>The controls stay on screen instead of fading while music plays.</summary>
+        public static readonly SettingKey<bool> StageKeepControls = new("stage.keepControls", false);
+        /// <summary>The size of the lyrics beside the picture (<c>Stage.LyricsSizes</c>: 0 small · 1 medium · 2 large).</summary>
+        public static readonly SettingKey<int> StageLyricsSize = new("stage.lyricsSize", 1);
 
         // ── playback normalization (docs/plans/wavee/playback-smoothness-implementation.md §4.15, D5; beside `NormalizationEnabled`) ──
         /// <summary><c>Playback.Audio.NormalizationMode</c> as an int (0 Quiet −23 LUFS · 1 Normal −14 · 2 Loud −11). PERSISTED — append

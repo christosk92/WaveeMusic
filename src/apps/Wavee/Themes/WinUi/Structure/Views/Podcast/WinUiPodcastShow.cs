@@ -1,7 +1,7 @@
 // ── Themes/WinUi/Structure/Views/Podcast/WinUiPodcastShow.cs — WinUI's show page (podcast pages v2, concept winui-podcast-v2 "Show") ──────────────────
 //
 //   ONE virtualised list (WinUiPodcastShow.List.cs: the hero, About, the toolbar, then the groups' headers and rows), the pinned group header and
-//   the details pane as layers over it, the 48 bar over everything:
+//   the details pane as layers over it. The hero is the page's pinned head: its cover, title and smart button travel into WinUI's 48 bar:
 //      ├─ hero        160 cover · eyebrow (Podcast · topics · Video / Serial tags) · Title Large · meta on one line (publisher · ★ rating (count) ·
 //      │              cadence · N episodes) · top right: Following · bell · Share · More · the up row: the smart SplitButton + what it plays
 //      ├─ About the show (Small and Compact: an Expander above the list; Standard: the pane's second tab)
@@ -26,6 +26,7 @@ using FluentGpu.Signals;
 using FluentGpu.Theming;
 using Wavee.Theming;
 using Wavee.Theming.Contracts;
+using Wavee.Themes.Common;
 using static FluentGpu.Dsl.Ui;
 using K = Wavee.Themes.WinUi.WinUiPodcastKitRules;
 using S = Wavee.Themes.WinUi.WinUiPodcastShowRules;
@@ -121,23 +122,17 @@ internal static partial class WinUiPodcastShow
             _placeholderOf ??= () => _p.View.Value.Head.Following ? s_placeholderFollowing : s_placeholder;
             var placeholder = UseComputed(_placeholderOf);
             _shim ??= new ShowList(this, placeholder, live: false);
-            _barOnOf ??= () => _live!.HeroH.Value > 0f && _scroll.Offset.Value >= _live.HeroH.Value - K.BarH;
-            _barOnList = UseComputed(_barOnOf);
             UsePinnedHead();
             PublishLayout(lay, inset, MathF.Max(0f, contentW - 2f * inset - (lay.Pane ? S.PaneW + S.ColGap : 0f)));
-            var head = v.Head;
-            Element bar = WinUiPodcastKit.Bar(head.ArtUrl, head.Title,
-                v.Smart is { Kind: PodcastSmartKind.CaughtUp } ? Loc.Get(Strings.Podcast.Pages.CaughtUp) : v.Smart?.EpisodeTitle ?? "",
-                BarButton(v), inset, captionShown: !lay.Stacked);
             // The shimmer IS the live list page over the placeholder view: its slot components mount over that view and the region derives their output.
             Element content = new SkelRegionEl(
-                Pending: _pending, Failed: _failed, Content: () => LivePage(lay, inset, bar, head.Tone), ShimmerSource: () => ShimmerPage(lay, inset),
-                OnFailed: () => Controls.Vacancy(Controls.VacancyVoice.Error), Reveal: SkelReveal.Soft, Style: SkeletonStyle.Default with { DeriveComponents = true }, Group: null,
+                Pending: _pending, Failed: _failed, Content: () => LivePage(lay, inset), ShimmerSource: () => ShimmerPage(lay, inset),
+                OnFailed: () => Controls.Vacancy(Controls.VacancyVoice.Error, onAction: _p.Retry), Reveal: SkelReveal.Soft, Style: SkeletonStyle.Default with { DeriveComponents = true }, Group: null,
                 SmoothResize: false);
             return new BoxEl { Key = "podcast-show-body", Direction = 1, Grow = 1f, MinWidth = 0f, ClipToBounds = true, Children = [content] };
         }
 
-        /// <summary>What the page itself draws (the hero, the bar, the About expander): the head, the smart action, the similar shows and the load state.
+        /// <summary>What the page itself draws (the hero and its bar, the About expander): the head, the smart action, the similar shows and the load state.
         /// The host reuses these instances while their content holds, so the memo's equality keeps a filter switch away from the page.</summary>
         sealed record HeadView(PodcastLoad Load, PodcastShowHead Head, PodcastSmart? Smart, ImmutableArray<PodcastCardVm> Similar);
 
@@ -145,6 +140,7 @@ internal static partial class WinUiPodcastShow
 
         static PodcastShowView ViewOf(HeadView h) => PodcastShowView.Empty with { Load = h.Load, Head = h.Head, Smart = h.Smart, Similar = h.Similar };
 
+        /// <summary>The bar's own button: the smart action without its menu.</summary>
         Element BarButton(PodcastShowView v)
         {
             var s = v.Smart;
@@ -152,10 +148,14 @@ internal static partial class WinUiPodcastShow
             var p = _p;
             string sid = s.EpisodeId;
             // Play/Pause is a leaf: a press re-renders the button, not the page.
-            return WinUiPodcastPlayLeaf.Of("bar:play:leaf", () => p.Playing.Value is { } id && id == sid, pausing => Button.Create(
+            return WinUiPodcastPlayLeaf.Of("bar:play:leaf", () => p.Playing.Value is { } id && id == sid, pausing => WinUiPodcastKit.Eased(Button.Create(
                 pausing ? Loc.Get(Strings.Podcast.Pages.Pause) : s.Label, p.PlaySmart, s.Accent ? ButtonAppearance.Accent : ButtonAppearance.Standard,
-                glyph: pausing ? WinUiDetailRules.PauseSolid : WinUiDetailRules.PlaySolid) with { Key = "bar:play", Shrink = 0f });
+                glyph: pausing ? WinUiDetailRules.PauseSolid : WinUiDetailRules.PlaySolid)) with { Key = "bar:play", Shrink = 0f });
         }
+
+        /// <summary>What the bar says under the show's title: the episode its button plays (nothing at Compact).</summary>
+        static string BarCaption(PodcastShowView v, WinUiPodcastShowLayout lay) => lay.Stacked ? ""
+            : v.Smart is { Kind: PodcastSmartKind.CaughtUp } ? Loc.Get(Strings.Podcast.Pages.CaughtUp) : v.Smart?.EpisodeTitle ?? "";
 
         // ══ THE PAGE ════════════════════════════════════════════════════════════════════════════════════════════════════════
 
@@ -206,7 +206,14 @@ internal static partial class WinUiPodcastShow
             Children = [Controls.Artwork(h.ArtUrl, lay.Cover, lay.Cover, lay.CoverRadius, decodePx: (int)(lay.Cover * 2f), keepWhileHidden: true, connect: Design.MorphKeys.ForUri(h.Uri))],
         };
 
-        Element Hero(PodcastShowView v, WinUiPodcastShowLayout lay, bool live)
+        /// <summary>The title's run: the one the hero draws and the one the pinned head weighs the bar's title against.</summary>
+        static TextEl TitleOf(string title, WinUiPodcastShowLayout lay) => (lay.TitleLarge ? TitleLarge(title) : Title(title)) with
+        {
+            Wrap = TextWrap.Wrap, MaxLines = S.TitleLines, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f,
+        };
+
+        /// <summary>The hero, its pieces in <paramref name="stage"/>'s boxes: the cover, the title and the smart button go into the pinned bar, the rest leaves.</summary>
+        Element Hero(PodcastShowView v, WinUiPodcastShowLayout lay, bool live, ShyStage stage)
         {
             var h = v.Head;
             Element cover = Cover(h, lay, live);
@@ -214,51 +221,52 @@ internal static partial class WinUiPodcastShow
             // from the first frame and stays put through the reveal, as an album's does, so a card's cover has its landing on the click frame (WinUI
             // flies only to one that is there then).
             if (!live && _headView?.Value.Head is { ArtUrl: not null } known) cover = cover.SkelHeld(Cover(known, lay, live: false));
-            Element title = (lay.TitleLarge ? TitleLarge(h.Title) : Title(h.Title)) with
+            cover = stage.Cover("show-hero:cover", cover);
+            Element id = stage.Holds(new BoxEl
             {
-                Wrap = TextWrap.Wrap, MaxLines = S.TitleLines, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f,
-            };
-            var idKids = new List<Element>(3)
-            {
-                Eyebrow(h, lay),
-                title,
-                Meta(h),
-            };
-            Element id = new BoxEl { Direction = 1, Gap = S.IdGap, Grow = 1f, Basis = 0f, MinWidth = 0f, Children = idKids.ToArray() };
-            Element commands = Commands(v, lay, live);
-            Element up = Up(v, lay, live);
+                Direction = 1, Gap = S.IdGap, Grow = 1f, Basis = 0f, MinWidth = 0f,
+                Children = [stage.Lead("show-hero:eyebrow", Eyebrow(h, lay)), stage.Title("show-hero:title", TitleOf(h.Title, lay)), stage.Words("show-hero:meta", Meta(h, live, stage))],
+            });
+            Element commands = stage.Leaves("show-hero:commands", Commands(v, lay, live)) with { Shrink = 0f };
+            Element up = Up(v, lay, live, stage);
             Element form = lay.Stacked ? Stacked() : Beside();
             // The head is the page's title for the lint guide.
-            return new BoxEl { Key = WinUiFrameLayout.PageTitleKey, Direction = 1, MinWidth = 0f, Layout = WinUiDiscoveryMotion.Reflow, Children = [form] };
+            return stage.Holds(new BoxEl
+            {
+                Key = WinUiFrameLayout.PageTitleKey, Direction = 1, MinWidth = 0f, Layout = stage.Pinned ? null : WinUiDiscoveryMotion.Reflow, Children = [form],
+            });
 
-            Element Stacked() => new BoxEl
+            Element Stacked() => stage.Holds(new BoxEl
                 {
                     Key = "hero:stacked", Enter = WinUiDiscoveryMotion.SwapFade, Exit = WinUiDiscoveryMotion.SwapFade, Direction = 1, Gap = lay.CoverGap, MinWidth = 0f, Padding = new Edges4(0f, lay.HeroTop, 0f, lay.HeroBottom),
                     Children =
                     [
-                        new BoxEl { Direction = 0, Gap = lay.CoverGap, AlignItems = FlexAlign.Start, MinWidth = 0f, Children = [cover, id] },
+                        stage.Holds(new BoxEl { Direction = 0, Gap = lay.CoverGap, AlignItems = FlexAlign.Start, MinWidth = 0f, Children = [cover, id] }),
                         up,
                         commands,
                     ],
-                };
-            Element Beside() => new BoxEl
+                });
+            Element Beside() => stage.Holds(new BoxEl
             {
                 Key = "hero:beside", Enter = WinUiDiscoveryMotion.SwapFade, Exit = WinUiDiscoveryMotion.SwapFade, Direction = 0, Gap = lay.CoverGap, AlignItems = FlexAlign.Stretch, MinWidth = 0f,
                 Padding = new Edges4(0f, lay.HeroTop, 0f, lay.HeroBottom),
                 Children =
                 [
-                    new BoxEl { Key = "hero:cover", Shrink = 0f, AlignSelf = FlexAlign.Start, Layout = WinUiDiscoveryMotion.Reflow, Children = [cover] },
-                    new BoxEl
+                    stage.Holds(new BoxEl
+                    {
+                        Key = "hero:cover", Shrink = 0f, AlignSelf = FlexAlign.Start, Layout = stage.Pinned ? null : WinUiDiscoveryMotion.Reflow, Children = [cover],
+                    }),
+                    stage.Holds(new BoxEl
                     {
                         Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, Gap = S.UpGap, Justify = FlexJustify.SpaceBetween,
                         Children =
                         [
-                            new BoxEl { Direction = 0, Gap = S.UpGap, AlignItems = FlexAlign.Start, MinWidth = 0f, Children = [id, commands] },
+                            stage.Holds(new BoxEl { Direction = 0, Gap = S.UpGap, AlignItems = FlexAlign.Start, MinWidth = 0f, Children = [id, commands] }),
                             up,
                         ],
-                    },
+                    }),
                 ],
-            };
+            });
         }
 
         /// <summary>The eyebrow: the kind word as a link to its hub, then the topics as links (each searches its words), then the tags.</summary>
@@ -296,9 +304,10 @@ internal static partial class WinUiPodcastShow
         }
 
         /// <summary>publisher · ★ rating (count) · cadence · N episodes on ONE line (the audiobook hero's rule): the rating stays whole, the publisher
-        /// and the tail ("· Monthly · 12 episodes", its separators inside the run) end in an ellipsis where the line is short, so no line ever starts or
+        /// and the tail ("· Monthly · 12 episodes", its separators inside the words) end in an ellipsis where the line is short, so no line ever starts or
         /// ends on a separator.</summary>
-        static Element Meta(PodcastShowHead h)
+        /// <remarks>The rhythm is told by the episodes' dates, which land after the page: the count makes room for it, and it fades in there.</remarks>
+        Element Meta(PodcastShowHead h, bool live, ShyStage stage)
         {
             var kids = new List<Element>(3);
             if (h.Publisher.Length > 0)
@@ -315,14 +324,27 @@ internal static partial class WinUiPodcastShow
                         Body(h.RatingCount) with { Color = Tok.TextTertiary },
                     ],
                 });
-            string tail = h.Cadence.Length > 0 && h.Count.Length > 0 ? h.Cadence + " " + Sep + " " + h.Count : h.Cadence + h.Count;
-            if (tail.Length > 0)
-                kids.Add(Body(kids.Count > 0 ? Sep + " " + tail : tail) with
-                {
-                    Color = Tok.TextSecondary, MaxLines = 1, Wrap = TextWrap.NoWrap, Trim = TextTrim.CharacterEllipsis, Shrink = 1f, MinWidth = 0f,
-                });
+            if (h.Cadence.Length + h.Count.Length > 0)
+            {
+                string lead = kids.Count > 0 ? Sep + " " : "";
+                var tail = new List<Element>(2);
+                // In a short line the count gives way first, as the end of the one line they are.
+                if (h.Cadence.Length > 0) tail.Add(Word("meta:cadence", lead + h.Cadence + (h.Count.Length > 0 ? " " : ""), 0f, _rhythmLate ? Design.Reveal.Join : Design.Reveal.Shift));
+                if (h.Count.Length > 0) tail.Add(Word("meta:count", (h.Cadence.Length > 0 ? Sep + " " : lead) + h.Count, 1f, Design.Reveal.Shift));
+                kids.Add(new BoxEl { Direction = 0, Shrink = 1f, MinWidth = 0f, Children = tail.ToArray() });
+            }
+            if (live) _rhythmLate = h.Count.Length > 0 && h.Cadence.Length == 0 || _rhythmLate;
             return new BoxEl { Direction = 0, Gap = S.EyebrowGap, AlignItems = FlexAlign.Center, MinWidth = 0f, Children = kids.ToArray() };
+
+            Element Word(string key, string words, float shrink, LayoutTransition moves) => new BoxEl
+            {
+                Key = key, Direction = 0, Shrink = shrink, MinWidth = 0f, Layout = stage.Pinned ? null : moves,
+                Children = [Body(words) with { Color = Tok.TextSecondary, MaxLines = 1, Wrap = TextWrap.NoWrap, Trim = TextTrim.CharacterEllipsis, Shrink = 1f, MinWidth = 0f }],
+            };
         }
+
+        /// <summary>The hero has stood without the show's rhythm.</summary>
+        bool _rhythmLate;
 
         const string Sep = "·";
 
@@ -350,7 +372,7 @@ internal static partial class WinUiPodcastShow
             return new BoxEl { Key = "show-commands", Direction = 0, Gap = S.CommandGap, AlignItems = FlexAlign.Center, Shrink = 0f, Children = kids.ToArray() };
         }
 
-        Element Up(PodcastShowView v, WinUiPodcastShowLayout lay, bool live)
+        Element Up(PodcastShowView v, WinUiPodcastShowLayout lay, bool live, ShyStage stage)
         {
             var s = v.Smart;
             if (s is null) return new BoxEl { Key = "show-up", MinHeight = S.UpMinH };
@@ -360,7 +382,7 @@ internal static partial class WinUiPodcastShow
             Element button = WinUiPodcastPlayLeaf.Of("smart:leaf", () => live && p.Playing.Value is { } id && id == sid, pausing => s.Kind == PodcastSmartKind.CaughtUp
                 ? Button.Create(pausing ? Loc.Get(Strings.Podcast.Pages.Pause) : s.Label, p.PlaySmart, glyph: pausing ? WinUiDetailRules.PauseSolid : Icons.Refresh)
                     with { Key = "smart", Height = lay.Target, Shrink = 0f, Grow = lay.Stacked ? 1f : 0f }
-                : WinUiPodcastKit.SmartSplit("smart", s.Label, s.Accent, pausing, p.PlaySmart, s.Menu, lay.Target, fill: lay.Stacked));
+                : WinUiPodcastKit.SmartSplit("smart", s.Label, s.Accent, pausing, p.PlaySmart, s.Menu, lay.Target, fill: lay.Stacked, shifts: true));
             // What it plays: "Up next · Title" over the bar, the time left (or the date, the length, the part count, the caught-up line).
             Element line = s.Why.Length > 0
                 ? new SpanTextEl(new TextSpans([new TextSpan(s.Why + " · ", Color: Tok.TextSecondary), new TextSpan(s.EpisodeTitle, Weight: S.Strong)], 2))
@@ -371,15 +393,15 @@ internal static partial class WinUiPodcastShow
             sub.Add(Caption(s.Sub) with { Color = Tok.TextSecondary, MaxLines = 1, Trim = TextTrim.CharacterEllipsis, Shrink = 1f, MinWidth = 0f });
             Element label = new BoxEl
             {
-                Direction = 1, Gap = S.UpLabelGap, Grow = 1f, Basis = 0f, MinWidth = 0f,
+                Direction = 1, Gap = S.UpLabelGap, MinWidth = 0f,
                 Children = [line, new BoxEl { Direction = 0, Gap = S.UpSubGap, AlignItems = FlexAlign.Center, MinWidth = 0f, Children = sub.ToArray() }],
             };
-            return new BoxEl
+            return stage.Holds(new BoxEl
             {
                 Key = "show-up", Direction = (byte)(lay.Stacked ? 1 : 0), Gap = lay.Stacked ? S.UpSubGap : S.UpGap,
                 AlignItems = lay.Stacked ? FlexAlign.Stretch : FlexAlign.Center, MinHeight = S.UpMinH, MinWidth = 0f,
-                Children = [new BoxEl { Direction = 0, Shrink = 0f, Children = [button] }, label],
-            };
+                Children = [stage.Play("show-hero:play", new BoxEl { Direction = 0, Children = [button] }), stage.Beside("show-hero:label", label) with { Grow = 1f, Basis = 0f }],
+            });
         }
 
         // ── About the show (the Expander at 641-1007 and below; the pane's tab at 1008 and up) ──
@@ -399,9 +421,14 @@ internal static partial class WinUiPodcastShow
             return new BoxEl
             {
                 Key = "show-about-x", Enter = WinUiDiscoveryMotion.SwapFade, Exit = WinUiDiscoveryMotion.SwapFade, Direction = 1, Margin = new Edges4(0f, 0f, 0f, K.SectionBottom), MinWidth = 0f,
-                Children = [Embed.Comp(new Expander.ExpanderSlots(header, AboutBody(v, rows: true), null), () => new Expander { InitiallyExpanded = open })],
+                // It is open for a show the listener does not follow, and more lands in it then (the schedule, more like this). The Expander's own motion for that puts the
+                // whole text as much higher and slides it down again: here the text stays, and the box grows to what joins, on the curve of the slot it stands in.
+                Children = [Embed.Comp(new Expander.ExpanderSlots(header, AboutBody(v, rows: true), s_aboutParts),
+                    () => new Expander { InitiallyExpanded = open, Options = new ExpanderOptions { AnimateContentResize = false } })],
             };
         }
+
+        static readonly TemplateParts s_aboutParts = new() { [Expander.PartContent] = static b => b with { Layout = WinUiDiscoveryMotion.HeightReflow } };
 
         Element AboutBody(PodcastShowView v, bool rows)
         {
@@ -426,11 +453,11 @@ internal static partial class WinUiPodcastShow
                     ],
                 });
             if (h.Rating.Length > 0) kids.Add(RatingCard(h));
-            if (h.Facts.Length > 0) kids.Add(FactList(h.Facts));
+            if (h.Facts.Length > 0) kids.Add(CommonFactRows.Of("about-facts", h.Facts, S.FactsRowGap, S.FactsColGap, s_factCells));
             if (v.Similar.Length > 0)
             {
-                kids.Add(WinUiPodcastKit.SectionHeader(Loc.Get(Strings.Podcast.Pages.MoreLikeThis), strong: true));
-                kids.Add(WinUiPodcastKit.MoreLikeThis(v.Similar, _p.OpenUri, rows, _p.CardMenu, _p.PlayCard));
+                kids.Add(WinUiPodcastKit.SectionHeader(Loc.Get(Strings.Podcast.Pages.MoreLikeThis), strong: true) with { Key = "about-similar", Layout = Design.Reveal.Shift });
+                kids.Add(WinUiPodcastKit.MoreLikeThis(v.Similar, _p.OpenUri, rows, _p.CardMenu, _p.PlayCard) with { Layout = Design.Reveal.Shift });
             }
             return new BoxEl { Direction = 1, Gap = K.SectionBottom, MinWidth = 0f, Children = kids.ToArray() };
         }
@@ -464,21 +491,11 @@ internal static partial class WinUiPodcastShow
             };
         }
 
-        static Element FactList(ImmutableArray<PodcastFact> facts)
-        {
-            var rows = new Element[facts.Length];
-            for (int i = 0; i < facts.Length; i++)
-                rows[i] = new BoxEl
-                {
-                    Direction = 0, Gap = S.FactsColGap, MinWidth = 0f,
-                    Children =
-                    [
-                        new BoxEl { Width = S.FactLabelW, Shrink = 0f, Children = [Body(facts[i].Label) with { Color = Tok.TextTertiary }] },
-                        new BoxEl { Grow = 1f, Basis = 0f, MinWidth = 0f, Children = [Body(facts[i].Value)] },
-                    ],
-                };
-            return new BoxEl { Key = "about-facts", Direction = 1, Gap = S.FactsRowGap, MinWidth = 0f, Children = rows };
-        }
+        static readonly Func<PodcastFact, Element[]> s_factCells = static fact =>
+        [
+            new BoxEl { Width = S.FactLabelW, Shrink = 0f, Children = [Body(fact.Label) with { Color = Tok.TextTertiary }] },
+            new BoxEl { Grow = 1f, Basis = 0f, MinWidth = 0f, Children = [Body(fact.Value)] },
+        ];
 
         // ── the list column's toolbar, its group headers and the jump list ──
 
@@ -502,7 +519,7 @@ internal static partial class WinUiPodcastShow
                 kids.Add(Swap("tb:combo", true, ComboBox.Create(labels, _comboIx, width: S.ComboW, onChange: i => _p.SetFilter((PodcastFilter)i))));
             else
                 kids.Add(Swap("tb:filters", true,
-                    WinUiChoice.Pivot(labels, _filterIx, WinUiChoiceRules.PivotItemH, i => _p.SetFilter((PodcastFilter)i), s_filterKeys)) with { ClipToBounds = true });
+                    WinUiChoice.Pivot(labels, _filterIx, WinUiChoiceRules.PivotItemH, i => _p.SetFilter((PodcastFilter)i), s_filterKeys, shifts: true)) with { ClipToBounds = true });
             if (searchIcon)
                 kids.Add(Controls.Named(Controls.IconAction(Icons.Search, () => _searchOpen.Value = !_searchOpen.Peek(), size: lay.Target) with { Key = "tb:search", Layout = WinUiDiscoveryMotion.Reflow },
                     Loc.Get(Strings.Podcast.Pages.Search)));
@@ -642,6 +659,9 @@ internal static partial class WinUiPodcastShow
             };
         }
 
+        /// <summary>The episode the pane has shown without its words.</summary>
+        string? _paneBare;
+
         Element EpisodePreview(PodcastShowView v, bool live)
         {
             string? id = live ? _p.Selected.Value : null;
@@ -661,11 +681,16 @@ internal static partial class WinUiPodcastShow
                 _ => Strings.Podcast.Pages.Play,
             });
             string eid = vm.Id;
+            // The pane can stand before the episode's words are here. The meta line keeps its room, a title of more lines is uncovered as what stands under it glides down,
+            // and the description joins.
+            bool bare = vm.Title.Length == 0;
+            if (live && bare) _paneBare = eid;
+            LayoutTransition joins = live && _paneBare == eid ? Design.Reveal.Join : Design.Reveal.Shift;
             var kids = new List<Element>(8)
             {
                 new BoxEl
                 {
-                    Direction = 1, MinWidth = 0f, Gap = S.IdGap,
+                    Key = "pane:words", Direction = 1, MinWidth = 0f, Gap = S.IdGap, Layout = Design.Reveal.Shift, ClipToBounds = true,
                     Children =
                     [
                         new BoxEl
@@ -679,15 +704,15 @@ internal static partial class WinUiPodcastShow
                             ],
                         },
                         Subtitle(vm.Title) with { Wrap = TextWrap.Wrap, MinWidth = 0f },
-                        WinUiPodcastKit.MetaLine(vm, showNew: false),
+                        bare ? new BoxEl { Height = Caption("").LineHeight } : WinUiPodcastKit.MetaLine(vm, showNew: false),
                     ],
                 },
                 new BoxEl
                 {
-                    Direction = 0, Gap = S.CommandGap, AlignItems = FlexAlign.Center, Wrap = true,
+                    Key = "pane:actions", Direction = 0, Gap = S.CommandGap, AlignItems = FlexAlign.Center, Wrap = true, Layout = Design.Reveal.Shift,
                     Children =
                     [
-                        Button.Create(playWord, () => _p.Play(eid), ButtonAppearance.Accent, glyph: playing ? WinUiDetailRules.PauseSolid : WinUiDetailRules.PlaySolid)
+                        WinUiPodcastKit.Eased(Button.Create(playWord, () => _p.Play(eid), ButtonAppearance.Accent, glyph: playing ? WinUiDetailRules.PauseSolid : WinUiDetailRules.PlaySolid))
                             with { Key = "pane:play" },
                         Button.Create(Loc.Get(vm.Saved ? Strings.Podcast.Pages.Saved : Strings.Podcast.Pages.Save), () => _p.ToggleSaved(eid),
                             glyph: vm.Saved ? Icons.HeartFill : Icons.Heart) with { Key = "pane:save" },
@@ -700,7 +725,7 @@ internal static partial class WinUiPodcastShow
                 },
             };
             if (vm.Description.Length > 0 || vm.DescriptionHtml.Length > 0)
-                kids.Add(WinUiPodcastKit.Description(vm.DescriptionHtml.Length > 0 ? vm.DescriptionHtml : vm.Description, S.PaneClamp));
+                kids.Add(WinUiPodcastKit.Description(vm.DescriptionHtml.Length > 0 ? vm.DescriptionHtml : vm.Description, S.PaneClamp) with { Key = "pane:about", Layout = joins });
             var ch = live ? _p.PaneChapters.Value : PodcastPaneChapters.None;
             if (ch.Shown.Length > 0)
             {
@@ -723,7 +748,11 @@ internal static partial class WinUiPodcastShow
                 kids.Add(new BoxEl { Key = "pane-chapters", Direction = 1, MinWidth = 0f, Children = rows });
             }
             else if (!ch.Pending)
-                kids.Add(Caption(Loc.Get(Strings.Podcast.Pages.NoChapters)) with { Color = Tok.TextTertiary });
+                kids.Add(new BoxEl
+                {
+                    Key = "pane:no-chapters", Direction = 1, MinWidth = 0f, Layout = Design.Reveal.Shift,
+                    Children = [Caption(Loc.Get(Strings.Podcast.Pages.NoChapters)) with { Color = Tok.TextTertiary }],
+                });
             return new BoxEl { Key = "pane-ep:" + vm.Id, Direction = 1, Gap = K.SectionBottom, MinWidth = 0f, Children = kids.ToArray() };
         }
     }

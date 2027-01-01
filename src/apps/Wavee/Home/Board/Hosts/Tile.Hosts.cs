@@ -186,7 +186,7 @@ public sealed class NowPlayingTileHost : Component
     static readonly Action s_prev = static () => Playback.Previous("home.tile");
     static readonly Action s_open = static () => Shell.PlayerBarHost.Props.OpenNowPlaying?.Invoke();
     static readonly Func<bool> s_shown = static () => Shell.PageShown.Value;
-    static readonly Func<Func<MiniLyricsFrame, Element>, Element> s_lyric = static draw => Lyrics.Mini(draw, s_shown);
+    static readonly Func<Func<MiniLyricsFrame, Element>, Element> s_lyric = static draw => Lyrics.SungLine(draw, s_shown);
 
     public override Element Render()
     {

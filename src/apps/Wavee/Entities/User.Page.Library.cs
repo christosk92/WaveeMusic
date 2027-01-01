@@ -112,6 +112,7 @@ using FluentGpu.Signals;
 using Wavee.Theming.Contracts;
 using static FluentGpu.Dsl.Ui;
 using Slots = FluentGpu.Theming.Slots;
+using ViewRegistry = FluentGpu.Theming.ViewRegistry;
 
 namespace Wavee;
 
@@ -293,7 +294,8 @@ public readonly partial struct User
         /// <summary>The facts this page is drawn in (`TierContext.DrawnIn`, set in render): its root's, never the process's last window. The constructor's
         /// navigator seed reads the process's (no context exists before mount; in the app the root provides that same signal).</summary>
         IReadSignal<Theming.ThemeFacts>? _facts;
-        readonly Func<float> _pageSeed;
+        ViewRegistry? _registry;
+        readonly Func<float> _pageSeed, _readerRoom;
         readonly Signal<int> _depth = new(0);
         bool _syncingSel, _fullSearch;
         /// <summary>The ARM SWAP (themes plan 3.3, the owner's "a crossing must not cost your place"): the arm the last render drew (-1 before the first,
@@ -396,7 +398,7 @@ public readonly partial struct User
         readonly Func<bool> _isSearching;
         readonly Func<string> _filterText;
         readonly Func<uint> _runSearch;
-        readonly Action _demandEdge, _demandRows, _syncNav, _onArrive, _syncLetters, _syncLoad, _saveState, _resetDepth, _autoTop, _autoAlbum, _applyNavPlace, _holdNavPlace;
+        readonly Action _demandEdge, _demandRows, _demandMarks, _syncNav, _onArrive, _syncLetters, _syncLoad, _saveState, _resetDepth, _autoTop, _autoAlbum, _applyNavPlace, _holdNavPlace;
         readonly Action _onNavSel, _commitLeft, _commitMid, _restLeft;
         /// <summary>The user has set the navigator's width (contract 1.21): no tier re-rests it from here on.</summary>
         bool _leftCustomized;
@@ -442,6 +444,17 @@ public readonly partial struct User
         {
             float seed = Detail.Breakpoints.EstimatePageWidth((_facts ?? Theming.ThemeHost.Facts).Peek().Tiers, _viewport?.Peek().Width ?? 0f);
             return seed > 0f ? seed : float.PositiveInfinity;
+        }
+
+        /// <summary>The width the page leaves the artists' reader, for its first frame (it measures itself from then on): the page's own, less what stands beside the
+        /// reader: the navigator, the grip, and the air a borrowing structure puts before the navigator (contract 1.109: the page's column less the item lead).</summary>
+        float ReaderRoom()
+        {
+            float page = _pageW.Peek() is var w && w > 0f ? w : PageSeed();
+            if (Theming.LibraryLadders.IsSingleColumn(_layoutTier?.Peek() ?? 0)) return page;
+            var nav = _registry is { } registry && registry.TryGetStyle(StyleKeys.LibraryControls, out var controls)
+                ? controls.Nav?.Invoke((_facts ?? Theming.ThemeHost.Facts).Peek().Tiers) : null;
+            return page - LeftW.Peek() - Splitter.StripW - (nav is null ? 0f : nav.PaneTrail - nav.ItemLead);
         }
 
         bool IsArtists => _entity == EntityKind.Artist;
@@ -502,6 +515,7 @@ public readonly partial struct User
             _runSearch = RunSearch;
             _demandEdge = DemandEdge;
             _demandRows = DemandRows;
+            _demandMarks = DemandMarks;
             _syncNav = SyncNav;
             _onArrive = OnArrive;
             _endArrive = () => _revealOnArrive = false;
@@ -512,6 +526,7 @@ public readonly partial struct User
             _applyNavPlace = ApplyNavPlace;
             _holdNavPlace = HoldNavPlace;
             _pageSeed = PageSeed;
+            _readerRoom = ReaderRoom;
             _autoTop = AutoSelectTop;
             _autoAlbum = AutoSelectAlbum;
             _onNavSel = OnNavSel;
@@ -589,6 +604,7 @@ public readonly partial struct User
         {
             uint epoch = Entities.ScopeEpoch.Value;          // FIRST: a scope switch re-points every table below
             _scrollScope = UseContext(Shell.PageScrollScope);
+            _registry = UseContext(ViewRegistry.Context);
             _cellBase = UseComputed(_cellBaseOf);              // before the shape: the mint reads it
             _gridGaps = UseComputed(_gridGapsOf);
             _groupSet = UseComputed(_computeGroups);          // before the shape: the shape narrows to the picked group
@@ -599,7 +615,8 @@ public readonly partial struct User
             uint hitsGeneration = UseComputed(_runSearch).Value;
             UseEffect(_demandEdge, DepKey.From((int)epoch, Entities.Current.MeSlot));   // once per scope; a failed ask never re-arms here
             UseEffect(_demandRows);                                                     // re-runs as the relation lands
-            UseEffect(_restLeft);                                                       // auto-tracked: a content-tier crossing re-rests an undragged navigator
+            _onScreen = UseIsActive();
+            UseEffect(_demandMarks);                                                    // the rows' marks (`LibraryMarks`), after the rows themselves
             UseSignalEffect(_watchLetters);                                             // the sticky letter off the nav scroll
             _post = UsePost();
             UseActivation(onActivated: _onArrive);                                      // back on screen: the selected row comes into view
@@ -607,6 +624,7 @@ public readonly partial struct User
             // window tiers on), so a page mounted at Compact is one column from its first frame; a crossing after it commits on the first non-resized frame and animates.
             _viewport = UseContextSignal(Viewport.Size);
             _facts = Theming.TierContext.DrawnIn(UseContext(Theming.ThemeFactsContext.Signal));
+            UseSignalEffect(_restLeft);   // a content-tier crossing re-rests an undragged navigator in its OWN commit (eager): its glide starts with the slide of the panel that docks, not a frame later
             _layoutTier = UseTier(Theming.LibraryLadders.Of(ShellPolicy.Now.Tiers), TierSource.Measured(_pageW, _pageSeed));
 
             _items ??= BoundItems.Project(_shape, static s => s.FlatCount, (_, i) => ItemAt(i), default(LibraryNavItem));
@@ -682,6 +700,7 @@ public readonly partial struct User
                 Collapsed = collapsed, PaneBeside = paneBeside, SavedEpisodesMode = savedMode, FullSearch = fullSearch, Shimmer = shimmer, Awaiting = awaiting,
                 RailOpen = railOpen, HasSelection = sel.Length > 0, Depth = depth, Crumbs = crumbs, HeadHosted = _headHosted,
                 SetPageWidth = _setPageWidth, Kinds = _kinds, PickDepth = _pickDepth,
+                LeftWMotion = ShellPolicy.Tracked.LibraryTiers.NavWidthMotion,
                 LeftW = _leftW, MidW = _midW, Sort = _sort, Desc = _desc, View = _view, Size = _size, Filter = _filter, PodcastsMode = _podcastsMode,
                 CommitLeft = _commitLeft, CommitMid = _commitMid, CountText = _countText, Count = _count, CountKnown = _countKnown,
                 Pane = () => PaneFor(selectedSlot),
@@ -1410,7 +1429,7 @@ public readonly partial struct User
         Element PaneFor(int slot) => _entity switch
         {
             EntityKind.Show => PodcastPages.LibraryPane(new Show(slot)),   // a podcast's plain episode list, or the book's own page, in the column's tiers
-            EntityKind.Artist => Embed.Comp(new Artist.ReaderProps(slot, Scope, RSort, AlbumKey), static () => new Artist.Reader()),
+            EntityKind.Artist => Embed.Comp(new Artist.ReaderProps(slot, Scope, RSort, AlbumKey, _readerRoom), static () => new Artist.Reader()),
             _ => Embed.Comp(new Album.PaneProps(slot, ShowAlsoBy: true, OnAlsoBy: _onAlsoBy), static () => new Album.Pane()),
         };
 
@@ -1431,7 +1450,7 @@ public readonly partial struct User
         {
             EntityKind.Artist => Loc.Get(Strings.Search.Artists),
             EntityKind.Album => Loc.Get(Strings.Search.Albums),
-            _ => Loc.Get(Strings.Podcast.Show),
+            _ => Loc.Get(IsAudiobooks ? Strings.Nav.Audiobooks : Strings.Nav.Podcasts),
         };
 
         static string NameOrEllipsis(EntityKind kind, int slot)

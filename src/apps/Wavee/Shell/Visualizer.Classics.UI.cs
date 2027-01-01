@@ -183,15 +183,18 @@ public static partial class Visualizer
 
     // ══ 3. WARP — AVS's starfield, calmed ════════════════════════════════════════════════════════════════════════════
 
+    /// <summary>A preview's edge from which its streaks are seen at their share of the reference size.</summary>
+    const float WarpTile = 240f;
+
     /// <summary>220 streaks (120 weak, 70 preview) in one Streak field: the speed is the bass + the kick, the length is the
     /// speed, colours A/B/C by star. Additive on dark. Preview and reduced: the stars hold still, length by the level. A
-    /// preview draws its streaks 4× the box's share of the reference size and never slower than a mid level: on a never-ticking
-    /// poster slab (level 0) the rest-speed streaks of a ~200-DIP tile were sub-pixel and the poster came out blank.</summary>
+    /// preview draws its streaks 4× the box's share of the reference size (more in a tile under <see cref="WarpTile"/> DIP) and never slower than a mid level:
+    /// on a never-ticking poster slab (level 0) the rest-speed streaks of a small tile were sub-pixel and the poster came out blank.</summary>
     public static Element WarpFace(Slab slab, in Palette pal, in FaceSpec spec)
     {
         bool pv = spec.Preview, dark = Ink.IsDark, live = !pv && !Design.Reduced;
         int count = pv ? Particles.Warp.PreviewCount : Particles.Warp.Count;
-        var sim = new WarpSim(slab, dark, count, spec.W, spec.H, spec.H * (pv ? 0.5f : 0.46f), 1f, pv ? 4f : 1f, pv ? 0.35f : 0f);
+        var sim = new WarpSim(slab, dark, count, spec.W, spec.H, spec.H * (pv ? 0.5f : 0.46f), 1f, pv ? 4f * MathF.Max(1f, WarpTile / MathF.Max(spec.W, spec.H)) : 1f, pv ? 0.35f : 0f);
         var kids = new List<CanvasChild>(2)
         {
             new CanvasChild(0f, 0f, SimField(in spec, SpriteKernel.Streak, GlowBlend(dark), live ? Prop.Of(() => sim.Src.Current) : Prop.Of(() => sim.Bound()))),

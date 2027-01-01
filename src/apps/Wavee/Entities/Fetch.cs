@@ -17,7 +17,8 @@
 //   SHELL: the runner keeps at most four requests in flight, hands each provider a batch of at most 300 uris (the
 //     one copy of the extended-metadata ceiling 0.2.9 spread across seven services), and takes answers back on the
 //     UI thread through `Answer` / `Failed`. WHICH routes a provider sends for a batch is `FetchRoutes` (the named
-//     partial `Fetch.Routes.cs`), and the relation half of the door is `Fetch.Edges.cs`.
+//     partial `Fetch.Routes.cs`), and the relation half of the door is `Fetch.Edges.cs`. Who can wait until the app asks
+//     for nothing else takes a turn through `Fetch.Quiet.cs`.
 //
 // THE DRAIN (wave D4, plan §3.5 — "the query layer batches", the half of P4 that never existed). A door never sends:
 // `Plan`, `Continue`, `PlanEdge` and the disk leg's `AfterDisk` bucket their rows and OWE a drain, and the host calls
@@ -48,10 +49,13 @@
 //                              that did (`Answer`'s `unfilled`: a 401 on the top-tracks REST next to a 200 overview un-asks
 //                              and fails Chart, and Chart only). An un-ask is never silent, so "not asked" only ever means
 //                              "not asked YET". `Refresh` un-asks on demand (a Retry); the scope being replaced drops every
-//                              mark with its tables. An auth refusal (401/403, `Queue.SeedRetryOn`), and a bucket held
-//                              while its provider is UNREACHABLE (`Unreachable`, the session's own verdict), are failed AND
-//                              remembered (`s_refused`), so the next Online transition re-plans them (`Resume`) without a
-//                              remount.
+//                              mark with its tables. A REFUSAL (a 401, a 403, any status `Retryable` does not try again), and
+//                              a bucket held while its provider is UNREACHABLE (`Unreachable`, the session's own verdict),
+//                              are failed AND remembered (`s_refused`), so a renewed sign-in (the next Online transition, a
+//                              fresh token) re-plans them (`Resume`) without a remount. Until then an ordinary ask leaves such
+//                              a group alone (`StillRefused`): it could only fail again, and every failure publishes the table
+//                              the asking page listens to. What the user does is not an ordinary ask: a Retry (`Refresh`) goes
+//                              through, and what is opened, picked or played is asked for once more (`Resume`, by subject).
 //   `Inflight[slot] == stamp`  a request for this row is out right now. STRUCTURAL: `Table.Seat` / `Table.Unseat` are its
 //                              only writers. `Table.Outstanding[slot]` counts the requests naming the row: a row-bucket
 //                              seat (carried onto the batch that sends it, given back when that batch settles through
@@ -91,6 +95,7 @@
 // `wavee:search:…`, `wavee:browse`) are owned by no provider, so the planner used to abandon every one of them. A row's
 // SUBJECT is decided here, off the table it lives in (`FetchSubject`), and a synthetic subject nobody owns is routed to
 // the SCOPE's own catalogue provider: Home in a Spotify scope is Spotify's, in `--fake` it is the seed's.
+// The reverse case is a `spotify:local:` item: spelled as Spotify's, answered by nobody (`ProviderFor`), so it is never sent.
 //
 // IDENTITY, SINCE 2026-09-12 (docs/plans/wavee/wavee-0.3-entity-identity-memory.md, option 2). A row is named by a
 // packed 24-byte `EntityId`: routing reads `Id[slot].Provider` (one field) and a bucket holds `(slot, EntityId)` pairs,
@@ -104,6 +109,7 @@
 
 using System.Buffers;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using FluentGpu.Foundation;
 using FluentGpu.Signals;
 
@@ -245,7 +251,7 @@ public enum DemandDoor : byte
     Invalidate = 2,
     /// <summary><c>ReviewMisses</c>' retry of an entity a 200 answer omitted.</summary>
     Miss = 3,
-    /// <summary><c>Failed</c>' retryable arm (a 429 / 5xx / transport error).</summary>
+    /// <summary><c>Failed</c>' retryable arm (a 408 / 429 / 5xx / transport error).</summary>
     Fail = 4,
     /// <summary><c>SettleTicket</c> putting back an edge ask a row batch had pre-empted.</summary>
     Edge = 5,
@@ -332,9 +338,10 @@ public static partial class Fetch
     /// after a locale switch.</summary>
     public static uint Stamp(uint epoch) => epoch + 1;
 
-    /// <summary>Is this status worth trying again? A transport error (0, no status), a rate limit, or a server fault.
-    /// A 4xx is the server telling us the answer, and repeating the question does not change it.</summary>
-    public static bool Retryable(int status) => status == 0 || status == 429 || status >= 500;
+    /// <summary>Is this status worth trying again? A transport error (0, no status), a request the server gave up waiting for
+    /// (408), a rate limit, or a server fault. Any other 4xx is the server telling us the answer, and repeating the question
+    /// does not change it.</summary>
+    public static bool Retryable(int status) => status is 0 or 408 or 429 or >= 500;
 
     /// <summary>How long to wait before attempt <paramref name="attempt"/> + 1, in seconds. Ported verbatim in
     /// behaviour from 0.2.9: <c>Retry-After</c> wins for a 429 but is CLAMPED to 30 s (the header is unauthenticated
@@ -347,11 +354,17 @@ public static partial class Fetch
         return Math.Min(60, 1 << shift);
     }
 
-    /// <summary>A row's NEED: the groups of <paramref name="wanted"/> it does not have SETTLED (known and not stale) and
-    /// nobody has asked for yet this scope. The one expression the whole dedupe is (G-040).</summary>
-    public static uint NeedOf(Table table, int slot, uint wanted) => wanted & ~table.Settled(slot) & ~table.Asked[slot];
+    /// <summary>A row's NEED: the groups of <paramref name="wanted"/> it does not have SETTLED (known and not stale),
+    /// nobody has asked for yet this scope, and that are not refused already (<see cref="StillRefused"/>). The one
+    /// expression the whole dedupe is (G-040).</summary>
+    public static uint NeedOf(Table table, int slot, uint wanted)
+    {
+        uint need = wanted & ~table.Settled(slot) & ~table.Asked[slot];
+        if (need == 0 || s_refused.Count == 0 || table.Failed[slot] == 0) return need;
+        return StillRefused(table, slot, FetchEdge.None, 0, out uint refused) ? need & ~(refused & table.Failed[slot]) : need;
+    }
 
-    /// <summary>THE filter, pure over columns and allocation-free: which of <paramref name="slots"/> still NEED any bit
+    /// <summary>THE filter, side-effect-free and allocation-free: which of <paramref name="slots"/> still NEED any bit
     /// of <paramref name="wanted"/> (<see cref="NeedOf"/>). Writes them into <paramref name="dst"/> and returns how many.
     /// <para>It does NOT mark anything — <see cref="Plan"/> does that after it has somewhere to send them. Keeping
     /// the decision separate from the side effect is what lets a test assert the decision (§4.15).</para></summary>
@@ -363,7 +376,7 @@ public static partial class Fetch
         {
             int slot = slots[i];
             if (slot <= Table.None || slot >= table.Count) continue;   // slot 0 is "none": there is nothing to fetch
-            if (NeedOf(table, slot, wanted) == 0) continue;            // known, or already asked — one AND-NOT
+            if (NeedOf(table, slot, wanted) == 0) continue;            // known, already asked, or refused
             dst[n++] = slot;
         }
         return n;
@@ -490,10 +503,16 @@ public static partial class Fetch
     /// (<c>Spotify.Telemetry.ProgressUnreachable</c>: Reconnecting or Failed)? A bucket <see cref="CanSend"/> refuses for
     /// such a provider is not held: <see cref="Pump"/> fails it terminally (<see cref="FailHeld"/>, status 0), so a page
     /// waiting on it shows its error vacancy (voiced Offline by the shell) instead of a skeleton for the length of the
-    /// outage, and the ask is remembered for <see cref="Resume"/>, which the next Online transition runs — the page fills
-    /// without a Retry when the session comes back. No timer decides it: the session's phase does. Null lets nothing count
+    /// outage, and the ask is remembered for <see cref="Resume()"/>, which the next Online transition runs — the page fills
+    /// without a Retry when the session comes back. While it answers true, what it already failed is not planned again by an
+    /// ordinary ask (<see cref="StillRefused"/>). No timer decides it: the session's phase does. Null lets nothing count
     /// as unreachable (the fake catalog, modules, local files).</summary>
     public static Func<EntityProvider, bool>? Unreachable { get; set; }
+
+    /// <summary>Can this provider not be reached now? One rule for the door that fails a held bucket (<see cref="Pump"/>) and
+    /// for the ask that is then left alone (<see cref="StillRefused"/>): were the first ever wider than the second, the page
+    /// would ask and fail again on every frame.</summary>
+    static bool CannotReach(EntityProvider p) => Unreachable?.Invoke(p) == true;
 
     /// <summary>The host's wake for an owed drain: called ONCE when a drain becomes owed (the first ask of a tick), never
     /// again until a pump has satisfied it. The GUI host posts its drain through the UI poster here, which wakes an idle
@@ -550,28 +569,42 @@ public static partial class Fetch
     readonly record struct PendingEdge(Table Table, EntityProvider Provider, FetchEdge Edge, int Offset,
                                         FetchPriority Priority, int Slot, EntityId Id, uint Epoch);
 
-    // ── the refused asks (re-plan on reconnect) ─────────────────────────────────────────────────────────────────────
+    // ── the refused asks (re-plan when the sign-in is renewed) ──────────────────────────────────────────────────────
     //
-    // A 401/403 is terminal to the planner (`Retryable` says a 4xx is the server's answer), so the batch is un-asked and
-    // abandoned — correct for a 400, wrong for a refusal that a boot-time or reconnecting session WILL answer once it
-    // authorises (`Queue.SeedRetryOn` is the same verdict for the seed's context resolve). Nothing re-asks on its own: a
-    // reconnect switches no scope, publishes no table, and every page that had already mounted keeps its skeleton. So
-    // the terminal arm of `Failed` records what it un-asked here, and the session's Online transition (`Spotify.Library`'s
-    // `SyncNow`) calls `Resume`, which re-plans whatever still names the same row in the same scope. Bounded: the oldest
-    // entry goes when the list is full — the next mount's `Ensure` still retries an un-asked row, so a dropped entry is
-    // a delay, never a loss.
-    static readonly List<RefusedAsk> s_refused = new(16);
-    const int MaxRefused = 1024;
+    // A refusal is terminal to the planner (`Retryable`: it is the server's answer), so the batch is un-asked and abandoned.
+    // But the same question can have another answer once the session has signed in again: a 401 or 403 above all. A bucket
+    // failed because its provider is unreachable (`FailHeld`) is the same: the session will answer it when it is back.
+    // Nothing re-asks on its own: neither a reconnect nor a fresh token switches the scope or publishes a table, and every
+    // page that had already mounted keeps its vacancy. So both record what they un-asked here (`Remember`), and the session
+    // calls `Resume` when it is Online again and when it has a fresh token (`Spotify.Library`'s `WatchSession` and
+    // `SignInRenewed`), which re-plans whatever still names the same row in the same scope. The user can ask sooner: what is
+    // opened, picked or played is planned again (`Resume(EntityId)`), and a Retry asks for what it names.
+    //
+    // THE SAME MEMORY KEEPS THE PAGE QUIET MEANWHILE (`StillRefused`). A page's demand re-runs when its tables publish, and a
+    // failure publishes them. So until then an ordinary ask for something in here is not planned: the plan would clear the
+    // failure, the ask would be refused again, both would publish, and the page would ask again, for as long as it stayed
+    // open (2026-12-31: a playlist with one song whose artists were never saved painted every frame while offline, and asked
+    // several times a second while Spotify answered 401 or 403).
+    //
+    // One entry per row (its refused groups together), or per page of a parent's relation, so the tables themselves bound
+    // it. There is no cap: an entry dropped for room would be asked, refused and published again at once.
+    static readonly Dictionary<(Table Table, int Slot, FetchEdge Edge, int Offset), RefusedAsk> s_refused = new(16);
+
+    /// <summary>The last ticket sent before <see cref="Resume()"/> last ran. A refusal of that request or an older one was given
+    /// to the sign-in before this one, and says nothing about what this one would be answered (<see cref="Refuse"/>).</summary>
+    static uint s_resumedAfter;
 
     // The omitted-entity miss bookkeeping (`s_misses`, `ReviewMisses`, `LogMiss`) lives in Fetch.Miss.cs beside the
     // pure `FetchMissPolicy` it calls — this file only touches it at the three seams a partial class needs: `Answer`
     // (where a miss is discovered), and `Boot`/`DropStaleScope`/`Refresh` (where it is cleared).
 
-    /// <summary>One row (or one edge parent) an auth refusal un-asked, and everything <see cref="Resume"/> needs to plan
-    /// it again: the groups for a row (<see cref="Edge"/> is <see cref="FetchEdge.None"/>), the relation and page for a
-    /// parent. <see cref="Epoch"/> is the scope it was recorded under (C7).</summary>
+    /// <summary>One row (or one edge parent) a refusal un-asked, the provider that refused it, and everything
+    /// <see cref="Resume()"/> needs to plan it again: the groups for a row (<see cref="Edge"/> is <see cref="FetchEdge.None"/>),
+    /// the relation and page for a parent. <see cref="Epoch"/> is the scope it was recorded under (C7).
+    /// <see cref="Answered"/>: the provider itself refused it, under the sign-in that stands; false when it was only out of
+    /// reach, or the sign-in has been renewed since the request went out.</summary>
     readonly record struct RefusedAsk(Table Table, int Slot, EntityId Id, uint Groups, FetchEdge Edge, int Offset,
-                                       FetchPriority Priority, uint Epoch);
+                                       EntityProvider Provider, FetchPriority Priority, uint Epoch, bool Answered);
 
     static int s_planned, s_deduped, s_toDisk, s_toNetwork, s_answered, s_failed, s_retried, s_abandoned, s_resumed;
 
@@ -586,9 +619,9 @@ public static partial class Fetch
     public static int FailedCount => s_failed;
     public static int Retried => s_retried;
     public static int Abandoned => s_abandoned;
-    /// <summary>Rows and parents an auth refusal un-asked that <see cref="Resume"/> has planned again.</summary>
+    /// <summary>Rows and parents a refusal un-asked that <see cref="Resume()"/> has planned again.</summary>
     public static int Resumed => s_resumed;
-    /// <summary>Rows and parents an auth refusal un-asked that are waiting for the next Online transition.</summary>
+    /// <summary>Rows and parents a refusal un-asked that are waiting for the sign-in to be renewed.</summary>
     public static int Refused => s_refused.Count;
     /// <summary>Requests out right now (≤ <see cref="MaxInFlight"/>) and rows still waiting for one.</summary>
     public static int InFlight => s_inFlight;
@@ -618,6 +651,7 @@ public static partial class Fetch
         s_misses.Clear();             // per-(table,slot) miss counts index the OLD table set too (see Fetch.Miss.cs)
         s_inFlight = 0;
         s_drainOwed = s_held = false;          // nothing is bucketed, so nothing is owed or held
+        ForgetTurns();
         // Boot may run before `Entities.Boot` has a scope (a test calling Reset): read defensively.
         Scope? current = Entities.Current;
         s_scopeEpoch = current is null ? 0u : current.Epoch;
@@ -744,6 +778,7 @@ public static partial class Fetch
             if (disk > 0 && Store.Read(scope, table, span[..disk], diskWanted, priority))
             {
                 s_toDisk += disk;
+                s_reading++;
                 // THE DISK READ IS A REQUEST: it seats its rows until `Continue` (its continuation, posted to the UI thread
                 // whatever the read found) gives the seats back.
                 for (int i = 0; i < disk; i++) table.Seat(span[i], stamp);
@@ -775,6 +810,7 @@ public static partial class Fetch
     {
         if (slots.IsEmpty) return;
         if (!ReferenceEquals(scope, Entities.Current)) return;   // C7: the disk answered into a replaced set (its seats went with its tables)
+        Landed(priority);
 
         int[] scratch = ArrayPool<int>.Shared.Rent(slots.Length);
         uint[] needs = ArrayPool<uint>.Shared.Rent(slots.Length);
@@ -805,11 +841,43 @@ public static partial class Fetch
         }
     }
 
+    /// <summary>What the disk kept of these rows, and no server: the row twin of <see cref="ReadKeptEpisodes"/>. It also reads the
+    /// rows somebody has answered about but never offered to the disk, which a plain ask takes for read: the login's read of
+    /// the listening history writes a place onto every episode played in the last six months. Of those it restores
+    /// <paramref name="groups"/> alone, because what memory holds of the rest is this session's, and newer.
+    /// <para>The rows are in flight until the read lands, but nobody has ASKED for them: whoever wants them from the server
+    /// meanwhile, or of what the disk did not have, asks as always.</para></summary>
+    public static void ReadKept(Scope scope, Table table, ReadOnlySpan<int> slots, uint groups)
+    {
+        if (slots.IsEmpty) return;
+        DropStaleScope(scope);
+        int[] rows = ArrayPool<int>.Shared.Rent(slots.Length);
+        int unread = 0, answered = slots.Length;
+        foreach (int slot in slots)
+        {
+            table.Touched[slot] = Entities.Now;
+            if (table.FetchedAt[slot] == 0) rows[unread++] = slot;
+            else rows[--answered] = slot;
+        }
+        Read(rows.AsSpan(0, unread), uint.MaxValue);
+        Read(rows.AsSpan(answered, slots.Length - answered), groups);
+        ArrayPool<int>.Shared.Return(rows);
+
+        void Read(ReadOnlySpan<int> some, uint restore)
+        {
+            if (!Store.Read(scope, table, some, 0, FetchPriority.Idle, restore)) return;
+            s_toDisk += some.Length;
+            s_reading++;
+            foreach (int slot in some) table.Seat(slot, Stamp(scope.Epoch));
+        }
+    }
+
     /// <summary>Bucket rows by the shape of the request they belong to — a local file, a module playable and a
     /// Spotify track all live in the same <c>TrackTable</c> and cannot ride the same POST, and two rows of one page
     /// that need different groups cannot either.
     /// <para>The provider is a FIELD on the row's identity (<see cref="EntityId.Provider"/>), except for a synthetic
-    /// subject nobody owns, which is the scope's catalogue's (<see cref="ProviderFor"/>, G-041).</para>
+    /// subject nobody owns, which is the scope's catalogue's, and a <c>spotify:local:</c> item, which is nobody's
+    /// (<see cref="ProviderFor"/>, G-041).</para>
     /// <para>Returns how many bucket entries it added — 0 when every row was unowned or premature, which is what lets a
     /// door skip owing a drain that would send nothing.</para></summary>
     static int Queue(Scope scope, Table table, ReadOnlySpan<int> slots, ReadOnlySpan<uint> needs, FetchPriority priority)
@@ -887,9 +955,12 @@ public static partial class Fetch
 
     /// <summary>Who answers for a row: its own provider, or — for a synthetic subject whose uri no provider owns
     /// (<c>wavee:home</c>, <c>wavee:search:…</c>, <c>wavee:browse</c>) — the SCOPE's catalogue (G-041). An entity row
-    /// nobody owns stays unowned: a guess would address a transport that 404s on it.</summary>
+    /// nobody owns stays unowned: a guess would address a transport that 404s on it. A <c>spotify:local:</c> item is unowned
+    /// too, whatever its uri spells: it is a file on somebody's own computer, no answer about it exists, and an ask held while
+    /// the session connects kept the whole list on its placeholders. Its row states every group itself (<see cref="LocalTrackUri"/>).</summary>
     public static EntityProvider ProviderFor(Scope scope, FetchSubject subject, in EntityId id)
     {
+        if (LocalTrackUri.Is(id)) return EntityProvider.None;
         if (id.Provider != EntityProvider.None || subject is FetchSubject.Entity or FetchSubject.Edge) return id.Provider;
         return CatalogProvider(scope.Key);
     }
@@ -964,6 +1035,7 @@ public static partial class Fetch
         s_refused.Clear();            // every entry indexes the OLD table set; the new scope has no marks to resume
         s_misses.Clear();             // ditto (Fetch.Miss.cs) — a new scope's rows have missed nothing yet
         s_held = false;               // a HELD bucket is dropped with the rest: its slots index the old set too (C7)
+        ForgetTurns();
         for (int i = 0; i < s_providers.Length; i++) s_providers[i]?.Abandon(scope.Epoch);
         // In-flight batches are NOT cancelled here: their answers are dropped by `Staging.Epoch` at the commit (C7),
         // and forgetting the tickets would leak the slots in `s_active`.
@@ -977,11 +1049,12 @@ public static partial class Fetch
     /// <see cref="Pump"/> at the end of every door made four one-row Ensures four one-uri POSTs. Pumps when a drain is
     /// owed or a bucket is being held (<see cref="CanSend"/>), and is two bool compares otherwise: nothing allocates on
     /// a tick with nothing to send. Adds at most one tick of latency to a non-Playback ask (8 ms at 120 Hz) and takes
-    /// away the queueing behind one-uri requests that <see cref="MaxInFlight"/> caused. UI THREAD.</summary>
+    /// away the queueing behind one-uri requests that <see cref="MaxInFlight"/> caused. A tick with nothing to send is also
+    /// when who waits for a quiet app is looked after (<see cref="WhenQuiet"/>). UI THREAD.</summary>
     public static void Drain()
     {
-        if (!s_drainOwed && !s_held && !AnyDue()) return;
-        Pump(PumpVia.Drain);
+        if (s_drainOwed || s_held || AnyDue()) Pump(PumpVia.Drain);
+        else if (s_whenQuiet is not null) GiveTurn();
     }
 
     /// <summary>Is a backed-off bucket DUE and sendable right now — past its deadline, its provider registered and not
@@ -1000,7 +1073,7 @@ public static partial class Fetch
             Demand d = s_order[i];
             if (d.Count == 0 || d.ReadyAt > now || s_providers[(byte)d.Provider] is null) continue;
             if (canSend is null || canSend(d.Provider)) return true;
-            if (Unreachable?.Invoke(d.Provider) == true) return true;   // a pump fails it (Pump → FailHeld) instead of holding it
+            if (CannotReach(d.Provider)) return true;   // a pump fails it (Pump → FailHeld) instead of holding it
         }
         return false;
     }
@@ -1075,7 +1148,7 @@ public static partial class Fetch
                 if (s_providers[(byte)d.Provider] is null) continue;
                 if (canSend is not null && !canSend(d.Provider))
                 {
-                    if (Unreachable?.Invoke(d.Provider) == true) FailHeld(d);
+                    if (CannotReach(d.Provider)) FailHeld(d);
                     else s_held = true;
                     continue;
                 }
@@ -1381,10 +1454,11 @@ public static partial class Fetch
     /// <para><paramref name="unfilled"/> is the ONE exception to the seal: the groups of a route that did NOT answer
     /// beside one that did (<c>Spotify.Api.FetchOutcome.Unfilled</c> — a 401 on the top-tracks REST next to a 200
     /// overview). Those are un-asked for every row of the batch that does not know them, so the next mount or a Retry
-    /// really asks again; a group no route serves is never in it and stays sealed. The batch's in-flight mark is cleared
+    /// really asks again; a group no route serves is never in it and stays sealed. The ones the server REFUSED
+    /// (<paramref name="refused"/>) wait like a refused batch's (<see cref="Refuse"/>). The batch's in-flight mark is cleared
     /// for every row it carried either way: an answer that did not name a row is still the answer that row was waiting
     /// on, and <c>Asked &amp;&amp; Inflight == 0</c> is how a surface tells "asked, nothing coming" from "loading".</para></summary>
-    public static void Answer(uint ticket, Staging? staging, uint unfilled = 0)
+    public static void Answer(uint ticket, Staging? staging, uint unfilled = 0, uint refused = 0)
     {
         Sync();
         if (!s_active.Remove(ticket, out FetchBatch? batch))
@@ -1423,8 +1497,12 @@ public static partial class Fetch
                 uint routedUnfilled = unfilled & batch.Wanted;
                 Unask(batch, table, routedUnfilled);
                 // …and FAILED, never silently un-asked: a page that asked once must read "the ask failed" (its Retry), not
-                // "not asked yet" (a skeleton waiting for an ask that will never come). The next Ensure re-asks and clears it.
+                // "not asked yet" (a skeleton waiting for an ask that will never come). The next Ensure re-asks and clears it,
+                // unless it was refused.
                 MarkFailed(batch, table, routedUnfilled);
+                uint refusedNow = routedUnfilled & refused;
+                Forget(batch, table, batch.Wanted & ~refusedNow);
+                if (refusedNow != 0) Refuse(batch, table, refusedNow);
                 // THE OTHER HALF OF THE SEAL (ledger 2a, plan §4.1): `routedUnfilled` is a ROUTE that did not answer —
                 // `Unask` already un-asks it above. A group whose route DID answer (this is not in `routedUnfilled`)
                 // but whose ENTITY the 200 body simply omitted is a different failure, and until now it had no name:
@@ -1441,8 +1519,10 @@ public static partial class Fetch
         ClearRouteIndex(batch);
         SettleTicket(ticket);
 
+        FetchPriority of = batch.Priority;
         Recycle(batch);
         Pump(PumpVia.Answer);
+        Settled(of);
     }
 
     /// <summary>A provider could not answer. UI THREAD ONLY.
@@ -1450,7 +1530,9 @@ public static partial class Fetch
     /// <para>A transport failure SEALS NOTHING (0.2.9 <c>HydrationLedger</c>: "a transport error is not an answer"):
     /// a terminal failure un-asks the batch's groups so the next page mount really retries. A retryable one keeps the
     /// marks and re-queues the batch behind <see cref="Backoff"/> — keeping the marks is what stops a second plan from
-    /// queueing the same rows a second time while the first is sleeping.</para></summary>
+    /// queueing the same rows a second time while the first is sleeping. A REFUSAL (a status that is not
+    /// <see cref="Retryable"/>) is an answer: it is asked again when the sign-in is renewed (<see cref="Resume()"/>), when the
+    /// user opens, picks or plays it (<see cref="Resume(EntityId)"/>) or by a Retry (<see cref="Refresh"/>), not by whoever asks next.</para></summary>
     /// <param name="status">The HTTP status, or 0 for a transport error with none.</param>
     /// <param name="retryAfterSeconds">The server's <c>Retry-After</c>, if it sent one. Clamped by the backoff.</param>
     public static void Failed(uint ticket, int status, int retryAfterSeconds)
@@ -1484,11 +1566,8 @@ public static partial class Fetch
             {
                 if (batch.Subject == FetchSubject.Edge) EdgesFailed(batch, table, status);
                 else { Unask(batch, table, batch.Wanted); MarkFailed(batch, table, batch.Wanted); }
-                // An authentication refusal is the one terminal failure the session itself will answer: remember what
-                // was un-asked so the next Online transition re-plans it (`Resume`) — the page has already mounted
-                // and nothing else will ask again.
-                if (global::Wavee.Queue.SeedRetryOn(status) == global::Wavee.Queue.SeedRetryDecision.RetryOnline)
-                    Refuse(batch, table);
+                if (Retryable(status)) Forget(batch, table, batch.Wanted);
+                else Refuse(batch, table, batch.Wanted);
             }
             s_abandoned++;
         }
@@ -1498,15 +1577,18 @@ public static partial class Fetch
         ClearRouteIndex(batch);
         SettleTicket(ticket);
 
+        FetchPriority of = batch.Priority;
         Recycle(batch);
         Pump(PumpVia.Failed);
+        Settled(of);
     }
 
     /// <summary>Settle a row batch's marks: each row it carried is unseated (<c>Table.Outstanding</c>) and its in-flight
     /// mark goes when this was the row's LAST outstanding request — another bucket seat or batch still naming it keeps
     /// it in flight — and so do the
     /// <paramref name="groups"/> a row does not know — the whole batch's groups for a terminal failure (the marks are
-    /// what suppress the next request, and a failure must not suppress it), the groups of the routes that did not
+    /// what suppress the next request, and a failure must not suppress it; a refusal does, through
+    /// <see cref="StillRefused"/>), the groups of the routes that did not
     /// answer for an answer (<see cref="Answer"/>'s <c>unfilled</c>), nothing for a clean one. A group the row DOES know
     /// stays asked whatever the caller says: a route that failed for a group another route filled changes nothing. A
     /// slot recycled since the plan (its identity moved on) is not this batch's to touch.</summary>
@@ -1550,7 +1632,7 @@ public static partial class Fetch
 
     /// <summary>A bucket whose provider is UNREACHABLE (<see cref="Unreachable"/>): fail it terminally, exactly as a status-0
     /// transport failure of the batch it would have become — each row gives back its seat, its groups are un-asked and
-    /// marked <c>Failed</c> (an edge parent's page is marked failed), and every ask is remembered for <see cref="Resume"/>
+    /// marked <c>Failed</c> (an edge parent's page is marked failed), and every ask is remembered for <see cref="Resume()"/>
     /// so the Online transition plans it again. One always-on <c>fetch.unreachable</c> line per bucket.</summary>
     static void FailHeld(Demand d)
     {
@@ -1571,8 +1653,7 @@ public static partial class Fetch
                 table.Failed[slot] |= groups;
                 any = true;
             }
-            if (s_refused.Count >= MaxRefused) s_refused.RemoveAt(0);
-            s_refused.Add(new RefusedAsk(table, slot, d.Ids[k], d.Wanted, d.Edge, d.Offset, d.Priority, s_scopeEpoch));
+            Remember(new RefusedAsk(table, slot, d.Ids[k], d.Wanted, d.Edge, d.Offset, d.Provider, d.Priority, s_scopeEpoch, Answered: false));
         }
         if (any) table.MarkDirty();
         s_abandoned += d.Count;
@@ -1587,36 +1668,116 @@ public static partial class Fetch
         d.Drop(d.Count);
     }
 
-    /// <summary>Remember a terminally refused batch for <see cref="Resume"/>: one entry per row (or parent) that still
-    /// names the identity the batch asked for. Bounded by <see cref="MaxRefused"/>, oldest out.</summary>
-    static void Refuse(FetchBatch batch, Table table)
+    /// <summary>Remember what the provider refused of this batch, for <see cref="StillRefused"/> and <see cref="Resume()"/>: every
+    /// parent, or every row that still misses any of <paramref name="groups"/>, if it still names the identity the batch asked
+    /// for. A request from before the last <see cref="Resume()"/> was refused under the old sign-in: it holds nobody back.</summary>
+    static void Refuse(FetchBatch batch, Table table, uint groups)
     {
+        bool answered = batch.Ticket > s_resumedAfter;
         for (int i = 0; i < batch.Count; i++)
         {
             int slot = batch.Slots[i];
             if (slot <= Table.None || slot >= table.Count || table.Id[slot] != batch.Ids[i]) continue;
-            if (s_refused.Count >= MaxRefused) s_refused.RemoveAt(0);
-            s_refused.Add(new RefusedAsk(table, slot, batch.Ids[i], batch.Wanted, batch.Edge, batch.Offset, batch.Priority, batch.Epoch));
+            uint missing = groups & ~table.Settled(slot);
+            if (missing == 0 && batch.Subject != FetchSubject.Edge) continue;
+            Remember(new RefusedAsk(table, slot, batch.Ids[i], missing, batch.Edge, batch.Offset, batch.Provider, batch.Priority, batch.Epoch, answered));
         }
     }
 
-    /// <summary>The session is Online again: plan every ask an auth refusal un-asked, then forget them. UI THREAD, from
-    /// <c>Spotify.Library.SyncNow</c>'s Online path. An entry from a replaced scope, or whose slot has since been
-    /// recycled to another identity, is dropped — the same guards <see cref="SettleTicket"/> applies to a pending edge.
-    /// Entries recorded from one batch are contiguous and share a shape, so they go back through <see cref="Plan"/> /
-    /// <see cref="PlanEdge"/> a run at a time — one bucket, one request, not one request per row. Like every plan they
-    /// owe the tick's drain rather than sending here; the caller's <see cref="Pump"/> (the Online transition's) sends
-    /// them together with whatever the gate was holding.</summary>
+    /// <summary>These groups of this batch ended in something else than a refusal (an answer, a fault), so an older refusal of
+    /// them holds nothing back any more: a Retry of it that meets a server fault is asked for again like any other fault.</summary>
+    static void Forget(FetchBatch batch, Table table, uint groups)
+    {
+        for (int i = 0; i < batch.Count && s_refused.Count > 0; i++)
+        {
+            var key = (table, batch.Slots[i], batch.Edge, batch.Offset);
+            if (!s_refused.TryGetValue(key, out RefusedAsk ask)) continue;
+            uint left = ask.Groups & ~groups;
+            if (left == 0) s_refused.Remove(key);
+            else s_refused[key] = ask with { Groups = left };
+        }
+    }
+
+    /// <summary>One entry per row, or per page of a parent's relation: refused again (another surface's groups), its groups
+    /// add up and the more urgent priority stands. A slot that has moved on to another identity since starts over.</summary>
+    static void Remember(in RefusedAsk ask)
+    {
+        ref RefusedAsk kept = ref CollectionsMarshal.GetValueRefOrAddDefault(s_refused, (ask.Table, ask.Slot, ask.Edge, ask.Offset), out bool again);
+        kept = again && kept.Id == ask.Id
+            ? ask with { Groups = kept.Groups | ask.Groups, Priority = kept.Priority > ask.Priority ? kept.Priority : ask.Priority }
+            : ask;
+    }
+
+    /// <summary>Did this row's (or this page of this parent's relation's) provider refuse it, with nothing changed since that
+    /// could change the answer: the sign-in is the same, or the provider is still out of reach (<see cref="CannotReach"/>)?
+    /// Then planning it again could only fail it again, so an ordinary ask leaves it to <see cref="Resume()"/> — for as long as
+    /// it still READS failed, which the caller checks: whatever un-fails it (a Retry above all, <see cref="Refresh"/>) is asked
+    /// for like anything else.</summary>
+    /// <param name="groups">The groups refused so far, for a row.</param>
+    static bool StillRefused(Table table, int slot, FetchEdge edge, int offset, out uint groups)
+    {
+        groups = 0;
+        if (!s_refused.TryGetValue((table, slot, edge, offset), out RefusedAsk ask) || ask.Id != table.Id[slot]) return false;
+        if (!ask.Answered && !CannotReach(ask.Provider)) return false;
+        groups = ask.Groups;
+        return true;
+    }
+
+    /// <summary>Is what this row misses of <paramref name="groups"/> still unanswered? Yes while it is asked for or about to be, and after a server fault, an outage
+    /// or a refusal: those say nothing about the row, and what was refused is asked again when its page opens or the sign-in is renewed. No once the provider
+    /// answered without it, or left the row out until the retries ran out (that ask stands). A number added up over rows waits while this is true for one of
+    /// them: most chapters of a book refused, the few that are known made it "1 hr 46 min" long and "88%" heard for good.</summary>
+    public static bool IsUnanswered(Table table, int slot, uint groups) => table.StateOf(slot, groups) switch
+    {
+        GroupState.Unasked or GroupState.Inflight => true,
+        GroupState.Failed => (table.Asked[slot] & groups & ~table.Known[slot]) == 0,
+        _ => false,
+    };
+
+    /// <summary>The sign-in is renewed: plan every ask a refusal un-asked, then forget them. UI THREAD, from
+    /// <c>Spotify.Library</c>, when the session is Online again and when it has a fresh token. Like every plan they owe the
+    /// tick's drain rather than sending here; the caller's <see cref="Pump"/> sends them together with whatever the gate was
+    /// holding.</summary>
     public static void Resume()
+    {
+        s_resumedAfter = s_ticket;
+        Replan(default);
+        Stir();                            // the gate is open: who waits for a quiet app may have waited for that
+    }
+
+    /// <summary>The user turns to <paramref name="subject"/> (opens its page, its drawer or its sheet, picks it in the library,
+    /// presses its Retry), or it starts to play: plan again what was refused there (the row, its relations and the rows it
+    /// lists), although the sign-in is the same. Only for what happens once: called by anything a publication runs again, it
+    /// would bring the loop back. What is out of reach is left to the Online transition. UI THREAD.</summary>
+    public static void Resume(EntityId subject)
+    {
+        if (!subject.IsEmpty) Replan(subject);   // not IsValid: a search or a Browse category names no kind
+    }
+
+    /// <summary>Take the asks refused on <paramref name="subject"/>'s page, or all of them (default), out of the memory and plan
+    /// them. An entry from a replaced scope, or whose slot has since been recycled to another identity, is dropped — the same
+    /// guards <see cref="SettleTicket"/> applies to a pending edge. Entries recorded from one batch sit together and share a
+    /// shape, so they go back through <see cref="Plan"/> / <see cref="PlanEdge"/> a run at a time — one bucket, one request,
+    /// not one request per row.</summary>
+    static void Replan(EntityId subject)
     {
         Sync();
         if (s_refused.Count == 0) return;
         Scope scope = Entities.Current;
-        int count = s_refused.Count;
-        RefusedAsk[] pending = ArrayPool<RefusedAsk>.Shared.Rent(count);
-        int[] slots = ArrayPool<int>.Shared.Rent(count);
-        s_refused.CopyTo(pending);
-        s_refused.Clear();                 // a plan below that fails synchronously may record again; it must not loop here
+        RefusedAsk[] pending = ArrayPool<RefusedAsk>.Shared.Rent(s_refused.Count);
+        int[] slots = ArrayPool<int>.Shared.Rent(s_refused.Count);
+        int count = 0;
+        bool all = subject.IsEmpty;
+        ReadOnlySpan<int> listed = Listed(scope, subject);
+        foreach (RefusedAsk ask in s_refused.Values)
+        {
+            bool row = ask.Edge == FetchEdge.None && (ReferenceEquals(ask.Table, scope.Tracks) || ReferenceEquals(ask.Table, scope.Episodes));
+            bool there = ask.Id == subject || (row && listed.Contains(ask.Slot));
+            if (all || (there && !CannotReach(ask.Provider))) pending[count++] = ask;
+        }
+        // Out first: a plan below that fails synchronously may record again; it must not loop here.
+        if (all) s_refused.Clear();
+        else for (int k = 0; k < count; k++) s_refused.Remove((pending[k].Table, pending[k].Slot, pending[k].Edge, pending[k].Offset));
         try
         {
             int i = 0;
@@ -1649,7 +1810,8 @@ public static partial class Fetch
     }
 
     /// <summary>Ask these groups AGAIN, whatever the scope has sealed — the row twin of <see cref="PlanEdge"/>'s
-    /// <c>refresh</c>, and what a Retry vacancy wants: the <c>Asked</c> bits go, then <see cref="Plan"/> asks for
+    /// <c>refresh</c>, and what a Retry vacancy wants: the <c>Asked</c> bits go, and the <c>Failed</c> ones with them (or
+    /// <see cref="StillRefused"/> would leave the Retry unasked), then <see cref="Plan"/> asks for
     /// whatever is still not settled. A group the row knows is not re-fetched (the rows there keep rendering);
     /// a group whose request is out right now is asked a second time, which is what "refresh" means. Its rollover
     /// twin is <see cref="Invalidate"/>, which re-asks what IS known.</summary>
@@ -1662,10 +1824,12 @@ public static partial class Fetch
         {
             int slot = slots[i];
             if (slot <= Table.None || slot >= table.Count) continue;
-            // A sealed group (Absent) leaves its seal here: a state a page shows (its vacancy gives way to the skeleton), so
-            // the table publishes.
-            if ((table.Asked[slot] & groups & ~table.Settled(slot)) != 0) any = true;
+            // A sealed group (Absent) leaves its seal here, and a failed one its failure: states a page shows (its vacancy gives
+            // way to the skeleton), so the table publishes.
+            uint marks = (table.Asked[slot] & ~table.Settled(slot)) | table.Failed[slot];
+            if ((marks & groups) != 0) any = true;
             table.Asked[slot] &= ~groups;
+            table.Failed[slot] &= ~groups;
             // A deliberate Retry vacancy is a clean slate for the omitted-entity count too (Fetch.Miss.cs): whatever
             // this row missed before, the caller asked for it again on purpose, so the next 200 that omits it again
             // starts counting from zero rather than sealing on the first repeat.
@@ -1680,9 +1844,10 @@ public static partial class Fetch
     /// <summary>Mark these KNOWN groups as belonging to an ended edition and ask for them again (the fifth mark): the
     /// rows keep rendering their values while the new edition is on the wire. The rollover twin of
     /// <see cref="Refresh"/>: Refresh re-asks what is NOT known, this re-asks what IS. Per slot: <c>Stale |= groups &amp;
-    /// Known</c>, the <c>Asked</c> bits go (the seal must not hold the old edition in place), the version bumps so a
-    /// bound row re-reads; then <see cref="Plan"/>, which finds the groups unsettled. Without a route or a provider the
-    /// rows simply stay stale-and-rendering, which is the point. UI thread (C1).</summary>
+    /// Known</c>, the <c>Asked</c> bits go (the seal must not hold the old edition in place) and the <c>Failed</c> ones with
+    /// them (nor must a refusal of the old one), the version bumps so a bound row re-reads; then <see cref="Plan"/>, which
+    /// finds the groups unsettled. Without a route or a provider the rows simply stay stale-and-rendering, which is the
+    /// point. UI thread (C1).</summary>
     public static void Invalidate(Scope scope, Table table, ReadOnlySpan<int> slots, uint groups, FetchPriority priority)
     {
         if (groups == 0 || slots.IsEmpty) return;
@@ -1694,6 +1859,7 @@ public static partial class Fetch
             if (slot <= Table.None || slot >= table.Count) continue;
             table.Stale[slot] |= groups & table.Known[slot];
             table.Asked[slot] &= ~groups;
+            table.Failed[slot] &= ~groups;
             table.Version[slot]++;
             any = true;
         }
@@ -1847,7 +2013,7 @@ public static partial class Entities
     /// <summary>These rows' KNOWN groups belong to an ended edition: mark them stale and ask again, while the rows keep
     /// rendering what they have (<see cref="Fetch.Invalidate"/>). The rollover twin of <see cref="Refresh"/> — Refresh
     /// re-asks what is not known, this re-asks what is. Called from a wall-clock fact (a daylist's rollover, a chart's
-    /// week), never from a page mount.</summary>
+    /// week, the hour a podcast's newest date is good for), never from a page mount alone.</summary>
     public static void Invalidate(Table table, ReadOnlySpan<int> slots, uint groups, FetchPriority priority = FetchPriority.Visible)
         => Fetch.Invalidate(Current, table, slots, groups, priority);
 

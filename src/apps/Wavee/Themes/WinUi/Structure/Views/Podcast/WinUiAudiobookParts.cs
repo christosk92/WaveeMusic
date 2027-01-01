@@ -1,10 +1,10 @@
 // ── Themes/WinUi/Structure/Views/Podcast/WinUiAudiobookParts.cs — the book-only parts of WinUI's audiobook page (podcast pages v2) ────────────────
 //
 // A book's chapters are never a track list (concept "A contents page and a book line"): THE BOOK LINE draws the whole book as one bar cut by chapter
-// length, your place on it with a thumb; THE CONTENTS PAGE is set like a book's (number, title, dot leaders, the time the chapter starts where the
-// page number would be), a thin margin line shows how far you have read (done brighter, the current chapter in the accent, which also carries its time
-// left), front and back matter set quieter. THE ABOUT CARD: About this book, the sample, the facts, and the rating card (or "You finished this book ·
-// How was it?"). THE BYLINE: "By <authors>  Narrated by <narrators>".
+// length (uncut when it has too many chapters for its width: `CommonBookBand`), your place on it with a thumb; THE CONTENTS PAGE is set like a book's
+// (number, title, dot leaders, the time the chapter starts where the page number would be), a thin margin line shows how far you have read (done
+// brighter, the current chapter in the accent, which also carries its time left), front and back matter set quieter. THE ABOUT CARD: About this book,
+// the sample, the facts, and the rating card (or "You finished this book · How was it?"). THE BYLINE: "By <authors>  Narrated by <narrators>".
 //
 // Every text is the host's; the live place (`AudiobookPlace`) binds only in the leaves that move (a segment's fill, the thumb, the current row's left).
 
@@ -17,6 +17,7 @@ using FluentGpu.Hooks;
 using FluentGpu.Signals;
 using FluentGpu.Theming;
 using Wavee.Theming.Contracts;
+using Wavee.Themes.Common;
 using static FluentGpu.Dsl.Ui;
 using AB = Wavee.Themes.WinUi.WinUiPodcastAudiobookRules;
 
@@ -27,8 +28,9 @@ internal static class WinUiAudiobookParts
 {
     // ══ THE BYLINE ══════════════════════════════════════════════════════════════════════════════════════════════════════════════
 
-    /// <summary>"By Imogen Hartley   Narrated by Daniel Osei": the names semibold in the primary ink, links where they have a page.</summary>
-    public static Element Byline(AudiobookView v, Action<string> open)
+    /// <summary>"By Imogen Hartley   Narrated by Daniel Osei": the names semibold in the primary ink, links where they have a page. The narrator comes with the
+    /// book's details and takes a line of their own in a narrow column: <paramref name="opens"/> opens that line while what stands under it makes room.</summary>
+    public static Element Byline(AudiobookView v, Action<string> open, LayoutTransition? opens)
     {
         var kids = new List<Element>(2);
         if (v.Authors.Length > 0) kids.Add(Credit(v.ByLabel, v.Authors, open));
@@ -36,7 +38,7 @@ internal static class WinUiAudiobookParts
         return new BoxEl
         {
             Direction = 0, Wrap = true, Gap = AB.BylineGap, Margin = new Edges4(0f, AB.BylineTop - AB.IdGap, 0f, 0f), MinWidth = 0f,
-            Children = [.. kids],
+            ClipToBounds = true, Layout = opens, Children = [.. kids],
         };
     }
 
@@ -56,7 +58,7 @@ internal static class WinUiAudiobookParts
 
     // ══ THE BOOK LINE ═══════════════════════════════════════════════════════════════════════════════════════════════════════════
 
-    /// <summary>The line card: its head ("The whole book · 19 chapters, drawn to length" … "3 hr in · 9 hr left") over the segments.</summary>
+    /// <summary>The line card: its head ("The whole book · 19 chapters, drawn to length" … "3 hr in · 9 hr left") over the band.</summary>
     public static Element Line(AudiobookView v, AudiobookPageProps p, WinUiAudiobookLayout lay)
     {
         var place = p.Place;
@@ -77,12 +79,14 @@ internal static class WinUiAudiobookParts
             ],
         };
         var view = p.View;
-        // Drawn to length once every length is known (the chapters land before their lengths: segments cut evenly would be re-cut under the eye).
-        // Until then the band stands empty, and the segments fade in where they belong. A region's own run can come before the page's re-render
-        // hands it new closures, so what it mounts reads the view as it is NOW.
+        // Drawn to length once no length is still to come (the chapters land before their lengths: segments cut evenly would be re-cut under the eye).
+        // Until then the band stands empty, and the segments fade in where they belong. After a refusal or a server fault it stays empty, and the page
+        // stops saying that it loads. A region's own run can come before the page's re-render hands it new closures, so what it mounts reads the view as it
+        // is NOW.
         Element segments = new SkelRegionEl(
-            Pending: () => !view.Value.LineKnown, Failed: static () => false,
-            Content: () => SegmentsOf(view.Value, p, lay), ShimmerSource: static () => new BoxEl { Height = AB.SegBand }, OnFailed: null,
+            Pending: () => !view.Value.LineKnown, Failed: () => view.Value.LineStopped,
+            Content: () => SegmentsOf(view.Value, p, lay), ShimmerSource: static () => new BoxEl { Height = AB.SegBand },
+            OnFailed: static () => new BoxEl { Height = AB.SegBand },
             Reveal: SkelReveal.FadeOnly, Style: SkeletonStyle.Default, Group: null, SmoothResize: false);
         return Card(AB.LineKey, new Edges4(AB.LinePadX, AB.LinePadTop, AB.LinePadX, AB.LinePadBottom), AB.LineGap, [head, segments]);
     }
@@ -94,34 +98,37 @@ internal static class WinUiAudiobookParts
         var playChapter = p.PlayChapter;
         bool progress = v.State == AudiobookState.InProgress, finished = v.State == AudiobookState.Finished;
         bool seek = !lay.Stacked;   // Compact: the line shows your place; the contents rows (44 tall) are the targets, a 6-DIP segment cannot be one
-        return Responsive.Of(w => Segments(w, chapters, place, playChapter, progress, finished, seek));
+        return CommonBookBand.Of(AB.BandKey, chapters, AB.SegGap, AB.SegMin, AB.SegBand, band => Segments(band, chapters, place, playChapter, progress, finished, seek));
     }
 
-    static Element Segments(float width, ImmutableArray<AudiobookChapterVm> chapters, IReadSignal<AudiobookPlace> place, Action<int> play,
+    static Element Segments(BookBand band, ImmutableArray<AudiobookChapterVm> chapters, IReadSignal<AudiobookPlace> place, Action<int> play,
         bool progress, bool finished, bool seek)
     {
+        if (band.OneLine)
+            return new BoxEl
+            {
+                ZStack = true, Height = AB.SegBand,
+                Children =
+                [
+                    CommonBookLine.Of(new BookLine
+                    {
+                        Key = AB.WholeKey, Band = band, Chapters = chapters, Place = place, Finished = finished, Play = seek ? play : null,
+                        Room = AB.SegBand, Height = AB.SegHeight, Radius = AB.SegRadius, Track = Tok.TextPrimary with { A = AB.SegTrackAlpha },
+                        Heard = finished ? Tok.FillControlStrong : Tok.AccentDefault,
+                    }),
+                    Thumb(band, place, progress),
+                ],
+            };
         int n = chapters.Length;
-        if (n == 0 || width <= 0f) return new BoxEl { Height = AB.SegBand };
-        long total = 0;
-        foreach (var c in chapters) total += Math.Max(1, c.LengthMs);
-        float avail = Math.Max(0f, width - AB.SegGap * (n - 1));
-        var widths = new float[n];
-        float sum = 0f;
-        for (int i = 0; i < n; i++) { widths[i] = Math.Max(AB.SegMin, avail * Math.Max(1, chapters[i].LengthMs) / total); sum += widths[i]; }
-        float scale = sum > avail && sum > 0f ? avail / sum : 1f;
-        var starts = new float[n];
-        float x = 0f;
-        var kids = new Element[n + 1];
+        var kids = new List<Element>(band.Drawn);
         // ONE tooltip over the line, its text the hovered segment's (a hundred-chapter book drew a hundred tooltip hosts that re-rendered with the page).
         var hover = new Signal<int>(-1);
         var labels = new string[n];
         for (int i = 0; i < n; i++)
         {
-            widths[i] *= scale;
-            starts[i] = x;
-            x += widths[i] + AB.SegGap;
+            if (chapters[i].LengthMs <= 0) continue;
             int index = i;
-            float segW = widths[i];
+            float segW = band.Widths[i];
             bool done = chapters[i].Done;
             labels[i] = chapters[i].Label;
             // The fill is a compositor scale (a bound width relaid the line out on every position tick).
@@ -148,34 +155,30 @@ internal static class WinUiAudiobookParts
                 Corners = CornerRadius4.All(AB.SegRadius),
             };
             // One tree at every tier (a crossing keeps the segments): only the verb comes and goes.
-            kids[i] = seek
+            kids.Add(seek
                 ? seg with
                 {
                     Cursor = CursorId.Hand, Role = AutomationRole.Button, Focusable = true, OnClick = () => play(index),
                     Fill = Tok.FillSubtleTransparent, HoverFill = Tok.FillSubtleSecondary, PressedFill = Tok.FillSubtleTertiary,
                     OnHoverMove = _ => hover.SetIfChanged(index),
                 }
-                : seg with { OnHoverMove = _ => hover.SetIfChanged(index) };
+                : seg with { OnHoverMove = _ => hover.SetIfChanged(index) });
         }
-        // the thumb: one node over the row, placed at your place on the current chapter's segment
-        kids[n] = new BoxEl
-        {
-            Width = AB.ThumbOuter, Height = AB.ThumbOuter, HitTestVisible = false, AlignSelf = FlexAlign.Center,
-            Corners = CornerRadius4.All(AB.ThumbOuter / 2f), Fill = Tok.FillControlStrong, BorderWidth = 1f, BorderColor = Tok.StrokeControlDefault,
-            Direction = 1, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center,
-            Visible = Prop.Of(() => progress && place.Value.Current >= 0),
-            Transform = Prop.Of(() =>
-            {
-                var pl = place.Value;
-                int c = Math.Clamp(pl.Current, 0, n - 1);
-                return Affine2D.Translation(starts[c] + widths[c] * pl.CurrentFill - AB.ThumbOuter / 2f, 0f);
-            }),
-            Children = [new BoxEl { Width = AB.ThumbInner, Height = AB.ThumbInner, Corners = CornerRadius4.All(AB.ThumbInner / 2f), Fill = Tok.AccentDefault }],
-        };
-        var row = new BoxEl { Direction = 0, Gap = AB.SegGap, Height = AB.SegBand, Children = kids[..n], OnPointerExit = () => hover.SetIfChanged(-1) };
-        return ToolTip.Wrap(new BoxEl { ZStack = true, Height = AB.SegBand, Children = [row, kids[n]] },
+        var row = new BoxEl { Direction = 0, Gap = AB.SegGap, Height = AB.SegBand, Children = kids.ToArray(), OnPointerExit = () => hover.SetIfChanged(-1) };
+        return ToolTip.Wrap(new BoxEl { ZStack = true, Height = AB.SegBand, Children = [row, Thumb(band, place, progress)] },
             Prop.Of<string?>(() => hover.Value >= 0 && hover.Value < labels.Length ? labels[hover.Value] : null));
     }
+
+    /// <summary>The thumb: one node over the band, at your place in the current chapter (where that would stand, for a chapter left out).</summary>
+    static BoxEl Thumb(BookBand band, IReadSignal<AudiobookPlace> place, bool progress) => new()
+    {
+        Width = AB.ThumbOuter, Height = AB.ThumbOuter, HitTestVisible = false, AlignSelf = FlexAlign.Center,
+        Corners = CornerRadius4.All(AB.ThumbOuter / 2f), Fill = Tok.FillControlStrong, BorderWidth = 1f, BorderColor = Tok.StrokeControlDefault,
+        Direction = 1, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center,
+        Visible = Prop.Of(() => progress && place.Value.Current >= 0),
+        Transform = Prop.Of(() => Affine2D.Translation(band.PlaceOf(place.Value) - AB.ThumbOuter / 2f, 0f)),
+        Children = [new BoxEl { Width = AB.ThumbInner, Height = AB.ThumbInner, Corners = CornerRadius4.All(AB.ThumbInner / 2f), Fill = Tok.AccentDefault }],
+    };
 
     // ══ THE CONTENTS PAGE ═══════════════════════════════════════════════════════════════════════════════════════════════════════
 
@@ -324,16 +327,18 @@ internal static class WinUiAudiobookParts
 
     // ══ THE ABOUT CARD ══════════════════════════════════════════════════════════════════════════════════════════════════════════
 
-    public static Element About(AudiobookView v, AudiobookPageProps p, WinUiAudiobookLayout lay)
+    /// <summary>The card about the book. The sample, the rating and most facts come in answers of their own, after the page: <paramref name="part"/> is how each of
+    /// them moves and comes. Every one has a key. Without them a sample that joined took over the box of the facts, and all under it was built anew, further down.</summary>
+    public static Element About(AudiobookView v, AudiobookPageProps p, WinUiAudiobookLayout lay, LayoutTransition part)
     {
         var kids = new List<Element>(6) { BodyStrong(v.AboutTitle) };
         // The provider's HTML through the house rich text (the kit's renderer, ParseRich: paragraphs, bold, lists, links routed in-app; never a tag or
         // an entity on screen), in its expandable form: a blurb runs to ten paragraphs, so the card shows the first lines and the house "Read more".
         if (v.AboutHtml.Length > 0)
             kids.Add(Controls.ExpandableRichTextFlex(v.AboutHtml, Body("").Size, Tok.TextSecondary, Tok.AccentTextPrimary, AB.AboutLines, AB.AboutKey, p.OpenRoute));
-        if (v.SampleId is not null) kids.Add(SampleRow(v, p));
-        if (v.Facts.Length > 0) kids.Add(Facts(v.Facts));
-        if (RatingCard(v, p) is { } rating) kids.Add(rating);
+        if (v.SampleId is not null) kids.Add(SampleRow(v, p) with { Key = AB.SampleRowKey, Layout = part });
+        if (v.Facts.Length > 0) kids.Add(Facts(v.Facts, part));
+        if (RatingCard(v, p) is { } rating) kids.Add(rating with { Key = AB.RatingKey, Layout = part });
         return Card(AB.AboutKey, Edges4.All(AB.AboutPad), AB.AboutGap, [.. kids]) with
         {
             Width = lay.TwoColumns ? AB.AboutWidth : float.NaN, Shrink = 0f,
@@ -357,20 +362,20 @@ internal static class WinUiAudiobookParts
         };
     }
 
-    static Element Facts(ImmutableArray<PodcastFact> facts)
+    static Element Facts(ImmutableArray<PodcastFact> facts, LayoutTransition part)
     {
         var rows = new Element[facts.Length];
         for (int i = 0; i < rows.Length; i++)
             rows[i] = new BoxEl
             {
-                Direction = 0, Gap = AB.FactsColGap, MinWidth = 0f,
+                Key = AB.FactKey + facts[i].Label, Direction = 0, Gap = AB.FactsColGap, MinWidth = 0f, Layout = part,
                 Children =
                 [
                     Body(facts[i].Label) with { Width = AB.FactsLabel, Shrink = 0f, Color = Tok.TextTertiary },
                     Body(facts[i].Value) with { Grow = 1f, Shrink = 1f, MinWidth = 0f },
                 ],
             };
-        return new BoxEl { Direction = 1, Gap = AB.FactsRowGap, MinWidth = 0f, Children = rows };
+        return new BoxEl { Key = AB.FactsKey, Direction = 1, Gap = AB.FactsRowGap, MinWidth = 0f, Layout = AB.Moves, Children = rows };
     }
 
     static Element? RatingCard(AudiobookView v, AudiobookPageProps p)

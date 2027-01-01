@@ -30,9 +30,10 @@ namespace Wavee;
 public readonly partial struct Episode
 {
     /// <summary>What a surface varies about the episode menu. <see cref="ShowGoToShow"/> is false on the show page
-    /// itself, where "Go to show" would navigate to the page the row is on.
+    /// itself, where "Go to show" would navigate to the page the row is on. <see cref="Chapter"/>: the episode is a book's
+    /// chapter, which Your Episodes does not hold.
     /// <para><b>Construct with a named argument</b> — <c>default</c> reads <see cref="ShowGoToShow"/> false.</para></summary>
-    public readonly record struct MenuOptions(bool ShowGoToShow = true);
+    public readonly record struct MenuOptions(bool ShowGoToShow = true, bool Chapter = false);
 
     /// <summary>The episode menu, or null when there is nothing to act on.</summary>
     public static ContextMenuModel? Menu(Episode e, in MenuOptions o)
@@ -46,7 +47,7 @@ public readonly partial struct Episode
 
         var rows = new List<MenuFlyoutItem>(8) { TransportRow(e, next: true), TransportRow(e, next: false) };
 
-        if (Actions.Menu.Row(ActionId.SaveEpisode, in ctx) is { } save) rows.Add(save);
+        if (!o.Chapter && Actions.Menu.Row(ActionId.SaveEpisode, in ctx) is { } save) rows.Add(save);
 
         // D-5: the row that applies is decided by THE completion rule, the same pct the reader row paints.
         bool played = Rules.Played(ReaderPctOf(e));

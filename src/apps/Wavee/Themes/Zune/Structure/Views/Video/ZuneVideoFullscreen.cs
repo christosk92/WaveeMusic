@@ -7,9 +7,6 @@
 // Escape / F at the root and the never-leave-focus-null guard. This template draws the hover band only; the opacity is on THIS band only, never
 // on an ancestor of the hole. Per window tier (`ZuneStageVideoRules.Of`, ZT3): the bar is 48 (56 at Huge, Z-Video-Huge; 72 at Huge 4K),
 // its padding the board's (16 / 24 / 48 / 64 / 96 on the left), its type 13 (14, 17) and its words the tier's target tall (40 at Compact).
-//
-// Not on this view's props: the board's "switch to audio" word (no verb reaches the surface; "turn off video" is in the placement menu), listed
-// as a gap.
 
 using FluentGpu.Controls;
 using FluentGpu.Dsl;

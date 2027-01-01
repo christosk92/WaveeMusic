@@ -124,14 +124,15 @@ FAMILIES = [
     ("Library-Podcasts", {"zune": "Z-Library-Podcasts", "targets": [T("podcasts", route="podcasts")]}),
     ("Library-Audiobooks", {"zune": "Z-Library-Audiobooks", "targets": [T("audiobooks", route="audiobooks")]}),
     ("Recents", {"zune": "Z-Recents", "winui": "W-Recents", "targets": [T("recents", route="recents")]}),
-    ("Queue-Page", {"zune": "Z-Queue-Page", "winui": "W-Queue", "targets": [T("up next", route="home", stage="queue", gallery="off", verbs=PLAY + ["key f11", "frames 60"])]}),
-    ("NowPlaying", {"zune": "Z-NowPlaying", "winui": "W-Stage", "targets": [T("now playing stage", route="home", stage="visualizer", gallery="off", verbs=PLAY + ["key f11", "frames 60"], real=True)]}),
-    ("NowPlaying-Card", {"zune": "Z-NowPlaying-Card", "targets": [T("card layout", route="home", stage="visualizer", gallery="off", layout="card", verbs=PLAY + ["key f11", "frames 60"], real=True)]}),
-    ("NowPlaying-LargeArt", {"zune": "Z-NowPlaying-LargeArt", "targets": [T("large art layout", route="home", stage="visualizer", gallery="off", layout="large", verbs=PLAY + ["key f11", "frames 60"], real=True)]}),
-    ("NowPlaying-Centered", {"zune": "Z-NowPlaying-Centered", "winui": "W-StageCentered", "targets": [T("centered layout", route="home", stage="visualizer", gallery="off", layout="centered", verbs=PLAY + ["key f11", "frames 60"], real=True)]}),
-    ("NowPlaying-Artist", {"zune": "Z-NowPlaying-Artist", "winui": "W-StageArtist", "targets": [T("artist layout", route="home", stage="visualizer", gallery="off", layout="artist", verbs=PLAY + ["key f11", "frames 60"], real=True)]}),
-    ("Lyrics", {"zune": "Z-Lyrics", "winui": "W-Lyrics", "targets": [T("lyrics stage", route="home", stage="lyrics", gallery="off", verbs=PLAY + ["key f11", "frames 90"], real=True)],
-                "targets_winui": [T("lyrics stage, large cover layout", route="home", stage="lyrics", layout="large", gallery="off", verbs=PLAY + ["key f11", "frames 90"], real=True)]}),
+    # The full-screen player is one design for every theme (docs/guide/theming.md, "The full-screen and the mini player"): a picture and
+    # beside it at most one panel. These boards draw its older layouts, so each renders the picture and the panel its layout stands for;
+    # Z-NowPlaying-Card has none (UNMAPPED). chrome=shown: the controls would fade after three seconds of playing.
+    ("Queue-Page", {"zune": "Z-Queue-Page", "winui": "W-Queue", "targets": [T("full screen, the cover beside up next", route="home", stage="queue", chrome="shown", verbs=PLAY + ["key f11", "frames 60"])]}),
+    ("NowPlaying", {"zune": "Z-NowPlaying", "winui": "W-Stage", "targets": [T("full screen, the visualizer alone", route="home", stage="visualizer", chrome="shown", verbs=PLAY + ["key f11", "frames 60"], real=True)]}),
+    ("NowPlaying-LargeArt", {"zune": "Z-NowPlaying-LargeArt", "targets": [T("full screen, the cover beside the lyrics", route="home", stage="lyrics", chrome="shown", verbs=PLAY + ["key f11", "frames 60"], real=True)]}),
+    ("NowPlaying-Centered", {"zune": "Z-NowPlaying-Centered", "winui": "W-StageCentered", "targets": [T("full screen, the cover alone", route="home", stage="cover", chrome="shown", verbs=PLAY + ["key f11", "frames 60"], real=True)]}),
+    ("NowPlaying-Artist", {"zune": "Z-NowPlaying-Artist", "winui": "W-StageArtist", "targets": [T("full screen, the artist's photo alone", route="home", picture="artist", panel="none", chrome="shown", verbs=PLAY + ["key f11", "frames 60"], real=True)]}),
+    ("Lyrics", {"zune": "Z-Lyrics", "winui": "W-Lyrics", "targets": [T("full screen, the cover beside the lyrics", route="home", stage="lyrics", chrome="shown", verbs=PLAY + ["key f11", "frames 90"], real=True)]}),
     ("Video", {"zune": "Z-Video", "winui": "W-Video", "targets": [T("fullscreen video", route="home", video="fullscreen", chrome="shown")],
                # WinUI: the floating mini player; at Standard also its placement menu, which a right click on the bar's video
                # split opens (as its unkeyed chevron does) at any size; Huge docks the video in the rail. The board draws a
@@ -190,6 +191,8 @@ UNMAPPED = {
         "Z-Part-Band": "part sheet: the pivot band alone (the frames show it in place)",
         "Z-Part-PlayBar": "part sheet: the play bar alone, six tiers in one strip (PlayBar renders it in place)",
         "Z-Part-Panel": "part sheet: the right panel alone (Frame-Panel renders it in place)",
+        "Z-NowPlaying-Card": ("no such state: the full-screen player has a picture and at most one panel, no card over a visualizer. NowPlaying "
+                              "renders the visualizer alone"),
         "Z-State-Rows": "no verb recipe yet: hover, focus, selected, multi-select, playing, dragging rows together",
         "Z-State-Rows-Compact": "no verb recipe yet: hover, focus, selected, multi-select, playing, dragging rows together",
     },
@@ -280,7 +283,7 @@ def build(theme):
     unmapped = {n: r for n, r in UNMAPPED.get(theme, {}).items() if n in nameset}
     return {
         "_doc": ("board -> [render]. A render is {family, tier, label, w?, h?, kind?, frames?, verbs?: [inspect verb lines run after the mount settles and "
-                 "before render+lint], and every other key is a `mount` arg (route, arg, uri, stage, layout, video, setup, images, ...)}. w/h default to the board's "
+                 "before render+lint], and every other key is a `mount` arg (route, arg, uri, stage, picture, panel, video, setup, images, ...)}. w/h default to the board's "
                  "canvas.json size. unmapped: board -> reason (shown as board only). gaps: board -> a part of the board no render covers. "
                  "Generated by gen-gallery-maps.py: edit the table there and rerun."),
         "theme": theme, "defaults": {"frames": 90},

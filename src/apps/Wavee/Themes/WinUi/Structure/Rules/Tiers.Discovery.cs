@@ -457,6 +457,11 @@ public static class WinUiDiscoveryMotion
     /// <summary><see cref="RowsReflow"/>'s damping: critical, so the height never overshoots its rows.</summary>
     const float RowsDamping = 1f;
 
+    /// <summary><see cref="HeightReflow"/> for a part whose content lands answer by answer (a podcast's rows): the height can change again while it still eases, and a
+    /// tween re-aims over the time it has left, a step where that is short. <see cref="RowsReflow"/>'s spring carries its speed into the new height; the window's drag
+    /// it leaves alone.</summary>
+    public static readonly LayoutTransition AnswerReflow = HeightReflow with { Dynamics = RowsReflow.Dynamics };
+
     /// <summary>A head whose height a WRAP decides (Home's greeting, which takes a second line as the row narrows): <see cref="HeightReflow"/> that keeps
     /// easing while the window is dragged, so the line it gains or drops glides and the page under it rides it instead of stepping by a line.</summary>
     public static readonly LayoutTransition HeadReflow = HeightReflow with { AnimateDuringResize = true };
@@ -464,6 +469,10 @@ public static class WinUiDiscoveryMotion
     /// <summary>A part whose WIDTH steps with the tier (a page inset): it eases through real layout, so what follows it rides it.</summary>
     public static readonly LayoutTransition WidthReflow = new(TransitionChannels.Size, TransitionDynamics.Tween(ReflowMs, Easing.SmoothOut),
         Size: SizeMode.Reflow, Anchor: SizeAnchor.Leading, Axes: SizeAxes.Width);
+
+    /// <summary><see cref="WidthReflow"/> for a part whose words change when an answer lands (a podcast's play button, "Play newest" and then "Resume"): what stands beside
+    /// it rides along. On <see cref="AnswerReflow"/>'s spring.</summary>
+    public static readonly LayoutTransition AnswerWidth = WidthReflow with { Dynamics = RowsReflow.Dynamics };
 
     /// <summary>A part whose SIZE steps with the tier on both axes and carries what stands beside and under it (the daylist's cover, 120 at Small and 272 at
     /// Standard): its size eases through real layout, so its neighbours ride it frame by frame.</summary>

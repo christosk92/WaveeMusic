@@ -45,6 +45,7 @@ public sealed partial class ZuneStructure
         views.Add(ViewKeys.PodcastShowPage, ZunePodcastShow.Template, "zune.podcast.show");
         views.Add(ViewKeys.PodcastEpisodePage, ZunePodcastEpisode.Template, "zune.podcast.episode");
         views.Add(ViewKeys.AudiobookPage, ZunePodcastAudiobook.Template, "zune.podcast.audiobook");
+        views.Add(ViewKeys.LibraryBookChapters, ZunePodcastAudiobook.Template, "zune.library.book-chapters");   // the library's column draws the page
 
         // Profile.
         views.Add(ViewKeys.ProfilePage, ZuneProfile.Template, "zune.profile.page");

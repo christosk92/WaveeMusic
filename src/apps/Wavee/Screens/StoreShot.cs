@@ -12,7 +12,8 @@
 //            shot.png, and shot.json: the scale and every SHOWN keyed node's window rect, so the composer places a
 //            spotlight or a callout on the real element instead of on hand-measured coordinates. Restores both after.
 //   seek     a position (and optionally pause): a paused word-synced line holds the wipe on one word.
-//   stage    the full-screen stage: open/close, mode, face, gallery.
+//   stage    the full-screen stage: open/close, mode, face, the list of all pictures.
+//   mini     the mini player: open/close, picture, drawer.
 //   rail     the right-hand rail: lyrics / queue / closed.
 //   reveal   scroll a viewport so a keyed element sits at its top (also a shot option, after the zoom's reflow).
 //   video    the video surface's placement: docked / floating (mini player) / detached (own window) / fullscreen / off.
@@ -128,7 +129,7 @@ public static partial class Diagnostics
                     Evidence.Reply("here", "ok", "");
                     break;
                 case DiagCommand.Mini:
-                    MiniPlayer.ApplyDiag(v.On, v.Face.Length > 0 ? int.Parse(v.Face, CultureInfo.InvariantCulture) : -1);
+                    MiniPlayer.ApplyDiag(v.On, v.Face.Length > 0 ? int.Parse(v.Face, CultureInfo.InvariantCulture) : -1, v.Mode);
                     Evidence.Reply("mini", "ok", MiniPlayer.IsOpen.Peek() ? "open" : "closed");
                     break;
                 case DiagCommand.Reveal: Reveal(v.Viewport, v.Keys is [var key, ..] ? key : ""); break;
@@ -140,21 +141,25 @@ public static partial class Diagnostics
         {
             // Preferences first: the stage reads them as it mounts, so an open in the same verb lands on the asked face.
             if (v.Mode.Length > 0)
-                Prefs.Stage.SetMode((int)(v.Mode switch
+            {
+                bool visualizer = v.Mode == "visualizer";
+                Prefs.Stage.SetPicture(visualizer ? Stage.PictureKind.Visualizer : Stage.PictureKind.Cover);
+                Prefs.Stage.SetPanel(v.Mode switch
                 {
-                    "visualizer" => Stage.Mode.Visualizer,
-                    "queue" => Stage.Mode.Queue,
-                    "artist" => Stage.Mode.Artist,
-                    _ => Stage.Mode.Lyrics,
-                }));
+                    "visualizer" => Stage.PaneKind.None,
+                    "queue" => Stage.PaneKind.Queue,
+                    "artist" => Stage.PaneKind.Artist,
+                    _ => Stage.PaneKind.Lyrics,
+                }, video: false);
+            }
             if (v.Face.Length > 0)
             {
                 if (!Enum.TryParse(v.Face, ignoreCase: true, out Visualizer.Kind kind)) { Evidence.Reply("stage", "unknown-face", v.Face); return; }
                 Prefs.Stage.SetVisualizer((int)kind);
             }
-            if (v.Gallery >= 0) Prefs.Stage.SetGalleryOpen(v.Gallery == 1);
             if (v.On == 1) Stage.Open(null, "diag.shot");
             else if (v.On == 0) Stage.Close(null, "diag.shot");
+            if (v.Gallery >= 0) Stage.Picture.ShowList(v.Gallery == 1);
             Evidence.Reply("stage", "ok", Shell.Ui.ImmersiveLyrics.Peek() ? "open" : "closed");
         }
 
