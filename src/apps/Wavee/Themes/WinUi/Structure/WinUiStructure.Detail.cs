@@ -8,8 +8,11 @@
 //   Detail.Rail / Detail.CompactRail                         NOTHING: WinUI has one composition (the hero over the table), its page-mode ladder never answers the
 //                                                            two-column arm that mounts them (`Tiers.Detail.cs`)
 //   Album.*                                                  `Views\Detail\WinUiAlbum*.cs`
+//   Playlist.CoverArt / CoverEditor                          `Views\Detail\WinUiPlaylistCover.cs` (the face; the cover you may change, whole and where it bleeds)
 //   Playlist.Editor                                          `Views\Detail\WinUiPlaylistEditor.cs` (the hero's title and description, W-Playlist)
+//   Playlist.Daylist                                         `Views\Detail\WinUiDaylistStrip.cs` (the hero's countdown to the list's next edition)
 //   Liked.ChipBar                                            `Views\Detail\WinUiLikedChipBar.cs` (40 chips at Compact, W-LikedSongs-Compact)
+//   Liked.CoverPicker                                        `Views\Detail\WinUiLikedCover.cs` (where "Cover style" stands on a cover that bleeds)
 //   List.FilterBar                                           `Views\Detail\WinUiListFilterBar.cs` (a list's own views and its Notes toggle)
 //   Playlist.MixEditor                                       `Views\Detail\WinUiMixEditor.cs` (#48 M6: the transition editor, an inset expander card)
 //   Pages.Artist, Artist.Lightbox, Pages.Discography         `Views\Artist\*`, `Views\Pages\*`
@@ -33,8 +36,12 @@ public sealed partial class WinUiStructure
         views.Add(ViewKeys.DetailInsightsToggle, WinUiInsights.ToggleTemplate, "winui.detail.insights-toggle");
         views.Add(ViewKeys.DetailNotice, WinUiDetailSeam.NoticeTemplate, "winui.detail.notice");
         views.Add(ViewKeys.DetailVerticalTrailing, WinUiDetailSeam.VerticalTrailingTemplate, "winui.detail.vertical-trailing");
+        views.Add(ViewKeys.PlaylistCoverArt, WinUiPlaylistCover.ArtTemplate, "winui.playlist.cover-art");
+        views.Add(ViewKeys.PlaylistCoverEditor, WinUiPlaylistCover.EditorTemplate, "winui.playlist.cover-editor");
         views.Add(ViewKeys.PlaylistEditor, WinUiPlaylistEditor.Template, "winui.playlist.editor");
+        views.Add(ViewKeys.PlaylistDaylist, WinUiDaylistStrip.Template, "winui.playlist.daylist");
         views.Add(ViewKeys.LikedChipBar, WinUiLikedChipBar.Template, "winui.liked.chip-bar");
+        views.Add(ViewKeys.LikedCoverPicker, WinUiLikedCover.PickerTemplate, "winui.liked.cover-picker");
         views.Add(ViewKeys.ListFilterBar, WinUiListFilterBar.Template, "winui.list.filter-bar");
         views.Add(ViewKeys.PlaylistTune, WinUiPlaylistTune.Template, "winui.playlist.tune");
         views.Add(ViewKeys.MixEditor, WinUiMixEditor.Template, "winui.playlist.mix-editor");

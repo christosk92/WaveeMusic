@@ -39,6 +39,7 @@ internal sealed class MixCoverBadge : Component
         }).Value;
         // The first render is the page's: the pill arrives with the cover, at rest. Later flips animate.
         bool animate = _rendered && !Design.Reduced;
+        float cut = UseContext(Detail.CoverSeen).Top;   // the pill stands in the corner that is seen
         _rendered = true;
         return new BoxEl
         {
@@ -50,7 +51,7 @@ internal sealed class MixCoverBadge : Component
                 // edge is the cover editor's "change cover" band in Zune) and the row's spacer leaves the pill hugging its word at the left.
                 new BoxEl
                 {
-                    Key = "mix:cover:layer", Direction = 1, Justify = FlexJustify.Start, Padding = new Edges4(Spacing.S, Spacing.S, 0f, 0f),
+                    Key = "mix:cover:layer", Direction = 1, Justify = FlexJustify.Start, Padding = new Edges4(Spacing.S, cut + Spacing.S, 0f, 0f),
                     HitTestVisible = false,
                     Children =
                     [
