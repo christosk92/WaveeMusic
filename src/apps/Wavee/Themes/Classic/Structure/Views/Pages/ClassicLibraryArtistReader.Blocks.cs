@@ -96,7 +96,8 @@ internal static partial class ClassicLibraryArtistReader
                     [
                         new BoxEl
                         {
-                            Direction = 1, Gap = Artist.ReaderShape.CoverCaptionGap, Shrink = 0f, Width = cover,
+                            // The column's width eases between the arms and the body beside it takes what is left, so the rows' right edge never leaves the reader's.
+                            Direction = 1, Gap = Artist.ReaderShape.CoverCaptionGap, Shrink = 0f, Width = cover, Layout = ClassicReaderGlide.Width,
                             // STICKY COVER (prototype `.block .side{position:sticky; top:64px}`): the art and its caption ride down the block while its tracks scroll past, and stop at the block's own
                             // bottom edge. The sticky clamps to the containing block — here the row above (its immediate parent), which is `AlignItems.Start` so this column keeps its content height and
                             // the clamp has real room. The inset is the pinned rail plus the block's top pad, so the cover comes to rest exactly where an unscrolled block draws it. The column carries no
@@ -107,12 +108,11 @@ internal static partial class ClassicLibraryArtistReader
                             [
                                 new BoxEl
                                 {
-                                    Width = cover, Height = cover, Corners = Radii.CardAll, ClipToBounds = true,
+                                    AspectRatio = 1f, ZStack = true, Corners = Radii.CardAll, ClipToBounds = true,   // the column's width, both ways
                                     Shadow = Elevation.Card, Cursor = valid ? CursorId.Hand : CursorId.Arrow,
                                     Role = valid ? AutomationRole.Button : AutomationRole.None,
                                     OnClick = valid ? go : null,
-                                    Children = [Controls.Artwork(valid ? Controls.ArtUrl(a.ImageId) : null,
-                                                                 cover, cover, Radii.Card, decodePx: 256, connect: Design.MorphKeys.ForUri(uri, cover))],
+                                    Children = [Art(valid ? Controls.ArtUrl(a.ImageId) : null, cover, Radii.Card, decodePx: 256, connect: Design.MorphKeys.ForUri(uri, cover))],
                                 },
                                 Ui.Caption(caption) with
                                 {
@@ -141,12 +141,12 @@ internal static partial class ClassicLibraryArtistReader
     /// circles; the meta shrinks before the title would go under its floor, and the circles never do. STACKED (narrow): the title on a row of its own, over the meta and the circles right-aligned
     /// beneath it, so the title gets the whole body — the inline row left it 3 DIP at a 391-DIP reader ("P…") and overflowed outright at 360, clipping the ⋯ off the pane. The meta sits beside the
     /// circles in BOTH arms: the title is the flexible filler, which is what lets its tooltip wrapper live in a slot the flex algorithm sizes (<see cref="TitleSlot"/>).
-    /// <para>Both roots DECLARE <see cref="Artist.ReaderShape.HeadHeight"/> as their <c>Height</c> — the number <see cref="Artist.ReaderShape.ExtentOf"/> adds — not as a <c>MinHeight</c>: a locale whose
-    /// metrics overrun keeps the stated box, it never reflows the block. They do NOT clip: the title link's hover plate overhangs the root by its −4 margin and its focus ring outsets past the stacked
-    /// root's top edge, and with stated heights and a width budget that cannot overflow (the head tests pin it) a clip would only shear those.</para></summary>
+    /// <para>Its frame (<see cref="HeadFrame"/>) DECLARES <see cref="Artist.ReaderShape.HeadHeight"/> as its <c>Height</c> — the number <see cref="Artist.ReaderShape.ExtentOf"/> adds — not as a
+    /// <c>MinHeight</c>: a locale whose metrics overrun keeps the stated box, it never reflows the block. It does NOT clip: the title link's hover plate overhangs the root by its −4 margin and its
+    /// focus ring outsets past the stacked root's top edge, and with stated heights and a width budget that cannot overflow a clip would only shear those.</para></summary>
     static Element Head(IArtistReaderBlock cell, string uri, string title, Action go, bool narrow)
     {
-        Element metaEl = Ui.Caption(cell.Meta()) with
+        TextEl metaEl = Ui.Caption(cell.Meta()) with
         {
             Color = Tok.TextTertiary, MaxLines = 1, Trim = TextTrim.CharacterEllipsis, Shrink = 1f, MinWidth = 0f,
         };
@@ -155,30 +155,57 @@ internal static partial class ClassicLibraryArtistReader
         Element save = Embed.Comp(() => new Controls.SaveButton { Uri = uri, Name = title, Glyph = Artist.ReaderShape.HeadGlyph, Box = Artist.ReaderShape.HeadCircle })
                        with { Key = "save:" + uri };
         Element more = ClassicDetailKit.MoreButton(cell.Menu, Artist.ReaderShape.HeadCircle);
-        Element titleSlot = TitleSlot(title, go, narrow);
-        // ONE tree in both arms (audit FU2: the reader re-arms in place, the narrow arm is no list mount input): the title slot and the verbs row are the head's two
-        // children in either arm, the head a row inline and a column stacked, so a flip moves the verbs instead of re-parenting them (a re-parent rebuilt the
-        // save, play and "…" circles on the 1008 crossing). Inline: the title fills (floor) → the meta shrinks → the circles never. Stacked: the title row stated
-        // tall and stretched to the body, the verbs at the end (`Justify End`, not a spacer: a spacer would charge the meta one more gap).
-        Element verbs = new BoxEl
+        // The title ends where the verbs begin. INLINE that room is a box as wide as they are (their meta line, unseen, and the three circles) that gives way, as they do, before the title goes
+        // under its floor; STACKED it is none. It eases between the two with the cover's column, so on the way a long title is neither cut shorter for a moment nor laid out under the verbs.
+        Element room = new BoxEl
         {
-            Direction = 0, Gap = Artist.ReaderShape.HeadGap, AlignItems = FlexAlign.Center, Justify = narrow ? FlexJustify.End : FlexJustify.Start,
-            Shrink = narrow ? 0f : 1f, MinWidth = 0f, Height = Artist.ReaderShape.HeadCircle,
-            Margin = narrow ? new Edges4(0f, Artist.ReaderShape.HeadStackGap, 0f, Artist.ReaderShape.HeadStackPadBottom) : default,
-            Children = [metaEl, play, save, more],
+            Direction = 0, Shrink = 1f, MinWidth = 0f, Width = narrow ? 0f : float.NaN, ClipToBounds = true, Opacity = 0f, HitTestVisible = false, IsEnabled = false,
+            Layout = narrow ? ClassicReaderGlide.SlotWidth : ClassicReaderGlide.QuickSlotWidth,
+            Children = narrow ? [] : [metaEl with { Shrink = 0f }, new BoxEl { Width = Artist.ReaderShape.HeadCirclesW, Shrink = 0f }],
         };
+        return HeadFrame(cell, narrow, [TitleSlot(title, go, narrow), room], [metaEl, play, save, more]);
+    }
+
+    /// <summary>The head's two rows at their places in <paramref name="narrow"/>'s arm: the title's from the top, the verbs' flush right, beside it INLINE and under it STACKED. ONE tree in both (audit
+    /// FU2: the reader re-arms in place, the narrow arm is no list mount input), so a flip moves the two rows and never re-parents them (a re-parent rebuilt the save, play and "…" circles on the
+    /// 1008 crossing). The outer box is the height the songs below ride, easing between the arms; what it holds stands at the arm's own height at once.</summary>
+    static Element HeadFrame(IArtistReaderBlock cell, bool narrow, Element[] title, Element[] verbs)
+    {
+        float height = Artist.ReaderShape.HeadHeight(narrow);
+        float titleY = narrow ? 0f : Artist.ReaderShape.HeadTitleInsetY;
+        float verbsY = narrow ? Artist.ReaderShape.HeadTitleRowH + Artist.ReaderShape.HeadStackGap : Artist.ReaderShape.HeadCircleInsetY;
+        float verbsFrom = narrow ? 0f : Artist.ReaderShape.TitleFloorW + Artist.ReaderShape.HeadGap;   // inline they never come nearer than this: a long meta line shrinks first
         return new BoxEl
         {
-            Direction = narrow ? (byte)1 : (byte)0, Gap = narrow ? 0f : Artist.ReaderShape.HeadGap, AlignItems = narrow ? FlexAlign.Stretch : FlexAlign.Center,
-            MinWidth = 0f, Height = narrow ? Artist.ReaderShape.HeadStackedH : Artist.ReaderShape.HeadH, OnBoundsChanged = cell.OnHeadBounds,
-            Children = [titleSlot, verbs],
+            Direction = 1, Shrink = 0f, MinWidth = 0f, Height = height, Layout = narrow ? ClassicReaderGlide.QuickHeight : ClassicReaderGlide.Height,
+            Children =
+            [
+                new BoxEl
+                {
+                    ZStack = true, Shrink = 0f, MinWidth = 0f, Height = height, OnBoundsChanged = cell.OnHeadBounds,
+                    Children =
+                    [
+                        new BoxEl
+                        {
+                            // The title's line is a little taller than its row: inline it stands on the row's middle, stacked it starts with the row.
+                            Direction = 0, AlignItems = narrow ? FlexAlign.Start : FlexAlign.Center, MinWidth = 0f, Height = Artist.ReaderShape.HeadTitleRowH,
+                            Margin = new Edges4(0f, titleY, 0f, 0f), Layout = ClassicReaderGlide.Move, Children = title,
+                        },
+                        new BoxEl
+                        {
+                            Direction = 0, Gap = Artist.ReaderShape.HeadGap, AlignItems = FlexAlign.Center, JustifySelf = FlexAlign.End, MinWidth = 0f,
+                            Height = Artist.ReaderShape.HeadCircle, Margin = new Edges4(verbsFrom, verbsY, 0f, 0f), Children = verbs,
+                            Layout = narrow ? ClassicReaderGlide.QuickMove : ClassicReaderGlide.Move,
+                        },
+                    ],
+                },
+            ],
         };
     }
 
-    /// <summary>The title link inside its tooltip, inside a slot the FLEX algorithm sizes: inline it is the head row's `Grow 1 / Basis 0` filler, floored at <see cref="Artist.ReaderShape.TitleFloorW"/>; stacked it is
-    /// a column child of the stated row height, cross-stretched to the body. In both, the ToolTip wrapper is a COLUMN child — stretched to the slot's width; a wrapper is `Shrink 0` and can never be a
-    /// shrinking ROW child (the engine's rule 11) — and the link inside it is `Shrink 1 / MinWidth 0`, so a short title keeps a content-hugging hover plate, a long one ellipsizes, and only a trimmed one
-    /// gets a tooltip (<c>Controls.TrimTip</c>).</summary>
+    /// <summary>The title link inside its tooltip, inside a slot the FLEX algorithm sizes: the title row's `Grow 1 / Basis 0` filler, floored inline at <see cref="Artist.ReaderShape.TitleFloorW"/>. In both
+    /// arms the ToolTip wrapper is a COLUMN child — stretched to the slot's width; a wrapper is `Shrink 0` and can never be a shrinking ROW child (the engine's rule 11) — and the link inside it is
+    /// `Shrink 1 / MinWidth 0`, so a short title keeps a content-hugging hover plate, a long one ellipsizes, and only a trimmed one gets a tooltip (<c>Controls.TrimTip</c>).</summary>
     static Element TitleSlot(string title, Action go, bool narrow)
     {
         TextEl text = new TextEl(title)
@@ -199,10 +226,7 @@ internal static partial class ClassicLibraryArtistReader
         }.Interactive(Interaction.Subtle);
         return new BoxEl
         {
-            Direction = 1, Justify = FlexJustify.Center,
-            Grow = narrow ? 0f : 1f, Basis = narrow ? float.NaN : 0f,
-            MinWidth = narrow ? 0f : Artist.ReaderShape.TitleFloorW,
-            Height = narrow ? Artist.ReaderShape.HeadTitleRowH : float.NaN,
+            Direction = 1, Justify = FlexJustify.Center, Grow = 1f, Basis = 0f, MinWidth = narrow ? 0f : Artist.ReaderShape.TitleFloorW,
             Children = [Controls.TrimTip(link, title, text)],
         };
     }
@@ -224,39 +248,10 @@ internal static partial class ClassicLibraryArtistReader
             Children = [new BoxEl { Width = ClassicLibraryReaderRules.ShimmerMetaW, Height = ClassicLibraryReaderRules.ShimmerMetaH, Corners = Radii.ControlAll }],
         };
         Element titleBar = new BoxEl { Width = ClassicLibraryReaderRules.ShimmerTitleW, Height = Artist.ReaderShape.HeadTitleLine, Corners = Radii.ControlAll };
-        if (!narrow)
-            return new BoxEl
-            {
-                Direction = 0, Gap = Artist.ReaderShape.HeadGap, AlignItems = FlexAlign.Center, MinWidth = 0f,
-                Height = Artist.ReaderShape.HeadH, OnBoundsChanged = cell.OnHeadBounds,
-                Children =
-                [
-                    new BoxEl
-                    {
-                        Direction = 0, AlignItems = FlexAlign.Center, Grow = 1f, Basis = 0f,
-                        MinWidth = Artist.ReaderShape.TitleFloorW, ClipToBounds = true, Children = [titleBar],
-                    },
-                    metaSlot, Circle(), Circle(), Circle(),
-                ],
-            };
-        return new BoxEl
+        Element titleSlot = new BoxEl
         {
-            Direction = 1, MinWidth = 0f, Height = Artist.ReaderShape.HeadStackedH, OnBoundsChanged = cell.OnHeadBounds,
-            Children =
-            [
-                new BoxEl
-                {
-                    Direction = 0, AlignItems = FlexAlign.Center, MinWidth = 0f, ClipToBounds = true,
-                    Height = Artist.ReaderShape.HeadTitleRowH, Children = [titleBar],
-                },
-                new BoxEl
-                {
-                    Direction = 0, Gap = Artist.ReaderShape.HeadGap, AlignItems = FlexAlign.Center, Justify = FlexJustify.End,
-                    MinWidth = 0f, Height = Artist.ReaderShape.HeadCircle,
-                    Margin = new Edges4(0f, Artist.ReaderShape.HeadStackGap, 0f, Artist.ReaderShape.HeadStackPadBottom),
-                    Children = [metaSlot, Circle(), Circle(), Circle()],
-                },
-            ],
+            Direction = 0, AlignItems = FlexAlign.Center, Grow = 1f, Basis = 0f, MinWidth = 0f, Height = Artist.ReaderShape.HeadTitleRowH, ClipToBounds = true, Children = [titleBar],
         };
+        return HeadFrame(cell, narrow, [titleSlot], [metaSlot, Circle(), Circle(), Circle()]);
     }
 }

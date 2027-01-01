@@ -147,10 +147,11 @@ namespace Wavee;
 //   9. TWO reader-width edges, not the plan's one at 1200 (the reader is 344-650 DIP in a non-maximized window, so a
 //      1200-DIP arm was never seen), decided by the reader's two arms (#158): under the narrow edge (640) the block cover
 //      drops 120 → 88 and the album head STACKS (`_narrow` — the arm the extents and the cells read; not a mount input: a flip
-//      re-arms every block in place, its cell's face rebuilt and its extent corrected in `Settle`); under
-//      the medium edge (748, derived) the spine is gone and the band STACKS (`_stacked` — not a mount input; the band's
-//      extent is corrected in place). Since TC6 both edges are the structure's reader ladder (`ArtistLadders.Reader`, Classic
-//      `Rules\Tiers.Artist.cs`: 24 DIP of hold on widening each), over the width `OnBoundsChanged` writes. W6's
+//      re-arms every block in place, its cell's face rebuilt; one in the window measures its way there, the extent of one
+//      outside it is corrected in `Settle`); under the medium edge (748, derived) the spine is gone and the band STACKS
+//      (`_stacked` — not a mount input either; the band is always in the window). Since TC6 both edges are the structure's
+//      reader ladder (`ArtistLadders.Reader`, Classic `Rules\Tiers.Artist.cs`: 24 DIP of hold on widening each), over the
+//      width `OnBounds` writes: the reader's own, or the one it lands at while a docking panel takes room from it. W6's
 //      one-row compact band, which this replaced, crushed the name to "Tro…" at 391 DIP.
 //  10. The SPINE is `ItemsView.CreateBound` with a `SpineDot` component per slot, not the plain `ItemsView.Create` over
 //      a cached-Element template the rework note asked for. A `Create` template is re-invoked only when the ItemsView
@@ -170,8 +171,9 @@ public readonly partial struct Artist
     /// <summary>Re-pushed props. The three <see cref="Signal{T}"/> INSTANCES are the page's persisted state, so equality
     /// is the slot plus reference identity — a re-push with the same signals and the same artist is not a change.
     /// <paramref name="AlbumKey"/> is the search select-in-place's target: the reader reads it once, brings that block to
-    /// the top, and clears it.</summary>
-    public sealed record ReaderProps(int Slot, Signal<int> Scope, Signal<int> Sort, Signal<string> AlbumKey)
+    /// the top, and clears it. <paramref name="Room"/> is the width the page leaves the reader, asked only until it has been
+    /// measured: it mounts in the form it stands in, not in the widest one for a frame.</summary>
+    public sealed record ReaderProps(int Slot, Signal<int> Scope, Signal<int> Sort, Signal<string> AlbumKey, Func<float>? Room = null)
     {
         public bool Equals(ReaderProps? other)
             => other is not null && other.Slot == Slot
@@ -243,9 +245,6 @@ public readonly partial struct Artist
         int[] _scratch = new int[96], _perm = new int[96], _likedScratch = new int[32];
         float[] _extents = new float[32];
         float _tailExtent = TailAirH;
-        /// <summary>What the extent table was last told about item 0, the band — its <see cref="_extents"/> entry, kept
-        /// apart because the band is not a block. Seeded in <see cref="SeedExtents"/>, corrected in <see cref="Settle"/>.</summary>
-        float _bandExtent = ReaderShape.BandH;
         int _count, _library;
         /// <summary>The two arms as THIS render read them (<see cref="_arm"/>): the extent
         /// thunk, the block builders and the chrome check read these, never the signals, so a measure inside the layout
@@ -284,13 +283,15 @@ public readonly partial struct Artist
         readonly Action<NodeHandle> _onListMounted;
 
         readonly Signal<int> _current = new(0);        // the spine's highlighted block (scroll-spy; signals only)
-        /// <summary>The reader's own arranged width, written from <see cref="OnBounds"/> (0 until the first measure: the seed answers until then).</summary>
+        /// <summary>The width the reader's form is chosen for, written from <see cref="OnBounds"/> (0 until the first measure: the seed answers until then).</summary>
         readonly Signal<float> _readerW = new(0f);
         /// <summary>The reader's ARM on the structure's reader ladder (<see cref="Theming.ArtistLadders.Reader"/>, TC6), resolved over <see cref="_readerW"/>:
-        /// NARROW (cover 88 + the stacked album head: NOT a mount input, a flip re-arms every block in place and `Settle` corrects its extent), MEDIUM (the spine is GONE and the band
-        /// STACKS: NOT a mount input, the band's extent is corrected in place, <see cref="Settle"/>) and wide. One ladder for both edges, so the two arms can
+        /// NARROW (cover 88 + the stacked album head: NOT a mount input, a flip re-arms every block in place and <see cref="Settle"/> corrects the extent of those outside the window),
+        /// MEDIUM (the spine is GONE and the band STACKS: NOT a mount input either, the band measures itself) and wide. One ladder for both edges, so the two arms can
         /// never disagree for a frame; a crossing found after mount commits on the first frame that is not resized.</summary>
         IReadSignal<int>? _arm;
+        /// <summary>The ladder <see cref="_arm"/> stands on, the structure's.</summary>
+        static TierLadder ReaderLadder => Theming.ArtistLadders.Of(ShellPolicy.Now.Tiers, Theming.ArtistLadders.Reader);
         readonly Func<float> _readerSeed;
         /// <summary>The facts this reader is drawn in (`TierContext.DrawnIn`, set in render): its root's, never the process's last window. The seeds
         /// read them before the first render through the process's.</summary>
@@ -373,8 +374,10 @@ public readonly partial struct Artist
             _showAll = ShowAllReleases;
             _onVisibleRange = OnVisibleRange;
             _onBounds = OnBounds;
-            // Before the first measure the reader is seeded from the content region the frame resolved the window tiers on (an upper bound of the lane).
-            _readerSeed = () => (_facts ?? Theming.ThemeHost.Facts).Peek().Tiers.ContentWidth is var w && w > 0f ? w : float.MaxValue;
+            // Before the first measure the page says how much room it leaves the reader; without an answer, the content region the frame resolved the window tiers on
+            // (an upper bound of the lane).
+            _readerSeed = () => _p?.Room?.Invoke() is { } room && room > 0f ? room
+                              : (_facts ?? Theming.ThemeHost.Facts).Peek().Tiers.ContentWidth is var w && w > 0f ? w : float.MaxValue;
             _onBandBounds = r => CheckChrome("band", Table.None, _stacked ? "stacked" : "wide", ReaderShape.BandHeight(_stacked),
                                              r.H, ref _bandLoggedDeclared, ref _bandLoggedMeasured);
             _onListMounted = OnListMounted;
@@ -407,7 +410,7 @@ public readonly partial struct Artist
             // row reaches its block through the block's own readiness signal.
             _artist = p?.Slot ?? Table.None;
             _facts = Theming.TierContext.DrawnIn(UseContext(Theming.ThemeFactsContext.Signal));
-            _arm = UseTier(Theming.ArtistLadders.Of(ShellPolicy.Now.Tiers, Theming.ArtistLadders.Reader), TierSource.Measured(_readerW, _readerSeed));
+            _arm = UseTier(ReaderLadder, TierSource.Measured(_readerW, _readerSeed));
             _narrow = NarrowArm;
             _rows = RowsFor(_narrow);
             _stacked = MediumArm;                                            // subscribe: the spine's presence is a tree edit
@@ -518,7 +521,6 @@ public readonly partial struct Artist
         /// blocks AND the trailing item, each a row of the list like any other.</summary>
         void SeedExtents()
         {
-            _bandExtent = ReaderShape.BandHeight(_stacked);
             if (_extents.Length < _count) _extents = new float[Math.Max(_count, _extents.Length * 2)];
             for (int i = 0; i < _count; i++) _extents[i] = ReaderShape.ExtentOf(in _blocks[i], _narrow, in _rows);
             _tailExtent = TailHeight(TailKind());
@@ -737,8 +739,11 @@ public readonly partial struct Artist
         /// seed/resize/splice (`MeasuredStackVirtualLayout.Ensure` RESIZES the table and seeds only the appended tail —
         /// verified in the engine), so a surviving row whose `TrackCount` lands afterwards keeps the extent it was seeded
         /// with. `ItemsViewController.CorrectMeasuredExtent(index, extent)` is the sanctioned repair: it rebases the
-        /// visible anchor and every live scroll intent with the table write, and it works for UNREALIZED rows too. The
-        /// tail and the band (item 0, whose arm is not a mount input) get the same correction.</para></summary>
+        /// visible anchor and every live scroll intent with the table write.</para>
+        /// <para>For UNREALIZED rows only. A row in the window measures itself in every layout pass, and while it glides from
+        /// one arm to the other its height is on the way: told the height it lands at, the table anchored the row the top edge
+        /// cuts through twice, and the page stepped by the difference for good. So the band (item 0, always realized) needs no
+        /// correction either.</para></summary>
         void Settle()
         {
             _ = Entities.ScopeEpoch.Value;
@@ -752,8 +757,8 @@ public readonly partial struct Artist
             if (!string.Equals(_spyKey, _listKey, StringComparison.Ordinal)) { _spyKey = _listKey; _current.SetIfChanged(0); }
             if (!string.Equals(_extentKey, _listKey, StringComparison.Ordinal)) SeedExtents();
             else if (_extents.Length < _count) GrowExtents();
-            // The NARROW arm is not a mount input either: a flip re-arms every block in place, and its extent reaches the table HERE, read off the SIGNAL
-            // (it subscribes this effect) like the band's below, so the answer cannot depend on whether the render or this effect drains first.
+            // The NARROW arm is not a mount input: a flip re-arms every block in place, and the extent of one outside the window reaches the table HERE, read off
+            // the SIGNAL (it subscribes this effect), so the answer cannot depend on whether the render or this effect drains first.
             bool narrow = NarrowArm;
             var rows = RowsFor(narrow);
             for (int i = 0; i < _count; i++)
@@ -761,7 +766,7 @@ public readonly partial struct Artist
                 var b = _blocks[i];
                 if (_cells.TryGetValue(b.AlbumSlot, out var cell)) cell.Settle(b);
                 float extent = ReaderShape.ExtentOf(in b, narrow, in rows);
-                if (_extents[i] == extent) continue;
+                if (_extents[i] == extent || _ctl.IsItemRealized(Prefix + i)) continue;
                 // The cache stays BLOCK-indexed (it mirrors `_blocks`); only the correction crosses into flat space.
                 // Before the viewport is live there is no table to correct — the seed will read the CURRENT extent anyway.
                 if (_ctl.CorrectMeasuredExtent(Prefix + i, extent) || _ctl.Viewport.IsNull) _extents[i] = extent;
@@ -769,17 +774,8 @@ public readonly partial struct Artist
             // The TAIL changes height too — air (16) → a line (48) → the "nothing here yet" vacancy — and it is the one
             // row `_extentOf` cannot re-derive from `_blocks`, so it gets the same correction the blocks get.
             float tail = TailHeight(TailKind());
-            if (tail != _tailExtent && (_ctl.CorrectMeasuredExtent(Prefix + _count, tail) || _ctl.Viewport.IsNull))
+            if (tail != _tailExtent && !_ctl.IsItemRealized(Prefix + _count) && (_ctl.CorrectMeasuredExtent(Prefix + _count, tail) || _ctl.Viewport.IsNull))
                 _tailExtent = tail;
-            // The BAND has two heights too — 100 wide, 164 stacked — and the MEDIUM arm that picks one is deliberately
-            // not a mount input (a 24-DIP grip drag must not remount the list), so a flip reaches the table HERE, as a
-            // correction, exactly like a block whose row count landed. Item 0 is a persistent-prefix row, but a real row
-            // of the same extent table — `ArrangeVirtual` measures and commits it on every pass like any realized row —
-            // so this is the same sanctioned seam one step earlier: the anchor below it is rebased with the write rather
-            // than on the next measure. Read off the SIGNAL (it subscribes this effect), never off `_stacked`, so the
-            // answer cannot depend on whether the render or this effect drains first.
-            float band = ReaderShape.BandHeight(MediumArm);
-            if (band != _bandExtent && (_ctl.CorrectMeasuredExtent(0, band) || _ctl.Viewport.IsNull)) _bandExtent = band;
         }
 
         /// <summary>The search select-in-place wrote AlbumKey: bring that block to the top once, then clear the key so a
@@ -845,10 +841,22 @@ public readonly partial struct Artist
         }
 
         /// <summary>The two arms off the READER's own width (deviation 9), both DECIDED by the structure's reader ladder (<see cref="_arm"/>: the edges and
-        /// their holds are the structure's, `Rules\Tiers.Artist.cs`); this only feeds it the arranged width. An unmeasured width keeps the previous arm.</summary>
+        /// their holds are the structure's, `Rules\Tiers.Artist.cs`); this only feeds it a width. An unmeasured width keeps the previous arm.
+        /// <para>While a docked panel's slide moves the reader's edge, that is the NARROWER of the width it has and the width it lands at
+        /// (<see cref="FluentGpu.Scene.SceneStore.StructureWidth"/>): a closing room takes its landing form on the slide's first frame instead of on the way,
+        /// and a growing one takes the roomier form once it has the room, so no form ever stands in less than it needs. Either way the form changes ONCE: a
+        /// growing reader passes over one that only lies on the way (narrow to wide through medium sent the blocks down for four frames and then up).</para></summary>
         void OnBounds(RectF r)
         {
-            if (r.W > 0f) _readerW.SetIfChanged(r.W);
+            if (r.W <= 0f) return;
+            float lands = Context.Scene is { } scene ? scene.StructureWidth(Context.HostNode, r.W) : r.W;
+            float w = MathF.Min(r.W, lands);
+            if (w < lands && _arm is { } arm)
+            {
+                int now = arm.Peek(), next = ReaderLadder.Resolve(w, now);
+                if (next != now && next != ReaderLadder.Resolve(lands, now)) return;
+            }
+            _readerW.SetIfChanged(w);
         }
 
         /// <summary>The always-on truthfulness line (renderer == estimator, the narrow-heads plan §3.4). A chrome root — the
@@ -937,6 +945,8 @@ public readonly partial struct Artist
         public Prop<int> ReleaseTotal => _total;
         /// <summary>The narrow arm, read inside a bound text (the rail folds "all · N").</summary>
         public bool NarrowNow() => NarrowArm;
+        /// <inheritdoc />
+        public float FormWidth() => _readerW.Value is var w && w > 0f ? w : _readerSeed();
         /// <summary>The spine's highlighted block.</summary>
         public Signal<int> Current => _current;
 
