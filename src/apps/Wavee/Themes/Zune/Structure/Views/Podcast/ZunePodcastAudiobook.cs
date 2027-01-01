@@ -8,8 +8,9 @@
 //                "finished" after) · continue / start / listen again (+ the sample before you start) · the speed · the sleep timer · "by … narrated by …" ·
 //                in your library / download / share / ... · the premium line (check hours left, top up) or the price and buy]
 //      the pivot's body:
-//        chapters  the book line (the whole book cut by chapter length, filled to your place) over the contents page (number, name, dot leaders, the
-//                  time the chapter starts; a 2-DIP margin line: brighter once read, the accent on the current one, which carries its time left)
+//        chapters  the book line (the whole book cut by chapter length, uncut when there are too many: `CommonBookBand`; filled to your place) over the
+//                  contents page (number, name, dot leaders, the time the chapter starts; a 2-DIP margin line: brighter once read, the accent on the
+//                  current one, which carries its time left)
 //        about     About this book (the house rich text, "read more"), the sample, the facts, the rating (or "you finished this book · how was it?")
 //        more      the house cards
 //
@@ -27,6 +28,7 @@ using FluentGpu.Theming;
 using Wavee.Theming;
 using Wavee.Theming.Contracts;
 using Wavee.Theming.Roles;
+using Wavee.Themes.Common;
 using static FluentGpu.Dsl.Ui;
 using K = Wavee.Themes.Zune.ZunePodcastKit;
 using Z = Wavee.Themes.Zune.ZunePodcastRules;
@@ -393,7 +395,7 @@ internal static class ZunePodcastAudiobook
         var play = p.PlayChapter;
         bool finished = v.State == AudiobookState.Finished;
         bool seek = !lay.Stacked;
-        return Responsive.Of(w => Segments(w, chapters, place, play, finished, seek));
+        return CommonBookBand.Of("zb-line:band", chapters, Z.SegGap, Z.SegMin, Z.MapBand, band => Segments(band, chapters, place, play, finished, seek));
     }
 
     static TextEl LineWord(string text) => new(text)
@@ -402,23 +404,20 @@ internal static class ZunePodcastAudiobook
         Wrap = TextWrap.NoWrap, MaxLines = 1, MinWidth = 0f,
     };
 
-    static Element Segments(float width, ImmutableArray<AudiobookChapterVm> chapters, IReadSignal<AudiobookPlace> place, Action<int> play, bool finished, bool seek)
+    static Element Segments(BookBand band, ImmutableArray<AudiobookChapterVm> chapters, IReadSignal<AudiobookPlace> place, Action<int> play, bool finished, bool seek)
     {
-        // A chapter that has no length is left out, as the book's length and its percentage leave it out.
-        int n = chapters.Length, drawn = 0;
-        long total = 0;
-        foreach (var c in chapters) if (c.LengthMs > 0) { drawn++; total += c.LengthMs; }
-        if (drawn == 0 || width <= 0f) return new BoxEl { Height = Z.MapBand };
-        float avail = Math.Max(0f, width - Z.SegGap * (drawn - 1));
-        var widths = new float[n];
-        float sum = 0f;
-        for (int i = 0; i < n; i++) if (chapters[i].LengthMs > 0) { widths[i] = Math.Max(Z.SegMin, avail * chapters[i].LengthMs / total); sum += widths[i]; }
-        float scale = sum > avail && sum > 0f ? avail / sum : 1f;
-        var kids = new List<Element>(drawn);
-        for (int i = 0; i < n; i++)
+        if (band.OneLine)
+            return CommonBookLine.Of(new BookLine
+            {
+                Key = "zb-line:whole", Band = band, Chapters = chapters, Place = place, Finished = finished, Play = seek ? play : null,
+                Room = Z.MapBand, Height = Z.SegH, Radius = 0f, Track = Prop.Of(static () => Tok.TextPrimary with { A = Z.SegTrackAlpha }),
+                Heard = finished ? Prop.Of(static () => Tok.TextTertiary) : Prop.Of(static () => Tok.AccentDefault),
+            });
+        var kids = new List<Element>(band.Drawn);
+        for (int i = 0; i < chapters.Length; i++)
         {
             if (chapters[i].LengthMs <= 0) continue;
-            float segW = widths[i] * scale;
+            float segW = band.Widths[i];
             int index = i;
             bool done = chapters[i].Done;
             var fill = new BoxEl

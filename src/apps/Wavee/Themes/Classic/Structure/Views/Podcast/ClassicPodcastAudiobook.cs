@@ -7,8 +7,9 @@
 //   │    again) · where you are (Chapter 9 of 19 · name over the whole book's bar and "46% · 4 h 08 min left", live) · Sample (not started) · speed · sleep
 //   │    timer · the hours notice (Included in Premium · 12 h a month, renews … · Check hours left · Top up hours) or the price and Buy · Your Library ·
 //   │    Download · Share · ⋯
-//   └─ the list column: the whole book (every chapter a segment drawn to its length, your place on it) · the contents (a #, Title, starts at table with
-//        dot leaders, the current chapter's time left) · About this book (rich text, Read more) beside its facts and rating · More by the author
+//   └─ the list column: the whole book (every chapter a segment drawn to its length, or one line when there are too many: `CommonBookBand`; your place on
+//        it) · the contents (a #, Title, starts at table with dot leaders, the current chapter's time left) · About this book (rich text, Read more) beside
+//        its facts and rating · More by the author
 //
 // Numbers: `ClassicPodcastRules`, the tier record `ClassicPodcastLayout`.
 
@@ -399,7 +400,7 @@ internal static class ClassicPodcastAudiobook
         return new BoxEl { Key = "cpa-tail", Direction = 1, MinWidth = 0f, Children = kids.ToArray() };
     }
 
-    /// <summary>The whole book: its head ("The whole book · 19 chapters, drawn to length" … "3 h in · 4 h left") over the segments.</summary>
+    /// <summary>The whole book: its head ("The whole book · 19 chapters, drawn to length" … "3 h in · 4 h left") over the band.</summary>
     static Element Line(Args a)
     {
         var v = a.V;
@@ -440,33 +441,34 @@ internal static class ClassicPodcastAudiobook
         bool progress = v.State == AudiobookState.InProgress, finished = v.State == AudiobookState.Finished;
         bool seek = a.Lay.SegmentsPlay;
         ColorF accent = a.Accent;
-        return Responsive.Of(w => Segments(w, chapters, place, play, progress, finished, seek, accent));
+        return CommonBookBand.Of("cpa-line:band", chapters, P.BookSegGap, P.BookSegMin, P.BookSegBand,
+            band => Segments(band, chapters, place, play, progress, finished, seek, accent));
     }
 
-    static Element Segments(float width, ImmutableArray<AudiobookChapterVm> chapters, IReadSignal<AudiobookPlace> place, Action<int> play, bool progress,
+    static Element Segments(BookBand band, ImmutableArray<AudiobookChapterVm> chapters, IReadSignal<AudiobookPlace> place, Action<int> play, bool progress,
         bool finished, bool seek, ColorF accent)
     {
-        // A chapter that has no length is left out, as the book's length and its percentage leave it out.
-        int n = chapters.Length, drawn = 0;
-        long total = 0;
-        foreach (var c in chapters) if (c.LengthMs > 0) { drawn++; total += c.LengthMs; }
-        if (drawn == 0 || width <= 0f) return new BoxEl { Height = P.BookSegBand };
-        float avail = Math.Max(0f, width - P.BookSegGap * (drawn - 1));
-        var widths = new float[n];
-        float sum = 0f;
-        for (int i = 0; i < n; i++) if (chapters[i].LengthMs > 0) { widths[i] = Math.Max(P.BookSegMin, avail * chapters[i].LengthMs / total); sum += widths[i]; }
-        float scale = sum > avail && sum > 0f ? avail / sum : 1f;
-        var starts = new float[n];
-        float x = 0f;
-        var kids = new List<Element>(drawn);
-        for (int i = 0; i < n; i++)
+        if (band.OneLine)
+            return new BoxEl
+            {
+                ZStack = true, Height = P.BookSegBand,
+                Children =
+                [
+                    CommonBookLine.Of(new BookLine
+                    {
+                        Key = "cpa-line:whole", Band = band, Chapters = chapters, Place = place, Finished = finished, Play = seek ? play : null,
+                        Room = P.BookSegBand, Height = P.BookSegH, Radius = P.SegRadius, Track = Tok.TextPrimary with { A = P.BookSegTrackAlpha },
+                        Heard = finished ? Tok.FillControlStrong : accent,
+                    }),
+                    Thumb(band, place, progress, accent),
+                ],
+            };
+        var kids = new List<Element>(band.Drawn);
+        for (int i = 0; i < chapters.Length; i++)
         {
-            starts[i] = Math.Min(x, width);   // where the thumb stands in a chapter left out: between its neighbours
             if (chapters[i].LengthMs <= 0) continue;
-            widths[i] *= scale;
-            x += widths[i] + P.BookSegGap;
             int index = i;
-            float segW = widths[i];
+            float segW = band.Widths[i];
             bool done = chapters[i].Done;
             var fill = new BoxEl
             {
@@ -492,26 +494,23 @@ internal static class ClassicPodcastAudiobook
                 }
                 : seg with { HitTestVisible = false }, chapters[i].Label));
         }
-        var thumb = new BoxEl
-        {
-            Width = P.BookThumbOuter, Height = P.BookThumbOuter, HitTestVisible = false, AlignSelf = FlexAlign.Center, JustifySelf = FlexAlign.Start,
-            Corners = CornerRadius4.All(P.BookThumbOuter / 2f), Fill = Tok.FillControlSolid, BorderWidth = 1f, BorderColor = Tok.StrokeControlDefault,
-            Direction = 1, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center,
-            Visible = Prop.Of(() => progress && place.Value.Current >= 0),
-            Transform = Prop.Of(() =>
-            {
-                var pl = place.Value;
-                int c = Math.Clamp(pl.Current, 0, n - 1);
-                return Affine2D.Translation(starts[c] + widths[c] * pl.CurrentFill - P.BookThumbOuter / 2f, 0f);
-            }),
-            Children = [new BoxEl { Width = P.BookThumbInner, Height = P.BookThumbInner, Corners = CornerRadius4.All(P.BookThumbInner / 2f), Fill = accent }],
-        };
         return new BoxEl
         {
             ZStack = true, Height = P.BookSegBand,
-            Children = [new BoxEl { Direction = 0, Gap = P.BookSegGap, Height = P.BookSegBand, Children = kids.ToArray() }, thumb],
+            Children = [new BoxEl { Direction = 0, Gap = P.BookSegGap, Height = P.BookSegBand, Children = kids.ToArray() }, Thumb(band, place, progress, accent)],
         };
     }
+
+    /// <summary>The thumb: at your place in the current chapter (between its neighbours, for a chapter left out).</summary>
+    static BoxEl Thumb(BookBand band, IReadSignal<AudiobookPlace> place, bool progress, ColorF accent) => new()
+    {
+        Width = P.BookThumbOuter, Height = P.BookThumbOuter, HitTestVisible = false, AlignSelf = FlexAlign.Center, JustifySelf = FlexAlign.Start,
+        Corners = CornerRadius4.All(P.BookThumbOuter / 2f), Fill = Tok.FillControlSolid, BorderWidth = 1f, BorderColor = Tok.StrokeControlDefault,
+        Direction = 1, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center,
+        Visible = Prop.Of(() => progress && place.Value.Current >= 0),
+        Transform = Prop.Of(() => Affine2D.Translation(band.PlaceOf(place.Value) - P.BookThumbOuter / 2f, 0f)),
+        Children = [new BoxEl { Width = P.BookThumbInner, Height = P.BookThumbInner, Corners = CornerRadius4.All(P.BookThumbInner / 2f), Fill = accent }],
+    };
 
     /// <summary>The contents: a #, Title, starts at table; dot leaders toward the start; the current chapter's own time left; a click plays the chapter.</summary>
     static Element Contents(Args a)

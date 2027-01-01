@@ -64,6 +64,8 @@ internal static class WinUiPodcastAudiobookRules
     public const float LinePadX = 16f, LinePadTop = 12f, LinePadBottom = 14f, LineGap = 10f;
     public const float SegBand = 20f, SegHeight = 8f, SegGap = 3f, SegMin = 6f, SegRadius = 4f, ThumbOuter = 18f, ThumbInner = 10f;
     public const float SegTrackAlpha = 0.14f;
+    /// <summary>The band, and its one line for a book with too many chapters for segments (<c>CommonBookBand</c>).</summary>
+    public const string BandKey = LineKey + ":band", WholeKey = LineKey + ":whole";
 
     // ── the contents page (.contents, .cl) ──
     public const float ContentsPadX = 16f, ContentsPadTop = 6f, ContentsPadBottom = 16f, ContentsHeadPad = 8f, ContentsHeadBottom = 10f;
