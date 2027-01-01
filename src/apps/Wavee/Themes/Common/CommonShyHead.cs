@@ -12,7 +12,8 @@
 // whole and the bar fades in over it.
 //
 // ENTRANCE: the host's root is a unit of the page's entrance only while the head is there. Once it stands in the bar its pose is the scroll's, so a fade of what the
-// page shows (a far tab's) leaves it alone.
+// page shows (a far tab's) leaves it alone. A head the loading state already showed in its place (`ShyPlace.Stood`) takes no part in it either: the entrance, if it
+// still runs when the data lands, would take the head away and bring it in a second time.
 //
 // The detail pages' heads (album, playlist) live in the core's list, which pins and collapses them itself: they drive a stage of their own, without this host.
 
@@ -28,8 +29,10 @@ using Rules = Wavee.Themes.Common.CommonShyHeaderRules;
 
 namespace Wavee.Themes.Common;
 
-/// <summary>Where a head lives: the prefix of its boxes' keys, the page's scroller, the way back to its top (null: a glide), and its size until its first layout.</summary>
-internal readonly record struct ShyPlace(string Key, ScrollHandle Scroll, Action? ToTop = null, float Width = Rules.FirstWidth, float Height = Rules.FirstHeight);
+/// <summary>Where a head lives: the prefix of its boxes' keys, the page's scroller, the way back to its top (null: a glide), its size until its first layout, and
+/// whether the loading state already showed it there (the file header: ENTRANCE).</summary>
+internal readonly record struct ShyPlace(string Key, ScrollHandle Scroll, Action? ToTop = null, float Width = Rules.FirstWidth, float Height = Rules.FirstHeight,
+    bool Stood = false);
 
 /// <summary>The pinned head's box.</summary>
 internal static class CommonShyHead
@@ -380,8 +383,8 @@ internal abstract class ShyHeadHost : Component
         layers.Add(bar.Stands ? under : open);
         return new BoxEl
         {
-            Key = place.Key + ":root", ZStack = true, MinWidth = 0f, OnRealized = _stage.At.Head, OnBoundsChanged = _stage.At.Moved, EntranceGroup = !gone.Value,
-            Children = layers.ToArray(),
+            Key = place.Key + ":root", ZStack = true, MinWidth = 0f, OnRealized = _stage.At.Head, OnBoundsChanged = _stage.At.Moved,
+            EntranceGroup = !gone.Value && !place.Stood, Children = layers.ToArray(),
         }.Collapse(span, bar.Height, CollapseAnchor.Leading);
     }
 

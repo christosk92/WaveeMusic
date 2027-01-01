@@ -75,6 +75,9 @@ public static partial class Detail
         /// <summary>Override for the tone/tint/accent source (liked cover-wall anchor); null ⇒ <see cref="CoverUrl"/>.
         /// A mosaic is art only — never a wash source.</summary>
         public string? PaletteUrl { get; init; }
+        /// <summary>The cover the page draws is generated (Liked Songs' treatment, a mosaic of member covers, a member's cover standing in, the plate of an empty list), not the
+        /// picture <see cref="CoverUrl"/> names.</summary>
+        public bool CoverGenerated { get; init; }
         /// <summary>Payload accent when no grading exists (the daylist card's extracted colour).</summary>
         public uint CardAccent { get; init; }
         /// <summary><c>Detail.Text.Eyebrow(...)</c> — answered for every kind (the hero shows it unconditionally).</summary>
@@ -132,7 +135,7 @@ public static partial class Detail
             return Subject.Equals(o.Subject) && Kind == o.Kind
                 && string.Equals(Title, o.Title, StringComparison.Ordinal)
                 && string.Equals(CoverUrl, o.CoverUrl, StringComparison.Ordinal)
-                && string.Equals(PaletteUrl, o.PaletteUrl, StringComparison.Ordinal)
+                && string.Equals(PaletteUrl, o.PaletteUrl, StringComparison.Ordinal) && CoverGenerated == o.CoverGenerated
                 && CardAccent == o.CardAccent
                 && string.Equals(Eyebrow, o.Eyebrow, StringComparison.Ordinal) && EyebrowLoading == o.EyebrowLoading
                 && string.Equals(Meta, o.Meta, StringComparison.Ordinal) && MetaLoading == o.MetaLoading && MetaSettling == o.MetaSettling
@@ -372,6 +375,18 @@ public static partial class Detail
     /// places it lives otherwise (the rail's release row, the album band's About / Fans / "More by", the playlist list's recommendations), so
     /// nothing is shown twice. Provided by <c>FrameHost</c> around the frame view; false everywhere else.</summary>
     public static readonly Context<bool> AsideDocked = new(false);
+
+    /// <summary>What a frame shows of the square cover it draws, where that is not the whole of it: a structure whose cover bleeds across the page cuts its top off and has the page's
+    /// words over its foot. The rows from <paramref name="Top"/> on, <paramref name="Height"/> of them, are clear of both. Default: the cover is seen whole.</summary>
+    public readonly record struct CoverWindow(float Top, float Height)
+    {
+        /// <summary>Is a part of the cover all that is seen?</summary>
+        public bool Cuts => Height > 0f;
+    }
+
+    /// <summary>The <see cref="CoverWindow"/> of the cover below a frame. What a cover wears in its corners (the "Mixed" pill, the button that changes it) and the mark of a missing
+    /// picture stand in the rows that are clear.</summary>
+    public static readonly Context<CoverWindow> CoverSeen = new(default);
 
     /// <summary>The aside's remembered-width verbs (contract 2.9), one per slot (<see cref="DetailRailPrefs.AsideSlot"/>), built once.</summary>
     static readonly Func<float>[] s_asideStored =

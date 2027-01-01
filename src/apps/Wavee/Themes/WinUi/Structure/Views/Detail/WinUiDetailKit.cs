@@ -217,9 +217,8 @@ internal static partial class WinUiDetailKit
         => (acts.Shuffle is not null ? 1 : 0) + (heart ? 1 : 0) + (invite ? 1 : 0) + (tune ? 1 : 0) + (ShareActionFor(id) is not null ? 1 : 0)
          + (acts.More is not null ? 1 : 0);
 
-    /// <summary>The primary and the actions in ONE wrap, 8 apart; <paramref name="center"/> centres the row (the stacked hero). <paramref name="still"/>: it does not
-    /// glide to a new place (its buttons stand in the sticky bar); <paramref name="moved"/> hears where it is laid out (ShyLedger).</summary>
-    public static BoxEl ActionRow(string key, Element primary, IReadOnlyList<Element> actions, float topMargin, bool center, bool still = false)
+    /// <summary>The primary and the actions in ONE wrap, 8 apart. <paramref name="still"/>: it does not glide to a new place (its buttons stand in the sticky bar).</summary>
+    public static BoxEl ActionRow(string key, Element primary, IReadOnlyList<Element> actions, float topMargin, bool still = false)
     {
         var kids = new Element[1 + actions.Count];
         kids[0] = primary;
@@ -227,30 +226,28 @@ internal static partial class WinUiDetailKit
         return new BoxEl
         {
             Key = key, Layout = still ? null : Shove,
-            Direction = 0, Wrap = true, Gap = WinUiDetailRules.ActionGap, AlignItems = FlexAlign.Center,
-            Justify = center ? FlexJustify.Center : FlexJustify.Start,
-            Margin = new Edges4(0f, topMargin, 0f, 0f),
+            Direction = 0, Wrap = true, Gap = WinUiDetailRules.ActionGap, AlignItems = FlexAlign.Center, Margin = new Edges4(0f, topMargin, 0f, 0f),
             Children = kids,
         };
     }
 
-    /// <summary>A bordered standard action (W-Album: the control fill, the elevation stroke, r4, 32 / 40 tall): the glyph and its word, or the glyph alone.</summary>
-    /// <summary>Tune as WinUI's AI action in the hero (owner, 2026-11-18: "a lot more prevalent like an AI button"): the sparkle in its hue and the word (the sparkle
-    /// alone at Compact) on the control plate, wearing the AI stroke, its wash while <paramref name="lit"/> (tuned, or the strip open). Numbers: <see cref="WinUiTuneRules"/>.</summary>
+    /// <summary>Tune in the hero (W-Playlist: a bordered action like its neighbours): the sparkle in the accent and the word, or the sparkle alone. While
+    /// <paramref name="lit"/> (tuned, or the strip open) it is softly filled and its word takes the accent too (<see cref="WinUiTuneRules"/>).</summary>
     static BoxEl TuneAction(string label, Action onClick, float target, bool word, bool lit)
     {
-        Element glyph = Icon(Icons.RefineSparkle, WinUiTuneRules.TileGlyph, WinUiTuneRules.Sparkle);
+        Element glyph = Icon(Icons.RefineSparkle, WinUiDetailRules.ActionGlyph, WinUiTuneRules.Sparkle);
         return new BoxEl
         {
-            Direction = 0, Gap = WinUiTuneRules.HeroGap, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center,
-            Height = target, MinWidth = target, Shrink = 0f, Padding = word ? new Edges4(WinUiTuneRules.HeroPadX, 0f, WinUiTuneRules.HeroPadX, 0f) : default,
-            Corners = Radii.ControlAll, Fill = Tok.FillControlDefault, HoverFill = Tok.FillControlSecondary, PressedFill = Tok.FillControlTertiary,
-            Gradient = lit ? WinUiTuneRules.LitWash : null, BorderBrush = WinUiTuneRules.Stroke, BorderWidth = WinUiTuneRules.StrokeWidth,
+            Direction = 0, Gap = WinUiDetailRules.ActionWordGap, AlignItems = FlexAlign.Center, Justify = FlexJustify.Center,
+            Height = target, MinWidth = target, Shrink = 0f, Padding = word ? new Edges4(WinUiDetailRules.ActionPad, 0f, WinUiDetailRules.ActionPad, 0f) : default,
+            Corners = Radii.ControlAll, Fill = lit ? R.Layer.RowHover : Tok.FillControlDefault, HoverFill = lit ? R.Layer.RowPressed : Tok.FillControlSecondary,
+            PressedFill = Tok.FillControlTertiary, BorderBrush = Tok.ControlElevationBorder, BorderWidth = 1f,
             Role = AutomationRole.Button, Focusable = true, OnClick = onClick,
-            Children = word ? [glyph, Body(label)] : [glyph],
+            Children = word ? [glyph, Body(label) with { Color = lit ? Tok.AccentTextPrimary : Tok.TextPrimary }] : [glyph],
         };
     }
 
+    /// <summary>A bordered standard action (W-Album: the control fill, the elevation stroke, r4, 32 / 40 tall): the glyph and its word, or the glyph alone.</summary>
     static BoxEl BorderedAction(string? glyph, string label, Action onClick, float target, bool word, bool enabled = true)
     {
         if (!word)
@@ -433,20 +430,20 @@ internal static partial class WinUiDetailKit
         return spans;
     }
 
-    /// <summary>The billed names as one run of links (the hero's facts line, in either form: after the avatars, or centred over the meta).</summary>
-    public static SpanTextEl Names(IReadOnlyList<Controls.Face> artists)
+    /// <summary>The billed names as one run of links (the hero's facts line), the commas between them in the line's <paramref name="ink"/>.</summary>
+    public static SpanTextEl Names(IReadOnlyList<Controls.Face> artists, ColorF ink)
         => new(ArtistSpans(artists))
         {
-            Size = WinUiDetailRules.AttributionSize, LineHeight = WinUiDetailRules.AttributionLine, Color = Tok.TextSecondary,
+            Size = WinUiDetailRules.AttributionSize, LineHeight = WinUiDetailRules.AttributionLine, Color = ink,
             Wrap = TextWrap.NoWrap, MaxLines = 1, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f, Shrink = 1f,
         };
 
-    /// <summary>The billed artists' portraits, ringed and overlapping.</summary>
-    public static BoxEl AvatarPile(IReadOnlyList<Controls.Face> artists, float avatar)
+    /// <summary>The billed artists' portraits, overlapping, each in a ring of the page's ground (<paramref name="ringed"/>).</summary>
+    public static BoxEl AvatarPile(IReadOnlyList<Controls.Face> artists, float avatar, bool ringed)
     {
         int shown = Math.Min(artists.Count, WinUiDetailRules.AvatarMax);
         var kids = new Element[shown];
-        float outer = avatar + 2f * WinUiDetailRules.AvatarRing;
+        float ring = ringed ? WinUiDetailRules.AvatarRing : 0f, outer = avatar + 2f * ring;
         for (int i = 0; i < shown; i++)
         {
             var face = artists[i];
@@ -454,7 +451,7 @@ internal static partial class WinUiDetailKit
             {
                 Key = "avatar:" + i.ToString(CultureInfo.InvariantCulture),
                 Width = outer, Height = outer, Shrink = 0f, Corners = CornerRadius4.All(outer / 2f),
-                Fill = Prop.Of(static () => R.Layer.FileArea), Padding = Edges4.All(WinUiDetailRules.AvatarRing),
+                Fill = ringed ? Prop.Of(static () => R.Layer.FileArea) : ColorF.Transparent, Padding = Edges4.All(ring),
                 Margin = new Edges4(i == 0 ? 0f : -WinUiDetailRules.AvatarOverlap, 0f, 0f, 0f),
                 Children = [PersonPicture.Create("", avatar, displayName: face.Name, imageSourcePath: face.ImageUrl)],
             };
@@ -464,12 +461,15 @@ internal static partial class WinUiDetailKit
 
     /// <summary>The eyebrow row of a list that can carry the "Saved" chip (W-Playlist: "Playlist · public  [✓ Saved]"): the words, then the chip 8 after them while
     /// <paramref name="saveUri"/> is in the library. The row holds the chip's height whether or not it shows, so saving or removing the list moves nothing.</summary>
-    public static Element EyebrowWithChip(string text, WinUiHeroForm form, string saveUri, bool center) => new BoxEl
+    public static Element EyebrowWithChip(string text, WinUiHeroForm form, string saveUri) => new BoxEl
     {
-        Direction = 0, AlignItems = FlexAlign.Center, Gap = WinUiDetailRules.ChipAfterEyebrow, Height = form.ChipHeight, MinWidth = 0f,
-        AlignSelf = center ? FlexAlign.Center : FlexAlign.Auto,
-        Children = [EyebrowRun(text, form) with { Shrink = 1f }, Embed.Comp(() => new SavedChip { Uri = saveUri, Height = form.ChipHeight }) with { Key = "hero-chip:" + saveUri }],
+        Direction = 0, AlignItems = FlexAlign.Center, Gap = WinUiDetailRules.ChipAfterWords, Height = form.ChipHeight, MinWidth = 0f,
+        Children = [EyebrowRun(text, form) with { Shrink = 1f }, SavedMark(saveUri, form.ChipHeight)],
     };
+
+    /// <summary>The "Saved" chip of <paramref name="saveUri"/>, <paramref name="height"/> tall.</summary>
+    public static Element SavedMark(string saveUri, float height)
+        => Embed.Comp(() => new SavedChip { Uri = saveUri, Height = height }) with { Key = "hero-chip:" + saveUri };
 
     /// <summary>The "Saved" chip: a 10 check and the word (12) on the control fill, 0 6 padding, r4; nothing while the list is not saved.</summary>
     sealed class SavedChip : Component
@@ -495,11 +495,10 @@ internal static partial class WinUiDetailKit
         }
     }
 
-    /// <summary>The description line (W-Playlist, W-PlaylistFollowed): Body 14/20 in Text 2, one line, ellipsized.</summary>
-    public static TextEl DescriptionRun(string text, bool center) => new(text)
+    /// <summary>The description line (W-Playlist, W-PlaylistFollowed): Body 14/20 in the hero's quiet <paramref name="ink"/>, one line, ellipsized.</summary>
+    public static TextEl DescriptionRun(string text, ColorF ink) => new(text)
     {
-        Size = WinUiDetailRules.DescriptionSize, LineHeight = WinUiDetailRules.DescriptionLine, Color = Tok.TextSecondary,
-        MaxLines = 1, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f, AlignSelf = center ? FlexAlign.Center : FlexAlign.Auto,
+        Size = WinUiDetailRules.DescriptionSize, LineHeight = WinUiDetailRules.DescriptionLine, Color = ink, MaxLines = 1, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f,
     };
 
     /// <summary>The eyebrow: Caption in Text 2 (the size and line are the tier's), one line.</summary>

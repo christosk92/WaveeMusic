@@ -24,10 +24,11 @@ internal static class WinUiPlaylistEditor
     {
         bool description = p.Description;
         bool blank = string.IsNullOrWhiteSpace(p.Text);
+        ColorF quiet = WinUiDetailFrame.QuietInk(WinUiDetailTiers.HeroOf(ctx.Tier()));   // over a bleeding cover the melt's
         TextEl look = description
             ? new TextEl(p.Text)
             {
-                Size = WinUiDetailRules.DescriptionSize, LineHeight = WinUiDetailRules.DescriptionLine, Color = Tok.TextSecondary,
+                Size = WinUiDetailRules.DescriptionSize, LineHeight = WinUiDetailRules.DescriptionLine, Color = quiet,
                 MaxLines = 1, Trim = TextTrim.CharacterEllipsis, Grow = 1f, Basis = 0f, MinWidth = 0f,
             }
             : R.Type.DetailHero(p.Text) with
@@ -40,7 +41,7 @@ internal static class WinUiPlaylistEditor
             ? new BoxEl
             {
                 Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, Height = WinUiDetailRules.DescriptionLine, ClipToBounds = true,
-                Children = [Controls.RichTextFlex(p.Text, WinUiDetailRules.DescriptionSize, Tok.TextSecondary, p.Accent(), WinUiDetailRules.DescriptionLines, p.NavRoute)],
+                Children = [Controls.RichTextFlex(p.Text, WinUiDetailRules.DescriptionSize, quiet, p.Accent(), WinUiDetailRules.DescriptionLines, p.NavRoute)],
             }
             : null;
         // The hero's run made editable in place (FluentGpu's `.Editable()`), with the page's Save / Cancel row and status around it (EditRow).
@@ -50,7 +51,7 @@ internal static class WinUiPlaylistEditor
         {
             Key = description ? "pl-description" : "pl-title",
             Placeholder = Loc.Get(description ? Strings.Detail.Edit.DescriptionPlaceholder : Strings.Detail.Edit.NamePlaceholder),
-            IsReadOnly = !p.Editable, Required = !description, Compact = ctx.Tier().Window == WidthTier.Compact,
+            IsReadOnly = !p.Editable, Required = !description, Compact = ctx.Tier().Window == WidthTier.Compact, PencilAtRest = 1f,
             Editing = p.Editing, OnBegin = p.Begin, Draft = draft, OnCancel = p.Cancel,
         });
         return p.Editable ? EditRow.Hero(label, p.Editing, p.Status, p.Save, p.Cancel, canSave, Loc.Get(Strings.Detail.Edit.NameRequired)) : label;

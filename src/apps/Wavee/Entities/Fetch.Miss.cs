@@ -20,7 +20,7 @@
 // 2026-09-20: the seal above was not durable. `Fetch.Plan`'s own doc says a group's `Table.Failed` mark is cleared
 // "the moment the planner asks the group again" (Fetch.cs ~605) — a rule written for a genuine retry, but one that
 // cannot tell a genuine retry from an ordinary re-demand that reached the wire only because something ELSE (a
-// broad, un-keyed `Ensure` on every table tick; see Show.Page.cs's `DemandRows`/`DemandTrailer`) cleared `Asked`
+// broad, un-keyed `Ensure` on every table tick, as the show page then had for its rows and its trailer) cleared `Asked`
 // for an already-sealed group without going through this file at all. When that happened, `ReviewMisses` used to
 // find NOTHING for the row in `s_misses` — the entry was REMOVED the moment it sealed — so it treated the re-ask
 // as brand new and restarted the budget at attempt 1. That is the defect the live log caught verbatim: `fetch.miss`
