@@ -6,6 +6,7 @@
 // Public, because `AlbumPageRulesTests` and `AlbumSurfaceRulesTests` pin the arithmetic.
 
 using FluentGpu.Dsl;
+using FluentGpu.Foundation;
 
 namespace Wavee.Themes.Classic;
 
@@ -39,6 +40,12 @@ public static class ClassicLibraryPaneRules
 
     /// <summary>The Small header's STATED height: the 120 band under the pane inset and over the 10 of air = 146.</summary>
     public static float SmallPaneHeaderHeight => SmallBand + ClassicTiers.PaneInset + SmallHeaderPadBottom;
+
+    /// <summary>How the header goes from one tier's sizes to the next: through real layout, on the docked panel's own slide. Opening the queue beside the library is the crossing a user sees
+    /// most, and the list, the pane's edges, the cover and the words then move as one. Each box glides on the axis the tier changes and on no other (the page's width is the panel's to
+    /// move): the air beside the cover its width, the band and the title's line their height, the cover both.</summary>
+    public static readonly LayoutTransition HeaderWidthGlide = ClassicFrameRules.PanelReserveAnim, HeaderHeightGlide = HeaderWidthGlide with { Axes = SizeAxes.Height },
+        HeaderCoverGlide = HeaderWidthGlide with { Axes = SizeAxes.Both };
 
     /// <summary>Between the header's text lines.</summary>
     public const float PaneHeaderGap = 3f;
