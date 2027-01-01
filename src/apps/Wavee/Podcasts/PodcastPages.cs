@@ -49,15 +49,16 @@ public static partial class PodcastPages
         return Embed.Comp(new RouteProps(route.Subject, routeKey, true), static () => new RouteHost()) with { Key = "episode-page:" + routeKey };
     }
 
-    /// <summary>Asks again for a show or book that did not come: all its page asks as it opens (<see cref="Open(Show)"/>), what failed included.</summary>
-    internal static void Retry(EntityUri subject)
+    /// <summary>Asks again for a show or book that did not come: all its page asks as it opens (<see cref="Open(Show, bool)"/>), what failed included.</summary>
+    /// <param name="trailer">See <see cref="Ask"/>.</param>
+    internal static void Retry(EntityUri subject, bool trailer = false)
     {
         if (!subject.IsValid || Entities.Show(subject) is not { IsValid: true } show) return;
         Entities.Refresh(Entities.Current.Shows, [show.Slot], (uint)PageGroups);
         if (show.IsAudiobook) Entities.Refresh(Entities.Current.Shows, [show.Slot], (uint)ShowFields.Book);
         Entities.RefreshEdge(FetchEdge.ShowEpisodes, show.Slot);
         Fetch.Resume(show.Id);   // and its episodes, if Spotify refused them
-        Open(show);
+        Open(show, trailer);
     }
 
     /// <param name="List">The library's column: a podcast is its plain episode list (<see cref="LibraryEpisodesScreen"/>), not its page.</param>
@@ -113,10 +114,14 @@ public static partial class PodcastPages
     /// <summary>The props every page host reads: the subject and the route key.</summary>
     internal sealed record HostProps(EntityUri Subject, string RouteKey);
 
-    /// <summary>Picks the page: for a show, whether it is an audiobook; in the library's column a podcast is its plain list.</summary>
+    /// <summary>Picks the page: for a show, whether it is an audiobook; in the library's column a podcast is its plain list. When the connection comes
+    /// back it asks for what the page on screen lacks.</summary>
     sealed class RouteHost : Component
     {
         GroupState _headNoted = GroupState.Unasked;
+        IReadSignal<bool>? _onScreen;
+        bool _online = true;
+        Action? _reconnected, _ask;
 
         public override Element Render()
         {
@@ -124,6 +129,9 @@ public static partial class PodcastPages
             var host = new HostProps(p.Subject, p.RouteKey);
             if (p.Episode) return Embed.Comp(host, static () => new PodcastEpisodeScreen()) with { Key = "podcast-episode" };
             _ = Entities.ScopeEpoch.Value;
+            _ask ??= () => Ask(Entities.Show(p.Subject), trailer: !p.List);
+            _onScreen = UseIsActive();
+            UseEffect(_reconnected ??= Reconnected);
             var show = Entities.Show(p.Subject);
             NoteHead(p.RouteKey, show.IsValid ? HeadStateOf(show) : GroupState.Unasked);
             // A single-child slot ignores its child's key: the keyed page sits in a plain column so that a show turning out to be a book swaps hosts.
@@ -133,6 +141,15 @@ public static partial class PodcastPages
                     ? Embed.Comp(host, static () => new LibraryEpisodesScreen()) with { Key = "podcast-episodes" }
                     : Embed.Comp(host, static () => new PodcastShowScreen()) with { Key = "podcast-show" };
             return new BoxEl { Direction = 1, Grow = 1f, Children = [page] };
+        }
+
+        /// <summary>The session is Online again. The planner repeats what was refused or never sent, not what ran out of its tries, so the show or book on
+        /// screen asks for that itself (an episode's page has its own); a kept one does as it comes back. Auto-tracked on the session alone.</summary>
+        void Reconnected()
+        {
+            bool online = Spotify.Status.Value == Spotify.SessionPhase.Online, back = online && !_online;
+            _online = online;
+            if (back && _onScreen!.Peek()) Reactive.Untrack(_ask!);
         }
 
         /// <summary>`page.failed`, once each time the show or book stops coming (a Retry that asks again clears the note).</summary>

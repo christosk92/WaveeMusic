@@ -175,6 +175,13 @@ internal static class ZunePodcastAudiobook
         return K.Meta("zb-label", parts);
     }
 
+    /// <summary>The words beside the big number, or under it where the row breaks. The numbers land after the words, and are seldom exactly as wide as the
+    /// place held for them: the words then slide to their new place, and what is pushed aside is revealed there.</summary>
+    static BoxEl Beside(params Element[] said) => new()
+    {
+        Key = "zb-beside", Direction = 0, MinWidth = 0f, Shrink = 1f, Margin = new Edges4(0f, 0f, 0f, Z.BigGap / 2f), Layout = ZuneMotion.GroupResize, Children = said,
+    };
+
     /// <summary>The big number: the percentage (72) with the time left and the chapter beside it and the live line under it; the length before you
     /// start; "finished" after.</summary>
     static Element Big(AudiobookView v, AudiobookPageProps p)
@@ -202,19 +209,18 @@ internal static class ZunePodcastAudiobook
                     [
                         big with { Text = Prop.Of(() => place.Value.Percent ?? "") },
                         // The theme's words ("3 hr left · chapter 4 of 12 ·", lowered) and the chapter's name (as written) on ONE line, the name ellipsised.
-                        new BoxEl
-                        {
-                            Direction = 0, MinWidth = 0f, Shrink = 1f, Margin = new Edges4(0f, 0f, 0f, Z.BigGap / 2f),
-                            Children =
-                            [
-                                words with
+                        // While the time left is on its way its place stands empty, without the dot, and the chapter where it will stay.
+                        Beside(
+                            words with
+                            {
+                                Text = Prop.Of(() =>
                                 {
-                                    Text = Prop.Of(() => place.Value.Left is { Length: > 0 } left ? left + K.Dot + chapterN : chapterN),
-                                    Wrap = TextWrap.NoWrap, MaxLines = 1, Shrink = 0f,
-                                },
-                                words with { Text = chapterName, Case = TextCase.AsWritten, Wrap = TextWrap.NoWrap, MaxLines = 1, Trim = TextTrim.CharacterEllipsis, Shrink = 1f },
-                            ],
-                        },
+                                    string left = place.Value.Left;
+                                    return (string.IsNullOrWhiteSpace(left) ? left : left + K.Dot) + chapterN;
+                                }),
+                                Wrap = TextWrap.NoWrap, MaxLines = 1, Shrink = 0f,
+                            },
+                            words with { Text = chapterName, Case = TextCase.AsWritten, Wrap = TextWrap.NoWrap, MaxLines = 1, Trim = TextTrim.CharacterEllipsis, Shrink = 1f }),
                     ],
                 });
                 kids.Add(new BoxEl { Direction = 0, MaxWidth = Z.BookBarMax, MinWidth = 0f, Children = [K.Line(() => place.Value.Fraction) with { Grow = 1f }] });
@@ -227,10 +233,13 @@ internal static class ZunePodcastAudiobook
                 });
                 break;
             default:
+                // The number of chapters joins the length once it is known. A blank held for it could take a second line, which the listener's place gives back
+                // when it lands: what stands under the number would go up and then down again.
+                TextEl length = big with { Text = v.UpTitle };
                 kids.Add(new BoxEl
                 {
                     Key = "zb-big", Direction = 0, Gap = Z.BigGap, AlignItems = FlexAlign.End, Wrap = true, MinWidth = 0f,
-                    Children = [big with { Text = v.UpTitle }, words with { Text = K.Glue(v.UpSub), Margin = new Edges4(0f, 0f, 0f, Z.BigGap / 2f) }],
+                    Children = string.IsNullOrWhiteSpace(v.UpSub) ? [length] : [length, Beside(words with { Text = K.Glue(v.UpSub) })],
                 });
                 break;
         }
@@ -365,10 +374,10 @@ internal static class ZunePodcastAudiobook
             ],
         };
         var view = p.View;
-        // Drawn to length once every length is known (the chapters land before their lengths: segments cut evenly would be re-cut under the eye).
-        // Until then the band stands empty, and the segments fade in where they belong. When a length will not come it stays empty, and the page stops
-        // saying that it loads. A region's own run can come before the page's re-render hands it new closures, so what it mounts reads the view
-        // as it is NOW.
+        // Drawn to length once no length is still to come (the chapters land before their lengths: segments cut evenly would be re-cut under the eye).
+        // Until then the band stands empty, and the segments fade in where they belong. After a refusal or a server fault it stays empty, and the page
+        // stops saying that it loads. A region's own run can come before the page's re-render hands it new closures, so what it mounts reads the view as it
+        // is NOW.
         Element segments = new SkelRegionEl(
             Pending: () => !view.Value.LineKnown, Failed: () => view.Value.LineStopped,
             Content: () => SegmentsOf(view.Value, p, lay), ShimmerSource: static () => new BoxEl { Height = Z.MapBand },
@@ -395,18 +404,20 @@ internal static class ZunePodcastAudiobook
 
     static Element Segments(float width, ImmutableArray<AudiobookChapterVm> chapters, IReadSignal<AudiobookPlace> place, Action<int> play, bool finished, bool seek)
     {
-        int n = chapters.Length;
-        if (n == 0 || width <= 0f) return new BoxEl { Height = Z.MapBand };
+        // A chapter that has no length is left out, as the book's length and its percentage leave it out.
+        int n = chapters.Length, drawn = 0;
         long total = 0;
-        foreach (var c in chapters) total += Math.Max(1, c.LengthMs);
-        float avail = Math.Max(0f, width - Z.SegGap * (n - 1));
+        foreach (var c in chapters) if (c.LengthMs > 0) { drawn++; total += c.LengthMs; }
+        if (drawn == 0 || width <= 0f) return new BoxEl { Height = Z.MapBand };
+        float avail = Math.Max(0f, width - Z.SegGap * (drawn - 1));
         var widths = new float[n];
         float sum = 0f;
-        for (int i = 0; i < n; i++) { widths[i] = Math.Max(Z.SegMin, avail * Math.Max(1, chapters[i].LengthMs) / total); sum += widths[i]; }
+        for (int i = 0; i < n; i++) if (chapters[i].LengthMs > 0) { widths[i] = Math.Max(Z.SegMin, avail * chapters[i].LengthMs / total); sum += widths[i]; }
         float scale = sum > avail && sum > 0f ? avail / sum : 1f;
-        var kids = new Element[n];
+        var kids = new List<Element>(drawn);
         for (int i = 0; i < n; i++)
         {
+            if (chapters[i].LengthMs <= 0) continue;
             float segW = widths[i] * scale;
             int index = i;
             bool done = chapters[i].Done;
@@ -424,15 +435,15 @@ internal static class ZunePodcastAudiobook
                 Key = "zb-seg:" + i, Width = segW, Height = Z.MapBand, Shrink = 0f, Direction = 1, Justify = FlexJustify.Center,
                 Children = [new BoxEl { Width = segW, Height = Z.SegH, ClipToBounds = true, Fill = Prop.Of(static () => Tok.TextPrimary with { A = Z.SegTrackAlpha }), Children = [fill] }],
             };
-            kids[i] = ToolTip.Wrap(seek
+            kids.Add(ToolTip.Wrap(seek
                 ? seg with
                 {
                     Cursor = CursorId.Hand, Role = AutomationRole.Button, Focusable = true, OnClick = () => play(index),
                     Fill = ColorF.Transparent, HoverFill = Prop.Of(static () => Tok.TextPrimary with { A = Z.RowHoverAlpha }),
                 }
-                : seg with { HitTestVisible = false }, chapters[i].Label);
+                : seg with { HitTestVisible = false }, chapters[i].Label));
         }
-        return new BoxEl { Direction = 0, Gap = Z.SegGap, Height = Z.MapBand, Children = kids };
+        return new BoxEl { Direction = 0, Gap = Z.SegGap, Height = Z.MapBand, Children = kids.ToArray() };
     }
 
     // ══ THE CONTENTS PAGE ═══════════════════════════════════════════════════════════════════════════════════════════════════

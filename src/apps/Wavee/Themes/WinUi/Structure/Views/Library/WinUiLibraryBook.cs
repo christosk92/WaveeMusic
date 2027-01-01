@@ -134,7 +134,9 @@ internal static class WinUiLibraryBook
         Element FoldOf(BoundItemScope<Slot> scope)
         {
             var input = new WinUiLibraryRowInput(static () => "fold", _ => Toggle(), static _ => { }, static _ => null, drag: null);
-            return input.Root(scope.Row, Embed.Comp(() => new FoldSlot(this, input)), Reached);
+            var row = input.Root(scope.Row, Embed.Comp(() => new FoldSlot(this, input)), Reached);
+            // Decided a moment after the rows landed, it takes the place of a chapter that stood there: it fades in on that place.
+            return Host.Stood.Peek() ? row with { Enter = WinUiDiscoveryMotion.SwapFade, Transition = WinUiDiscoveryMotion.SwapFadeMotion } : row;
         }
 
         /// <summary>A chapter has no page of its own: the row plays it, as its disc does and as the book's page does.</summary>

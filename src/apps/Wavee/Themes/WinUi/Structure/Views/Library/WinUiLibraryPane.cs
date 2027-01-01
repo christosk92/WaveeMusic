@@ -25,7 +25,7 @@ namespace Wavee.Themes.WinUi;
 /// <param name="key">The column's key family ("lib-eps", "lib-book").</param>
 internal abstract class WinUiLibraryPaneHost(string key) : Component
 {
-    Action? _openFull;
+    Action? _openFull, _back;
     Memo<WinUiLibraryPaneHead>? _head;
     Memo<WinUiLibraryPaneUp?>? _up;
     Func<WinUiLibraryPaneHead>? _headOf;
@@ -37,6 +37,9 @@ internal abstract class WinUiLibraryPaneHost(string key) : Component
     // What every item reads beside its own words: written by this render, so a crossing re-pads the items in place.
     public readonly Signal<WinUiLibraryPaneLayout> Lay = new(WinUiLibraryPaneTiers.Of(default));
     public readonly Signal<float> Lead = new(0f), Trail = new(0f);
+    /// <summary>The loading state showed the head as itself, and the rows landed around it. What is new to the list then (the live head, a row decided after the others)
+    /// is not new to the eye: the page's entrance, if it still runs, must not bring it in from below. On the next visit the whole column comes in with the page.</summary>
+    public readonly Signal<bool> Stood = new(false);
     public readonly ScrollHandle ScrollTo = new();
     WinUiLibraryRowReach? _reach;
 
@@ -67,6 +70,7 @@ internal abstract class WinUiLibraryPaneHost(string key) : Component
         Trail.SetIfChanged(WinUiTiers.InsetOf(in facts));
         _openFull = UseContext(PodcastPagePlace.OpenFull);
         (Reach.Scene, Reach.Input) = (Context.Scene, UseContext(InputHooks.Current));
+        UseActivation(onActivated: _back ??= () => { if (!Pending) Stood.Value = false; });
 
         _headOf ??= HeadWords;
         _head = UseComputed(_headOf);
@@ -109,8 +113,11 @@ internal abstract class WinUiLibraryPaneHost(string key) : Component
     /// <summary>The pinned head between the column's lines. It reaches as far past them as its plate does.</summary>
     sealed class HeadFrame(WinUiLibraryPaneHost host) : Component
     {
+        // A head that stood there already takes no part in the page's entrance (`ShyPlace.Stood`), nor do the boxes around it: the host is the entrance's group then, and
+        // all it has to offer is its root, whose pose is the scroll's.
         public override Element Render()
-            => K.Guttered("lib-head", host.Lead.Value, host.Trail.Value, Embed.Comp(() => new HeadHost(host)) with { Key = "lib-head:host" }, hang: true);
+            => K.Guttered("lib-head", host.Lead.Value, host.Trail.Value,
+                Embed.Comp(() => new HeadHost(host)) with { Key = "lib-head:host", EntranceGroup = host.Stood.Value }, hang: true);
     }
 
     /// <summary>The head, open and in the bar.</summary>
@@ -127,7 +134,7 @@ internal abstract class WinUiLibraryPaneHost(string key) : Component
         {
             (_head, _up, _lay, _overlay) = (host.Head.Value, host.Up.Value, host.Lay.Value, UseContext(Overlay.Service));
             _line = K.BarLine(_up, host.Verbs.Pausing());
-            return new ShyPlace("lib-head", host.ScrollTo, Height: _lay.HeadH);
+            return new ShyPlace("lib-head", host.ScrollTo, Height: _lay.HeadH, Stood: host.Stood.Value);
         }
 
         protected override ShyBar BarAt(float width)
@@ -155,7 +162,9 @@ internal abstract class WinUiLibraryPaneHost(string key) : Component
             var known = host.Head.Value;
             BoxEl head = K.Head(live ? known : host.SeedHead, host.Verbs, lay, overlay, live, ShyStage.AtRest);
             // Loading, a subject the library already names stands as itself from the first frame, and stays put when its rows land.
-            if (!live && known.Name.Length > 0) head = head.SkelHeld(K.Head(known, host.Verbs, lay, overlay, live: true, ShyStage.AtRest));
+            bool asItself = !live && known.Name.Length > 0;
+            if (asItself) head = head.SkelHeld(K.Head(known, host.Verbs, lay, overlay, live: true, ShyStage.AtRest));
+            if (!live) host.Stood.SetIfChanged(asItself);
             Element commands = K.Commands(live ? host.Up.Value : host.SeedUp, host.Verbs, lay, live, ShyStage.AtRest, WinUiLibraryBarEnd.Row);
             return K.Guttered("lib-head", host.Lead.Value, host.Trail.Value, K.Open(head, commands, lay, ShyStage.AtRest), hang: true) with { Grow = 1f, Basis = 0f };
         }

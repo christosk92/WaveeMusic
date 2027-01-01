@@ -179,7 +179,7 @@ internal static class LibraryMarks
             b.Started |= place.State != PlayState.Unplayed || place.ProgressMs > 0;
             total += place.DurationMs;
             b.HeardMs += HeardIn(place);
-            if (place.DurationMs <= 0 && scope.Episodes.StateOf(member, (uint)EpisodeFields.Duration) is GroupState.Unasked or GroupState.Inflight) whole = false;
+            if (place.DurationMs <= 0 && Fetch.IsUnanswered(scope.Episodes, member, (uint)EpisodeFields.Duration)) whole = false;
         }
         b.Finished = chapters > 0 && played == chapters;
         if (whole) b.TotalMs = total;
@@ -361,7 +361,7 @@ internal static class LibraryMarks
     }
 
     /// <summary>The chapter list of one book somebody started, or the next page of a long one. A book's chapters do not change: a list the disk kept is the answer (its own page checks it,
-    /// <see cref="PodcastPages.Open(Show)"/>).</summary>
+    /// <see cref="PodcastPages.Open(Show, bool)"/>).</summary>
     static bool AskList(Scope scope, ReadOnlySpan<int> saved, bool free)
     {
         var lists = scope.Edges.ShowEpisodes;

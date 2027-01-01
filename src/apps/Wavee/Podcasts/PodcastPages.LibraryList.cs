@@ -15,8 +15,8 @@
 //   ├─ demand   the show and its first page of episodes (both again when the column comes back), the rows' facts; the next page as the list's end shows
 //   └─ Slots.View(ViewKeys.LibraryShowEpisodes, props built ONCE)
 //
-// What it does not do that the page does: "More like this", the chapter lease of a selection, the rate control and the title publication (the library
-// is the route): nothing here draws them.
+// What it does not do that the page does: "More like this", the trailer, the chapter lease of a selection, the rate control and the title publication
+// (the library is the route): nothing here draws them.
 //
 // Your Episodes, the page's other list, writes an episode as its show's list does (`PodcastPages.SavedEpisodeOf`; its host is `User.SavedEpisodes.cs`).
 
@@ -57,7 +57,6 @@ public sealed class LibraryEpisodesScreen : Component
         m.View = UseComputed(m.ComputeView);
         m.Playing = UseComputed(m.ComputePlaying);
         UseEffect(m.Demand, DepKey.From((int)epoch));
-        UseEffect(m.DemandRows);
         UseActivation(onActivated: m.Demand);
         _leave ??= () =>
         {
