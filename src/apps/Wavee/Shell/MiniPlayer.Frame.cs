@@ -29,8 +29,8 @@ public static partial class MiniPlayer
 
     public static partial class Rules
     {
-        /// <summary>The glide of a picked shape and of a drawer that opens or closes.</summary>
-        public const float GlideMs = 300f;
+        /// <summary>The glide of a picked shape and of a drawer that opens or closes, and the most of it one step can be: a frame of a slow screen.</summary>
+        public const float GlideMs = 300f, LongestStepMs = 17f;
 
         /// <summary>The room a drawer opens with under a low card, and the least it keeps in a window the user makes smaller.</summary>
         public const float DrawerH = 216f, DrawerLeast = 120f;
@@ -266,7 +266,8 @@ public static partial class MiniPlayer
     static RectF s_from, s_to, s_rest;   // the window's two ends, and the card in the second
     static Size2 s_chrome;
     static float s_page;
-    static long s_startMs;
+    static long s_steppedMs;   // the last step's time
+    static float s_time;       // and how far the glide was then
 
     static void BeginGlide(bool atOnce)
     {
@@ -291,17 +292,21 @@ public static partial class MiniPlayer
         s_page = shared ? Rules.DrawerH : s_place.Peek().Page;
         (s_from, s_to, s_rest) = (outer, shared ? Rules.WithDrawer(card, Rules.DrawerH * scale, work) : card, card);
         s_home = s_to.Y != card.Y ? card : null;
-        s_startMs = FrameTime.NowMs;
+        (s_steppedMs, s_time) = (FrameTime.NowMs, 0f);
         s_gliding.Value = true;
         if (atOnce || Motion.ReducedMotion) Land(frame);
         else Arrange();
     }
 
-    /// <summary>One step, at the present time of the window's frame: its progress is time, never a count of steps.</summary>
+    /// <summary>One step, at the present time of the window's frame: its progress is time, never a count of steps. But what the glide uncovers takes longer than a
+    /// frame to build, and the window would leap by that much, so a late step counts for one frame.</summary>
     static void StepGlide()
     {
         if (s_frame is not { } frame) { s_gliding.Value = false; return; }
-        float t = Math.Clamp((FrameTime.NowMs - s_startMs) / Rules.GlideMs, 0f, 1f);
+        long now = FrameTime.NowMs;
+        s_time += MathF.Min(now - s_steppedMs, Rules.LongestStepMs);
+        s_steppedMs = now;
+        float t = Math.Clamp(s_time / Rules.GlideMs, 0f, 1f);
         if (t < 1f) frame.Move(Rules.Lerp(s_from, s_to, t));
         else Land(frame);
     }

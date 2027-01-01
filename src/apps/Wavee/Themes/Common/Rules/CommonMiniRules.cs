@@ -20,6 +20,9 @@ internal static class CommonMiniRules
 
     // ── the card ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
+    /// <summary>The window's top edge, which sizes it: as high as Windows makes a sizing edge.</summary>
+    public const float TopEdge = 8f;
+
     /// <summary>The air at the card's sides; between the picture and the column beside it, tighter in a strip; after a strip's last button.</summary>
     public const float Pad = 14f, Gap = 16f, StripGap = 12f, StripEnd = 4f;
 

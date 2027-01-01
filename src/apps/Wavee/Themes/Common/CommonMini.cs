@@ -96,9 +96,11 @@ internal static partial class CommonMini
                 [
                     new BoxEl
                     {
-                        // it lies under everything, so the window moves by whatever takes no press, and a right-click there comes to us, not to Windows' own menu
-                        Key = "mini:ground", AlignSelf = FlexAlign.Stretch, JustifySelf = FlexAlign.Stretch, WindowDrag = WindowDragRole.Drag,
+                        Key = "mini:ground", AlignSelf = FlexAlign.Stretch, JustifySelf = FlexAlign.Stretch, ZStack = true,
                         Fill = ground with { A = ground.A * look.GroundAlpha }, BrushTransitionMs = S.GroundMs,
+                        // it lies under everything, so the window moves by whatever takes no press, and a right-click there comes to us, not to Windows' own
+                        // menu. Not at the top edge: a part that drags wins over the window's own sizing there
+                        Children = [new BoxEl { Key = "mini:grip", AlignSelf = FlexAlign.Stretch, JustifySelf = FlexAlign.Stretch, Margin = new Edges4(0f, M.TopEdge, 0f, 0f), WindowDrag = WindowDragRole.Drag }],
                     },
                     Embed.Comp(parts, static () => new Card()) with { Key = "mini:card" },
                     Flow.Show(() => p.Drawer.Value != MiniDrawer.None || p.Place.Value is { Split: true, Drawer.H: > 0f },

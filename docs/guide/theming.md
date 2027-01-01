@@ -787,13 +787,14 @@ Classic and WinUI wear one look, `CommonPlayerLook.Fluent` and `.FluentMini`, an
 **The mini player's drawer shares the window** (`Shell\MiniPlayer.Frame.cs`). A Strip and a Wide card are too low for a page, so the window grows under the
 card by `MiniPlayer.Rules.DrawerH` (216), moves up by what is missing where the screen ends, and goes back as the drawer closes; in a Square and a Tall the
 page stands over the picture and the window keeps its size. One glide (`GlideMs`, 300) resizes the window, for the drawer and for a picked shape; the page is
-laid out once at its full height and the window uncovers it. The rect that is stored is the card's. Where everything stands is one value, `MiniPlace`
-(`Rules.Arranged`), which the views read and never work out; what a narrow card has no room for goes in a fixed order (`CommonMiniRules.Row`) and stands in
-the options.
+laid out once at its full height and the window uncovers it. A frame that takes long to build counts for one step (`LongestStepMs`), or the window would leap.
+The rect that is stored is the card's. Where everything stands is one value, `MiniPlace` (`Rules.Arranged`), which the views read and never work out; what a
+narrow card has no room for goes in a fixed order (`CommonMiniRules.Row`) and stands in the options.
 
-**What moves the mini player's window.** Its ground (`mini:ground`) is the window's drag band (`WindowDrag`), under everything: whatever takes no press moves
-the window, and a right-click there reaches the player, which opens its options, instead of Windows' own menu. A part that listens to the pointer without
-taking a press says `WindowDragRole.Drag` itself (the names: a long one scrolls), and a list with a scroll bar says `NoDrag`.
+**What moves the mini player's window.** Its ground holds the window's drag band (`mini:grip`, `WindowDrag`), under everything: whatever takes no press moves
+the window, and a right-click there reaches the player, which opens its options, instead of Windows' own menu. The band leaves out the top edge
+(`CommonMiniRules.TopEdge`): a drag band wins over the sizing edge of a window without a caption, and the window could not be sized there. A part that listens
+to the pointer without taking a press says `WindowDragRole.Drag` itself (the names: a long one scrolls), and a list with a scroll bar says `NoDrag`.
 
 How to put either on screen in the inspector, and the node keys, is in `agent-inspect.md` (`mount`); the visualizers are `fullscreen-visualizers.md`.
 
