@@ -49,6 +49,9 @@ internal static class WinUiShyBar
 
         /// <summary>The hairline is another's: the page pins something under the bar that draws its own.</summary>
         public bool NoLine { get; init; }
+
+        /// <summary>How the room of a byline that comes later opens, the title riding up with it (null: at once).</summary>
+        public LayoutTransition? Opens { get; init; }
     }
 
     /// <summary>What lies under the bar of a page whose cover bled into it: a <paramref name="tint"/> (<see cref="Tint"/>) over the page's own ground. It comes in with what only
@@ -70,7 +73,10 @@ internal static class WinUiShyBar
         ShyBar bar = stage.Bar;
         bool byline = page.Byline is not null;
         var words = new List<Element>(2) { stage.BarTitle(TitleRun(page.Title), byline) };
-        if (page.Byline is { } facts) words.Add(stage.BarByline(BylineRun(facts)));
+        Element? second = page.Byline is { } facts ? stage.BarByline(BylineRun(facts)) : null;
+        if (page.Opens is { } opens)
+            words.Add(stage.Holds(new BoxEl { Key = "bar:second", Direction = 1, MinWidth = 0f, Layout = opens, Children = second is null ? [] : [second] }));
+        else if (second is not null) words.Add(second);
         var kids = new List<Element>(5);
         bool air = bar.Inset >= bar.Gap;
         if (air) kids.Add(WinUiDiscoveryMotion.AirH("bar:air", bar.Inset - bar.Gap));   // the inset steps with the tier: what follows glides

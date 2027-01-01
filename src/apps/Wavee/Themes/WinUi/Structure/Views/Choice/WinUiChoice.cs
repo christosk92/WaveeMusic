@@ -35,9 +35,20 @@ internal static class WinUiChoice
     }
 
     /// <summary>A SelectorBar over <paramref name="labels"/> bound to <paramref name="selected"/> (the persisted signal: a click writes it). Items
-    /// <paramref name="height"/> tall (the Compact 40 or the stock 40); the first item's text sits on the column edge.</summary>
-    public static Element Pivot(IReadOnlyList<string> labels, Signal<int> selected, float height, Action<int>? onChange = null, IReadOnlyList<string?>? keys = null)
-        => SelectorBar.Create(labels, selected, onChange, style: PivotStyle(height), itemKeys: keys);
+    /// <paramref name="height"/> tall (the Compact 40 or the stock 40); the first item's text sits on the column edge. <paramref name="shifts"/>: a word whose count
+    /// lands after the page glides the words after it aside (else they stand in their new place at once).</summary>
+    public static Element Pivot(IReadOnlyList<string> labels, Signal<int> selected, float height, Action<int>? onChange = null, IReadOnlyList<string?>? keys = null,
+        bool shifts = false)
+        => SelectorBar.Create(labels, selected, onChange, shifts ? s_shifts : null, style: PivotStyle(height), itemKeys: keys);
+
+    static readonly TemplateParts s_shifts = new()
+    {
+        // The line under the selected word goes along to the middle of what it has become.
+        [SelectorBar.PartItem] = static b => b with
+        {
+            Layout = Design.Reveal.Shift, Children = b.Children is [var words, BoxEl line] ? [words, line with { Layout = Design.Reveal.Shift }] : b.Children,
+        },
+    };
 
     /// <summary>The pivot's look: the stock item (14 text, primary ink, the accent pill) at <paramref name="height"/>, its text on the column edge.</summary>
     public static SelectorBarStyle PivotStyle(float height) => new()

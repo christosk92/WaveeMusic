@@ -56,6 +56,7 @@ internal static partial class ClassicPodcastShow
         ListOptions<ShowSlot>? _listOptions;
         RepeatLayout? _listLayout;
         MeasuredStackVirtualLayout? _measured;
+        CommonRowsLanding? _landing;
         Func<BoundItemScope<ShowSlot>, Element>? _template;
         Func<int>? _pinnedOf;
         Memo<int>? _pinned;
@@ -117,7 +118,8 @@ internal static partial class ClassicPodcastShow
             _measured ??= new MeasuredStackVirtualLayout(P.RowEstimate, false, ExtentOf);
             _listLayout ??= RepeatLayout.Measured(_measured);
             _template ??= Template;
-            _listOptions ??= new ListOptions<ShowSlot>
+            _landing ??= new CommonRowsLanding(_p.View, _measured, _scroll, PrefixCount);
+            _listOptions ??= _landing.On(new ListOptions<ShowSlot>
             {
                 SelectionMode = ItemsSelectionMode.None,
                 Selector = SelectorVisual.None,
@@ -131,7 +133,7 @@ internal static partial class ClassicPodcastShow
                     // plate, so what is behind the page shows through both.
                     ItemClipTopInsetSource = _clipInset,
                 },
-            };
+            });
             Element list = ItemsView.CreateBound<ShowSlot>(_items!, _template!, _listLayout!.Value, _listOptions) with { Key = "cp-list:" + _p.RouteKey };
             return new BoxEl
             {
@@ -194,19 +196,20 @@ internal static partial class ClassicPodcastShow
             };
         }
 
-        /// <summary>A row's seeded extent by its form: the lead, a played line, a row with its second line (the description or the bar), a one-line row.
-        /// Compact rows are the stacked form.</summary>
+        /// <summary>A row's seeded extent by its form: the lead, Compact's stacked row; else a played line, a row with its second line (the description or the bar), a
+        /// one-line row.</summary>
         float RowExtent(int k, ClassicPodcastLayout lay)
         {
             var v = _p.View.Peek();
-            if (lay.Stacked || (uint)k >= (uint)v.Items.Length) return P.RowEstimate;
+            if ((uint)k >= (uint)v.Items.Length) return P.RowEstimate;
             var it = v.Items[k];
             if ((uint)it.Episode >= (uint)v.Episodes.Length) return P.RowEstimate;
             var vm = v.Episodes[it.Episode];
             if (it.Lead && !vm.Trailer) return P.RowLeadEstimate;
+            if (lay.Stacked) return P.RowEstimate;
             if (vm.State == PodcastRowState.Played) return P.RowPlayedEstimate;
             if (vm.State == PodcastRowState.InProgress) return P.RowEstimateTall;
-            return lay.RowDescription && vm.Blurb.Length > 0 ? P.RowEstimateTall : P.RowEstimate;
+            return lay.RowDescription && (vm.Blurb.Length > 0 || vm.Title.Length == 0) ? P.RowEstimateTall : P.RowEstimate;
         }
 
         Element Template(BoundItemScope<ShowSlot> scope)
@@ -224,7 +227,7 @@ internal static partial class ClassicPodcastShow
             }
             var item = scope.Item;
             if (item.Peek().Kind == PodcastItemKind.Group && item.Peek().Part < 0) return Embed.Comp(() => new HeadSlot(host, item));
-            return Embed.Comp(() => new BodySlot(host, item));
+            return Embed.Comp(() => new BodySlot(host, scope));
         }
 
         /// <summary>A list item's gutters (the list column's side padding).</summary>
@@ -285,20 +288,36 @@ internal static partial class ClassicPodcastShow
         }
 
         /// <summary>[1] the rest of the cover column at Compact: it scrolls between the head and the list bar, cut at the head's band. Nothing from Small up.</summary>
+        /// <remarks>Its boundary eases from the skeleton's height to the column's. A title that lands meanwhile and takes a second line would move that glide's aim, and in its
+        /// last frames the list would step by the line: what the primary plays keeps the room it waits with until the column has opened. From then on another episode's title
+        /// can still take its place (the one the listener is in, which comes over the network while the others were on the disk), so the boundary eases as the label does.</remarks>
         sealed class ColumnSlot : Component
         {
+            readonly Signal<int> _over = new(0);
+            Action? _opened;
+            int _openings;
+            bool _pending, _bare;
+
             public override Element Render()
             {
                 var host = UseProps<SlotProps>().Host;
                 var lay = host._lay.Value;
                 ColorF accent = host._accent.Value;
+                var hv = host._head!.Value;
+                bool pending = hv.Load == PodcastLoad.Pending;
+                if (_pending && !pending && hv.Bare) _openings++;
+                _pending = pending;
+                UseTimeout(_opened ??= () => _over.SetIfChanged(_openings), P.OpeningMs, DepKey.From(_openings));
+                bool opening = _over.Value != _openings, lands = !opening && (hv.Bare || _bare);
+                _bare = hv.Bare;
                 return new BoxEl
                 {
                     Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, OnBoundsChanged = host._measureRest,
                     Children = !lay.Stacked ? [] :
                     [
-                        ClassicPodcastKit.Rest(host.Loads(host._head!.Value,
-                            (v, live) => ClassicPodcastKit.Column(v.Smart is { } s ? [UpLabel(s, accent), .. host.Rest(v, lay)] : [.. host.Rest(v, lay)]), says: false), lay.BandH)
+                        ClassicPodcastKit.Rest(host.Loads(hv,
+                            (v, live) => ClassicPodcastKit.Column(v.Smart is { } s ? [UpLabel(s, accent, holds: opening), .. host.Rest(v, lay)] : [.. host.Rest(v, lay)]), says: false)
+                            with { Layout = lands ? ClassicTierMotion.AnswerReflow : null }, lay.BandH)
                             // It goes at once: its slot closes with the crossing, and what faded of it would stand over the head, which fades there.
                             with { Exit = null },
                     ],
@@ -338,17 +357,24 @@ internal static partial class ClassicPodcastShow
         }
 
         /// <summary>An episode row, the "Load more" foot, the empty line, or the page's foot (More like this), between its gutters. It re-renders only when
-        /// its slot's SHAPE changes (the part, the kind): a recycled slot that rebinds to another episode re-renders the row alone (<see cref="RowItem"/>),
-        /// so a fast scroll realising many rows a frame pays for each row's content only.</summary>
-        sealed class BodySlot(PageHost host, IReadSignal<ShowSlot> item) : Component
+        /// its slot's SHAPE changes (the part, the kind, whether the row is its month's card): a recycled slot that rebinds to another episode re-renders the row
+        /// alone (<see cref="RowItem"/>), so a fast scroll realising many rows a frame pays for each row's content only.</summary>
+        sealed class BodySlot(PageHost host, BoundItemScope<ShowSlot> scope) : Component
         {
-            Func<(int Part, PodcastItemKind Kind)>? _shapeOf;
+            Func<(int Part, PodcastItemKind Kind, bool Lead)>? _shapeOf;
             RowItemProps? _row;
+            bool _lead, _eases;
+            int _form;
 
             public override Element Render()
             {
-                _shapeOf ??= () => (item.Value.Part, item.Value.Kind);
+                var item = scope.Item;
+                _shapeOf ??= () => (item.Value.Part, item.Value.Kind, item.Value.Lead);
                 var shape = UseComputed(_shapeOf).Value;
+                // The row turns into its month's card (or back) as the words land: the two are a declared swap, and the slot eases to the new height.
+                _eases = shape.Lead != _lead && host._landing!.Lands(scope.Index.Peek());
+                if (_eases && host._landing!.Swaps(scope.Index.Peek())) _form++;
+                _lead = shape.Lead;
                 var lay = host._lay.Value;
                 var p = host._p;
                 if (shape.Part == FootPart)
@@ -368,7 +394,10 @@ internal static partial class ClassicPodcastShow
                 }
                 Element body = shape.Kind switch
                 {
-                    PodcastItemKind.Row => Embed.Comp(_row ??= new RowItemProps(host, item), static () => new RowItem()),
+                    PodcastItemKind.Row => Embed.Comp(_row ??= new RowItemProps(host, scope), static () => new RowItem()) with
+                    {
+                        Key = "ep-form:" + _form, Enter = _form > 0 ? ClassicTierMotion.SwapFade : null, Exit = ClassicTierMotion.SwapFade,
+                    },
                     PodcastItemKind.More => new BoxEl
                     {
                         Key = "cp-more", Direction = 0, Justify = FlexJustify.Center, Padding = new Edges4(0f, P.SectionBottom, 0f, P.SectionBottom),
@@ -382,11 +411,14 @@ internal static partial class ClassicPodcastShow
                     },
                     _ => new BoxEl(),
                 };
-                return new BoxEl { Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, Padding = Gutters(lay), Children = [body] };
+                return new BoxEl
+                {
+                    Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, Padding = Gutters(lay), Layout = _eases ? ClassicTierMotion.AnswerReflow : null, Children = [body],
+                };
             }
         }
 
-        sealed record RowItemProps(PageHost Host, IReadSignal<ShowSlot> Item);
+        sealed record RowItemProps(PageHost Host, BoundItemScope<ShowSlot> Scope);
 
         /// <summary>The episode row of a row slot: ONE row per slot (a constant key), so a recycled slot re-renders its row for the new episode instead of
         /// mounting a new one.</summary>
@@ -397,9 +429,10 @@ internal static partial class ClassicPodcastShow
                 var p = UseProps<RowItemProps>();
                 var host = p.Host;
                 var lay = host._lay.Value;
-                var slot = p.Item.Value;
+                var slot = p.Scope.Item.Value;
                 return slot.Vm is { } vm
-                    ? ClassicPodcastKit.EpisodeRow(vm, lay, lay.RowDescription, host._accent.Value, host._verbs!, slot.Lead, slot.Numbered) with { Key = "ep-slot" }
+                    ? ClassicPodcastKit.EpisodeRow(vm, lay, lay.RowDescription, host._accent.Value, host._verbs!, slot.Lead, slot.Numbered,
+                        lands: host._landing!.Lands(p.Scope.Index.Peek())) with { Key = "ep-slot" }
                     : new BoxEl();
             }
         }
@@ -429,7 +462,8 @@ internal static partial class ClassicPodcastShow
             else if (lay.FilterMenu)
                 kids.Add(Swap("tb:filter-menu", true, Embed.Comp(_p, static () => new FilterMenu()) with { Key = "tb:filter-menu:host" }));
             else
-                kids.Add(Swap("tb:filters", true, Controls.Words.Rail(_words, _filterIx, () => accent.Value, onSelect: i => _p.SetFilter((PodcastFilter)i), fit: true)));
+                kids.Add(Swap("tb:filters", true, Controls.Words.Rail(_words, _filterIx, () => accent.Value, onSelect: i => _p.SetFilter((PodcastFilter)i), fit: true,
+                    shift: Design.Reveal.Shift)));
             if (lay.Stacked)
                 kids.Add(Controls.Named(Controls.IconAction(searching ? Icons.Cancel : Icons.Search, () => _searchOpen.Value = !_searchOpen.Peek(), size: lay.Target) with { Key = "tb:search" },
                     Loc.Get(Strings.Podcast.Pages.Search)));

@@ -30,6 +30,7 @@ using FluentGpu.Signals;
 using Wavee.Theming;
 using Wavee.Theming.Contracts;
 using Wavee.Theming.Roles;
+using Wavee.Themes.Common;
 using static FluentGpu.Dsl.Ui;
 using K = Wavee.Themes.Zune.ZunePodcastKit;
 using Z = Wavee.Themes.Zune.ZunePodcastRules;
@@ -63,6 +64,7 @@ internal static partial class ZunePodcastShow
         ListOptions<ShowSlot>? _listOptions;
         RepeatLayout? _listLayout;
         MeasuredStackVirtualLayout? _measured;
+        CommonRowsLanding? _landing;
         Func<int>? _pinnedOf;
         Memo<int>? _pinned;
         Func<BoundItemScope<ShowSlot>, Element>? _template;
@@ -95,7 +97,8 @@ internal static partial class ZunePodcastShow
             _measured ??= new MeasuredStackVirtualLayout(Z.RowEstimate, false, ExtentOf);
             _listLayout ??= RepeatLayout.Measured(_measured);
             _template ??= Template;
-            _listOptions ??= new ListOptions<ShowSlot>
+            _landing ??= new CommonRowsLanding(_p.View, _measured, _scroll, PrefixCount);
+            _listOptions ??= _landing.On(new ListOptions<ShowSlot>
             {
                 SelectionMode = ItemsSelectionMode.None,
                 Selector = SelectorVisual.None,
@@ -109,7 +112,7 @@ internal static partial class ZunePodcastShow
                     // The rows cut themselves at the pinned toolbar's lower edge, and at the pinned group header's while one shows: no band is painted.
                     ItemClipTopInset = Z.ToolbarH, ItemClipTopInsetSource = _clipInset,
                 },
-            };
+            });
             Element list = ItemsView.CreateBound<ShowSlot>(_items, _template, _listLayout.Value, _listOptions) with { Key = "podcast-list:" + _p.RouteKey };
             Element pinned = Embed.Comp(new SlotProps(this), static () => new PinnedHead()) with { Key = "show-pinned-head" };
             return new BoxEl
@@ -172,20 +175,20 @@ internal static partial class ZunePodcastShow
             };
         }
 
-        /// <summary>A row's seeded extent by its form: Compact's stacked row; else the lead, a played line, a row with its second line (the
+        /// <summary>A row's seeded extent by its form: Compact's lead and its stacked row; else the lead, a played line, a row with its second line (the
         /// description or the line in progress), a one-line row.</summary>
         float RowExtent(int k, ZunePodcastLayout lay)
         {
-            if (lay.Stacked) return Z.RowEstimate;
             var v = _p.View.Peek();
             if ((uint)k >= (uint)v.Items.Length) return Z.RowWideEstimate;
             var it = v.Items[k];
             if ((uint)it.Episode >= (uint)v.Episodes.Length) return Z.RowWideEstimate;
             var vm = v.Episodes[it.Episode];
+            if (lay.Stacked) return it.Lead && !vm.Trailer ? Z.RowLeadEstimate : Z.RowEstimate;
             if (vm.State == PodcastRowState.Played) return Z.RowPlayedEstimate;
             if (vm.State == PodcastRowState.InProgress) return Z.RowWideTall;
-            if (it.Lead && (uint)it.Episode < (uint)v.Episodes.Length && !v.Episodes[it.Episode].Trailer) return Z.RowLeadEstimate;
-            return lay.RowDescription && vm.Blurb.Length > 0 ? Z.RowWideTall : Z.RowWideEstimate;
+            if (it.Lead && !vm.Trailer) return Z.RowLeadEstimate;
+            return lay.RowDescription && (vm.Blurb.Length > 0 || vm.Title.Length == 0) ? Z.RowWideTall : Z.RowWideEstimate;
         }
 
         Element Template(BoundItemScope<ShowSlot> scope)
@@ -207,7 +210,7 @@ internal static partial class ZunePodcastShow
                 case 4: return Embed.Comp(new SlotProps(host), static () => new OtherSlot());
             }
             if (scope.Item.Peek().Kind == PodcastItemKind.Group) return Embed.Comp(() => new HeadSlot(host, scope.Item));
-            return Embed.Comp(() => new BodySlot(host, scope.Item));
+            return Embed.Comp(() => new BodySlot(host, scope));
         }
 
         /// <summary>A slot on the page column: the lead each side (the frame's gutter, or more past the 2400 cap) as the house's easing spacers
@@ -304,10 +307,8 @@ internal static partial class ZunePodcastShow
             public override Element Render()
             {
                 var host = UseProps<SlotProps>().Host;
-                _ = host._head!.Value;
-                _ = host._pivot.Value;
                 var lay = host._layS.Value;
-                return host.Column(K.Pivots("zp-pivots", host._pivotItems, host._pivotNow, host._select!, lay, 0f), bleed: true);
+                return host.Column(K.Pivots("zp-pivots", PivotsOf(host._head!.Value), host._snap!.Value.Pivot, host._select!, lay, 0f), bleed: true);
             }
         }
 
@@ -379,18 +380,28 @@ internal static partial class ZunePodcastShow
         }
 
         /// <summary>An episode row, the "load more" foot or the empty line.</summary>
-        sealed class BodySlot(PageHost host, IReadSignal<ShowSlot> item) : Component
+        sealed class BodySlot(PageHost host, BoundItemScope<ShowSlot> scope) : Component
         {
+            bool _lead;
+            int _form;
+
             public override Element Render()
             {
-                var slot = item.Value;
+                var slot = scope.Item.Value;
                 var lay = host._layS.Value;
                 var p = host._p;
+                // The row turns into its month's lead (or back) as the words land: the two are a declared swap.
+                bool lands = host._landing!.Lands(scope.Index.Peek());
+                if (slot.Lead != _lead && host._landing.Swaps(scope.Index.Peek())) _form++;
+                _lead = slot.Lead;
                 Element body = slot.Kind switch
                 {
                     // ONE row per slot (a constant key): a recycled slot re-renders its row for the new episode instead of mounting a new one.
                     PodcastItemKind.Row when slot.Vm is { } vm
-                        => K.EpisodeRow(vm, lay.RowDescription, lay.Stacked, host.Verbs, slot.Lead, slot.Numbered) with { Key = "ep" },
+                        => K.EpisodeRow(vm, lay.RowDescription, lay.Stacked, host.Verbs, slot.Lead, slot.Numbered, lands) with
+                        {
+                            Key = _form == 0 ? "ep" : "ep:" + _form, Enter = _form > 0 ? ZuneMotion.SwapFade : null, Exit = ZuneMotion.SwapFade,
+                        },
                     PodcastItemKind.More => new BoxEl
                     {
                         Key = "show-more", Direction = 0, Padding = new Edges4(0f, Z.MoreTop, 0f, 0f),

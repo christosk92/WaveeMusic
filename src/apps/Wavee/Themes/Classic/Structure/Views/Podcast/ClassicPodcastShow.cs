@@ -59,9 +59,10 @@ internal static partial class ClassicPodcastShow
         };
     }
 
-    sealed record HeadView(PodcastLoad Load, PodcastShowHead Head, PodcastSmart? Smart, ImmutableArray<PodcastCardVm> Similar, PodcastLedger Ledger);
+    /// <param name="Bare">The list stands and not every row has its words: the episodes' facts land after the page.</param>
+    sealed record HeadView(PodcastLoad Load, PodcastShowHead Head, PodcastSmart? Smart, ImmutableArray<PodcastCardVm> Similar, PodcastLedger Ledger, bool Bare);
 
-    static HeadView HeadOf(PodcastShowView v) => new(v.Load, v.Head, v.Smart, v.Similar, v.Ledger);
+    static HeadView HeadOf(PodcastShowView v) => new(v.Load, v.Head, v.Smart, v.Similar, v.Ledger, v.Episodes.Any(static e => e.Title.Length == 0));
 
     sealed partial class PageHost : Component
     {
@@ -225,7 +226,16 @@ internal static partial class ClassicPodcastShow
             return ClassicPodcastKit.Primary("cp-smart", label, glyph, accent, s.Accent, _p.PlaySmart, s.Kind == PodcastSmartKind.CaughtUp ? [] : s.Menu, lay.Target);
         }
 
-        static Element UpLabel(PodcastSmart s, ColorF accent) => ClassicPodcastKit.UpLabel(s.Why, s.EpisodeTitle, s.Sub, s.Progress, accent);
+        /// <summary>What the primary plays. The episode's words land after the page: the label waits as tall as its two lines, which every episode has. A title that takes one
+        /// more opens it, and what stands under it rides along; with <paramref name="holds"/> not yet.</summary>
+        static Element UpLabel(PodcastSmart s, ColorF accent, bool holds = false)
+        {
+            const float room = P.SubLine + P.LineHeight;
+            return ClassicPodcastKit.UpLabel(s.Why, s.EpisodeTitle, s.Sub, s.Progress, accent) with
+            {
+                Layout = ClassicTierMotion.AnswerReflow, MinHeight = s.EpisodeTitle.Length == 0 ? room : 0f, MaxHeight = holds ? room : float.NaN, ClipToBounds = holds,
+            };
+        }
 
         Element Commands(PodcastShowHead h, ClassicPodcastLayout lay)
         {
@@ -255,7 +265,16 @@ internal static partial class ClassicPodcastShow
                 new BoxEl
                 {
                     Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f,
-                    Children = [Body(Loc.Get(Strings.Podcast.Pages.Trailer)), Caption(h.TrailerSub) with { Color = Tok.TextSecondary, Wrap = TextWrap.Wrap, MaxLines = 2, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f }],
+                    Children =
+                    [
+                        Body(Loc.Get(Strings.Podcast.Pages.Trailer)),
+                        // How long it is lands after the page and can take the line to a second one: what stands beside and under it rides along.
+                        new BoxEl
+                        {
+                            Key = "cp-trailer:sub", Direction = 1, MinWidth = 0f, Layout = ClassicTierMotion.AnswerReflow,
+                            Children = [Caption(h.TrailerSub) with { Color = Tok.TextSecondary, Wrap = TextWrap.Wrap, MaxLines = 2, Trim = TextTrim.CharacterEllipsis, MinWidth = 0f }],
+                        },
+                    ],
                 },
             ],
         };
@@ -287,7 +306,24 @@ internal static partial class ClassicPodcastShow
             return new BoxEl
             {
                 Direction = 0, MinWidth = 0f, OnRealized = _capture,
-                Children = [b with { Children = [.. b.Children, Icon(Icons.ChevronDown, P.SplitChevron, Tok.TextSecondary)] }],
+                Children =
+                [
+                    b with
+                    {
+                        Layout = Design.Reveal.Shift,
+                        Children =
+                        [
+                            // The count lands with the episodes: the words open to it, and the chevron glides along with their edge. The clip stands a hair outside them, clear
+                            // of their ink.
+                            new BoxEl
+                            {
+                                Direction = 0, Shrink = 1f, MinWidth = 0f, ClipToBounds = true, Layout = Design.Reveal.Shift, Children = b.Children,
+                                Padding = new Edges4(P.InkAir, 0f, P.InkAir, 0f), Margin = new Edges4(-P.InkAir, 0f, -P.InkAir, 0f),
+                            },
+                            new BoxEl { Shrink = 0f, Layout = Design.Reveal.Shift, Children = [Icon(Icons.ChevronDown, P.SplitChevron, Tok.TextSecondary)] },
+                        ],
+                    },
+                ],
             };
         }
 

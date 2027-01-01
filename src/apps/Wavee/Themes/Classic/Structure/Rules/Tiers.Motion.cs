@@ -71,6 +71,11 @@ public static class ClassicTierMotion
     /// <summary><see cref="RowsReflow"/>'s damping: critical, so the height never overshoots its rows.</summary>
     const float RowsDamping = 1f;
 
+    /// <summary><see cref="HeightReflow"/> for a part whose content lands answer by answer (a podcast's rows): the height can change again while it still eases, and a
+    /// tween re-aims over the time it has left, a step where that is short. <see cref="RowsReflow"/>'s spring carries its speed into the new height; the window's drag
+    /// it leaves alone.</summary>
+    public static readonly LayoutTransition AnswerReflow = HeightReflow with { Dynamics = RowsReflow.Dynamics };
+
     /// <summary><see cref="HeightReflow"/> that keeps easing while the window is dragged (same curve and time): a block whose height a TIER steps (the
     /// unavailable bar's 50 to 58 at Compact) and whose slot follows it, so a crossing glides it instead of landing it in the resize's frame.</summary>
     public static readonly LayoutTransition HeightReflowLive = HeightReflow with { AnimateDuringResize = true };
