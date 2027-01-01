@@ -3,9 +3,9 @@
 // Concept `winui-podcast-v2.html` (theme=classic) "Classic: the cover column": every page is an album page.
 //
 //   Page(...)        the cover-tone ground under the page; from Small up a row of [the cover column (the rail's layer fill, its own scroller, as Classic's
-//                    detail rail) | the list column (the page's scroller)]; at Compact one scroller, the column stacked over the list, its first parts the
-//                    page's pinned head (`ClassicPodcastHead`). The two forms are a declared swap (`ClassicTierMotion.SwapFade`). A book's page takes them by its
-//                    own room, and there one opens as the other closes (`ClassicPodcastLayout.Slides`).
+//                    detail rail) | the list column (the page's scroller)]; at Compact, and where the page is too narrow for both, one scroller, the column
+//                    stacked over the list, its first parts the page's pinned head (`ClassicPodcastHead`). A page takes the two forms by its own room (`FormPage`):
+//                    one opens as the other closes (`FormTrade`), their parts a declared swap (`ClassicTierMotion.SwapFade`).
 //   Kind / Title / Sub / Line   the column's words: the kind line (a link where it has a hub) with its tags, the 28/36 title (22/28 for an episode),
 //                    the 14/20 secondary sub, the 12/18 lines.
 //   Ledger(...)      the listened bar: played, in progress, to go, new, each a segment drawn to its count, and its words under it.
@@ -76,11 +76,9 @@ internal static class ClassicPodcastKit
     /// <summary>The episode's and the book's page (see the file header). Beside the list the cover column is <paramref name="column"/> (no padding). Over it
     /// (<see cref="ClassicPodcastLayout.Stacked"/>) that is null, <paramref name="head"/> (<see cref="ClassicPodcastHead.Of"/>) is pinned to the top of the one scroller, and what follows it of the
     /// column (<paramref name="rest"/>) scrolls under its band with the list column's content, <paramref name="main"/> (no padding).
-    /// <paramref name="scroll"/> is the list scroller's handle (stacked: the one scroller's). ONE tree at every tier: the list scroller, the pinned box and
-    /// the list keep their places (and the scroll) across a crossing, and the column's parts are a declared swap. On a page whose forms trade places in motion
-    /// (<see cref="ClassicPodcastLayout.Slides"/>) <paramref name="trade"/> says that they are, and how.</summary>
-    public static Element Page(string key, ClassicPodcastLayout lay, uint tone, Element? column, Element head, Element? rest, Element main, ScrollHandle scroll,
-        FormTrade trade = FormTrade.None)
+    /// ONE tree at every tier: the list scroller (<paramref name="page"/>'s), the pinned box and the list keep their places (and the scroll) across a crossing, and the
+    /// column's parts are a declared swap.</summary>
+    public static Element Page(string key, ClassicPodcastLayout lay, uint tone, Element? column, Element head, Element? rest, Element main, FormPage page)
     {
         BoxEl mainBox = new()
         {
@@ -88,23 +86,7 @@ internal static class ClassicPodcastKit
             Padding = new Edges4(lay.MainPad, 0f, lay.MainPad, P.MainFoot + R.Space.DockReserve), Children = [main],
         };
         if (lay.Stacked) mainBox = mainBox.StickyClip(lay.BandH);
-        Element place = CommonShyHead.Pin("cp-head-place", head, lay.Slides ? PageScope : null);
-        Element[] over = rest is null ? [place] : [place, Rest(rest, lay.BandH)];
-        // On a book's page what stands over the list is one box (beside the cover column: the list's top space). It opens and closes whole, and the list rides its
-        // foot; over a list that is scrolled it opens out of sight, and the scroller holds the line that is read. Between two trades it has no motion of its own: a part in
-        // it that grows carries the list itself, as at Compact.
-        if (lay.Slides)
-            over =
-            [
-                new BoxEl
-                {
-                    Key = "cp-over", Direction = 1, MinWidth = 0f, MinHeight = P.ColumnPadTop, Children = over,
-                    // Closed, it cuts what still fades in it: the head in the band, which would stand on the rows that come out from under it.
-                    ClipToBounds = !lay.Stacked,
-                    Layout = trade == FormTrade.Seen ? ClassicTierMotion.Resize : null,
-                },
-            ];
-        Element body = new BoxEl { Direction = 1, MinWidth = 0f, Children = [.. over, mainBox] };
+        Element body = new BoxEl { Direction = 1, MinWidth = 0f, Children = [Over(lay, head, rest, P.ColumnPadTop, page.Glide), mainBox] };
         return ListPage(key, lay, tone, column is null ? null : new BoxEl
             {
                 Key = "cp-column-wide", Direction = 1, Gap = P.ColumnGap, MinWidth = 0f, Enter = ClassicTierMotion.SwapFade, Exit = ClassicTierMotion.SwapFade,
@@ -112,22 +94,98 @@ internal static class ClassicPodcastKit
             },
             ScrollView(body) with
             {
-                Key = "cp-scroll:" + key, ScrollKey = "cp-scroll:" + key, Grow = 1f, Basis = 0f, MinWidth = 0f, MinHeight = 0f, Handle = scroll,
+                Key = "cp-scroll:" + key, ScrollKey = "cp-scroll:" + key, Grow = 1f, Basis = 0f, MinWidth = 0f, MinHeight = 0f, Handle = page.Scroll,
                 EdgeCues = ScrollEdgeCues.None,
                 // The scroller picks the line it holds a frame before it has to: beside the cover column it always has one. With the cover over the list it holds only
                 // while that opens; what grows there later moves the list in motion.
-                Anchoring = lay.Slides && trade == (lay.Stacked ? FormTrade.Unseen : FormTrade.None),
+                Anchoring = page.Trade == (lay.Stacked ? FormTrade.Unseen : FormTrade.None),
             });
     }
 
-    /// <summary>The two forms of a page trading places in motion (<see cref="Page"/>).</summary>
+    /// <summary>The two forms of a page trading places (<see cref="FormPage"/>).</summary>
     public enum FormTrade : byte
     {
         None,
         /// <summary>What stands over the list opens or closes, and the list rides its foot.</summary>
         Seen,
-        /// <summary>It opens over a list that is scrolled, out of sight: there at once, and the scroller holds the line that is read.</summary>
+        /// <summary>It does so over a list that is scrolled, out of sight: there at once, and the scroller holds the line that is read.</summary>
         Unseen,
+    }
+
+    /// <summary>A podcast page (the show, the episode, the audiobook), which takes one of its two forms by its own room: the cover column beside its list, or over it where
+    /// the page is too narrow for both. Its render asks for its record first, in every pass (<see cref="Form"/>).</summary>
+    public abstract class FormPage : Component
+    {
+        /// <summary>The page's scroller: the list's.</summary>
+        public readonly ScrollHandle Scroll = new();
+        readonly Signal<int> _traded = new(0);
+        readonly Func<float> _seed;
+        readonly Action _tradeOver;
+        readonly LayoutTransition _glide;
+        readonly float _tradeMs;
+        IReadSignal<ThemeFacts> _facts = null!;
+        IReadSignal<Size2> _window = null!;
+        bool _column;
+        bool? _stacked;
+
+        /// <param name="glide">How the box over the list opens and closes in view, and <paramref name="ms"/>: when that is over. A column whose words break anew as it gets wider
+        /// changes its height on the way: that takes a spring.</param>
+        protected FormPage(LayoutTransition glide, float ms)
+        {
+            (_glide, _tradeMs) = (glide, ms);
+            _seed = () => ClassicPodcastTiers.FormSeed(_facts.Peek().Tiers, _window.Peek().Width, _column);
+            _tradeOver = () =>
+            {
+                if (Trade == FormTrade.None) return;
+                Trade = FormTrade.None;
+                _traded.Value++;
+            };
+        }
+
+        /// <summary>The two forms are trading places, and how: from the render that finds a new one until their glide is over.</summary>
+        public FormTrade Trade { get; private set; }
+
+        /// <summary>The motion of the box over the list while they do so in view.</summary>
+        public LayoutTransition? Glide => Trade == FormTrade.Seen ? _glide : null;
+
+        /// <summary>The page's record in the form its width gives it, by <paramref name="ladder"/> (in the library's column by that column's own).</summary>
+        /// <remarks>Its own width, not the facts': a panel sliding open beside it changes the form once, at the width it lands on, and a crossing commits with its "before"
+        /// captured, so the parts glide. It comes a frame after the window's tier or the navigation pane: on the frame the content card starts to glide it holds back the
+        /// motion of all that is in it, and the forms would swap at once.</remarks>
+        protected ClassicPodcastLayout Form(TierLadder ladder)
+        {
+            _facts = TierContext.DrawnIn(UseContext(ThemeFactsContext.Signal));
+            var facts = _facts.Value.Tiers;
+            _window = UseContextSignal(Viewport.Size);
+            _column = UseContext(PodcastPagePlace.Embedded);
+            var room = UseStructureWidth(P.RoomStep);
+            int form = UseTier(_column ? ClassicPodcastTiers.ColumnForm : ladder, TierSource.Measured(room, _seed)).Value;
+            var lay = ClassicPodcastTiers.Page(in facts, form);
+            _ = _traded.Value;
+            if (_stacked is { } was && was != lay.Stacked) Trade = OutOfSight(lay.Stacked) ? FormTrade.Unseen : FormTrade.Seen;
+            _stacked = lay.Stacked;
+            UseTimeout(_tradeOver, _tradeMs, DepKey.From(lay.Stacked ? 1 : 0));
+            return lay;
+        }
+
+        /// <summary>Whether what stands over the list <paramref name="opens"/> or closes where nobody sees it. A page whose sections stand in a plain scroller: where the list's
+        /// top space is scrolled away as it opens. Changed back before the glide is over, the forms glide back; and what closes above the view the engine puts away itself.</summary>
+        protected virtual bool OutOfSight(bool opens) => opens && Trade == FormTrade.None && Scroll.Offset.Peek() > P.ColumnPadTop;
+    }
+
+    /// <summary>What stands over a page's list, in one box: the pinned <paramref name="head"/> and the <paramref name="rest"/> of the column. Beside the cover column it holds
+    /// nothing and is the list's top space, <paramref name="air"/> tall.</summary>
+    /// <remarks>It opens and closes whole, and the list rides its foot (<paramref name="glide"/>); over a list that is scrolled it does so out of sight, and the scroller holds
+    /// the line that is read. Between two trades it has no motion of its own: a part in it that grows carries the list itself. Closed, it cuts what still fades in it: the head in
+    /// the band, which would stand on the rows that come out from under it.</remarks>
+    public static BoxEl Over(ClassicPodcastLayout lay, Element head, Element? rest, float air, LayoutTransition? glide)
+    {
+        Element place = CommonShyHead.Pin("cp-head-place", head, PageScope);
+        return new BoxEl
+        {
+            Key = "cp-over", Direction = 1, MinWidth = 0f, MinHeight = air, ClipToBounds = !lay.Stacked, Layout = glide,
+            Children = rest is null ? [place] : [place, Rest(rest, lay.BandH)],
+        };
     }
 
     /// <summary>What follows the pinned head of a column that stands over the list: cut at the foot of its <paramref name="band"/>, on the column's layer fill, which goes on
@@ -151,10 +209,9 @@ internal static class ClassicPodcastKit
     /// <summary>The primary over what stands right under it (what it plays, how far), in a column beside the list.</summary>
     public static Element Up(string key, params Element[] parts) => new BoxEl { Key = key, Direction = 1, Gap = P.UpGap, MinWidth = 0f, Children = parts };
 
-    /// <summary>The show page's form of <see cref="Page"/>: the list column is ONE virtualised list (the page's scroller at every tier). From Small up the
-    /// cover column stands beside it in its frame; at Compact the frame is empty and hidden and the list's first items carry the column. One row at
-    /// every tier, so a crossing never re-parents the list (its scroll and its mounted rows survive). Where the two forms trade places in motion
-    /// (<see cref="ClassicPodcastLayout.Slides"/>) the frame stays and closes to no width instead.</summary>
+    /// <summary>The show page's form of <see cref="Page"/>: the list column is ONE virtualised list (the page's scroller at every tier). The cover column stands beside it
+    /// in its frame, or the frame is empty and closed to no width and the list's first item carries the column. One row at every tier, so a crossing never re-parents the
+    /// list (its scroll and its mounted rows survive).</summary>
     public static Element ListPage(string key, ClassicPodcastLayout lay, uint tone, Element? column, Element list)
     {
         Element? held = column is null ? null : ScrollView(new BoxEl
@@ -165,9 +222,9 @@ internal static class ClassicPodcastKit
         }) with { Key = "cp-column-scroll:" + key, Grow = 1f, MinHeight = 0f, EdgeCues = ScrollEdgeCues.None };
         // A column that closes keeps what it holds while it does: the scroller fades out whole. One that opens uncovers it: it is as wide as it will be from the first frame,
         // so nothing in it wraps anew on the way.
-        if (lay.Slides && held is not null)
+        if (held is not null)
             held = new BoxEl { Key = "cp-column-held", Direction = 1, Grow = 1f, MinWidth = lay.ColumnW, MinHeight = 0f, Exit = ClassicTierMotion.SwapFade, Children = [held] };
-        return new BoxEl
+        Element row = new BoxEl
         {
             Key = "cp-page:" + key, Direction = 0, Grow = 1f, MinWidth = 0f, MinHeight = 0f, ClipToBounds = true, Fill = Ground(tone), AlignItems = FlexAlign.Stretch,
             ScrollScope = PageScope,
@@ -175,13 +232,16 @@ internal static class ClassicPodcastKit
             [
                 new BoxEl
                 {
-                    Key = "cp-column", Direction = 1, Width = lay.Stacked ? 0f : lay.ColumnW, Visible = !lay.Stacked || lay.Slides, Shrink = 0f, MinHeight = 0f, ClipToBounds = true,
-                    Fill = Tok.FillLayerDefault, Layout = lay.Slides ? ClassicTierMotion.WidthReflow : null,
+                    Key = "cp-column", Direction = 1, Width = lay.ColumnW, Shrink = 0f, MinHeight = 0f, ClipToBounds = true,
+                    Fill = Tok.FillLayerDefault, Layout = ClassicTierMotion.WidthReflow,
                     Children = held is null ? [] : [held],
                 },
                 list,
             ],
         };
+        // The page picks its form from the width of this box (FormPage), not of the row: while the column in it slides, the engine answers for the row, and all in it, with the
+        // width they land at, and a window that is resized again in that time would not be heard.
+        return new BoxEl { Direction = 1, Grow = 1f, MinWidth = 0f, MinHeight = 0f, Children = [row] };
     }
 
     // ══ 2. THE COLUMN'S WORDS ═══════════════════════════════════════════════════════════════════════════════════════════════
@@ -600,15 +660,16 @@ internal static class ClassicPodcastKit
     /// <summary>One episode row (see the file header), keyed <c>ep:</c> + the id.</summary>
     /// <remarks><paramref name="lead"/>: the list's lead row (the newest episode, not started): a headline. <paramref name="numbered"/>: the show
     /// numbers its episodes, so the row keeps the numeral lane. <paramref name="lands"/>: the episode's words come to a row that already stands: where they need more
-    /// room than it kept, it grows to it and its buttons glide along.</remarks>
+    /// room than it kept, it grows to it and its buttons glide along. <paramref name="eases"/>: the row gets wider or narrower at once with the page, and the words of a card
+    /// break into other lines: it eases to their height.</remarks>
     public static Element EpisodeRow(PodcastEpisodeVm vm, ClassicPodcastLayout lay, bool description, ColorF accent, ClassicRowVerbs verbs,
-        bool lead = false, bool numbered = false, bool lands = false)
-        => Embed.Comp(new RowProps(vm, lay.Stacked, description, accent, verbs, lead, numbered, lands), static () => new RowHost()) with { Key = "ep:" + vm.Id };
+        bool lead = false, bool numbered = false, bool lands = false, bool eases = false)
+        => Embed.Comp(new RowProps(vm, lay.Compact, description, accent, verbs, lead, numbered, lands, eases), static () => new RowHost()) with { Key = "ep:" + vm.Id };
 
-    sealed record RowProps(PodcastEpisodeVm Vm, bool Compact, bool Description, ColorF Accent, ClassicRowVerbs Verbs, bool Lead, bool Numbered, bool Lands)
+    sealed record RowProps(PodcastEpisodeVm Vm, bool Compact, bool Description, ColorF Accent, ClassicRowVerbs Verbs, bool Lead, bool Numbered, bool Lands, bool Eases)
     {
         public bool Equals(RowProps? o) => o is not null && Vm.Equals(o.Vm) && Compact == o.Compact && Description == o.Description
-            && Accent.Equals(o.Accent) && ReferenceEquals(Verbs, o.Verbs) && Lead == o.Lead && Numbered == o.Numbered && Lands == o.Lands;
+            && Accent.Equals(o.Accent) && ReferenceEquals(Verbs, o.Verbs) && Lead == o.Lead && Numbered == o.Numbered && Lands == o.Lands && Eases == o.Eases;
         public override int GetHashCode() => HashCode.Combine(Vm.Id, Compact, Description, Lead, Numbered);
     }
 
@@ -773,7 +834,7 @@ internal static class ClassicPodcastKit
             BoxEl row = new()
             {
                 Key = "ep", Direction = 1, MinWidth = 0f, Focusable = true, Role = AutomationRole.Button, Cursor = CursorId.Hand,
-                Layout = p.Lands ? ClassicTierMotion.AnswerReflow : null, Corners = lead ? CornerRadius4.All(P.LeadCardRadius) : Radii.ControlAll,
+                Layout = p.Lands || p.Eases ? ClassicTierMotion.AnswerReflow : null, Corners = lead ? CornerRadius4.All(P.LeadCardRadius) : Radii.ControlAll,
                 // The plate bleeds into the gutter: the row's words (the card's cover) stand on the column line the list bar and the group labels
                 // stand on. The card keeps a little air above and under it.
                 Margin = p.Compact ? new Edges4(-P.RowPadCompact, lead ? P.LeadCardTop : 0f, -P.RowPadCompact, lead ? P.LeadCardBottom : 0f)

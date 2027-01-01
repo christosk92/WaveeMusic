@@ -4,20 +4,27 @@
 // so only the items on screen mount (a show of 500 episodes scrolls and filters at the cost of what is visible). Classic's form of the WinUI plan:
 //
 //   ZStack (the list column)
-//   ├─ ItemsView (the list column's scroller)   items = 3 prefix + Items + 1 foot
-//   │  ├─ [0] the page's pinned head at Compact: the cover column down to the primary, and the 56 band it travels into (RAW: the slot is the sticky
-//   │  │      box); nothing from Small up (the column stands in its frame beside the list)
-//   │  ├─ [1] the rest of the cover column at Compact, cut at that band; nothing from Small up
-//   │  ├─ [2] the list bar: a sticky band under the head's (filters, search, sort); it paints no plate
-//   │  ├─ [3..] Items: a lowercase group label · an episode row (a click opens its episode) · Load more · the empty line
+//   ├─ ItemsView (the list column's scroller)   items = 2 prefix + Items + 1 foot
+//   │  ├─ [0] the cover column where it stands over the list, in one box (`ClassicPodcastKit.Over`): the page's pinned head (the column down to the primary, and
+//   │  │      the 56 band it travels into), and the rest of it, cut at that band; nothing while the column stands in its frame beside the list
+//   │  ├─ [1] the list bar: a sticky band under the head's (filters, search, sort); it paints no plate
+//   │  ├─ [2..] Items: a lowercase group label · an episode row (a click opens its episode) · Load more · the empty line
 //   │  └─ [last] the foot: More like this and the page's foot room
 //   └─ the pinned group label: an overlay under the list bar naming the group the list is in at that line (the list's own measured layout says which
 //      item sits there). It paints no plate either: the rows cut themselves at the list bar's lower edge, and at the label's while one shows (the
 //      list's live item clip), so what is behind the page shows through both
 //
 // Every slot reads the tier record from `_lay` (a signal the page writes on render), so a crossing re-pads the slots in place.
+//
+// WHEN THE TWO FORMS TRADE PLACES (`ClassicPodcastKit.FormPage`) the cover column closes and opens through layout, and the rows widen and narrow with it. Up and down:
+//   · At the page's top the box over the list opens, and the list rides its foot.
+//   · While any of it is in view it closes as far as what stands in view of it: the list bar glides to the top of the page and the rows with it. What is left of the box is
+//     out of sight then, and goes in one step; the list holds its rows. So the rows you saw are the rows you see.
+//   · In a list that is scrolled past it, it opens and closes out of sight, and the list keeps its rows under its bar. The bar stands a band lower or higher: the whole list
+//     glides there.
 
 using System.Collections.Immutable;
+using FluentGpu.Animation;
 using FluentGpu.Controls;
 using FluentGpu.Dsl;
 using FluentGpu.Foundation;
@@ -36,8 +43,8 @@ namespace Wavee.Themes.Classic;
 
 internal static partial class ClassicPodcastShow
 {
-    /// <summary>One slot's item: a part of the page (0 the pinned head, 1 the rest of the stacked column, 2 the list bar, 3 the foot) or a list item resolved against the snapshot. Records
-    /// compare by value, so a slot whose episode did not change does not re-render when the list around it does.</summary>
+    /// <summary>One slot's item: a part of the page (0 what stands over the list, 1 the list bar, 2 the foot) or a list item resolved against the snapshot. Records compare by
+    /// value, so a slot whose episode did not change does not re-render when the list around it does.</summary>
     sealed record ShowSlot(int Part, PodcastItemKind Kind, PodcastGroup? Group, PodcastEpisodeVm? Vm, bool First, bool Lead = false, bool Numbered = false)
     {
         public static readonly ShowSlot None = new(-1, PodcastItemKind.Empty, null, null, false);
@@ -45,13 +52,16 @@ internal static partial class ClassicPodcastShow
 
     sealed partial class PageHost
     {
-        const int PrefixCount = 3, HeadPart = 0, RestPart = 1, BarPart = 2, FootPart = 3;
+        const int PrefixCount = 2, OverPart = 0, BarPart = 1, FootPart = 2;
 
         readonly Signal<ClassicPodcastLayout> _lay = new(ClassicPodcastTiers.Standard);
         readonly Signal<ColorF> _accent = new(ColorF.Transparent);
-        readonly Signal<float> _headH = new(0f), _restH = new(0f);
+        /// <summary>How the box over the list trades places with the column beside it, and how tall it stays until that is over: what of it is scrolled out of view.</summary>
+        readonly Signal<(ClassicPodcastKit.FormTrade Trade, LayoutTransition? Glide, float Kept)> _over = new(default);
         readonly Signal<int> _filterIx = new(0);
         readonly Signal<bool> _barStuck = new(false), _searchOpen = new(false);
+        /// <summary>The page takes another form in this frame: until it is laid out, the scroll and the heights of the list do not belong together.</summary>
+        readonly Signal<bool> _turns = new(false);
         BoundItemsSource<ShowSlot>? _items;
         ListOptions<ShowSlot>? _listOptions;
         RepeatLayout? _listLayout;
@@ -62,28 +72,35 @@ internal static partial class ClassicPodcastShow
         Memo<int>? _pinned;
         Func<float>? _clipInsetOf;
         Memo<float>? _clipInset;
-        Action<RectF>? _measureHead, _measureRest;
+        Action<RectF>? _measureOver, _starts;
+        Action<NodeHandle>? _listRealized;
         Func<ShyStage, Element>? _openHead;
         Func<ClassicPodcastHead.Says>? _headSays;
         Controls.Words.Word[]? _words;
         ClassicRowVerbs? _verbs;
         IOverlayService? _overlay;
         OverlayHandle? _jump;
-        Action? _sync, _keepRows;
-        float _band = float.NaN, _ran;
+        Action? _sync, _follow, _turned;
+        NodeHandle _list;
+        float _band = float.NaN, _lowers, _rest, _stays, _stands, _overH, _kept;
+        int _group = -1, _first, _places;
+        bool _laid;
 
         /// <summary>The list's hooks and cells (called by the page's render, in a stable order).</summary>
         void UseList(ClassicPodcastLayout lay, ColorF accent)
         {
             _lay.SetIfChanged(lay);
             _accent.SetIfChanged(accent);
-            if (lay.BandH != _band) _ran = UnderBar();
-            UseLayoutEffect(_keepRows ??= KeepRows, lay.BandH);
+            if (Trade != ClassicPodcastKit.FormTrade.Seen) _kept = 0f;
+            if (lay.BandH != _band) Trades(lay);
+            _over.SetIfChanged((Trade, Glide, _kept));
+            UseLayoutEffect(_follow ??= Follow, lay.BandH);
+            UseEffect(_turned ??= () => _turns.Value = _laid = false, lay.BandH);
             _overlay = UseContext(Overlay.Service);
             _sync ??= () => _filterIx.SetIfChanged((int)_p.Filter.Value);
             UseEffect(_sync);
-            _measureHead ??= r => { if (r.H > 1f && MathF.Abs(r.H - _headH.Peek()) > 0.5f) _headH.Value = r.H; };
-            _measureRest ??= r => { if (r.H > 1f && MathF.Abs(r.H - _restH.Peek()) > 0.5f) _restH.Value = r.H; };
+            _measureOver ??= r => { if (_lay.Peek().Stacked && r.H > 1f) _overH = r.H; };
+            _starts ??= Starts;
             _openHead ??= OpenHead;
             _headSays ??= HeadSays;
             _verbs ??= new ClassicRowVerbs
@@ -99,16 +116,54 @@ internal static partial class ClassicPodcastShow
         }
 
         /// <summary>How far the rows have run under the pinned list bar.</summary>
-        float UnderBar() => _measured is { } m && float.IsFinite(_band) ? MathF.Max(0f, (float)_scroll.OffsetNow - (m.OffsetOf(BarPart, 0f) - _band)) : 0f;
+        float UnderBar() => _measured is { } m && float.IsFinite(_band) ? MathF.Max(0f, (float)Scroll.OffsetNow - (m.OffsetOf(BarPart, 0f) - _band)) : 0f;
 
-        /// <summary>The head's band comes and goes with a crossing, and the list bar moves down and up with it. The list keeps its rows where they stand in the window,
-        /// so they would run under the bar, or out from under it: they move with the bar.</summary>
-        void KeepRows()
+        /// <summary>A trade that is taken back before it is over goes back the way it came.</summary>
+        protected override bool OutOfSight(bool opens)
+            => Trade != ClassicPodcastKit.FormTrade.None ? Trade == ClassicPodcastKit.FormTrade.Unseen : opens ? Scroll.OffsetNow > 0.0 : UnderBar() > 0f;
+
+        /// <summary>The page takes another form in this render. The box over the list gets another height, and the list, as it is laid out, holds the first row that is whole: so the scroll
+        /// is put where that brings it to its place. (Put there afterwards, the rows would hop: a card that breaks into other lines counts by the row that is held.)</summary>
+        void Trades(ClassicPodcastLayout lay)
         {
-            float band = _lay.Peek().BandH, grown = band - _band;
-            _band = band;
-            if (grown > 0f) _scroll.ShiftFrame(-MathF.Min(UnderBar(), grown));
-            else if (grown < 0f) _scroll.ShiftFrame(MathF.Min(_ran, -grown));
+            (_lowers, _band) = (lay.BandH - _band, lay.BandH);
+            if (Trade == ClassicPodcastKit.FormTrade.None) return;
+            _turns.Value = true;
+            float at = (float)Scroll.OffsetNow;
+            bool seen = Trade == ClassicPodcastKit.FormTrade.Seen;
+            _kept = seen && !lay.Stacked ? at : 0f;
+            _stays = at;
+            // In view the scroll stays. Out of sight the rows go with their bar. What the scroll has no room for yet at either end of the list follows when that is laid out.
+            _rest = at <= _lowers ? -_lowers : MathF.Max(0f, at - _lowers - (float)Scroll.MaxOffset);
+            // Where the first row under the bar stands when the glide starts.
+            _places = _measured!.ItemCount;
+            _first = _measured.IndexAt(at + lay.BandH - _lowers + P.ListBarH, 0f) + 1;
+            _stands = _measured.OffsetOf(_first, 0f) - at + _lowers;
+            if (seen) Scroll.ShiftFrame((lay.Stacked ? 0f : _measured.OffsetOf(BarPart, 0f)) - at);
+            else Scroll.ShiftFrame(-_lowers - _rest);
+        }
+
+        /// <summary>The list is laid out in the new form. Out of sight the bar stands a band lower or higher than it did, and the rows with it: all of the list glides there. What stands
+        /// over the page's top meanwhile is the band.</summary>
+        void Follow()
+        {
+            if (Trade == ClassicPodcastKit.FormTrade.Seen) Scroll.ShiftFrame(_stays - Scroll.OffsetNow);
+            if (Trade != ClassicPodcastKit.FormTrade.Unseen) return;
+            Scroll.ShiftFrame(_rest);
+            _laid = _measured!.ItemCount == _places;   // not where the episodes land in this very frame
+            if (Context.Anim is { } anim && Context.Scene is { } scene && scene.IsLive(_list))
+                anim.SeedValue(_list, AnimChannel.TranslateY, 0f, ClassicTierMotion.AnswerShift, from: scene.Paint(_list).LocalTransform.Dy - _lowers);
+            // At the list's end they cannot: with its foot in view the list glides back to where it ends (without the room under the foot, and what it reaches below the page).
+            int foot = PrefixCount + _p.View.Peek().Items.Length;
+            double view = Scroll.Viewport - Math.Max(0f, _lowers), end = _measured.OffsetOf(foot + 1, 0f) - view - view;
+            if (_measured.OffsetOf(foot, 0f) < Scroll.OffsetNow + view && Scroll.OffsetNow > end) Scroll.ScrollTo(Math.Max(0.0, end));
+        }
+
+        /// <summary>A card stands at the height it eases from: the list is laid out for that once more in this frame. A card that the top edge had cut by less than it loses was whole in
+        /// the meantime, and the list held it instead of the rows under it, which would stand lower now by what it loses. So the first row under the bar is put where it stood.</summary>
+        void Starts(RectF _)
+        {
+            if (_laid) Scroll.ShiftFrame(_measured!.OffsetOf(_first, 0f) - _stands - Scroll.OffsetNow);
         }
 
         /// <summary>The list column: the virtualised list and the pinned group label over it.</summary>
@@ -118,7 +173,7 @@ internal static partial class ClassicPodcastShow
             _measured ??= new MeasuredStackVirtualLayout(P.RowEstimate, false, ExtentOf);
             _listLayout ??= RepeatLayout.Measured(_measured);
             _template ??= Template;
-            _landing ??= new CommonRowsLanding(_p.View, _measured, _scroll, PrefixCount);
+            _landing ??= new CommonRowsLanding(_p.View, _measured, Scroll, PrefixCount);
             _listOptions ??= _landing.On(new ListOptions<ShowSlot>
             {
                 SelectionMode = ItemsSelectionMode.None,
@@ -128,7 +183,7 @@ internal static partial class ClassicPodcastShow
                 PersistentPrefixCount = PrefixCount,
                 Scroll = new ScrollOptions
                 {
-                    ScrollKey = "cp-scroll:" + _p.RouteKey, Handle = _scroll, AutoEdgeFade = false, EdgeCues = ScrollEdgeCues.None,
+                    ScrollKey = "cp-scroll:" + _p.RouteKey, Handle = Scroll, AutoEdgeFade = false, EdgeCues = ScrollEdgeCues.None,
                     // The rows cut themselves at the pinned list bar's lower edge, and at the pinned group label's while one shows: neither paints a
                     // plate, so what is behind the page shows through both.
                     ItemClipTopInsetSource = _clipInset,
@@ -137,7 +192,9 @@ internal static partial class ClassicPodcastShow
             Element list = ItemsView.CreateBound<ShowSlot>(_items!, _template!, _listLayout!.Value, _listOptions) with { Key = "cp-list:" + _p.RouteKey };
             return new BoxEl
             {
-                Key = "cp-list-z", ZStack = true, Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, MinHeight = 0f,
+                Key = "cp-list-z", ZStack = true, Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, MinHeight = 0f, OnRealized = _listRealized ??= h => _list = h,
+                // While the list glides down from a band higher it reaches as far below the page, so its foot stays covered.
+                Margin = new Edges4(0f, 0f, 0f, Trade == ClassicPodcastKit.FormTrade.Unseen ? -lay.BandH : 0f),
                 Children =
                 [
                     list,
@@ -184,8 +241,7 @@ internal static partial class ClassicPodcastShow
         float ExtentOf(int i)
         {
             var lay = _lay.Peek();
-            if (i == HeadPart) return !lay.Stacked ? 0f : _headH.Peek() > 0f ? _headH.Peek() : P.HeadEstimate;
-            if (i == RestPart) return !lay.Stacked ? 0f : _restH.Peek() > 0f ? _restH.Peek() : P.ColumnEstimate;
+            if (i == OverPart) return !lay.Stacked ? _kept : _overH > 0f ? _overH : P.OverEstimate;
             if (i == BarPart) return P.ListBarH;
             return KindAt(i) switch
             {
@@ -206,7 +262,7 @@ internal static partial class ClassicPodcastShow
             if ((uint)it.Episode >= (uint)v.Episodes.Length) return P.RowEstimate;
             var vm = v.Episodes[it.Episode];
             if (it.Lead && !vm.Trailer) return P.RowLeadEstimate;
-            if (lay.Stacked) return P.RowEstimate;
+            if (lay.Compact) return P.RowEstimate;
             if (vm.State == PodcastRowState.Played) return P.RowPlayedEstimate;
             if (vm.State == PodcastRowState.InProgress) return P.RowEstimateTall;
             return lay.RowDescription && (vm.Blurb.Length > 0 || vm.Title.Length == 0) ? P.RowEstimateTall : P.RowEstimate;
@@ -218,10 +274,7 @@ internal static partial class ClassicPodcastShow
             var host = this;
             switch (i)
             {
-                case HeadPart:
-                    // RAW: the pinned box must be the slot itself.
-                    return CommonShyHead.Pin("cp-head-place", Embed.Comp(new SlotProps(host), static () => new ShowHead()));
-                case RestPart: return Embed.Comp(new SlotProps(host), static () => new ColumnSlot());
+                case OverPart: return Embed.Comp(new SlotProps(host), static () => new OverSlot());
                 case BarPart:
                     return new BoxEl { Key = "cp-listbar-place", Direction = 1, Height = P.ListBarH, MinWidth = 0f, Children = [Embed.Comp(new SlotProps(host), static () => new ListBarSlot())] };
             }
@@ -230,15 +283,21 @@ internal static partial class ClassicPodcastShow
             return Embed.Comp(() => new BodySlot(host, scope));
         }
 
-        /// <summary>A list item's gutters (the list column's side padding).</summary>
-        static Edges4 Gutters(ClassicPodcastLayout lay) => new(lay.MainPad, 0f, lay.MainPad, 0f);
+        /// <summary>A list item's gutters (the list column's side padding). They are narrower where the cover stands over the list. The one at the item's end is a box, whose width
+        /// eases as the two forms trade places: a padding lands at once, and the buttons there would step by the difference.</summary>
+        static Edges4 Gutter(ClassicPodcastLayout lay) => new(lay.MainPad, 0f, 0f, 0f);
+
+        /// <inheritdoc cref="Gutter"/>
+        static BoxEl EndGutter(ClassicPodcastLayout lay) => new() { Width = lay.MainPad, Shrink = 0f, HitTestVisible = false, Layout = ClassicTierMotion.WidthReflow };
 
         /// <summary>The group the list is in at the line under the pinned list bar (-1: the bar is not pinned, or the line is above the first label). A
-        /// memo over the offset: the pinned label re-renders only when the group changes.</summary>
-        int PinnedGroup()
+        /// memo over the offset: the pinned label re-renders only when the group changes. It keeps what it says while the page takes another form: the rows stay under it.</summary>
+        int PinnedGroup() => _turns.Value ? _group : _group = GroupUnderBar();
+
+        int GroupUnderBar()
         {
             if (!_barStuck.Value || _measured is not { } m) return -1;
-            double o = _scroll.Offset.Value;
+            double o = Scroll.Offset.Value;
             var v = _p.View.Value;
             int i = m.IndexAt((float)o + _lay.Value.BandH + P.ListBarH, 0f) - PrefixCount;
             if (i < 0 || v.Items.Length == 0) return -1;
@@ -269,29 +328,43 @@ internal static partial class ClassicPodcastShow
                     Key = "cp-pinned-head:" + v.Groups[gi].Key, Direction = 1, MinWidth = 0f,
                     Children =
                     [
-                        new BoxEl { Direction = 1, MinWidth = 0f, Padding = Gutters(lay), Children =
-                            [host.GroupHeadRow(v.Groups[gi], v.Years, lay, pinned: true, _setChip ??= h => _chip = h, _chipOf ??= () => _chip)] },
+                        new BoxEl { Direction = 0, MinWidth = 0f, Padding = Gutter(lay), Children =
+                            [host.GroupHeadRow(v.Groups[gi], v.Years, lay, pinned: true, _setChip ??= h => _chip = h, _chipOf ??= () => _chip), EndGutter(lay)] },
                         new BoxEl { Height = P.PinnedRule, Fill = Prop.Of(static () => Tok.StrokeDividerDefault) },
                     ],
                 };
             }
         }
 
-        /// <summary>[0] the page's pinned head at Compact; nothing from Small up.</summary>
+        /// <summary>[0] what stands over the list: the cover column where it has no room beside it; else nothing.</summary>
+        sealed class OverSlot : Component
+        {
+            public override Element Render()
+            {
+                var props = UseProps<SlotProps>();
+                var host = props.Host;
+                var lay = host._lay.Value;
+                var (_, glide, kept) = host._over.Value;
+                return ClassicPodcastKit.Over(lay, Embed.Comp(props, static () => new ShowHead()), lay.Stacked ? Embed.Comp(props, static () => new ColumnRest()) : null, kept, glide)
+                    with { OnBoundsChanged = host._measureOver };
+            }
+        }
+
+        /// <summary>The page's pinned head.</summary>
         sealed class ShowHead : Component
         {
             public override Element Render()
             {
                 var host = UseProps<SlotProps>().Host;
-                return ClassicPodcastHead.Of(host._lay.Value, host._scroll, host._openHead!, host._headSays!) with { OnBoundsChanged = host._measureHead };
+                return ClassicPodcastHead.Of(host._lay.Value, host.Scroll, host._openHead!, host._headSays!);
             }
         }
 
-        /// <summary>[1] the rest of the cover column at Compact: it scrolls between the head and the list bar, cut at the head's band. Nothing from Small up.</summary>
+        /// <summary>The rest of the cover column: it scrolls between the head and the list bar.</summary>
         /// <remarks>Its boundary eases from the skeleton's height to the column's. A title that lands meanwhile and takes a second line would move that glide's aim, and in its
         /// last frames the list would step by the line: what the primary plays keeps the room it waits with until the column has opened. From then on another episode's title
         /// can still take its place (the one the listener is in, which comes over the network while the others were on the disk), so the boundary eases as the label does.</remarks>
-        sealed class ColumnSlot : Component
+        sealed class ColumnRest : Component
         {
             readonly Signal<int> _over = new(0);
             Action? _opened;
@@ -312,20 +385,17 @@ internal static partial class ClassicPodcastShow
                 _bare = hv.Bare;
                 return new BoxEl
                 {
-                    Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, OnBoundsChanged = host._measureRest,
-                    Children = !lay.Stacked ? [] :
+                    Direction = 1, MinWidth = 0f,
+                    Children =
                     [
-                        ClassicPodcastKit.Rest(host.Loads(hv,
-                            (v, live) => ClassicPodcastKit.Column(v.Smart is { } s ? [UpLabel(s, accent, holds: opening), .. host.Rest(v, lay)] : [.. host.Rest(v, lay)]), says: false)
-                            with { Layout = lands ? ClassicTierMotion.AnswerReflow : null }, lay.BandH)
-                            // It goes at once: its slot closes with the crossing, and what faded of it would stand over the head, which fades there.
-                            with { Exit = null },
+                        host.Loads(hv, (v, live) => ClassicPodcastKit.Column(v.Smart is { } s ? [UpLabel(s, accent, holds: opening), .. host.Rest(v, lay)] : [.. host.Rest(v, lay)]), says: false)
+                            with { Layout = lands ? ClassicTierMotion.AnswerReflow : null },
                     ],
                 };
             }
         }
 
-        /// <summary>[2] the list bar, pinned under the head's band (at the page's top beside the column).</summary>
+        /// <summary>[1] the list bar, pinned under the head's band (at the page's top beside the column).</summary>
         sealed class ListBarSlot : Component
         {
             public override Element Render()
@@ -333,7 +403,7 @@ internal static partial class ClassicPodcastShow
                 var host = UseProps<SlotProps>().Host;
                 var lay = host._lay.Value;
                 return ClassicPodcastKit.PinnedBar("cp-listbar",
-                    new BoxEl { Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, Padding = Gutters(lay), Children = [host.ListBar(lay)] },
+                    new BoxEl { Direction = 0, Grow = 1f, Basis = 0f, MinWidth = 0f, Padding = Gutter(lay), Children = [host.ListBar(lay), EndGutter(lay)] },
                     P.ListBarH, lay.BandH, host._barStuck, ClassicPodcastKit.PageScope);
             }
         }
@@ -351,8 +421,8 @@ internal static partial class ClassicPodcastShow
                 var lay = host._lay.Value;
                 if (slot.Group is not { } g) return new BoxEl { Height = MathF.Max(P.GroupH, lay.Target) };
                 var years = host._p.View.Peek().Years;
-                return new BoxEl { Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, Padding = Gutters(lay), Children =
-                    [host.GroupHeadRow(g, years, lay, pinned: false, _setChip ??= h => _chip = h, _chipOf ??= () => _chip)] };
+                return new BoxEl { Direction = 0, Grow = 1f, Basis = 0f, MinWidth = 0f, Padding = Gutter(lay), Children =
+                    [host.GroupHeadRow(g, years, lay, pinned: false, _setChip ??= h => _chip = h, _chipOf ??= () => _chip), EndGutter(lay)] };
             }
         }
 
@@ -380,16 +450,18 @@ internal static partial class ClassicPodcastShow
                 if (shape.Part == FootPart)
                 {
                     var hv = host._head!.Value;
+                    // While the page takes its other form its content is shorter for a moment, and the scroll must not be cut by it.
+                    float room = host._over.Value.Trade == ClassicPodcastKit.FormTrade.None ? 0f : (float)host.Scroll.Viewport;
                     var kids = new List<Element>(2);
                     if (!hv.Similar.IsDefaultOrEmpty)
                     {
                         kids.Add(ClassicPodcastKit.SectionHeader("cp-similar-head", Loc.Get(Strings.Podcast.Pages.MoreLikeThis)));
-                        kids.Add(ClassicPodcastKit.MoreLikeThis(hv.Similar, p.OpenUri, lay.Stacked, p.CardMenu, p.PlayCard));
+                        kids.Add(ClassicPodcastKit.MoreLikeThis(hv.Similar, p.OpenUri, lay.Compact, p.CardMenu, p.PlayCard));
                     }
                     return new BoxEl
                     {
-                        Key = "cp-foot", Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f,
-                        Padding = Gutters(lay) with { Bottom = P.MainFoot + R.Space.DockReserve }, Children = kids.ToArray(),
+                        Key = "cp-foot", Direction = 0, Grow = 1f, Basis = 0f, MinWidth = 0f, Padding = Gutter(lay) with { Bottom = P.MainFoot + R.Space.DockReserve + room },
+                        Children = [new BoxEl { Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, Children = kids.ToArray() }, EndGutter(lay)],
                     };
                 }
                 Element body = shape.Kind switch
@@ -413,7 +485,9 @@ internal static partial class ClassicPodcastShow
                 };
                 return new BoxEl
                 {
-                    Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, Padding = Gutters(lay), Layout = _eases ? ClassicTierMotion.AnswerReflow : null, Children = [body],
+                    Direction = 0, Grow = 1f, Basis = 0f, MinWidth = 0f, Padding = Gutter(lay), Layout = _eases ? ClassicTierMotion.AnswerReflow : null,
+                    OnBoundsChanged = shape.Lead ? host._starts : null,
+                    Children = [new BoxEl { Direction = 1, Grow = 1f, Basis = 0f, MinWidth = 0f, Children = [body] }, EndGutter(lay)],
                 };
             }
         }
@@ -432,7 +506,7 @@ internal static partial class ClassicPodcastShow
                 var slot = p.Scope.Item.Value;
                 return slot.Vm is { } vm
                     ? ClassicPodcastKit.EpisodeRow(vm, lay, lay.RowDescription, host._accent.Value, host._verbs!, slot.Lead, slot.Numbered,
-                        lands: host._landing!.Lands(p.Scope.Index.Peek())) with { Key = "ep-slot" }
+                        lands: host._landing!.Lands(p.Scope.Index.Peek()), eases: slot.Lead && host._over.Value.Trade != ClassicPodcastKit.FormTrade.None) with { Key = "ep-slot" }
                     : new BoxEl();
             }
         }
@@ -456,7 +530,7 @@ internal static partial class ClassicPodcastShow
             }
             var accent = _accent;
             var kids = new List<Element>(4);
-            bool searching = lay.Stacked && _searchOpen.Value;
+            bool searching = lay.Compact && _searchOpen.Value;
             if (searching)
                 kids.Add(Swap("tb:search-field", true, SearchBox(lay, fill: true)));
             else if (lay.FilterMenu)
@@ -464,7 +538,7 @@ internal static partial class ClassicPodcastShow
             else
                 kids.Add(Swap("tb:filters", true, Controls.Words.Rail(_words, _filterIx, () => accent.Value, onSelect: i => _p.SetFilter((PodcastFilter)i), fit: true,
                     shift: Design.Reveal.Shift)));
-            if (lay.Stacked)
+            if (lay.Compact)
                 kids.Add(Controls.Named(Controls.IconAction(searching ? Icons.Cancel : Icons.Search, () => _searchOpen.Value = !_searchOpen.Peek(), size: lay.Target) with { Key = "tb:search" },
                     Loc.Get(Strings.Podcast.Pages.Search)));
             else kids.Add(Swap("tb:find-box", false, SearchBox(lay, fill: false)));
@@ -472,7 +546,8 @@ internal static partial class ClassicPodcastShow
             kids.Add(Controls.Named(Controls.IconAction(Icons.Sort, p.ToggleSort, size: lay.Target) with { Key = "tb:sort" }, sortWord));
             return new BoxEl
             {
-                Key = "cp-listbar:row", Direction = 0, Gap = P.ListBarGap, AlignItems = FlexAlign.Center, Height = P.ListBarH, MinWidth = 0f, Children = kids.ToArray(),
+                Key = "cp-listbar:row", Direction = 0, Gap = P.ListBarGap, AlignItems = FlexAlign.Center, Height = P.ListBarH, Grow = 1f, Basis = 0f, MinWidth = 0f,
+                Children = kids.ToArray(),
             };
         }
 
@@ -525,7 +600,10 @@ internal static partial class ClassicPodcastShow
                 new BoxEl { Grow = 1f },
             };
             if (g.Fresh) headKids.Add(HyperlinkButton.Create(Loc.Get(Strings.Podcast.Pages.MarkAllPlayed), p.MarkFreshPlayed) with { Key = "gh:mark" });
-            return new BoxEl { Key = "gh", Direction = 0, Height = MathF.Max(P.GroupH, lay.Target), AlignItems = FlexAlign.Center, MinWidth = 0f, Children = headKids.ToArray() };
+            return new BoxEl
+            {
+                Key = "gh", Direction = 0, Height = MathF.Max(P.GroupH, lay.Target), AlignItems = FlexAlign.Center, Grow = 1f, Basis = 0f, MinWidth = 0f, Children = headKids.ToArray(),
+            };
         }
 
         void OpenJump(ImmutableArray<PodcastYear> years, Func<NodeHandle> anchor)
@@ -576,7 +654,7 @@ internal static partial class ClassicPodcastShow
                 var it = v.Items[k];
                 if (it.Kind != PodcastItemKind.Group || (uint)it.Group >= (uint)v.Groups.Length || v.Groups[it.Group].Year != year) continue;
                 // The label's own place in the list's measured layout, parked where the pinned label stands.
-                _scroll.ScrollTo(Math.Max(0.0, _measured!.OffsetOf(PrefixCount + k, 0f) - _lay.Peek().BandH - P.ListBarH), ScrollMove.Immediate);
+                Scroll.ScrollTo(Math.Max(0.0, _measured!.OffsetOf(PrefixCount + k, 0f) - _lay.Peek().BandH - P.ListBarH), ScrollMove.Immediate);
                 return;
             }
         }
