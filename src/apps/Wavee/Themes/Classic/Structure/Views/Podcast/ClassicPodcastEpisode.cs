@@ -7,8 +7,8 @@
 //   └─ the list column: the chapter map · "Up next in this show" (a played episode) · the cards: Chapters | Comments beside the transcript (Standard
 //        and up), else one card whose tabs are Chapters | Transcript | Comments · Next in this show · More like this
 //
-// About is not a tab here: the description is in the column (concept `.t-classic .sbi[data-etab="about"]`). Numbers: `ClassicPodcastRules`, the tier
-// record `ClassicPodcastLayout`.
+// About is not a tab here: the description is in the column (concept `.t-classic .sbi[data-etab="about"]`). Where the page is too narrow for both, the cover column
+// stands over the sections. Numbers: `ClassicPodcastRules`, the tier record `ClassicPodcastLayout`.
 
 using System.Collections.Immutable;
 using FluentGpu.Controls;
@@ -50,17 +50,15 @@ internal static class ClassicPodcastEpisode
 
     sealed record Args(PodcastEpisodePageProps P, ClassicPodcastLayout Lay, ColorF Accent, ClassicRowVerbs Verbs);
 
-    sealed class Page : Component
+    sealed class Page() : ClassicPodcastKit.FormPage(ClassicTierMotion.AnswerResize, P.AnswerTradeMs)
     {
-        readonly ScrollHandle _scroll = new();
         ClassicRowVerbs? _verbs;
         Func<uint>? _toneOf;
 
         public override Element Render()
         {
             var p = UseProps<PodcastEpisodePageProps>();
-            var facts = TierContext.DrawnIn(UseContext(ThemeFactsContext.Signal)).Value.Tiers;
-            var lay = ClassicPodcastTiers.Of(in facts);
+            var lay = Form(ClassicPodcastTiers.Form);
             _toneOf ??= () => p.View.Value.Tone;
             uint tone = UseComputed(_toneOf).Value;
             ColorF accent = ClassicPodcastKit.Accent(tone);
@@ -79,19 +77,19 @@ internal static class ClassicPodcastEpisode
                 Style: SkeletonStyle.Default with { DeriveComponents = true }, Group: null, SmoothResize: true);
             Element? column = lay.Stacked ? null : Loads(static (a, _) => Embed.Comp(a, static () => new Column()) with { Key = "cpe-column" });
             Element? rest = lay.Stacked ? Loads(static (a, _) => Embed.Comp(a, static () => new Rest()) with { Key = "cpe-column-rest" }, says: false) : null;
-            Element head = ClassicPodcastHead.Of(lay, _scroll, stage => Loads((a, live) => OpenHead(a, live ? stage : ShyStage.AtRest)), () => HeadSays(p));
+            Element head = ClassicPodcastHead.Of(lay, Scroll, stage => Loads((a, live) => OpenHead(a, live ? stage : ShyStage.AtRest)), () => HeadSays(p));
             Element main = new SkelRegionEl(
                 Pending: () => p.View.Value.Load == PodcastLoad.Pending, Failed: static () => false,
                 Content: () => MainColumn(a), ShimmerSource: () => MainColumn(seed), OnFailed: null, Reveal: SkelReveal.Soft,
                 Style: SkeletonStyle.Default with { DeriveComponents = true }, Group: null, SmoothResize: true);
-            return ClassicPodcastKit.Page(p.RouteKey, lay, tone, column, head, rest, main, _scroll);
+            return ClassicPodcastKit.Page(p.RouteKey, lay, tone, column, head, rest, main, this);
         }
     }
 
 
     static Element MainColumn(Args a) => new BoxEl
     {
-        Key = "cpe-main", Direction = 1, MinWidth = 0f, Padding = new Edges4(0f, a.Lay.Stacked ? 0f : P.ColumnPadTop, 0f, 0f),
+        Key = "cpe-main", Direction = 1, MinWidth = 0f,
         Children =
         [
             ClassicPodcastEpisodeParts.Map(a.P, a.Lay.Target, a.Accent) with { Layout = ClassicDetailKit.Shove },
@@ -114,7 +112,7 @@ internal static class ClassicPodcastEpisode
         }
     }
 
-    /// <summary>What follows the pinned head of the column that stands over the sections (Compact).</summary>
+    /// <summary>What follows the pinned head of the column that stands over the sections.</summary>
     sealed class Rest : Component
     {
         public override Element Render()
@@ -319,6 +317,7 @@ internal static class ClassicPodcastEpisode
             var a = _a;
             var p = a.P;
             var lay = a.Lay;
+            var joins = ClassicTierMotion.SwapEnter(ClassicTierMotion.Rendered(Context));
             // Its slice of the snapshot: a change elsewhere (the primary's word, the state) does not re-render this section.
             var v = UseComputed(_sliceOf ??= () =>
             {
@@ -355,9 +354,9 @@ internal static class ClassicPodcastEpisode
             // The rail freezes its words at mount: each form keys its own (a declared swap); Compact takes the 40-high Display rail (Compact targets).
             Element rail = new BoxEl
             {
-                Key = lay.TwoCards ? "cpe-tabs:wide" : lay.Stacked ? "cpe-tabs:big" : "cpe-tabs:narrow", Direction = 0, Grow = 1f, Basis = 0f, MinWidth = 0f,
+                Key = lay.TwoCards ? "cpe-tabs:wide" : lay.Compact ? "cpe-tabs:big" : "cpe-tabs:narrow", Direction = 0, Grow = 1f, Basis = 0f, MinWidth = 0f,
                 Enter = ClassicTierMotion.SwapFade, Exit = ClassicTierMotion.SwapFade,
-                Children = [Controls.Words.Rail(words, _index, () => accent, big: lay.Stacked, onSelect: i => _a.P.SetTab((lay.TwoCards ? s_wideTabs : s_narrowTabs)[Math.Clamp(i, 0, (lay.TwoCards ? s_wideTabs : s_narrowTabs).Length - 1)]), fit: true)],
+                Children = [Controls.Words.Rail(words, _index, () => accent, big: lay.Compact, onSelect: i => _a.P.SetTab((lay.TwoCards ? s_wideTabs : s_narrowTabs)[Math.Clamp(i, 0, (lay.TwoCards ? s_wideTabs : s_narrowTabs).Length - 1)]), fit: true)],
             };
             var head = new BoxEl
             {
@@ -369,7 +368,7 @@ internal static class ClassicPodcastEpisode
             Element left;
             if (transcriptTab)
                 left = ClassicPodcastEpisodeParts.Card("cpe-sections", [head, divider,
-                    new BoxEl { Direction = 1, Grow = 1f, MinHeight = 0f, Children = [ClassicPodcastEpisodeParts.Transcript(p, !lay.Stacked, lay.CardsH - P.ListBarH, accent, bare: true)] }])
+                    new BoxEl { Direction = 1, Grow = 1f, MinHeight = 0f, Children = [ClassicPodcastEpisodeParts.Transcript(p, !lay.Compact, lay.CardsH - P.ListBarH, accent, bare: true)] }])
                     with { Height = lay.CardsH };
             else
             {
@@ -391,6 +390,8 @@ internal static class ClassicPodcastEpisode
                 kids.Add(new BoxEl
                 {
                     Key = "cpe-tr-col", Grow = 1f, Basis = 0f, MinWidth = 0f, Direction = 1, Layout = ClassicTierMotion.Reflow,
+                    // It fades where it stands: the card of the chapters is still as wide as the page when it joins it, and widens over its place when it goes.
+                    Enter = joins, Exit = ClassicTierMotion.SwapFade,
                     Children = [ClassicPodcastEpisodeParts.Transcript(p, true, lay.CardsH, accent)],
                 });
             return new BoxEl
@@ -444,7 +445,7 @@ internal static class ClassicPodcastEpisode
             if (!v.Similar.IsDefaultOrEmpty)
             {
                 kids.Add(ClassicPodcastKit.SectionHeader("cpe-similar-head", Loc.Get(Strings.Podcast.Pages.MoreLikeThis)));
-                kids.Add(ClassicPodcastKit.MoreLikeThis(v.Similar, p.OpenUri, lay.Stacked, p.CardMenu, p.PlayCard));
+                kids.Add(ClassicPodcastKit.MoreLikeThis(v.Similar, p.OpenUri, lay.Compact, p.CardMenu, p.PlayCard));
             }
             return new BoxEl { Direction = 1, MinWidth = 0f, Children = kids.ToArray() };
         }

@@ -76,6 +76,13 @@ public static class ClassicTierMotion
     /// it leaves alone.</summary>
     public static readonly LayoutTransition AnswerReflow = HeightReflow with { Dynamics = RowsReflow.Dynamics };
 
+    /// <summary><see cref="Resize"/> for a part whose height can change again on its way (its words break anew as its width eases), on the same spring for the same
+    /// reason.</summary>
+    public static readonly LayoutTransition AnswerResize = Resize with { Dynamics = RowsReflow.Dynamics };
+
+    /// <summary>A move the layout cannot tell (a list whose scroll takes it up), for a seeded track: in step with what eases its height on <see cref="AnswerReflow"/> in it.</summary>
+    public static readonly MotionTokenDef AnswerShift = MotionTokenDef.SpringOf(SpringParams.FromResponse(ReflowMs / 1000f, RowsDamping));
+
     /// <summary><see cref="HeightReflow"/> that keeps easing while the window is dragged (same curve and time): a block whose height a TIER steps (the
     /// unavailable bar's 50 to 58 at Compact) and whose slot follows it, so a crossing glides it instead of landing it in the resize's frame.</summary>
     public static readonly LayoutTransition HeightReflowLive = HeightReflow with { AnimateDuringResize = true };
