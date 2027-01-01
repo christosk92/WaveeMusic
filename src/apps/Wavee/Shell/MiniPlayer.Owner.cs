@@ -45,6 +45,8 @@ public static partial class MiniPlayer
         bool _mainArrivalPending;
         /// <summary>The main window has left (its departure was started, it may be hidden): its return is an arrival.</summary>
         bool _mainDeparted;
+        /// <summary>The main window came back by itself, and its one show edge is what closes the mini player.</summary>
+        bool _mainBack;
         /// <summary>The side of the mini window that faces the main window's bar art (fractions of the mini window).</summary>
         Point2 _artSide = new(Rules.ArtX, Rules.ArtY);
 
@@ -64,6 +66,7 @@ public static partial class MiniPlayer
                     // mini player: the two never show at once. Our own hide and show pass through here too, harmlessly (closed already, or
                     // not shown).
                     if (!_mainHidden || !IsOpen.Peek() || !(change.Shown || change.Unparked) || change.Current.Parked) return;
+                    _mainBack = true;
                     Close("main-shown");
                 };
                 FluentApp.WindowStateChanged += _onMainState;
@@ -266,22 +269,22 @@ public static partial class MiniPlayer
         }
 
         /// <summary>The main window comes back. After a departure: shown holding invisible and settled toward its art, then, on its show
-        /// edge, it arrives (still on screen, a return before the open's fade landed: it arrives at once). Otherwise (it never left) only
-        /// shown and brought to the front.</summary>
+        /// edge, it arrives. With no such edge to come it arrives at once: it is still on screen (a return before the open's fade landed), or
+        /// it came back by itself (the tray, a link, a second launch), and that was its edge. Otherwise (it never left) only shown and
+        /// brought to the front.</summary>
         void ShowMain()
         {
             if (_deepWas >= 0) { HiddenMemoryBudget.DeepDelayMs = _deepWas; _deepWas = -1; }
             if (_window is { } w) w.FrameCompleted = null;
-            bool wasHidden = _mainHidden, departed = _mainDeparted;
-            _mainHidden = false;
-            _mainDeparted = false;
+            bool departed = _mainDeparted, atOnce = _mainBack || FluentApp.WindowVisible;
+            _mainHidden = _mainDeparted = _mainBack = false;
             if (departed)
             {
                 FluentApp.AnimateWindowPresentation(Rules.MainHold(Motion.ReducedMotion));
                 _mainArrivalPending = true;
             }
             Tray.Host.ShowWindow();   // un-hide, restore and bring to the front through the engine seam (the tray's door)
-            if (departed && !wasHidden && FluentApp.WindowVisible) StartMainArrival();   // no show edge will come: it never left the screen
+            if (departed && atOnce) StartMainArrival();
             Log.Info(LogCategory, "main window shown");
         }
 
