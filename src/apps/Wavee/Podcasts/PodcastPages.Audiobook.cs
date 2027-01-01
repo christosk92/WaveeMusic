@@ -183,7 +183,9 @@ public sealed class AudiobookScreen : Component
             var rows = ImmutableArray.CreateBuilder<AudiobookChapterVm>(n);
             long total = 0;
             int onDeck = -1, current = -1, finishedAt = 0;
-            bool named = false;
+            // Whether the publisher sent titles is known when no chapter's is still to come: a chapter row arrives before its title, a long book's titles in
+            // several answers. A chapter Spotify refuses or never answers says nothing about that, and does not keep the others from saying it.
+            bool named = false, nameless = false, namesComing = false;
             // A chapter's place in the book is shown once it and every chapter before it have a length (a chapter row arrives before its facts; the
             // first chapter alone saying 0:00 over a column of blanks reads as a fault).
             bool startsKnown = true;
@@ -191,8 +193,6 @@ public sealed class AudiobookScreen : Component
             // a long book's in several answers. Added up on the way they made a book of five hours "1 hr 46 min" long and "88%" heard. A chapter Spotify
             // gives no length does not hold it up.
             bool lengthsComing = false;
-            for (int i = 0; i < n; i++)
-                if (toc[i].DisplayTitle == toc[i].RawTitle) { named = true; break; }
             for (int i = 0; i < n; i++)
             {
                 var c = toc[i];
@@ -206,6 +206,9 @@ public sealed class AudiobookScreen : Component
                 if (e.IsValid && !deck.IsEmpty && deck == e.Id) onDeck = i;
                 if (book.Progress.Resume.IsValid && e == book.Progress.Resume) current = i;
                 bool generic = c.DisplayTitle != c.RawTitle, matter = !generic && AudiobookRules.IsMatter(c.RawTitle), partly = c.State == PlayState.InProgress && len > 0;
+                if (!generic) named = true;
+                else if (c.RawTitle.Length > 0 || e.Knows(EpisodeFields.Title)) nameless = true;
+                else namesComing |= scope.Episodes.StateOf(e.Slot, (uint)EpisodeFields.Title) is GroupState.Unasked or GroupState.Inflight;
                 rows.Add(new AudiobookChapterVm(i, c.Number.ToString(CultureInfo.CurrentCulture), c.DisplayTitle, matter,
                     (int)Math.Min(int.MaxValue, total), len, startsKnown && len > 0 ? AudiobookRules.Clock(total) : "", len > 0 ? Episode.DurationLabel(len) : "", done,
                     generic ? c.DisplayTitle : PodcastPages.ChapterTitle("", c.Number) + ", " + c.DisplayTitle)
@@ -259,8 +262,9 @@ public sealed class AudiobookScreen : Component
             switch (state)
             {
                 case AudiobookState.InProgress:
-                    upTitle = named ? PP.ChapterOfNamed(current + 1, chapterCount) : PP.ChapterOf(current + 1, chapterCount);
-                    upName = named && current < n ? rows[current].Name : "";
+                    // By this chapter's own title, whatever the others have: it can be the one still to come, or the one without.
+                    upName = current < n && toc[current].DisplayTitle == toc[current].RawTitle ? rows[current].Name : "";
+                    upTitle = upName.Length > 0 ? PP.ChapterOfNamed(current + 1, chapterCount) : PP.ChapterOf(current + 1, chapterCount);
                     upSub = "";
                     break;
                 case AudiobookState.Finished:
@@ -281,7 +285,8 @@ public sealed class AudiobookScreen : Component
                 _ => PP.LineSub(Loc.Get(PP.SelectToStart)),
             };
             string contentsSub = length.Length > 0 && chapterCount > 0 ? PP.ContentsSub(chapterCount, length) : chaptersWord;   // no "100 chapters ·" before the length
-            if (!named && n > 0) contentsSub += " · " + Loc.Get(PP.NoTitles);
+            bool namesMissing = nameless && !named && !namesComing && !chaptersPending;
+            if (namesMissing) contentsSub += " · " + Loc.Get(PP.NoTitles);
 
             // ── access: the Premium line (the plan's allowance, never hours left), the price pair, or neither ──
             // A book counts as the plan's until its price has answered. One that is not in the plan and has no price says neither.
@@ -323,8 +328,8 @@ public sealed class AudiobookScreen : Component
             if (genres.Count > 0) factRows.Add(new(Loc.Get(PP.Genres), string.Join(", ", genres)) { IsName = true });
 
             // ── the line ──
-            // It waits for every chapter's length. Once one is missing and none is on its way, nothing loads any more, and the page stops saying so.
-            bool lineKnown = n > 0 && !chaptersPending && startsKnown;
+            // It waits for the lengths that are still to come. After a refusal or a server fault none is on its way, and the page stops saying that it loads.
+            bool lineKnown = total > 0;
             bool lineStopped = !lineKnown && !chaptersPending && !toc.Any(c => c.DurationMs <= 0 && c.Chapter.IsValid
                 && scope.Episodes.StateOf(c.Chapter.Slot, (uint)EpisodeFields.Duration) is GroupState.Unasked or GroupState.Inflight);
 
@@ -353,7 +358,7 @@ public sealed class AudiobookScreen : Component
                 InLibrary: saved, LibraryLabel: LibraryLabelOf(saved),
                 PremiumLine: premium, CheckHoursLabel: Loc.Get(PP.CheckHours), TopUpLabel: Loc.Get(PP.TopUp),
                 Price: price, ListPrice: listPrice, BuyLabel: buyLabel,
-                Chapters: rows.ToImmutable(), NamesMissing: !named && n > 0, ContentsTitle: Loc.Get(PP.Contents), ContentsSub: contentsSub,
+                Chapters: rows.ToImmutable(), NamesMissing: namesMissing, ContentsTitle: Loc.Get(PP.Contents), ContentsSub: contentsSub,
                 StartsAtLabel: Loc.Get(PP.StartsAt),
                 LineTitle: Loc.Get(state == AudiobookState.Finished ? PP.Finished : PP.WholeBook), LineSub: lineSub, LineRight: length,
                 AboutTitle: Loc.Get(PP.AboutBook), Facts: factRows.ToImmutable(),
