@@ -344,18 +344,31 @@ internal static class WinUiMixEditor
             Role = AutomationRole.Button, Focusable = true, Cursor = CursorId.Hand, OnClick = p.Open,
             Children = words.ToArray(),
         };
-        // The chip starts on the artwork's left edge (Spotify's line-up); the connector runs behind it.
+        // The chip starts on the artwork's left edge (Spotify's line-up); the connector runs behind it. Both stand in one box at that edge, which goes sideways with the covers where a
+        // window tier moves them (the rows' cells: WinUiListRules.CellArrange), while its parts go up and down with the rows.
         // The timeline's two segments, joined at the chip's edges (Themes/Common/CommonMixSeam.cs): the theme's quiet ink, the accent where
         // the pair is edited; broken at "No transition".
         var layers = new List<Element>(3);
-        p = p with { Indent = p.Indent + E.SeamInset, Lead = p.Lead + E.SeamInset };
-        layers.AddRange(MixSeamTimeline.Segments(p, p.Touch ? E.CompactTarget : E.ChipH, p.Kind is MixSeamKind.Preset or MixSeamKind.Custom ? E.LineEdited : E.Line, E.LineStroke));
+        float at = p.Lead + E.SeamInset;
+        p = p with { Indent = p.Indent - p.Lead, Lead = 0f };
+        foreach (Element line in MixSeamTimeline.Segments(p, h, p.Kind is MixSeamKind.Preset or MixSeamKind.Custom ? E.LineEdited : E.Line, E.LineStroke))
+            layers.Add(line with { Layout = MixSeamTimeline.Shift() });
         layers.Add(new BoxEl
                 {
                     Direction = 0, AlignSelf = FlexAlign.Center, MinWidth = 0f,
-                    Padding = new Edges4(p.Lead, 0f, 0f, 0f),
-                    Children = [ToolTip.Wrap(chip with { Animate = MixSeamTimeline.ChipEnter(p, new EnterExit(Opacity: 0f, Sx: E.ChipEnterScale, Sy: E.ChipEnterScale)) }, p.Name)],
+                    Children =
+                    [
+                        ToolTip.Wrap(chip with
+                        {
+                            Animate = MixSeamTimeline.ChipEnter(p, new EnterExit(Opacity: 0f, Sx: E.ChipEnterScale, Sy: E.ChipEnterScale)),
+                            Layout = MixSeamTimeline.Shift(SizeMode.Relayout),
+                        }, p.Name),
+                    ],
                 });
-        return new BoxEl { Key = "mix:seam", ZStack = true, Height = p.LaneHeight, Shrink = 0f, MinWidth = 0f, Children = layers.ToArray() };
+        return new BoxEl
+        {
+            Key = "mix:seam", ZStack = true, Height = p.LaneHeight, Shrink = 0f, MinWidth = 0f, Margin = new Edges4(at, 0f, 0f, 0f),
+            Layout = WinUiListRules.CellArrange with { Channels = TransitionChannels.Position }, Children = layers.ToArray(),
+        };
     }
 }
