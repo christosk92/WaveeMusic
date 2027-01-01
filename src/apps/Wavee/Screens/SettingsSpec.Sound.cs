@@ -2,8 +2,8 @@
 //
 // Role: CORE (settings rework phase 1). Quality (the streaming ladder with the D7 lossless rung, the metered cap, the player bar's
 // Lossless badge) · Loudness and
-// volume (normalization, remember volume) · Equalizer (the curve bound to the live DSP) · Output and Connect (the output device the
-// device picker sets, this PC's Connect name).
+// volume (normalization, remember volume) · Equalizer (the curve bound to the live DSP; its FM radio preset is the engine's broadcast
+// processor, with its strength under the preset) · Output and Connect (the output device the device picker sets, this PC's Connect name).
 //
 // THE LIVE DSP. Every equalizer write persists and then pushes the WHOLE state to `Playback.Audio` (`SetEqualizer`), so the ear follows
 // the curve while it is dragged; normalization goes through the `Settings.ApplyNormalization` seam until the audio host exposes its own
@@ -69,6 +69,14 @@ public static partial class SettingsSpec
                 enabled: EqOn, silent: true,
                 choices: [Strings.Settings.Sound.Presets.Flat, Strings.Settings.Sound.Presets.Bass, Strings.Settings.Sound.Presets.Treble,
                     Strings.Settings.Sound.Presets.Vocal, Strings.Settings.Sound.Presets.Radio, Strings.Settings.Sound.Presets.Proof]),
+            // The FM radio preset's one option, shown only while it is the preset (themes reveal it under the preset); greys with the EQ.
+            Make("sound.equalizer.fm", K.Choice, Strings.Settings.Sound.BroadcastStrength,
+                SettingsWriter.OfChoice("eq.fmStrength", SettingsVerbs.SetFmStrength), parent: "sound.equalizer",
+                captionKey: Strings.Settings.Sound.BroadcastStrengthSub,
+                value: static s => Math.Clamp(s.Get(Platform.Keys.BroadcastStrength), 0, 2),
+                enabled: EqOn, visible: static f => f.EqualizerFmRadio, silent: true,
+                aliases: ["fm", "radio", "broadcast", "optimod", "compressor", "compression"],
+                choices: [Strings.Settings.Sound.BroadcastLight, Strings.Settings.Sound.BroadcastMedium, Strings.Settings.Sound.BroadcastHeavy]),
             // The curve reports every pointer sample: (band, gain) — the owning verb is `SettingsVerbs.SetEqBand`.
             Make("sound.equalizer.curve", K.Composite, Strings.Settings.Sound.Curve,
                 SettingsWriter.Owned("SettingsVerbs.SetEqBand"), legacy: ["eqCurve"], parent: "sound.equalizer",
@@ -220,8 +228,12 @@ public static partial class SettingsVerbs
     // ── The equalizer ────────────────────────────────────────────────────────────────────────────────────────────────
 
     /// <summary>The whole EQ state to the live graph: a gain-only change ramps; an on/off flip changes the topology.</summary>
+    /// <summary>The curve, and the FM radio preset's processor, to the live graph (values: the playing session crossfades, nothing reopens).</summary>
     public static void PushEqualizer()
-        => Playback.Audio.SetEqualizer(Platform.Settings.Get(Platform.Keys.EqualizerEnabled), Settings.Eq.ReadGains(Platform.Settings));
+    {
+        Playback.Audio.SetEqualizer(Platform.Settings.Get(Platform.Keys.EqualizerEnabled), Settings.Eq.ReadGains(Platform.Settings));
+        Playback.Audio.SetBroadcast(Settings.Eq.IsFmRadio(Platform.Settings), Platform.Settings.Get(Platform.Keys.BroadcastStrength));
+    }
 
     public static bool SetEqualizerEnabled(bool on)
     {
@@ -255,6 +267,15 @@ public static partial class SettingsVerbs
     }
 
     public static bool ResetEqCurve() => ApplyEqPreset(0);
+
+    /// <summary>The FM radio preset's strength: Light · Medium · Heavy. Applies live; the page does not re-read.</summary>
+    public static bool SetFmStrength(int index)
+    {
+        if ((uint)index > 2) return false;
+        Platform.Settings.Set(Platform.Keys.BroadcastStrength, index);
+        PushEqualizer();
+        return false;
+    }
 
     // ── Output ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
