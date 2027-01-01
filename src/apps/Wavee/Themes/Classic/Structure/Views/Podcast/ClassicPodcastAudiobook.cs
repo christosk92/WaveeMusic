@@ -617,8 +617,12 @@ internal static class ClassicPodcastAudiobook
                     new BoxEl
                     {
                         Key = "cpa-about-offer", Direction = 1, MinWidth = 0f, Padding = new Edges4(0f, 0f, 0f, sample ? P.ColumnGap : 0f), Layout = Design.Reveal.Resize,
+                        // Its own length comes last, as for the sample beside the speed button: it glides to its new width, and its words are cut at that edge.
                         Children = sample
-                            ? [Button.Create(v.SampleButton, p.PlaySample, glyph: Icons.Play) with { Key = "cpa-about-sample", Shrink = 0f, AlignSelf = FlexAlign.Start }]
+                            ? [Button.Create(v.SampleButton, p.PlaySample, glyph: Icons.Play) with
+                            {
+                                Key = "cpa-about-sample", Shrink = 0f, AlignSelf = FlexAlign.Start, ClipToBounds = true, Layout = Design.Reveal.Shift,
+                            }]
                             : [],
                     },
                     ClassicPodcastKit.Facts(v.Facts, "cpa-facts", grow: ClassicTierMotion.Resize),   // the book's length comes last
