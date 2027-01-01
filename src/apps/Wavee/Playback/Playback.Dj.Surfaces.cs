@@ -138,19 +138,19 @@ public static partial class Playback
 
         /// <summary>Another device's DJ as a controller draws it (<see cref="FactsOf"/> for a foreign deck): the jump button's label and
         /// colours from the context's metadata, the product's name, the playing row's segment label, whether "Let DJ pick" may be sent
-        /// now. Default while no foreign DJ plays.</summary>
+        /// now.</summary>
         public readonly record struct RemoteDj(string Pick, string Name, string Segment, bool CanJump, uint PickFill, uint PickBorder, uint PickInk);
 
-        static RemoteDj s_remoteDj;
+        static RemoteDj? s_remoteDj;
 
-        /// <summary>What <see cref="NoteRemoteDj"/> read last (the inspector's mirror readout).</summary>
-        public static RemoteDj RemoteNow => s_remoteDj;
+        /// <summary>What <see cref="NoteRemoteDj"/> read last; null while no other device names a song of its own.</summary>
+        public static RemoteDj? RemoteNow => s_remoteDj;
 
         /// <summary>After a cluster folded on a foreign deck (null: no foreign owner any more): its DJ facts (see the banner). One pass over
         /// the context metadata and the next rows per push, which is edge-paced; UI thread.</summary>
         internal static void NoteRemoteDj(ClusterBuffer? buffer, in Spotify.Decode.ClusterDelta d)
         {
-            if (buffer is null || !d.HasTrack) { s_remoteDj = default; return; }
+            if (buffer is null || !d.HasTrack) { s_remoteDj = null; return; }
             string pick = "", name = "";
             uint fill = 0, border = 0, ink = 0;
             foreach (ref readonly Spotify.Decode.ClusterMeta m in buffer.Meta(d.MetaStart, d.MetaCount))
