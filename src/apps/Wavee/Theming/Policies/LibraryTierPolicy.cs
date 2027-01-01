@@ -98,7 +98,7 @@ public sealed record LibraryTierPolicy
 
     /// <summary>How the navigator goes from one resting width to the next: a WIDTH glide through real layout (<see cref="SizeMode.Reflow"/>), so the seam and the pane beside it ride along.
     /// The crossing a user sees most is a docked panel's, so it carries that panel's slide: the pane between the two then moves both its edges in step. Null (the default): the structure
-    /// rests at one width. The host hands it to the view only while a tier sets the width (<see cref="LibraryPageProps.LeftWMotion"/>). Contract addition (0.4.5).</summary>
+    /// rests at one width. The host hands it to the view (<see cref="LibraryPageProps.LeftWMotion"/>). Contract addition (0.4.5).</summary>
     public LayoutTransition? NavWidthMotion { get; init; }
 
     /// <summary>The full grid's cell minimum at size S in a Small content tier (the split page's narrow navigator): the navigator's card ladder starts here

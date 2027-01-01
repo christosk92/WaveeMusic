@@ -18,9 +18,10 @@
 //   Huge      split                           16 / top 24        as Small                                  the stock 32 / 28
 //
 // THE PERSISTED COLUMN WIDTHS (`library.<kind>.leftw` / `.midw`, clamped to the grips' range) are the host's: a tier never writes them. A tier that hides a column
-// (the one-column arm) leaves the stored width alone, and a split tier that cannot afford it clips by flex (`RightMin` is the pane's floor, the navigator gives way down
-// to the grip's 240), it does not rewrite it. The grid column counts are the fitted grid's own floor-fit over the navigator's width (116-164 cells): 2 columns at
-// the 340 default, 2 at Compact, 4 at the Huge board's 560.
+// (the one-column arm) leaves the stored width alone, and so does a split page with no room for it beside the pane's floor (`RightMin`): there the navigator rests narrower
+// (`NavWidth`, down to the grip's 240). That width is decided for the page the slide of a docking panel LANDS at and glides there; left to flex it followed the page as it
+// stood, and on the first frame of a closing queue that is the narrow page with the wider tier's floor in it. The grid column counts are the fitted grid's own floor-fit over
+// the navigator's width (116-164 cells): 2 columns at the 340 default, 2 at Compact, 4 at the Huge board's 560.
 //
 // THE NAVIGATOR'S RESTING WIDTH PER TIER (`Policy`, contract 1.21): while the user has never dragged the grip (the stored width is unset or the key's default), the
 // navigator rests at the tier's width: 560 at Huge (C-Library-Huge: the 4-column grid), the artists' reader list 400 (C-LibraryList-Huge); 240 at Small for every kind
@@ -76,7 +77,7 @@ public sealed record ClassicLibraryLayout
     /// <summary>The kind chips' height (the Compact board's 40 pills).</summary>
     public required float ChipH { get; init; }
 
-    /// <summary>The detail pane's floor beside the navigator: the navigator gives way (down to the grip's range floor) before the pane drops under it.</summary>
+    /// <summary>The detail pane's floor beside the navigator: the navigator gives way (down to the grip's range floor) before the pane drops under it (<see cref="ClassicLibraryTiers.NavWidth"/>).</summary>
     public required float RightMin { get; init; }
 
     /// <summary>The pane's insets (the album pane's header, commands and "Also by" band, and the reader's bands): <see cref="ClassicTiers.PaneInset"/> at every tier.</summary>
@@ -157,7 +158,7 @@ public static class ClassicLibraryTiers
     /// whose grid starts at 96, and draws the board's 96 cover in a 120 band (16 from the words, 10 over the command row).</summary>
     static readonly ClassicLibraryLayout s_small = new()
     {
-        Tier = WidthTier.Small, HeadPad = new Edges4(12f, 16f, 12f, 8f), HeadGap = 10f, ControlH = 32f, ViewCell = 28f, ChipH = 0f, RightMin = 300f,
+        Tier = WidthTier.Small, HeadPad = new Edges4(12f, 16f, 12f, 8f), HeadGap = 10f, ControlH = 32f, ViewCell = 28f, ChipH = 0f, RightMin = LeastRightMin,
         CardCellMin = SmallCardCellMin, SortButton = true, GridGaps = new LibraryGridGaps(Column: 16f, Row: 12f),
         PaneCover = ClassicLibraryPaneRules.SmallCover, PaneHeaderHeight = ClassicLibraryPaneRules.SmallPaneHeaderHeight,
         PaneHeaderGap = ClassicLibraryPaneRules.SmallHeaderGap, PaneHeaderPadBottom = ClassicLibraryPaneRules.SmallHeaderPadBottom,
@@ -188,6 +189,14 @@ public static class ClassicLibraryTiers
         PaneCover = HugePaneCover, PaneHeaderHeight = HugePaneHeader, PaneHeaderGap = HugePaneGap,
         NavTinted = true, AlsoByAside = HugeAlsoByAside, AlsoByAsideGap = HugeAlsoByGap, GridGaps = new LibraryGridGaps(Column: 8f, Row: 16f),
     };
+
+    /// <summary>The narrowest split's pane floor (Small's).</summary>
+    public const float LeastRightMin = 300f;
+
+    /// <summary>The width the navigator rests at in a split page <paramref name="page"/> wide: the one it wants (the user's, or the tier's), as far as <paramref name="beside"/> (the pane's
+    /// floor, the seam, a lead) leaves room for it, and never under the grip's floor. A page not laid out yet (0) leaves it what it wants.</summary>
+    public static float NavWidth(float wanted, float page, float beside)
+        => page > 0f ? MathF.Max(ClassicLibraryRules.LeftMin, MathF.Min(wanted, page - beside)) : wanted;
 
     /// <summary>The Huge album pane's "Also by" aside (C-Library-Huge): 300 wide, 32 right of the rows.</summary>
     public const float HugeAlsoByAside = 300f, HugeAlsoByGap = 32f;

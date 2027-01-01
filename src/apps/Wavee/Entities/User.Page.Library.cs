@@ -400,8 +400,8 @@ public readonly partial struct User
         readonly Func<uint> _runSearch;
         readonly Action _demandEdge, _demandRows, _demandMarks, _syncNav, _onArrive, _syncLetters, _syncLoad, _saveState, _resetDepth, _autoTop, _autoAlbum, _applyNavPlace, _holdNavPlace;
         readonly Action _onNavSel, _commitLeft, _commitMid, _restLeft;
-        /// <summary>The user has set the navigator's width (contract 1.21): no tier re-rests it from here on, so it glides no more (<see cref="LibraryPageProps.LeftWMotion"/>).</summary>
-        readonly Signal<bool> _leftCustomized;
+        /// <summary>The user has set the navigator's width (contract 1.21): no tier re-rests it from here on.</summary>
+        bool _leftCustomized;
         readonly Action<int> _pickDepth, _jump, _onAlsoBy;
         /// <summary>The truthful mount signal (A3): wired ONCE, frozen, on the keyed nav-list box — the engine calls it
         /// only when THAT box is actually realized (a real mount), never on a refresh. It reads <c>_shape.Peek()</c> for
@@ -486,8 +486,8 @@ public readonly partial struct User
             var saved = LibraryViewPrefs.Read(_kind);
             // The navigator rests at the structure's width for the content tier until the user drags it (contract 1.21): read from the tiers the frame already
             // resolved, so frame one is final, and re-rested on a crossing (`_restLeft`); the first drag makes the stored width the user's.
-            _leftCustomized = new(LibraryViewPrefs.LeftWCustomized(_kind));
-            LeftW = new(LibraryViewPrefs.RestingLeftW(_kind, saved.LeftW, _leftCustomized.Peek(), Theming.ThemeHost.Facts.Peek().Tiers.Content, ShellPolicy.Now.LibraryTiers));
+            _leftCustomized = LibraryViewPrefs.LeftWCustomized(_kind);
+            LeftW = new(LibraryViewPrefs.RestingLeftW(_kind, saved.LeftW, _leftCustomized, Theming.ThemeHost.Facts.Peek().Tiers.Content, ShellPolicy.Now.LibraryTiers));
             MidW = new(saved.MidW);
             Sort = new(saved.Sort);
             Desc = new(saved.Desc);
@@ -583,18 +583,17 @@ public readonly partial struct User
         void CommitLeft()
         {
             float w = LeftW.Peek();
-            if (!_leftCustomized.Peek() && w == RestingLeftNow()) return;
+            if (!_leftCustomized && w == RestingLeftNow()) return;
             LibraryViewPrefs.SetLeftW(_kind, w);
-            _leftCustomized.Value = true;
+            _leftCustomized = true;
         }
 
         /// <summary>Auto-tracked on the tiers and the structure's library policy: an undragged navigator follows the tier's resting width.</summary>
         void RestLeft()
         {
-            bool byUser = _leftCustomized.Peek();
-            float rest = LibraryViewPrefs.RestingLeftW(_kind, LibraryViewPrefs.LeftWKey(_kind).Default, byUser,
+            float rest = LibraryViewPrefs.RestingLeftW(_kind, LibraryViewPrefs.LeftWKey(_kind).Default, _leftCustomized,
                 (_facts ?? Theming.ThemeHost.Facts).Value.Tiers.Content, ShellPolicy.Tracked.LibraryTiers);
-            if (!byUser) LeftW.SetIfChanged(rest);
+            if (!_leftCustomized) LeftW.SetIfChanged(rest);
         }
 
         float RestingLeftNow()
@@ -701,7 +700,7 @@ public readonly partial struct User
                 Collapsed = collapsed, PaneBeside = paneBeside, SavedEpisodesMode = savedMode, FullSearch = fullSearch, Shimmer = shimmer, Awaiting = awaiting,
                 RailOpen = railOpen, HasSelection = sel.Length > 0, Depth = depth, Crumbs = crumbs, HeadHosted = _headHosted,
                 SetPageWidth = _setPageWidth, Kinds = _kinds, PickDepth = _pickDepth,
-                LeftWMotion = _leftCustomized.Value ? null : ShellPolicy.Tracked.LibraryTiers.NavWidthMotion,
+                LeftWMotion = ShellPolicy.Tracked.LibraryTiers.NavWidthMotion,
                 LeftW = _leftW, MidW = _midW, Sort = _sort, Desc = _desc, View = _view, Size = _size, Filter = _filter, PodcastsMode = _podcastsMode,
                 CommitLeft = _commitLeft, CommitMid = _commitMid, CountText = _countText, Count = _count, CountKnown = _countKnown,
                 Pane = () => PaneFor(selectedSlot),
