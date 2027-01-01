@@ -18,13 +18,17 @@ internal static class ClassicPodcastRules
     public const float ColumnW = 280f, ColumnSmallW = 240f;
     public const float ColumnPadTop = 24f, ColumnPadEnd = 12f, ColumnPadBottom = 24f, ColumnPadStart = 16f, ColumnPadStacked = 16f, ColumnGap = 12f;
     public const float MainPad = 24f, MainPadCompact = 16f, MainFoot = 40f;
-    /// <summary>The narrowest a book's chapters stand beside its cover: a row keeps its number, a name you can read, the time left and its start. Any narrower and the
-    /// cover goes over them.</summary>
+    /// <summary>The narrowest a book's chapters, and an episode's sections, stand beside the cover: a row keeps its number, a name you can read, the time left and its start.
+    /// Any narrower and the cover goes over them.</summary>
     public const float MainMinW = 312f;
-    /// <summary>The step a book's page reads its own width in: the library column's, so that both find the edge at the same window there.</summary>
+    /// <summary>The same for a show's episodes: a row keeps its number, a name you can read, its date over its length, and its buttons.</summary>
+    public const float RowsMinW = 360f;
+    /// <summary>The step a page reads its own width in: the library column's, so that both find a book's edge at the same window there.</summary>
     public const float RoomStep = 8f;
-    /// <summary>How long its two forms take to trade places: the glide, and a few frames for the crossing's own.</summary>
+    /// <summary>How long a page's two forms take to trade places: the glide, and a few frames for the crossing's own.</summary>
     public const float TradeMs = ClassicTierMotion.ReflowMs + 48f;
+    /// <summary>The same where the box over the list takes the reflow's spring: until that rests.</summary>
+    public const float AnswerTradeMs = ClassicTierMotion.ReflowMs + ClassicTierMotion.ReflowMs;
     public const float CoverStacked = 120f, StillStacked = 200f, CoverRadius = 8f, StillAspect = 16f / 9f;
     public const int CoverDecode = 512;
     /// <summary>The cover-tone ground under the whole page (dark: the cover's hue sunk to the dark background; light: a whisper of it).</summary>
@@ -88,8 +92,9 @@ internal static class ClassicPodcastRules
     public const float PlayedPadY = 2f;
     /// <summary>A row in progress: its bar under the title, the time left beside it.</summary>
     public const float RowBarW = 220f, RowBarGap = 10f;
-    /// <summary>The narrowest a row's own progress bar gets where its text column is narrower than the bar and its "left" label.</summary>
-    public const float RowBarMinW = 64f;
+    /// <summary>The narrowest a row's own progress bar gets where its text column is narrower than the bar and its "left" label: what an episode with hours left leaves of it in
+    /// the narrowest list there is beside a cover. (The ring of the play button says the same.)</summary>
+    public const float RowBarMinW = 8f;
 
     // ── sections, cards ──
     public const float SectionTop = 28f, SectionBottom = 12f, SectionGap = 8f;
@@ -98,7 +103,7 @@ internal static class ClassicPodcastRules
     /// <summary>The list's seeded extents (the measured ones replace them): a row (one line, with its line of description or its bar, played, the
     /// lead), a group label's foot, the stacked column, the foot with More like this; the recycle pools of the page's own parts start here.</summary>
     public const float RowEstimate = 56f, RowEstimateTall = 58f, RowPlayedEstimate = 40f, RowLeadEstimate = 124f, FootEstimate = 64f,
-        HeadEstimate = 390f, ColumnEstimate = 300f, SimilarEstimate = 320f;
+        OverEstimate = 690f, SimilarEstimate = 320f;
     public const int PartType = 16;
     public const float JumpCellH = 56f, JumpGap = 4f, JumpPad = 12f, JumpW = 340f;
     public const int JumpCols = 3;

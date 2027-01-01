@@ -45,11 +45,11 @@ internal static class WinUiLibraryControls
         var tier = WinUiDetailTiers.Of(in facts).Tier;
         int at = Math.Clamp((int)tier, 0, s_nav.Length - 1);
         if (s_nav[at] is { } known) return known;
-        float g = WinUiDetailRules.InsetOf(tier);
-        return s_nav[at] = new LibraryNavMetrics(WinUiDiscoveryMotion.AirH("lib:nav:lead", g - WinUiChoiceRules.LibraryItemLead),
+        float g = WinUiDetailRules.InsetOf(tier), lead = g - WinUiChoiceRules.LibraryItemLead;
+        return s_nav[at] = new LibraryNavMetrics(WinUiDiscoveryMotion.AirH("lib:nav:lead", lead),
             WinUiChoiceRules.LibraryItemLead, WinUiChoiceRules.LibraryRowArtLead, PaneTrail: g)
         {
-            EpisodeArtLead = WinUiLibraryPaneRules.Hang, EpisodeTrail = 0f, NewMark = WinUiLibraryMarks.New, BookMark = WinUiLibraryMarks.Book,
+            LeadW = lead, WidthMotion = WinUiDiscoveryMotion.WidthReflow, EpisodeArtLead = WinUiLibraryPaneRules.Hang, EpisodeTrail = 0f, NewMark = WinUiLibraryMarks.New, BookMark = WinUiLibraryMarks.Book,
         };
     }
 

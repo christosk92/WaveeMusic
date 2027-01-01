@@ -1,7 +1,7 @@
 // ── Themes/Classic/Structure/Views/Podcast/ClassicPodcastShow.cs — Classic's show page (podcast pages v2, concept "Show", theme=classic) ──────────────
 //
-//   ClassicPodcastKit.Page
-//   ├─ the cover column (stays while the list scrolls; stacked over the list at Compact, down to the primary as the page's pinned head)
+//   ClassicPodcastKit.ListPage
+//   ├─ the cover column (stays while the list scrolls; over the list at Compact and on a page too narrow for both, down to the primary as the page's pinned head)
 //   │    cover · Podcast (its hub) [Video] [Serial] · title · publisher · ★ rating · N ratings / N episodes · cadence · the listened bar and its words ·
 //   │    the full-width primary in the cover's colour (its menu on the chevron) and what it plays under it · Following · bell · Share · ⋯ ·
 //   │    About (rich text, Read more) · the trailer · Topics / Order
@@ -10,7 +10,8 @@
 //        groups: a lowercase label (pinned under the bar; opens the Jump to grid; "new since your last visit" offers Mark all as played) + rows
 //        (a click opens the episode's page) · Load more · More like this
 //
-// The tier record is `ClassicPodcastLayout` (window tier). Loading is the same column over a placeholder snapshot (SkelRegionEl, flat fills).
+// The tier record is `ClassicPodcastLayout` (the window tier, and the form the page's own width gives it). Loading is the same column over a placeholder snapshot
+// (SkelRegionEl, flat fills).
 
 using System.Collections.Immutable;
 using FluentGpu.Controls;
@@ -64,20 +65,18 @@ internal static partial class ClassicPodcastShow
 
     static HeadView HeadOf(PodcastShowView v) => new(v.Load, v.Head, v.Smart, v.Similar, v.Ledger, v.Episodes.Any(static e => e.Title.Length == 0));
 
-    sealed partial class PageHost : Component
+    sealed partial class PageHost() : ClassicPodcastKit.FormPage(ClassicTierMotion.AnswerResize, P.AnswerTradeMs)
     {
         PodcastShowPageProps _p = null!;
         Func<HeadView>? _project;
         Memo<HeadView>? _head;
         Func<bool>? _pending, _failed;
-        readonly ScrollHandle _scroll = new();
 
         public override Element Render()
         {
             _p = UseProps<PodcastShowPageProps>();
             var p = _p;
-            var facts = TierContext.DrawnIn(UseContext(ThemeFactsContext.Signal)).Value.Tiers;
-            var lay = ClassicPodcastTiers.Of(in facts);
+            var lay = Form(ClassicPodcastTiers.ShowForm);
             _project ??= () => HeadOf(_p.View.Value);
             _pending ??= () => _p.View.Value.Load == PodcastLoad.Pending;
             _failed ??= () => _p.View.Value.Load == PodcastLoad.Failed;
@@ -91,7 +90,7 @@ internal static partial class ClassicPodcastShow
             return ClassicPodcastKit.ListPage(p.RouteKey, lay, tone, lay.Stacked ? null : ColumnRegion(hv, lay, accent), list);
         }
 
-        /// <summary>The cover column beside the list, a declared swap with its parts over it (Compact).</summary>
+        /// <summary>The cover column beside the list, a declared swap with its parts over it.</summary>
         Element ColumnRegion(HeadView hv, ClassicPodcastLayout lay, ColorF accent) => new BoxEl
         {
             Key = "cp-show-column", Direction = 1, Gap = P.ColumnGap, MinWidth = 0f, Enter = ClassicTierMotion.SwapFade, Exit = ClassicTierMotion.SwapFade,

@@ -52,6 +52,13 @@ public sealed record LibraryControlsStyle(
 /// <param name="PaneTrail">The panes' right inset: their last ink and control plates end this far in from the card's right edge, on the head's own trail.</param>
 public sealed record LibraryNavMetrics(Element LeadAir, float ItemLead, float RowArtLead, float PaneTrail)
 {
+    /// <summary>How wide <c>LeadAir</c> rests: what it takes from the room the navigator column has beside the pane. Contract addition (0.4.5).</summary>
+    public float LeadW { get; init; }
+
+    /// <summary>How the navigator column goes to the next width the page has room for (an open panel narrows the page): on the clock of <c>LeadAir</c>, which steps with the same
+    /// change, or the one swells while the other still moves. Null: <see cref="LibraryPageProps.LeftWMotion"/>. Contract addition (0.4.5).</summary>
+    public LayoutTransition? WidthMotion { get; init; }
+
     /// <summary>Where the structure's episode row (<see cref="StyleKeys.EpisodeRow"/>) stands its art in from its plate: Your Episodes' table hangs its row plates this far
     /// left of G, so their art stands on G as a list row's does. 0: <see cref="RowArtLead"/>. Contract 1.112.</summary>
     public float EpisodeArtLead { get; init; }
