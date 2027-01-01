@@ -35,6 +35,4 @@ public static class ShellPolicy
     /// <summary>The title-bar budget of the window tier on screen (the structure's per-tier budget, <see cref="ChromePolicy.BudgetFor(WidthTier)"/>),
     /// read without subscribing; the base budget where no frame resolved the tiers.</summary>
     internal static ChromeBudget ChromeBudgetNow => Now.Chrome.BudgetFor(ThemeHost.Facts.Peek().Tiers);
-
-    internal static AspectThresholds AspectOr(AspectThresholds? given) => given ?? Now.Stage.Aspect;
 }

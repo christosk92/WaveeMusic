@@ -26,12 +26,12 @@ public enum DiagCommand : byte { None, Bundle, Pixel, Scroll, Viewports, Probe, 
 /// (shot: keep the window's translucency), <see cref="Keys"/> (shot: the key prefixes to export, empty = every shown
 /// keyed node), <see cref="On"/> (present: 1/0; seek: 1 pause after, 0 resume, −1 leave; stage: 1 open, 0 close, −1
 /// leave), <see cref="Ms"/> (seek: the position), <see cref="Mode"/> (stage: lyrics/visualizer/queue/artist; rail:
-/// lyrics/queue/off), <see cref="Face"/> (stage: a visualizer face name), <see cref="Gallery"/> (stage: 1/0, −1 leave).
+/// lyrics/queue/off), <see cref="Face"/> (stage: a visualizer face name), <see cref="Gallery"/> (stage: the list of all pictures, 1/0, −1 leave).
 /// <c>reveal</c>: <see cref="Viewport"/> (a scroll key prefix) scrolled so the keyed element <see cref="Keys"/>[0] sits
 /// at its top; <c>video</c>: <see cref="Mode"/> the video surface's placement (docked/floating/detached/fullscreen/off);
 /// on <c>shot</c>, <see cref="Viewport"/> + <see cref="Reveal"/> do the same after the zoom reflowed the page.
 /// <c>theme</c>: <see cref="Mode"/> the theme id to switch to (classic/winui/zune); <c>mini</c>: <see cref="On"/> 1 open, 0 close, −1
-/// leave, and <see cref="Face"/> the mini player's face index (empty = leave). <c>drive</c>: <see cref="File"/> the script
+/// leave, <see cref="Face"/> its picture's stored number (empty = leave) and <see cref="Mode"/> its drawer (lyrics/queue/none, empty = leave). <c>drive</c>: <see cref="File"/> the script
 /// to replay (Diagnostics.Drive.cs), <see cref="Tag"/> its output folder's tag; <see cref="On"/> 0 = stop the running drive.</para></summary>
 public readonly record struct DiagVerb(DiagCommand Command, string Tag = "", int X = 0, int Y = 0, bool Dip = false,
     string Viewport = "", double To = 0.0, bool Glide = false, int Level = -1, string[]? Uris = null, int[]? Kinds = null,
@@ -248,8 +248,10 @@ public static class EvidenceReport
             {
                 int o = Flag(open);
                 if (face.Length > 0 && !int.TryParse(face, NumberStyles.None, CultureInfo.InvariantCulture, out _)) return false;
-                if (o < 0 && face.Length == 0) return false;   // a mini verb that changes nothing
-                verb = new DiagVerb(DiagCommand.Mini, On: o, Face: face);
+                string m = mode.ToLowerInvariant();
+                if (m.Length > 0 && m is not ("lyrics" or "queue" or "none")) return false;
+                if (o < 0 && face.Length == 0 && m.Length == 0) return false;   // a mini verb that changes nothing
+                verb = new DiagVerb(DiagCommand.Mini, On: o, Face: face, Mode: m);
                 return true;
             }
             default:

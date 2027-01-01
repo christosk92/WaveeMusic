@@ -1685,9 +1685,11 @@
       "lyrics.playerStyle": "vinyl cover+style now+playing+look record turntable cassette",
       "lyrics.playerStyle.finish": "vinyl colour color record+colour",
       "lyrics.stage.visualizer": "visualiser equaliser+animation spectrum bars full+screen+effect",
-      "lyrics.stage.layout": "full+screen+layout big+art centered artist+photo",
+      "lyrics.stage.picture": "full+screen+picture cover vinyl record CD cassette reel canvas artist+photo visualiser visualizer",
+      "lyrics.stage.panel": "full+screen+panel lyrics up+next queue artist beside",
+      "lyrics.stage.lyricsSize": "text+size font+size bigger smaller lyrics",
+      "lyrics.stage.keepControls": "controls buttons hide fade auto+hide",
       "lyrics.stage.spectrum": "bars ring line spectrum",
-      "lyrics.stage.heroLyrics": "artist+photo lyrics",
       "lyrics.stage.heroMotion": "pan zoom ken+burns artist+photo moving",
       "lyrics.stage.heroDim": "dim darken artist+photo",
       "lyrics.stage.sensitivity": "react bounce intensity strength",
@@ -2671,7 +2673,7 @@
         "queue.panel": "from the queue",
         "stage.upNext": "from the full screen's Up next",
         "stage.options": "from the full screen",
-        "stage.gallery": "from the full screen's gallery",
+        "stage.gallery": "from the full screen's pictures",
         "playerBar": "from the player bar",
         "devicePicker": "from the devices list",
         "miniPlayer.options": "from the mini player",
@@ -2696,8 +2698,8 @@
       "line": "Also in: {places}",
       "separator": " · ",
       "place": {
-        "stage.options": "Full screen › Options",
-        "stage.gallery": "Full screen › Layouts",
+        "stage.options": "Full screen",
+        "stage.gallery": "Full screen › All pictures",
         "queue.panel": "Queue",
         "stage.upNext": "Full screen › Up next",
         "playerBar": "Player bar",
@@ -2747,10 +2749,10 @@
       "lyrics.ai": "Each word lights up as it is sung, timed on this PC.",
       "lyrics.playerStyle": "How the art looks in Now playing.",
       "lyrics.playerStyle.finish": "The finish of the Vinyl and Pocket player styles.",
-      "lyrics.stage.layout": "How the full screen arranges the art, the lyrics and the visualizer.",
+      "lyrics.stage.picture": "What the full screen shows as its picture.",
       "lyrics.stage.spectrum": "A spectrum of the music under the cover.",
-      "lyrics.mini.face": "What the mini player shows: the cover, the lyrics or the controls.",
-      "lyrics.mini.artColour": "The mini player takes its colours from the album art."
+      "lyrics.mini.face": "What the mini player shows as its picture.",
+      "lyrics.mini.artColour": "Full screen and the mini player take their colours from the cover."
     }
   },
   "shell": {
@@ -2897,22 +2899,21 @@
     "browserFailed": "Browser sign-in failed: {error}"
   },
   "mini": {
-    "$comment": "The mini player window (#197): the always-on-top player in four shapes.",
+    "$comment": "The mini player window (#197): the always-on-top player in four shapes. The tips name the key that does the same.",
     "title": "Mini player",
-    "back": "Back to Wavee",
+    "backTip": "Open Wavee (Esc)",
+    "lyricsTip": "Lyrics (L)",
+    "queueTip": "Up next (Q)",
     "options": "Options",
     "onTop": "Keep on top",
     "shape": "Shape",
-    "face": "Face",
+    "face": "Picture",
     "strip": "Strip",
     "wide": "Wide",
     "square": "Square",
     "tall": "Tall",
-    "lyrics": "Lyrics",
-    "artColour": "Colour from album art",
-    "playOn": "Play on",
-    "instrumental": "Instrumental · no lyrics",
-    "noLyrics": "No synced lyrics for this song"
+    "artColour": "Colour from the cover",
+    "playOn": "Playing on"
   },
   "player": {
     "seekBack10": "Back 10 seconds",
@@ -3031,7 +3032,6 @@
     "seekHalfSpeed": "Half speed",
     "seekQuarterSpeed": "Quarter speed",
     "videoOptions": "Where to play the video",
-    "viewOptions": "Mini player and full screen",
     "dockInRail": "Dock in rail",
     "video": "Video",
     "videoMiniPlayer": "Play in a mini player",
@@ -3961,7 +3961,6 @@
         "$comment": "Z4a: the play bar's and the panel bodies' words (cased by the style's roles: Zune writes them lowercase). Names follow these words in their own casing.",
         "devices": "Devices",
         "playingOn": "Playing on",
-        "playOn": "Play on",
         "playingFrom": "Playing from",
         "nextUpFrom": "Next up from",
         "translate": "Translate"
@@ -3969,19 +3968,7 @@
       "stage": {
         "$comment": "Z4b: the fullscreen stage's word actions (lowercased by the case roles). The stage's other words are stage.*.",
         "options": "Options",
-        "layoutWord": "Layout · {layout}",
-        "faceWord": "Face · {face}",
-        "next": "Next",
         "$comment2": "Z4c: the rest of the stage, the Up next column, the lyrics view and video (lowercased by the case roles; names are never re-cased).",
-        "aboutArtist": "About the artist",
-        "upNextFrom": "From",
-        "upNextMore": "{count} more",
-        "autoplayWhenEnds": "Autoplay when the queue ends",
-        "autoplayBlurb": "When {name} ends, Wavee keeps going with songs like it.",
-        "autoplayIsOn": "Autoplay is on",
-        "autoplayIsOff": "Autoplay is off",
-        "playedBeforeThis": "Played before this",
-        "playedBeforeEmpty": "Nothing played before this yet.",
         "videoFullScreen": "Video · full screen",
         "videoKind": "Official video",
         "videoSwitchToAudio": "Switch to audio",
@@ -4318,9 +4305,6 @@
         "expand": "Expand",
         "collapse": "Collapse"
       },
-      "lists": {
-        "$comment": "W3 (the lists). WinUI's track table, rows, chrome, eager row, episode row, surface, lyrics lines, artist chart and drawer read the shared words (detail.column.*, detail.filter.*, theme.winui.style.density* for the Row size menu); the family adds none."
-      },
       "detail": {
         "$comment": "W6a (P6): the detail pages and the artist family under WinUI (boards W-Album, W-Artist, W-Discography). The album's own words and the artist's keep their shared keys; these are the words only WinUI draws.",
         "aboutAlbum": "About this album",
@@ -4347,19 +4331,6 @@
         "viewList": "List",
         "verifiedArtist": "Verified artist",
         "artistRadio": "Artist radio"
-      },
-      "stage": {
-        "$comment": "W4b: the fullscreen stage (W-Stage, W-Lyrics): the layouts' short names, the options popover's sections, the bar's Romanization word, the Huge card's eyebrow.",
-        "layoutCard": "Card",
-        "layoutLarge": "Large art",
-        "layoutCentered": "Centered",
-        "layoutArtist": "Artist",
-        "face": "Face",
-        "layout": "Layout",
-        "backgroundBlur": "Background blur",
-        "blurOff": "0 · off",
-        "romanization": "Romanization",
-        "nowPlaying": "Now playing"
       },
       "screens": {
         "$comment": "W8b (P6): the screens. The theme card and its options, the keyboard list's Ctrl+Tab row.",
@@ -5430,40 +5401,66 @@
   },
   "stage": {
     "$comment": "The fullscreen Now Playing stage (Shell/Stage*.cs, Shell/Visualizer*.cs) and its Settings > Appearance > Full screen rows. docs/plans/wavee/fullscreen-flagship-implementation.md section 4.6.",
-    "brand": "Now playing · full screen",
     "mode": {
       "lyrics": "Lyrics",
       "visualizer": "Visualizer",
       "queue": "Up next",
       "artist": "Artist",
-      "video": "Video",
-      "overview": "Overview"
+      "video": "Video"
     },
     "exit": "Exit full screen",
-    "theatreMode": "Theatre mode",
-    "fillScreen": "Fill the screen",
-    "audioTag": "Audio",
+    "exitTip": "Exit full screen (Esc)",
+    "miniTip": "Mini player (M)",
+    "pictures": {
+      "$comment": "The picture of the full-screen player: the words over it are stage.mode.*, the names of the pictures player.style.*; here the list of all of them and the settings under it.",
+      "title": "Picture",
+      "allTip": "All pictures (G)",
+      "artistPhoto": "Artist photo",
+      "spectrum": "Music spectrum",
+      "noneHere": "None for this song, so the cover stands in",
+      "finish": "Finish",
+      "videoOptions": "Video options"
+    },
+    "panel": {
+      "$comment": "What stands beside the picture, and the settings of the lyrics and of Up next.",
+      "title": "Beside the picture",
+      "none": "Nothing",
+      "settings": "Settings of this panel",
+      "textSize": "Text size",
+      "small": "Small",
+      "medium": "Medium",
+      "large": "Large",
+      "translation": "Translation",
+      "translationNone": "Translation (none for this song)",
+      "romanization": "Romanization",
+      "timing": "Timing",
+      "timingValue": "{seconds} s",
+      "timingEarlier": "Earlier",
+      "timingLater": "Later",
+      "noLyrics": "No lyrics for this song",
+      "left": "{songs}, {length}",
+      "thenAutoplay": "Then similar songs, by autoplay",
+      "thenStops": "Then it stops",
+      "playedBefore": "Played before this",
+      "showMore": "Show more ({count})"
+    },
+    "controls": {
+      "$comment": "The controls under the picture, and what the menu behind the dots switches.",
+      "more": "More",
+      "keep": "Keep the controls on screen"
+    },
     "endCard": {
       "upNextIn": "Up next in {seconds}",
       "from": "From {context}",
       "playNow": "Play now",
-      "cancel": "Cancel",
-      "then": "Then"
+      "cancel": "Cancel"
     },
-    "gallery": "Visualizer gallery and settings",
-    "galleryTitle": "Visualizer",
-    "closePanel": "Close panel",
-    "settingsHeader": "Settings",
     "sensitivity": "Sensitivity",
     "lyricsOverlay": "Lyrics over visualizer",
     "calmMotion": "Calm motion",
     "moments": "Change with the music",
     "syncOffset": "Sync offset",
     "upNext": "Up next",
-    "upNextHide": "Hide Up next",
-    "upNextShow": "Show Up next",
-    "nextTrack": "Next",
-    "nextFrom": "Next from {context}",
     "playingFrom": "Playing from {kind}",
     "kind": {
       "album": "album",
@@ -5474,43 +5471,13 @@
     },
     "syncedLyrics": "Synced lyrics",
     "bpm": "{bpm} BPM",
-    "monthlyListeners": "{count} monthly listeners",
     "goToArtist": "Go to artist",
-    "credits": "Credits · {title}",
     "options": {
-      "title": "Full screen",
-      "button": "Full screen options",
-      "tabsLabel": "Full screen options",
-      "tabViz": "Visualizer",
-      "tabLayout": "Layout",
-      "nowShowing": "Now showing",
-      "groupAll": "All",
-      "groupsLabel": "Visualizer group",
-      "gridLabel": "Visualizers",
-      "footer": "Every visualizer works with every layout",
-      "openGallery": "Open gallery",
-      "layoutHelp": "Where the cover and lyrics sit on top of your visualizer.",
-      "layoutLabel": "Layout",
-      "spectrumUnder": "Spectrum under the cover",
-      "heroLyrics": "Show lyrics over the photo",
       "heroMotion": "Slow pan and zoom",
       "heroMotionReduced": "Off while Windows reduces motion",
       "heroDim": "Photo dimming",
-      "heroNote": "Uses the artist's header image from Spotify. Artists without one fall back to the Large cover layout.",
       "backgroundBlur": "Background blur",
       "blurOff": "Off"
-    },
-    "layout": {
-      "card": "Visualizer first",
-      "large": "Large cover",
-      "centered": "Centered cover",
-      "artist": "Artist photo"
-    },
-    "layoutSub": {
-      "card": "The visualizer fills the screen; a small card shows what is playing.",
-      "large": "A big cover beside the lyrics, the visualizer behind them.",
-      "centered": "The cover in the middle, the visualizer around it.",
-      "artist": "Replaces the visualizer with the artist’s photo, with lyrics if you like."
     },
     "spectrum": {
       "bars": "Bars",
@@ -5518,11 +5485,9 @@
       "line": "Line",
       "off": "Off"
     },
-    "nowPlayingEyebrow": "Now playing",
-    "withArtists": "with {artists}",
     "tip": {
       "title": "Pick your visualizer",
-      "body": "Nineteen styles, all tinted from the album art. Choose one on the right, or press [ and ] to step through them. The sliders button above has more layouts: large art, centered and an artist photo. Wavee hides the controls after three seconds; move the mouse to bring them back.",
+      "body": "Nineteen styles, all in the colours of the cover. Press [ and ] to step through them, or G for all pictures. The controls fade after three seconds of music; move the mouse to bring them back.",
       "gotIt": "Got it"
     },
     "viz": {
@@ -5588,17 +5553,6 @@
       "magneto": "Charged particles of light pushed and pulled by the music.",
       "flow": "A wave of light bent into slow currents, after G-Force."
     },
-    "vizGroup": {
-      "lyrics": "Lyrics",
-      "fluent": "Fluent",
-      "classics": "Classics",
-      "zune": "Zune",
-      "itunes": "iTunes"
-    },
-    "vizEnergy": {
-      "calm": "Calm",
-      "lively": "Lively"
-    },
     "source": {
       "precomputed": "From Spotify",
       "tempo": "Tempo grid",
@@ -5618,8 +5572,10 @@
       "calmSub": "Calmer visualizers: smaller swings, a softer beat, no flashes",
       "moments": "Change with the music",
       "momentsSub": "Every eight bars, on the downbeat, the visualizer turns to the album art's next colour",
-      "layout": "Layout",
-      "layoutSub": "How the full-screen Visualizer view is laid out"
+      "pictureSub": "What the full-screen player shows as its picture",
+      "panelSub": "Lyrics, the next songs or the artist, beside the picture",
+      "lyricsSizeSub": "The lyrics in the full-screen player",
+      "keepControlsSub": "Otherwise they fade after three seconds while music plays"
     },
     "verse": {
       "noLyrics": "No lyrics for this track",
@@ -5628,23 +5584,20 @@
       "next": "Next"
     },
     "artist": {
-      "about": "About",
       "thisSong": "This song",
       "popular": "Popular",
       "topCities": "Where people listen",
       "fansAlsoLike": "Fans also like",
       "readMore": "Read more",
       "showLess": "Show less",
-      "follow": "Follow",
-      "following": "Following",
       "worldRank": "#{rank} in the world",
       "listenersShort": "{count} monthly listeners",
       "roles": "{roles}"
     },
     "diag": {
       "title": "Fullscreen & visualizer",
-      "mode": "Mode",
-      "layout": "Layout",
+      "picture": "Picture",
+      "panel": "Panel",
       "fft": "FFT per publish",
       "leases": "Lease tier",
       "delay": "Output delay",

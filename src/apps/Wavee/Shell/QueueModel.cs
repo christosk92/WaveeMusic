@@ -211,7 +211,7 @@ public static partial class Shell
         }
 
         /// <summary>How many "played before this" rows the props carry.</summary>
-        public const int HistoryCap = 50;
+        public const int HistoryCap = 6;
 
         /// <summary>PURE: the tracks played before the current one, most recent first, from the play log (<paramref name="log"/>, newest LAST). The log's own entry for
         /// the track on the deck (its start, compared as a row) is skipped, a track appears once (its latest play), and a row that is not a track or episode

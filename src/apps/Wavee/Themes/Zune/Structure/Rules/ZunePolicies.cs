@@ -58,13 +58,24 @@ public static partial class ZunePolicies
         }
     }
 
+    /// <summary>The full-screen player: a narrower picture, and the song's name in Zune's large type under the picture AND the panel, where it may
+    /// run off the edge. One instance, so a republish is not a change.</summary>
+    static readonly StagePolicy s_stage = new()
+    {
+        Plan = new StagePlan
+        {
+            PictureColumn = 30f, TitleAcross = true, TitleBlock = new StageSize(14.3f, 84f, 400f), TitleGap = 0.9f, DockGap = 1f, Centred = false,
+            Lyrics = new StageSize(3.1f, 24f, 92f), LyricsBesideVideo = new StageSize(2.1f, 21f, 62f),
+        },
+        VideoStage = true,
+    };
+
     private static ThemePolicies Build(ZuneParameters parameters)
     {
         NavPanePolicy nav = NavPane;
         PanelPolicy panel = PanelPolicy.Default;
         PlayerBarPolicy bar = PlayerBarPolicy.Default;
         ChromePolicy chrome = ChromePolicy.Default;
-        StagePolicy stage = StagePolicy.Default;
         ListPolicy lists = ListPolicy.Default;
         DetailPolicy detail = DetailPolicy.Default;
         ArtworkColorPolicy artwork = ArtworkColorPolicy.Default;
@@ -77,7 +88,6 @@ public static partial class ZunePolicies
         FramePolicy(parameters, ref chrome);
         PanelPolicyFor(parameters, ref panel);
         PlayerPolicy(parameters, ref bar);
-        StagePolicyFor(parameters, ref stage);
         ListsPolicy(parameters, ref lists);
         DetailPolicyFor(parameters, ref detail, ref detailTiers);
         ArtistPolicy(parameters, ref artistTiers);
@@ -85,7 +95,7 @@ public static partial class ZunePolicies
         ArtworkPolicy(parameters, ref artwork);
         OverlaysPolicy(parameters, ref overlays);
 
-        return new ThemePolicies(nav, panel, bar, chrome, stage)
+        return new ThemePolicies(nav, panel, bar, chrome, s_stage)
         {
             Tiers = ZuneTiers.Policy,
             Lists = lists,
@@ -120,9 +130,6 @@ public static partial class ZunePolicies
 
     /// <summary>The player bar (Z4a, ZT2): its level ladder (0 / 640 / 760 / 1240 / 1920 / 3200, hold 24) and height.</summary>
     static partial void PlayerPolicy(ZuneParameters parameters, ref PlayerBarPolicy playerBar);
-
-    /// <summary>The fullscreen stage (Z4b, Z4c, ZT3).</summary>
-    static partial void StagePolicyFor(ZuneParameters parameters, ref StagePolicy stage);
 
     /// <summary>The track lists (Z3).</summary>
     static partial void ListsPolicy(ZuneParameters parameters, ref ListPolicy lists);

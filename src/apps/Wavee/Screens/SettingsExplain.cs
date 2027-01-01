@@ -90,7 +90,7 @@ public static class SettingsExplain
         new("lyrics.ai"),
         new("lyrics.playerStyle"),
         new("lyrics.playerStyle.finish"),
-        new("lyrics.stage.layout"),
+        new("lyrics.stage.picture"),
         new("lyrics.stage.spectrum"),
         new("lyrics.mini.face"),
         new("lyrics.mini.artColour"),

@@ -137,7 +137,7 @@ public static partial class Diagnostics
                     && MathF.Abs(band.Bottom - s.Height) <= 2f * Slack)
                 {
                     into.Add(new Finding(Rules.PictureUnpainted, Severity.Info,
-                        $"{sc.Ref} ends at y={F(bottom)}, {F(band.H)} above the bottom of {frame.Ref}: the band is the {F(s.StageIdleBand)} DIP the stage's transport card owns, and its idle chrome hides the card", [sc.Ref, frame.Ref])
+                        $"{sc.Ref} ends at y={F(bottom)}, {F(band.H)} above the bottom of {frame.Ref}: the band is the {F(s.StageIdleBand)} DIP the stage's hidden controls own", [sc.Ref, frame.Ref])
                     {
                         Measured = [M("band", band.H), M("stageIdleCard", s.StageIdleCard), M("stageIdleBand", s.StageIdleBand)],
                         Pattern = PatternOfKey(sc.Key ?? sc.Pattern),
@@ -146,7 +146,7 @@ public static partial class Diagnostics
                         Nodes = [sc.Index],
                         Outcome = Outcome.Suppressed,
                         SuppressedBy = "intent",
-                        Reason = "the stage's transport band while the idle chrome hides the card (Stage.Picture.IdleTransportBandPeek): the designed idle look",
+                        Reason = "the stage's band of hidden controls (Stage.Picture.IdleControlsBandPeek): the designed idle look",
                     });
                     continue;
                 }

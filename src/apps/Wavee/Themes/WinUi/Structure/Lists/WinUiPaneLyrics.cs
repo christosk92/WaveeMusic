@@ -1,11 +1,9 @@
 // ── Themes/WinUi/Structure/Lists/WinUiPaneLyrics.cs — the side pane's synced lyrics (board W-PaneLyrics; P6 player polish) ────────────────
 //
-// The rail's own form of the lines (`LyricsLinesStyle.Rail` = `WinUiPaneLyricsRules.Form`; the core host says `ILyricsHost.OnRail`). The stage
-// keeps `WinUiLyricsRow` (its blur ladder, halo and pill); the pane reads like the board instead:
+// The lines of the side pane (`LyricsLinesStyle.Rail` = `WinUiPaneLyricsRules.Form`):
 //
 //   ink      a sung line in the tertiary ink, an upcoming one in the secondary, the active line in the primary; a word-synced active line
-//            draws its sung words in the primary and its unsung ones in the tertiary (the secondary on the mini's picture), so the wipe
-//            reads as it moves; no halo
+//            draws its sung words in the primary and its unsung ones in the tertiary, so the wipe reads as it moves; no halo
 //   fade     every line but the active one faded by its distance from it (`WinUiPaneLyricsRules.RowOpacity`; a sung line dimmer than an
 //            upcoming one), retargeted on a spring from this row's own emphasis without a render
 //   blur     the core's rail depth-of-field ladder at the user's blur strength, written on the content box this row reports (and re-declared
@@ -14,9 +12,6 @@
 //            re-wraps a row or re-lays the column out (the trailing room it grows into is reserved on every row)
 //   column   24 either side, 14 between lines; the core follows the active line at the form's band (a quarter down)
 //   second   the translation / romanization under every row (14/20, secondary), so a row's height never depends on being active
-//   mini     the mini player's mount (`ILyricsHost.FlatRows`): every row but the active one draws the primary ink and is faded to
-//            `Lyrics.MiniRows.Ink` by its OPACITY (`Lyrics.MiniRows.Opacity`, the contract's way, as Classic and Zune do), never by a dimmed ink:
-//            a faded context line, not body copy written in a 42 % ink (the core gives that mount no depth blur).
 //
 // The root's static `Opacity` is the MOUNT seed and never changes afterwards, so the reconciler's column diff never rewrites the channel: the
 // fade spring owns it outright after realization.
@@ -62,7 +57,7 @@ internal static class WinUiPaneLyrics
             MinHeight = 0f,
             // Realize the WHOLE document: every row must be measured before follow geometry is trusted.
             MeasureAll = lines.Count <= Lyrics.Surface.MeasureAllCap,
-            AutoEdgeFade = !host.BoxFades,
+            AutoEdgeFade = true,
             SuppressScrollBar = true,
             Handle = host.Scroll,
             OnRealized = host.SetViewport,
@@ -70,7 +65,7 @@ internal static class WinUiPaneLyrics
     }
 }
 
-/// <summary>One lyric line of the pane (see the file header). Frozen at mount like the stage's row: a document change re-keys it.</summary>
+/// <summary>One lyric line of the pane (see the file header). Frozen at mount: a document change re-keys it.</summary>
 internal sealed class WinUiPaneLyricsRow : Component
 {
     const int ActiveBit = 1, PastBit = 2, ReserveBit = 4;
@@ -110,14 +105,8 @@ internal sealed class WinUiPaneLyricsRow : Component
         _onClick = () => host.SeekToLine(index);
     }
 
-    /// <summary>The row's fade for its packed emphasis: the mini player's flat picture where its mount asks for one
-    /// (<see cref="Lyrics.MiniRows.Opacity"/>), else the pane's distance ladder (<see cref="PR.RowOpacity"/>).</summary>
-    float RowOpacity(int emphasis)
-    {
-        float flat = Lyrics.MiniRows.Opacity(_host, emphasis, 1f);
-        if (!float.IsNaN(flat)) return flat;
-        return _host.FlatRows ? 1f : PR.RowOpacity(Lyrics.Emphasis.DistOf(emphasis), (emphasis & Lyrics.Emphasis.PastBit) != 0);
-    }
+    /// <summary>The row's fade for its packed emphasis: the pane's distance ladder (<see cref="PR.RowOpacity"/>).</summary>
+    static float RowOpacity(int emphasis) => PR.RowOpacity(Lyrics.Emphasis.DistOf(emphasis), (emphasis & Lyrics.Emphasis.PastBit) != 0);
 
     /// <summary>The fade, delivered to the slab without a render: tracks THIS line's packed word (its distance changes on every line, the shape
     /// only on its own hand-off). The mount run (inside the first render) finds no host node yet and leaves the static seed in place; the first
@@ -145,22 +134,17 @@ internal sealed class WinUiPaneLyricsRow : Component
         // The scale's origin is the row's left edge; the matching translate keeps the run's first glyph on the column's 24 (both spring on the
         // same parameters from the same edge, so they move as one).
         float scale = active ? PR.ActiveScale : 1f;
-        // A mount in a box narrower than the pane (the mini player, #197) scales the type and its rhythm and lays the rows on its gutter.
-        float k = host.TypeScale, side = host.Gutter ?? PR.SidePad;
-        float shift = active ? -side * (PR.ActiveScale - 1f) : 0f;
+        float shift = active ? -PR.SidePad * (PR.ActiveScale - 1f) : 0f;
         var key = DepKey.From(active ? 1 : 0);
         UseSpring(AnimChannel.ScaleX, scale, s_scaleSpring, key);
         UseSpring(AnimChannel.ScaleY, scale, s_scaleSpring, key);
         UseSpring(AnimChannel.TranslateX, shift, s_scaleSpring, key);
         // Compact is the touch tier: a one-line row is a 40 target there (16 between lines instead of the board's 14).
         var facts = TierContext.DrawnIn(UseContext(ThemeFactsContext.Signal)).Value.Tiers;
-        float rowPad = MathF.Round(PR.RowPadOf(facts.Policy is null ? WidthTier.Standard : facts.Window) * k);
+        float rowPad = PR.RowPadOf(facts.Policy is null ? WidthTier.Standard : facts.Window);
 
-        var ink = host.Ink;   // the theme's text rungs on the pane; the stage's arm where a mount reads over imagery (the mini player's)
-        // The mini player's picture of the song (ILyricsHost.FlatRows): every line but the active one at one ink, sung or not: the primary ink,
-        // faded by the row's opacity (the contract's Lyrics.MiniRows.Opacity). A 42 % ink at full opacity drew the same pixels but declared
-        // the context lines body copy, which no veil can hold at 4.5:1 (white at 42 % reads 3.9:1 even on black).
-        ColorF rest = host.FlatRows ? ink.Primary : past ? ink.Tertiary : ink.Secondary;
+        var ink = host.Ink;
+        ColorF rest = past ? ink.Tertiary : ink.Secondary;
         if (float.IsNaN(_seedOpacity)) _seedOpacity = RowOpacity(_emphasis.Peek());
         // The depth blur's σ as the core's ramp holds it now (0 while the user owns the scroll), so a shape render re-asserts the live value.
         float blur = host.Follow.Peek() == Lyrics.FollowMode.Following ? host.DofShownFor(_index) : 0f;
@@ -173,8 +157,7 @@ internal sealed class WinUiPaneLyricsRow : Component
             ColorF sung = active ? ink.Primary : rest;
             // The active line's unsung words in the tertiary ink on the pane: in the secondary (the upcoming lines' ink) the sung and unsung
             // halves of the line differed by a fifth of white and the wipe did not read; the upcoming lines' fade keeps them under these words.
-            // The mini player's picture keeps the secondary: its context lines show 42 % of white, which the tertiary would sink into.
-            ColorF unsung = active ? host.FlatRows ? ink.Secondary : ink.Tertiary : rest;
+            ColorF unsung = active ? ink.Tertiary : rest;
             text = LineText(line.Text, sung, new GlyphWipe(Before: sung, After: unsung, Split: split, Softness: host.SoftnessOfLine(_index), Lift: 0f));
         }
         else
@@ -198,8 +181,8 @@ internal sealed class WinUiPaneLyricsRow : Component
                 ? [text]
                 : [text, new TextEl(second)
                 {
-                    Size = PR.SecondSize * k, LineHeight = MathF.Round(PR.SecondLine * k), Weight = PR.SecondWeight, Wrap = TextWrap.Wrap, MaxLines = 0,
-                    Trim = TextTrim.None, Color = ink.Secondary, Margin = new Edges4(0f, PR.SecondGap * k, 0f, 0f),
+                    Size = PR.SecondSize, LineHeight = PR.SecondLine, Weight = PR.SecondWeight, Wrap = TextWrap.Wrap, MaxLines = 0,
+                    Trim = TextTrim.None, Color = ink.Secondary, Margin = new Edges4(0f, PR.SecondGap, 0f, 0f),
                 }],
         };
 
@@ -212,23 +195,22 @@ internal sealed class WinUiPaneLyricsRow : Component
             Opacity = _seedOpacity,
             Shrink = 0f,
             // PAD, not margin: the measured seam reads the border box. The trailing room keeps the grown active run inside the column.
-            Padding = new Edges4(side, rowPad + reserve, side + PR.ScaleRoom * k, rowPad),
+            Padding = new Edges4(PR.SidePad, rowPad + reserve, PR.SidePad + PR.ScaleRoom, rowPad),
             Justify = FlexJustify.Center,
             AlignItems = FlexAlign.Stretch,
             TransformOriginX = 0f,
             TransformOriginY = 0.5f,
-            // A mount whose lines are a picture (the mini player's, ILyricsHost.Inert) takes no click: the window's click and wheel are its own.
-            Cursor = _host.Inert ? null : CursorId.Hand,
-            OnClick = _host.Inert ? null : _onClick,
-            Role = _host.Inert ? AutomationRole.None : AutomationRole.Button,
-            Focusable = !_host.Inert,
+            Cursor = CursorId.Hand,
+            OnClick = _onClick,
+            Role = AutomationRole.Button,
+            Focusable = true,
             AllowFocusOnInteraction = false,
             Children = [content],
         };
 
         TextEl LineText(string s, ColorF color, GlyphWipe? wipe) => new(s)
         {
-            Size = PR.LineSize * k, Weight = PR.LineWeight, Wrap = TextWrap.Wrap, LineHeight = MathF.Round(PR.LineHeight * k),
+            Size = PR.LineSize, Weight = PR.LineWeight, Wrap = TextWrap.Wrap, LineHeight = PR.LineHeight,
             Color = color, MaxLines = 0, Trim = TextTrim.None, Wipe = wipe, OnRealized = _onLine,
         };
     }

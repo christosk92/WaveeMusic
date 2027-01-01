@@ -1,16 +1,11 @@
-// ── Shell/Stage.Hero.UI.cs ─────────────────────────────────────────────────────────────────────────────────────────────
-// The ARTIST layout's facts: HeroFacts (what the playing artist's header looks like), zero-size machinery
+// ── Shell/Stage.Hero.UI.cs ─────────────────────────────────────────────────────────────────────────────────────────
+// Stage.HeroFacts: what the playing artist's header photo is, and the next one's; zero-size machinery
 //
-// Role: UI (the core half: the photo, its Ken Burns, the scrims and the name are the structure's `Stage.Hero` and `Stage.ArtistName` views,
-// `Themes\Classic\Structure\Views\Stage\ClassicStageHero.cs`, T7a2)
+// Role: UI (the core half: the photo and its slow pan are the structure's)
 // Owner: K
-// Wave: 7
-// Budget: 330 lines
-// Spec: Hero.dc.html / HeroLyrics.dc.html; Stage.Layouts.cs (HeroRules, the geometry)
 //
-// ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-// The photo's layer asks the stage context for the header the lookups found (`HeroFact`, `HeroArtist`, `NextHeroUrl`); this file is the
-// lookups. They run only while the Artist layout is the stored choice in Visualizer mode (Card users never pay for artist lookups).
+// The photo's layer asks the stage context for what the lookups found (`HeroFact`, `HeroArtist`, `NextHeroUrl`); this file is the lookups. They run
+// only while the artist's photo is the picture asked for: nobody else pays for them.
 
 using FluentGpu.Animation;
 using FluentGpu.Dsl;
@@ -18,7 +13,6 @@ using FluentGpu.Hooks;
 using FluentGpu.Signals;
 using static FluentGpu.Dsl.Ui;
 
-using Ink = Wavee.Theming.Roles.StageInk;
 
 namespace Wavee;
 
@@ -27,9 +21,8 @@ public static partial class Stage
     // ══ the facts ════════════════════════════════════════════════════════════════════════════════════════════════════
 
     /// <summary>Zero-size. Asks the first billed artists for their overview, walks them in billing order (<see cref="HeroRules.Pick"/>) and writes
-    /// <c>ctx.HeroFact</c> / <c>ctx.HeroArtist</c>; also ensures the NEXT queued track's first artist and publishes its header url. Mounted only
-    /// while the Artist layout is stored in Visualizer mode (Card users never pay for artist lookups); its unmount resets the facts, so a stale
-    /// None never flashes Large art on the next mount.</summary>
+    /// <c>ctx.HeroFact</c> / <c>ctx.HeroArtist</c>; also ensures the NEXT queued track's first artist and publishes its header url. Its unmount
+    /// resets the facts, so a stale None never flashes the cover on the next mount.</summary>
     sealed class HeroFacts : Component
     {
         readonly bool[] _known = new bool[HeroRules.MaxBilled], _has = new bool[HeroRules.MaxBilled];

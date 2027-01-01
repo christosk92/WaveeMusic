@@ -203,7 +203,7 @@ line height (the **ink guess**): a cut only the guess makes is a `review` (cause
 panorama `zune.detail.panorama` and the settings title `zs:title`, display type set on its exact line flush with the edge above
 it, ascenders inside) is intended: `suppressed` by intent, cause `top:designed-bleed`, counted in `suppressed.intent`; a cut at
 the bottom (descenders) still fails. A box that **feathers its cut side** (an edge fade on that edge: a title bleeding out
-under a fade, the Zune Artist layout's name sinking into the stage's foot) dissolves the text there by design: no finding, on
+under a fade, the mini player's two lines, which run out under one) dissolves the text there by design: no finding, on
 either axis. A **scroller judges its own axis by its edges**: no finding where scrolling still reveals the cut text
 (the fold of a vertical list) or the edge fades (an edge fade, a scroller's auto fade); a cut at a hard horizontal scroll edge
 is a warn and a vertical scroll edge scrolling cannot open (the top at offset 0) an error (cause `scroll-edge:<side>`); a
@@ -348,14 +348,13 @@ the theme's `PanelPolicy.Pip`; the snapshot's `reserved`) is the layout's design
 lists it as `info` suppressed (cause `reserved`). Classic's 0.2.9 design ends the page above the parked card on purpose (kept by owner
 decision); a theme whose card floats over the page (`PipBounds.OverlaysContent`: WinUI since C0, Zune) reserves nothing, so the same
 band there stays an error. The scene cannot tell a wrong declaration from a right one: pre-C0 WinUI inherited Classic's reservation.
-The full-screen stage's transport band is the same kind of design WHILE ITS IDLE CHROME HIDES THE CARD: every theme unmounts the
-card when its chrome idles out, and the lyrics pane ends at the card's top (Zune: `Layout.TransportH` plus its inset, 112 DIP at
-1440 x 960) or at the pane's gap above it (Classic: `Layout.PaneBottom`, 168), so only the backdrop shows there (growing the viewport
-into it would move the active line on every idle cycle). A band at the window's foot between those two heights while the stage's
-chrome is hidden (`Stage.Picture.IdleTransportBandPeek`, the snapshot's `stageIdleCard` and `stageIdleBand`, 0 while the chrome
-shows) is listed as `info` suppressed
-(cause `stage-idle`). With the chrome shown (`chrome=shown`, or before it idles out) the card must paint the band: an empty one is
-an error, as is any band of another height or place.
+The full-screen player's row of buttons is the same kind of design WHILE ITS CONTROLS ARE HIDDEN: in every theme they fade where they
+stand after three seconds of playing, the progress line stays, and only the ground shows under it (a panel that grew into that place
+would move the active line on every idle cycle). A band at the window's foot at least as tall as what is under the line and at most
+as tall as from the line's top, while the controls are hidden (`Stage.Picture.IdleControlsBandPeek`, the snapshot's `stageIdleCard`
+and `stageIdleBand`, 0 while they show), is listed as `info` suppressed (cause `stage-idle`). With the controls shown
+(`chrome=shown`, or before they fade) the row must paint the band: an empty one is an error, as is any band of another height or
+place.
 
 **`text.ruled`** (warn; promoted 10-24). A rule or line primitive (a fill at most 2.5 DIP thick and 16 long, not a slider's,
 progress bar's or scroll bar's track, nor a thin drag bar) crosses a text's glyph box: horizontal, inside the run's ink from a
@@ -390,10 +389,11 @@ Each ships with an algorithm note in its code and a guide policy to declare inte
 **The audit's blind spots (lane A3, 10-24; `Diagnostics.Inspect.Lint.Audit.cs`, the pixel ones in `Diagnostics.Inspect.Picture.cs`).**
 All warn, all todo; each was built from a case of the 10-23 audit and caught it; the sweep counts are under Validation A3.
 
-- **`stage.overlap`**: the now-playing stage's layers (the outermost `stage:*` key) collide: two plates (an opaque fill or an
-  image, 48 DIP or more, under 60 % of the window) of different layers overlap by 12 or more and neither holds the other, or a
-  text line of one layer straddles another layer's plate edge by 8 or more. Moving nodes are judged (the stage loops). Zune card and
-  visualizer at 1440 (`stage:npcard` over the art plate, the caption half on it) and 400 (the art plate under the cover).
+- **`stage.overlap`**: the full-screen player's layers (the outermost `stage:*` key inside its two roots, `stage:back` and
+  `stage:front`: `stage:square`, `stage:title`, `stage:panel`, `stage:caption`, `stage:dock`) collide: two plates (an opaque
+  fill or an image, 48 DIP or more, under 60 % of the window) of different layers overlap by 12 or more and neither holds the
+  other, or a text line of one layer straddles another layer's plate edge by 8 or more. Moving nodes are judged (the stage
+  loops).
 - **`text.copies`**: two lines of one key family (its first segment: `cap` of `cap:a:1:0`) drawn over each other, 40 % of the
   smaller box or more, both at opacity 0.2 or more (colour alpha included: a width sizer drawn in no colour is not a line); the
   same words on the same box are a designed layer (a karaoke fill, a glow), the same words at another size are one line in two
@@ -419,7 +419,7 @@ All warn, all todo; each was built from a case of the 10-23 audit and caught it;
   follow/following/save/saved/... or drawing a heart, a person or a star). Playlists are not judged (an owned one has no such
   state). Zune 800x600 album and artist (the short layout drops the band's verb row).
 - **`playing.status`**: while the player holds a track (`Snapshot.Playing`: playing or paused), a run reading "Nothing playing"
-  (Zune's device picker), or a `stage:*:source` line with no words (`stage:transport:source`, the board's "playing from").
+  (Zune's device picker).
 - **`control.required`**: with the transport held shown (`chrome=shown`, `Snapshot.ChromeHeld`), a full-window video
   (`video-area`, `media-stage`) or stage without a play/pause target and a seek control (a slider or a drag bar 100 wide) on
   screen. Zune fullscreen video at 1440 (the top row only); Classic's black fullscreen frame too. A control drawn disabled counts as
@@ -606,7 +606,9 @@ The shell adds its own intents under every theme (a guide's follow them; `CorePo
 for `type.floor` on `deck:winamp@` (the Winamp deck face is a scale model of the 275 x 116 Winamp window: its title bars, LCD title and status
 letters are the skin's 6-8 DIP pixel type, never reading copy; the same title reads at full size beside it. B11, audit B8), and `Allow` for
 `contrast.text` on `deco:` (a key that marks an illustration: a glyph standing in for art, such as an event's calendar where it has no photograph
-or the concerts browse-all pictogram; never information). Key a decorative mark `deco:<what>` rather than baselining it. `TrimOk` on
+or the concerts browse-all pictogram; never information). Key a decorative mark `deco:<what>` rather than baselining it. `Allow` for `type.floor`
+and `TrimOk` on `deco:deck:` (a deck drawn as a tile of the players' list of pictures, `deco:deck:<picture>` in `CommonPlayerPictures.cs`: the
+cassette's label and the reel's counter shrink with it, and the tile's name under it is the reading text). `TrimOk` on
 `tab#` (the title-bar tabs cap their width and ellipsise the page title: Shell-Top and C-TitleBar draw nowrap + ellipsis).
 `contrast.text` also skips a run passing under its nearest scroller's edge fade (inside the recorded feather, on an edge with content past it):
 it is on its way out of view and is read once scrolled in (snapshot field `fadeBand`).

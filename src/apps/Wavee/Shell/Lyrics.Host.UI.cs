@@ -24,7 +24,8 @@ public static partial class Lyrics
     {
         // ── the structure's lines style ─────────────────────────────────────────────────────────────────────────────
 
-        /// <summary>The style registered under <c>StyleKeys.LyricsLines</c>, or null where no registry provides one (a bare host).</summary>
+        /// <summary>The style registered under <c>StyleKeys.LyricsLines</c> (in a player <c>StyleKeys.PlayerLyrics</c>), or null where no registry
+        /// provides one (a bare host).</summary>
         LyricsContracts.LyricsLinesStyle? _linesStyle;
 
         static bool s_noStyleLogged;
@@ -32,7 +33,7 @@ public static partial class Lyrics
         /// <summary>Resolve the lines style from the ambient registry (called from every render that builds a line: the host's, the
         /// document host's and the transcript host's, so each tracks a registry swap).</summary>
         internal void BindStyle(ViewRegistry? registry)
-            => _linesStyle = registry is not null && registry.TryGetStyle(LyricsContracts.StyleKeys.LyricsLines, out var style) ? style : null;
+            => _linesStyle = registry is not null && registry.TryGetStyle(OnPlayer ? LyricsContracts.StyleKeys.PlayerLyrics : LyricsContracts.StyleKeys.LyricsLines, out var style) ? style : null;
 
         /// <summary>What a line draws where no style is registered: an empty box (the first miss is logged, as the track table does).</summary>
         static Element NoLines()
@@ -40,7 +41,7 @@ public static partial class Lyrics
             if (!s_noStyleLogged)
             {
                 s_noStyleLogged = true;
-                Log.Warn("ui", "lyrics: no LyricsLinesStyle is registered (StyleKeys.LyricsLines); the lines render nothing");
+                Log.Warn("ui", "lyrics: no LyricsLinesStyle is registered (StyleKeys.LyricsLines, StyleKeys.PlayerLyrics); the lines render nothing");
             }
             return new BoxEl();
         }
@@ -48,18 +49,10 @@ public static partial class Lyrics
         // ── what this mount is ──────────────────────────────────────────────────────────────────────────────────────
 
         bool LyricsContracts.ILyricsHost.Large => Large;
-        bool LyricsContracts.ILyricsHost.OnStage => OnStage;
+        bool LyricsContracts.ILyricsHost.OnPlayer => OnPlayer;
         float LyricsContracts.ILyricsHost.TypeScale => TypeScale;
         Ink LyricsContracts.ILyricsHost.Ink => InkMode;
-        IReadSignal<ColorF>? LyricsContracts.ILyricsHost.Accent => Accent;
         float LyricsContracts.ILyricsHost.Band => Band;
-        bool LyricsContracts.ILyricsHost.OnRail => OnRail;
-        float? LyricsContracts.ILyricsHost.Gutter => _gutter >= 0f ? _gutter : null;
-        bool LyricsContracts.ILyricsHost.BoxFades => _gutter >= 0f;
-        bool LyricsContracts.ILyricsHost.OnPicture => OnPicture;
-        bool LyricsContracts.ILyricsHost.Inert => _gutter >= 0f;
-        bool LyricsContracts.ILyricsHost.ActiveMarker => _gutter < 0f;
-        bool LyricsContracts.ILyricsHost.FlatRows => _gutter >= 0f;
 
         // ── what is on screen ───────────────────────────────────────────────────────────────────────────────────────
 

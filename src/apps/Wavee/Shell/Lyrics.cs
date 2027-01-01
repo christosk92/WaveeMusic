@@ -178,17 +178,6 @@ public static partial class Lyrics
         /// accessor has already mapped the old Auto −1 to 100).</summary>
         public static int Resolve(int setting) => Math.Clamp(setting, 0, 100);
 
-        /// <summary>The STAGE never depth-blurs: the fullscreen surface's depth cue is the scrim and the accent pill, and
-        /// every non-active line being its own blur layer was the stage's largest per-frame cost (§1.1). 0 ⇒ Enabled(0) is
-        /// false and DriveDofRamp snaps every σ to 0 in one pass. The active line's halo is NOT this strength — the view
-        /// keeps it on the user's setting (<c>ViewCore._haloScale</c>).</summary>
-        public static int ResolveFor(int setting, bool onStage) => ResolveFor(setting, onStage, styleBlur: false);
-
-        /// <summary><see cref="ResolveFor(int, bool)"/> with the structure's say (P6 WK): a lines style that asks for the stage's depth blur
-        /// (<c>LyricsLinesStyle.StageDepthBlur</c>, the WinUI board's LargeArt far lines, NQ5) gets the user's setting on the stage too, through
-        /// the stage's own flatter ladder (<see cref="Fx.StageSigma"/>); every other style keeps the stage at 0. Off the stage the style has no say.</summary>
-        public static int ResolveFor(int setting, bool onStage, bool styleBlur) => onStage && !styleBlur ? 0 : Resolve(setting);
-
         /// <summary>The resolved strength (0..100 — call <see cref="Resolve"/> first) as the 0..1 multiplier
         /// the view scales its DoF ladder and halo σ by.</summary>
         public static float Scale(int strength) => Math.Clamp(strength, 0, 100) / 100f;
@@ -1645,10 +1634,8 @@ public static partial class Lyrics
         /// is gone and every launch starts at <see cref="None"/>.</summary>
         public static int SecondaryLine() => global::Wavee.Prefs.Lyrics.SecondaryLine();
 
-        /// <summary>Reactive read of the blur strength RESOLVED (0..100) for a surface — the stored −1 means AUTO and is
-        /// interpreted here, once, through <see cref="BlurPolicy.ResolveFor(int, bool, bool)"/>; the stage is 0 unless the structure's lines
-        /// style asks for its depth blur (<paramref name="styleBlur"/>, P6 WK).</summary>
-        public static int BlurStrength(bool onStage, bool styleBlur = false) => BlurPolicy.ResolveFor(global::Wavee.Prefs.Lyrics.BlurStrength(), onStage, styleBlur);
+        /// <summary>Reactive read of the blur strength, resolved (0..100: <see cref="BlurPolicy.Resolve"/>).</summary>
+        public static int BlurStrength() => BlurPolicy.Resolve(global::Wavee.Prefs.Lyrics.BlurStrength());
 
         /// <summary>The ONE writer both globe toggles go through: set the session mode, then bump.</summary>
         public static void SetSecondaryLine(int mode) => global::Wavee.Prefs.Lyrics.SetSecondaryLine(mode);
@@ -1700,11 +1687,14 @@ public static partial class Lyrics
             ? large ? new(20f, 30f, 6f, 64f, 500) : new(16f, 24f, 6f, 22f, 500)
             : large ? new(36f, 46f, 9f, 64f) : new(26f, 33f, 7f, 22f);
 
-        /// <summary>The edge feather of the stage's lyrics viewport (audit B3, T4 / V3): one timed row at the stage's type scale, so a line
-        /// scrolled under the pane's edge (the pivots, the transport, the Large art column's titles) dissolves whole instead of being sliced
-        /// by the standard 40-DIP band. 0 (the engine's standard band) off the stage.</summary>
-        public static float StageEdgeFade(bool onStage, bool large, bool podcast, float typeScale)
-            => onStage ? Timed(large, podcast).Scaled(typeScale).Estimate : 0f;
+        /// <summary>A transcript on a player: the large type at the full screen's scale; in the mini player's drawer, whose scale is its lyrics', the side pane's
+        /// own. A line stays as high as a finger needs.</summary>
+        public static RowMetrics Spoken(bool large, float scale)
+        {
+            var m = Timed(large, podcast: true).Scaled(large ? scale : 1f);
+            return m with { RowPad = MathF.Max(m.RowPad, MathF.Ceiling(0.5f * (SpokenRow - m.LineHeight))) };
+        }
+        const float SpokenRow = 40f;
 
         /// <summary>The UNSYNCED reading block: smaller reading type (19/26 · 28/36), the same side gutter.</summary>
         public static RowMetrics Unsynced(bool large, bool podcast = false) => podcast ? Timed(large, true)

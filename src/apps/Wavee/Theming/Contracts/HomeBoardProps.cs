@@ -216,6 +216,23 @@ public sealed record HomePinTileProps
     public Controls.CardData? Card { get; init; }
 }
 
+/// <summary>What a small lyric line can show.</summary>
+public enum MiniLyricsState : byte
+{
+    /// <summary>Nothing playing, or the document is not here yet.</summary>
+    None,
+    /// <summary>The song has no words (an instrumental, or a document with no lines).</summary>
+    Instrumental,
+    /// <summary>Words without timing: the line cannot follow them.</summary>
+    Unsynced,
+    /// <summary>Synced lines: <see cref="MiniLyricsFrame.Active"/> follows the playhead.</summary>
+    Lines,
+}
+
+/// <summary>One render of a small lyric line's host: the lines and the active one (a signal the drawer reads where it re-renders; it moves once per line, never
+/// per frame).</summary>
+public sealed record MiniLyricsFrame(MiniLyricsState State, IReadOnlyList<string> Lines, IReadSignal<int> Active);
+
 /// <summary>The props of <see cref="ViewKeys.HomeTileNowPlaying"/>.</summary>
 public sealed record HomeNowPlayingTileProps
 {
@@ -240,8 +257,8 @@ public sealed record HomeNowPlayingTileProps
     /// <summary>Playing (the primary button's glyph).</summary>
     public required IReadSignal<bool> Playing { get; init; }
 
-    /// <summary>The lyric reel, when the "lyric" option is on (null: off): the playing track's lines and active index (the mini player's own
-    /// reel, `MiniLyricsFrame`), drawn by the theme's function; it ticks only while the tile shows.</summary>
+    /// <summary>The lyric reel, when the "lyric" option is on (null: off): the playing track's lines and active index, drawn by the theme's function; it ticks
+    /// only while the tile shows.</summary>
     public Func<Func<MiniLyricsFrame, Element>, Element>? Lyric { get; init; }
 
     /// <summary>Play or pause.</summary>

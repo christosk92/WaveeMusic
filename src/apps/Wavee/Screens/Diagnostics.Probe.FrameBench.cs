@@ -94,7 +94,7 @@ public static partial class Diagnostics
             FrameLedger.Enable();
             FrameLedger.Attach(host);
             var runMark = FrameLedger.Mark();
-            int stageMode = Prefs.Stage.Mode();
+            var stage = (Picture: Prefs.Stage.Picture(), Panel: Prefs.Stage.Panel());
             var pending = new List<Pending>(o.Scenarios.Length);
             string dir = OutDir();
             try
@@ -118,7 +118,8 @@ public static partial class Diagnostics
                 Playback.Stop();
                 if (Shell.Ui.ImmersiveLyrics.Peek()) Stage.Close(null, "bench");
                 Shell.Ui.RailOpen.Value = false;
-                Prefs.Stage.SetMode(stageMode);
+                Prefs.Stage.SetPicture(stage.Picture);
+                Prefs.Stage.SetPanel(stage.Panel, video: false);
                 if (real)
                 {
                     Platform.Settings.Set(Platform.Keys.PlaybackQuality, quality);
@@ -158,7 +159,7 @@ public static partial class Diagnostics
                 ((int)size.Width).ToString(CultureInfo.InvariantCulture) + "x" + ((int)size.Height).ToString(CultureInfo.InvariantCulture),
                 o.MeasureSec, o.WarmupSec, rate, DateTime.UtcNow, results, o.GpuPasses,
                 new FrameBenchLook(Wavee.Theming.ThemeInspection.ActiveId, FluentGpu.Dsl.Tok.Theme == FluentGpu.Dsl.ThemeKind.Light ? "light" : "dark",
-                    w.Scale, Prefs.Lyrics.BlurStrength(), ((Stage.VizLayout)Prefs.Stage.Layout()).ToString()), StartupTimeline.Phases());
+                    w.Scale, Prefs.Lyrics.BlurStrength(), Prefs.Stage.Picture() + "+" + Prefs.Stage.Panel()), StartupTimeline.Phases());
             WriteArtifact(dir, "frame-bench-summary.json", json);
             var report = new StringBuilder(4096).AppendLine()
                 .AppendLine("=== WAVEE FRAME BENCH (" + (real ? "real data" : "--fake") + (o.Label.Length > 0 ? ", " + o.Label : "") + ") ===")
@@ -438,11 +439,13 @@ public static partial class Diagnostics
                     string? forced = pAt >= 0 && pAt + 1 < av.Length ? av[pAt + 1] : null;
                     if (cAt >= 0 && cAt + 1 < av.Length) CanvasVideo.SetEnabled(av[cAt + 1] != "off");
                     Base(playing: true, forced ?? (name == FrameBenchScenarios.StageLyrics ? word ?? line ?? play : play));
-                    Prefs.Stage.SetMode((int)(name == FrameBenchScenarios.StageLyrics ? Stage.Mode.Lyrics : Stage.Mode.Visualizer));
-                    // `--bench-blur N` (0-100) and `--bench-layout card|large` (A/B of the stage's depth blur; --fake keeps both in memory).
+                    // `--bench-blur N` (0-100) and `--bench-layout card|large` (the visualizer alone, or the cover beside the lyrics: A/B of the
+                    // lyrics' depth blur; --fake keeps both in memory).
                     int bAt = Array.IndexOf(av, "--bench-blur"), lAt = Array.IndexOf(av, "--bench-layout");
                     if (bAt >= 0 && bAt + 1 < av.Length && int.TryParse(av[bAt + 1], out int benchBlur)) Prefs.Lyrics.SetBlurStrength(benchBlur);
-                    if (lAt >= 0 && lAt + 1 < av.Length) Prefs.Stage.SetLayout(av[lAt + 1] == "large" ? (int)Stage.VizLayout.LargeArt : (int)Stage.VizLayout.Card);
+                    bool cover = lAt >= 0 && lAt + 1 < av.Length ? av[lAt + 1] == "large" : name == FrameBenchScenarios.StageLyrics;
+                    Prefs.Stage.SetPicture(cover ? Stage.PictureKind.Cover : Stage.PictureKind.Visualizer);
+                    Prefs.Stage.SetPanel(cover ? Stage.PaneKind.Lyrics : Stage.PaneKind.None, video: false);
                     Stage.Open(null, "bench");
                     Settle(1.5);
                     var r = Measure(null);
@@ -559,25 +562,24 @@ public static partial class Diagnostics
                 case FrameBenchScenarios.StageTheatre:
                 case FrameBenchScenarios.StageCinema:
                 {
-                    // The full screen on the music video (Classic's Video mode): the picture moving between Cinema and Theatre every 1.5 s
-                    // (the reservation's spring, the presenter following it, the panel sliding in and out), or Cinema at rest with its chrome
-                    // idled out (the window sits off every monitor: no pointer over it).
+                    // The full screen on the music video: a panel opening beside it and closing again every 1.5 s (the reservation's spring, the
+                    // presenter following it, the panel coming and going), or the video alone at rest with the controls hidden (the window
+                    // sits off every monitor: no pointer over it).
                     if (Platform.Args.FakeVideo is null) return Skip("needs --fake --fake-video <path>");
                     Base(playing: true, "spotify:track:tr0");
                     // the video docked in the main window (what the stage stages), the fake clip as its source
                     Video.State.FoldAvailability(true);
                     Video.State.OpenAt(Video.SurfacePlacement.Docked);
                     Settle(3.0);
-                    bool savedTheatre = Prefs.Stage.Theatre();
-                    int pane = Prefs.Stage.TheatrePane();
-                    Prefs.Stage.SetTheatre(false, pane);
+                    var videoPanel = Prefs.Stage.VideoPanel();
+                    Prefs.Stage.SetPanel(Stage.PaneKind.None, video: true);
                     // the window stays where the bench put it (off every monitor): the stage must not take a monitor over to go full screen
                     bool keptWindowed = ImmersiveService.Shared.KeepWindowed;
                     ImmersiveService.Shared.KeepWindowed = true;
                     Stage.Open(null, "bench");
                     Settle(2.0);
-                    // `--bench-stage-audio`: the picture's place holds the AUDIO FACE (an audio-only track plays while Video mode stays on: a
-                    // local track, which `--fake-video` does not light), so the bench measures the face's colour field instead of the picture
+                    // `--bench-stage-audio`: an audio-only track plays while the video stays the wanted picture (a local track, which `--fake-video`
+                    // does not light), so the bench measures the cover in its place
                     bool audioFace = Array.IndexOf(Platform.Args.Argv, "--bench-stage-audio") >= 0;
                     if (audioFace)
                     {
@@ -586,12 +588,12 @@ public static partial class Diagnostics
                         Settle(2.0);
                     }
                     Pending r;
-                    if (!Stage.Picture.ShownPeek()) r = Skip("the stage did not open on the picture (Video mode not offered)");
+                    if (!audioFace && !Stage.Picture.ShownPeek()) r = Skip("the stage did not open on the video (none offered)");
                     else if (name == FrameBenchScenarios.StageTheatre)
                     {
                         bool on = false;
                         int toggles = 0;
-                        r = Measure(new Driver(now => { on = !on; toggles++; Prefs.Stage.SetTheatre(on, pane); return now + 1.5; }), "picture=stage toggle=1.5s" + (audioFace ? " face=" + (Stage.Picture.AudioFacePeek() ? "audio" : "video") : ""));
+                        r = Measure(new Driver(now => { on = !on; toggles++; Prefs.Stage.SetPanel(on ? Stage.PaneKind.Queue : Stage.PaneKind.None, video: !audioFace); return now + 1.5; }), "picture=stage toggle=1.5s" + (audioFace ? " face=" + Stage.Picture.NowPeek() : ""));
                         r = r with { Note = r.Note + " toggles=" + toggles };
                     }
                     else
@@ -610,7 +612,7 @@ public static partial class Diagnostics
                     Stage.Close(null, "bench");
                     Settle(1.0);
                     ImmersiveService.Shared.KeepWindowed = keptWindowed;
-                    Prefs.Stage.SetTheatre(savedTheatre, pane);
+                    Prefs.Stage.SetPanel(videoPanel, video: true);
                     Video.State.TurnOff();
                     return r;
                 }
@@ -1018,7 +1020,8 @@ public static partial class Diagnostics
             // The steady state the A/B needs: the bench track itself playing (a previous scenario may have left an album mid-change).
             var now = Playback.Snap();
             if (!now.IsPlaying || now.CurrentId.Text != play) { Playback.PlayContext(play); PumpUntil(host, w, () => Playback.Snap().IsPlaying && Playback.Snap().CurrentId.Text == play, 20); }
-            Prefs.Stage.SetMode((int)Stage.Mode.Visualizer);
+            Prefs.Stage.SetPicture(Stage.PictureKind.Visualizer);
+            Prefs.Stage.SetPanel(Stage.PaneKind.None, video: false);
             Stage.Open(null, "bench");
             Pump(host, w, 2.0, null);
             double sec = Math.Max(3, o.MeasureSec / 2.0);

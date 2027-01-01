@@ -56,11 +56,11 @@ public static class VolumeSlider
     const float GlideMinStep = .02f;
 
     public static Element Create(FloatSignal value, Action<float> setVolume, Slider.SliderOptions options,
-                                 float length, float thickness, Slider.Style? style = null)
-        => Embed.Comp(new RailArgs(value, setVolume, options, length, thickness, style), static () => new Rail());
+                                 float length, float thickness, Slider.Style? style = null, TemplateParts? parts = null)
+        => Embed.Comp(new RailArgs(value, setVolume, options, length, thickness, style, parts), static () => new Rail());
 
     sealed record RailArgs(FloatSignal Value, Action<float> SetVolume, Slider.SliderOptions Options, float Length, float Thickness,
-                           Slider.Style? Style);
+                           Slider.Style? Style, TemplateParts? Parts);
 
     sealed class Rail : Component
     {
@@ -97,7 +97,7 @@ public static class VolumeSlider
                     Set(v);
                 },
                 Children = [Slider.Create(shown, _set, a.Options, a.Length, a.Thickness, settable ? a.Style : FixedStyle(a.Style),
-                    isEnabled: settable)],
+                    isEnabled: settable, parts: a.Parts)],
             };
         }
 

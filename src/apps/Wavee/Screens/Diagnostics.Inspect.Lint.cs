@@ -596,10 +596,6 @@ public static partial class Diagnostics
             public string Playing { get; init; } = "";
             public string PlayingTitle { get; init; } = "";
 
-            /// <summary>The player plays from a context the source line can name (a playlist, an album: <c>Queue.ContextName</c> answers). A
-            /// context-less play (a lone track) has nothing to say there, so an empty source line is then no finding.</summary>
-            public bool PlayingFromContext { get; init; }
-
             /// <summary>The inspector holds the transport chrome shown (`chrome=shown`): a stage or a video's transport must be on screen.</summary>
             public bool ChromeHeld { get; init; }
 
@@ -610,16 +606,13 @@ public static partial class Diagnostics
             /// snapshot saved before the field existed.</summary>
             public float Reserved { get; init; }
 
-            /// <summary>The band (DIP, at the foot of the window) the full-screen stage's transport card owns, while the stage's idle chrome HIDES
-            /// the card (every theme unmounts it then): <c>Stage.Picture.IdleTransportBandPeek</c>, at most the layout's <c>PaneBottom</c> (the
-            /// card, its inset and the pane's gap above it) and at least <see cref="StageIdleCard"/>. The stage then shows only its backdrop there by
-            /// design (the lyrics viewport stays put, so the active line never moves on an idle cycle); <c>picture.unpainted</c> does not call that
-            /// band a pane that stopped painting. 0 while the chrome shows (the card must paint it then), with no stage, and in a snapshot saved
-            /// before the field existed.</summary>
+            /// <summary>The band (DIP, at the foot of the window) the full-screen player's controls own while they are hidden: from the progress line's top
+            /// down (<c>Stage.Picture.IdleControlsBandPeek</c>). It shows the ground there by design; <c>picture.unpainted</c> does not call that band a
+            /// panel that stopped painting. 0 while they show (they must paint it then), with no stage, and in a snapshot saved before the field
+            /// existed.</summary>
             public float StageIdleBand { get; init; }
 
-            /// <summary>The least of that band: the transport card and its inset (<c>Layout.TransportH</c> + <c>TransportInset</c>); a theme's
-            /// reading column ends at the card's top or at the pane's gap above it. 0 with <see cref="StageIdleBand"/>.</summary>
+            /// <summary>The least of that band: from under the progress line, which stays. 0 with <see cref="StageIdleBand"/>.</summary>
             public float StageIdleCard { get; init; }
 
             /// <summary>The text runs of subtrees on their way out (an exit animation still drawing them: the outgoing lyric line of a crossfade).

@@ -158,7 +158,7 @@ public static partial class AiLyrics
         public override Element Render()
         {
             var box = UseContext(LyricsBox.Context);   // hooks first: a small box asks for the compact form
-            bool compact = box is not null;
+            bool compact = box is { Compact: true };
             var track = Track.Value;
             string playing = PlayingLyricsId();
             var root = new BoxEl { Direction = 1, Shrink = 0f, MinWidth = 0f };

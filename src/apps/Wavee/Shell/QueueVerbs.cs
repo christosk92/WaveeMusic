@@ -174,9 +174,11 @@ public static partial class Shell
                 if (Actions.Menu.Command(verbs[v], in ctx) is { } command) strip.Add(command);
 
             var list = new List<MenuFlyoutItem>(10);
-            Actions.Menu.AddRows(list, in ctx, [ActionId.AddToPlaylist, ActionId.GoToAlbum, ActionId.GoToArtist]);
+            // these show something in the full window: asked for in the mini player, they bring it back
+            Action shown = static () => MiniPlayer.Close("queue-menu");
+            Actions.Menu.AddRows(list, in ctx, [ActionId.AddToPlaylist, ActionId.GoToAlbum, ActionId.GoToArtist], shown);
             if (Actions.Menu.Share(in ctx) is { } share) list.Add(share);
-            Actions.Menu.AddRows(list, in ctx, [ActionId.ViewCredits, ActionId.GoToSongRadio]);
+            Actions.Menu.AddRows(list, in ctx, [ActionId.ViewCredits, ActionId.GoToSongRadio], shown);
             bool editable = RowMenuEditable(viewer, id, pos);
             if (editable && (CanMoveUp(pos) || CanMoveDown(pos, count)))
             {
